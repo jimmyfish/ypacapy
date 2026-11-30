@@ -4,17 +4,27 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-11-30
+
 ### Added
 
+- **Console history.** A bar at the foot of the work area lists every statement ypacapy sends to the connection in front: what you typed, and what ypacapy sends on its own (table reads, saves, the schema tree, columns, autocomplete, diagrams, connecting, cancel, the heartbeat). Closed, it's one line with the count and the last statement. `⌘J` or the chevron opens the log, newest at the bottom. Each line has its time, who sent it, where it came from (`orders · Rows`, `Schema tree`), the statement, the result (`20 rows`, `3 affected`, `error`, `cancelled`) and how long it took. Click a line for the whole statement, the error if there was one, Copy and Open in a console. Show All, You or ypacapy, add the heartbeat with Pings, keep only Errors, or filter by text. Drag the top edge to resize it; the height is remembered. The log lives in memory only, the last 1,000 per connection, and is gone when ypacapy quits. It keeps counts, never result data, and Redis passwords (`AUTH`, `HELLO … AUTH`, `CONFIG SET requirepass`, `ACL SETUSER`, `MIGRATE … AUTH`) are masked before they get there.
+- **Sort a table tab on the server.** Click a column head on a table tab's Rows to read the rows again with `order by` that column: ascending, then descending, then the table's own order. A new order starts from the first page. The tab's menu has Clear order by, Open as a query keeps the `order by`, and a pinned tab comes back with it. Query results still sort the rows on screen.
 - **Pick enum values from a list.** Editing a PostgreSQL enum cell opens its values under the cell, in their declared order, with the current one checked. Type to narrow the list, use the arrows to move, and press Enter or click to set. Only a real value can be set, so a typo never reaches the server.
+- **Dummy data for testing.** `dev/seed/` holds one capybara sanctuary for every engine (PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, Redis). Each script is safe to re-run: it drops and rebuilds only its own objects.
 
 ### Changed
 
-- **A failed save shows on its row.** The row whose change the database refused turns red and keeps your edits. The edit bar says Save failed, and clicking it goes to that row. With the row selected, the inspector gives the database's message, and Details shows its full text and the statement. This replaces the red box above the grid.
+- **A failed save shows on its row.** The row whose change the database refused turns red and keeps your edits. The edit bar says Save failed, and clicking it goes to that row. With the row selected, the inspector gives the database's message, and Details shows its full text and the statement. This replaces the red box above the grid. The transaction is rolled back right away.
 - **Connection heartbeat is on by default.** Every open connection gets its `select 1`, `ping` or `PING` every 30 s, so its tab and the sidebar always show whether the server answers. Turn it off in Settings > Queries, or per connection.
+- **Booleans read as words.** True in bold green, False in bold red.
+- **One toolbar line over the results.** The grid's pager, Columns, Copy and Export sit on the Rows or Results line instead of a line of their own. The pager shows the rows on screen (`1 – 100`) instead of a page number.
+- **Refresh sits beside Run.** On a table or collection tab it reads the page on screen again, and in a console it runs the page on screen again after a paged run. Run still starts over from the first page.
+- **No row-number column.** A number beside the rows read as a value (beside `id`, as the id). The inspector says which row is selected.
 
 ### Fixed
 
+- **`false` looked like an empty cell.** It showed as a faint dash, easy to take for null or nothing. It now says False.
 - **Enum columns showed their type as `?`.** A PostgreSQL enum, domain or extension type now shows its own name (`sanctuary.mood`), found with one `pg_type` lookup when such a column comes back.
 
 ## [0.1.3] - 2026-11-26
@@ -136,7 +146,8 @@ First release.
 - **About dialog.** Shows the version, the update state and, in dev builds, the git commit, branch and tag.
 - **Release pipeline.** GitHub Actions builds Apple silicon and Intel bundles from a version tag into a draft release, with `latest.json` for the updater. The notes are taken from this file.
 
-[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.3...HEAD
+[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.4...HEAD
+[0.1.4]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.4
 [0.1.3]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.3
 [0.1.2]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.2
 [0.1.1]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.1

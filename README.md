@@ -46,7 +46,7 @@ ypacapy goes the other way:
 
 - <img src="docs/assets/icons/feather.svg" width="18" height="18" align="top" alt="" /> **Tiny.** Uses the webview macOS already ships instead of bundling a browser. The heavy lifting is Rust (`sqlx`, `sqlparser`, `tokio`, the official MongoDB driver and `redis-rs`).
 - <img src="docs/assets/icons/hard-drive.svg" width="18" height="18" align="top" alt="" /> **Local. Like, actually local.** No account, no cloud sync, no telemetry. Settings and connections are TOML files in `~/.config/ypacapy`. Passwords live in the macOS Keychain.
-- <img src="docs/assets/icons/zap.svg" width="18" height="18" align="top" alt="" /> **Quiet on your server.** ypacapy runs only catalog lookups and limited reads on its own. Row counts are planner estimates, never `count(*)`. Redis keys are read with `SCAN`, never `KEYS`. Nothing polls. Everything else is a query *you* typed.
+- <img src="docs/assets/icons/zap.svg" width="18" height="18" align="top" alt="" /> **Quiet on your server.** ypacapy runs only catalog lookups and limited reads on its own. Row counts are planner estimates, never `count(*)`. Redis keys are read with `SCAN`, never `KEYS`. The only timer is the heartbeat (`select 1` every 30 s, and you can turn it off). Everything else is a query *you* typed, and the console history shows every statement it sends.
 - <img src="docs/assets/icons/shield-check.svg" width="18" height="18" align="top" alt="" /> **Hard to fat-finger.** A per-connection write guard asks before `DELETE`, `DROP`, `deleteMany`, `FLUSHDB` and friends: a confirm, or your passphrase or Touch ID on the connections that matter.
 - <img src="docs/assets/icons/users.svg" width="18" height="18" align="top" alt="" /> **A party of one.** No team plans, no shared workspaces, no presence avatars. Just you and a capybara in the onsen.
 
@@ -71,7 +71,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
 - **Per connection:** SSL mode (`disable` through `verify-full`, with a CA file), connect timeout, PostgreSQL `application_name`, and its own row limit, statement timeout, warnings, history and heartbeat. Test checks it before you save. Open Settings from a connection's tab and that connection's own Security and Queries come first, above the app-wide ones under Global.
 - **Schema tree:** databases, schemas, tables, views, materialized views, foreign tables and functions. Each schema loads when you expand it and stays cached until Refresh. Pick the database and schema from the context picker.
-- **Open tabs come back.** Each connection's tabs, including unsaved SQL, are restored the next time you open it. Pin a tab (right-click it) to keep it at the left of the row; pinned table tabs come back too, with their `WHERE` filter. Tabs take the connection's colour, so prod doesn't have to look like staging.
+- **Open tabs come back.** Each connection's tabs, including unsaved SQL, are restored the next time you open it. Pin a tab (right-click it) to keep it at the left of the row; pinned table tabs come back too, with their `WHERE` filter and order. Tabs take the connection's colour, so prod doesn't have to look like staging.
 - **Tidy the tab row.** Drag a tab to move it (`Esc` puts it back). Right-click for Close other tabs, Close tabs to the right or Close tabs to the left. Pinned tabs stay open, and one ask covers any unsaved work.
 
 ### <img src="docs/assets/icons/code-xml.svg" width="20" height="20" align="top" alt="" /> The SQL console
@@ -81,16 +81,17 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Format** (via `sql-formatter`) and `⌘/` to comment lines. Both stay on the native undo stack, so `⌘Z` behaves.
 - **Row limit** (100 by default) is added to a query that has no `LIMIT` of its own. When it can't be added, ypacapy keeps at most 10,000 rows of a result set. When it was added, Next and Previous page through the rest: the same query again with an offset, kept out of History.
 - **Cancel** and the statement timeout (30 s by default) stop the query on the server too (`pg_cancel_backend`, `KILL QUERY`), so nothing keeps grinding after you've given up on it.
+- **Console history** (`⌘J`): a bar under every tab lists each statement sent to the connection, yours and ypacapy's own (table reads, saves, the schema tree, autocomplete, the heartbeat), with its result and time. Filter by who sent it, errors or text, and open any one in a console. It's kept in memory until ypacapy quits, and Redis passwords are masked.
 - **Task manager** (`⌥⌘A`) lists what ypacapy is running on every open connection, how long each has run, and a Stop for each one. A chip in the title strip counts the running queries. It reads only ypacapy's own tabs and never asks the server.
 - **Errors read like your database's own client**, with `LINE n:` and a caret under the spot. Lost the connection? It says so and offers Reconnect.
 - `CREATE`, `ALTER` or `DROP` reloads the schema tree by itself.
 
 ### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> Results, tables and editing
 
-- **Result grid:** sort, frozen primary-key columns, typed cells (numbers, timestamps, booleans, coloured JSON, bytes), a cell inspector, and `⌘C`.
+- **Result grid:** sort, frozen primary-key columns, typed cells (numbers, timestamps, booleans as True / False, coloured JSON, bytes), a cell inspector, and `⌘C`.
 - **Export** rows as CSV, JSON, Markdown table or plain text.
-- **Edit in place.** A result that reads one table plainly (no join, group, union or distinct), with its full primary key, can be edited. Type over a cell, `⌘⌫` a row, then `⌘S`. All changes go in one transaction, one `UPDATE` or `DELETE` per row keyed by the primary key. If any statement touches more or fewer than one row, the whole thing rolls back.
-- **Table tabs:** rows with a `WHERE` filter and paging (pick the rows per page right in the pager), plus the table's columns, indexes and foreign keys from the catalog. Edit the columns in place (rename, type, nullable, default, add, drop), review the `ALTER` SQL, then apply it through the write guard.
+- **Edit in place.** A result that reads one table plainly (no join, group, union or distinct), with its full primary key, can be edited. Type over a cell (a PostgreSQL enum picks from its values), `⌘⌫` a row, then `⌘S`. All changes go in one transaction, one `UPDATE` or `DELETE` per row keyed by the primary key. If any statement touches more or fewer than one row, the whole thing rolls back, and the row it stopped on turns red with the database's message.
+- **Table tabs:** rows with a `WHERE` filter, `ORDER BY` from a click on a column head, and paging (pick the rows per page right in the pager), plus the table's columns, indexes and foreign keys from the catalog. Edit the columns in place (rename, type, nullable, default, add, drop), review the `ALTER` SQL, then apply it through the write guard.
 
 ### <img src="docs/assets/icons/leaf.svg" width="20" height="20" align="top" alt="" /> MongoDB
 
@@ -180,6 +181,7 @@ Hands off the mouse.
 | `⌘F` | Find a connection on Home |
 | `⌘,` | Settings |
 | `⌥⌘A` | Running queries, or the Task manager when nothing runs |
+| `⌘J` | Show or hide the console history |
 | `⌘C` | Copy the selected cell |
 | `↵` / `F2` | Edit the selected cell (or just start typing) |
 | `⌘⌫` | Delete or restore the selected row |
@@ -215,6 +217,7 @@ bun run typecheck    # TypeScript check only
 - New icon? `bunx tauri icon app-icon.svg` regenerates the lot. Then `touch src-tauri/src/lib.rs` so `tauri dev` embeds it again.
 - The window stack at the top is drawn, not screenshotted. `node docs/assets/build-window.mjs` redraws `docs/assets/ypacapy-window.svg` with fresh dummy data.
 - Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), and the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default).
+- Need data to poke at? `dev/seed/` seeds a capybara sanctuary into each engine; see [dev/seed/README.md](dev/seed/README.md).
 - Agents (and the humans steering them) start at [AGENTS.md](AGENTS.md), which explains the graphify knowledge graph in `graphify-out/`.
 
 <details>
@@ -229,6 +232,7 @@ src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collS
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
 src-tauri/src/redis_cli.rs    redis-cli line splitting and command kinds for the guard
+src-tauri/src/console.rs   console history: each statement sent, told to the window as it happens
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
 src-tauri/src/conns.rs     connections.toml, security level changes, groups
 src-tauri/src/store.rs     ypacapy.db: history, saved queries, open tabs, saved diagrams

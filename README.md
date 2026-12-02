@@ -214,7 +214,8 @@ bun run typecheck    # TypeScript check only
 ```
 
 - Dev builds (`bun tauri dev`, `bun tauri build --debug`) never check for updates, so the GitHub release never replaces them. About shows their commit, branch and tag instead.
-- New icon? `bunx tauri icon app-icon.svg` regenerates the lot. Then `touch src-tauri/src/lib.rs` so `tauri dev` embeds it again.
+- `bun tauri dev` swaps the Dock icon for `src-tauri/icons/dev/icon.png` (the capy with a yellow DEV badge), so you can tell it from the installed app in the Dock and `⌘Tab`.
+- New icon? `bunx tauri icon app-icon.svg` regenerates the lot, but not `src-tauri/icons/dev/icon.png`: update the dev icon yourself. Then `touch src-tauri/src/lib.rs` so `tauri dev` embeds it again.
 - The window stack at the top is drawn, not screenshotted. `node docs/assets/build-window.mjs` redraws `docs/assets/ypacapy-window.svg` with fresh dummy data.
 - Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), and the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default).
 - Need data to poke at? `dev/seed/` seeds a capybara sanctuary into each engine; see [dev/seed/README.md](dev/seed/README.md).
@@ -228,6 +229,8 @@ bun run typecheck    # TypeScript check only
 ```
 src-tauri/src/db.rs        SQL connection pools, catalog reads, run_query, cancel, apply_edits, heartbeat
 src-tauri/src/db/erd.rs    ER diagrams: the picked tables' columns, keys and links, from the catalog
+src-tauri/src/db/run_log.rs   console history entries for a SQL run, from what each statement finished
+src-tauri/src/db/pg_types.rs  names PostgreSQL enum, domain and extension types with one pg_type lookup
 src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collStats Info
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)

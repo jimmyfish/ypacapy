@@ -4,6 +4,14 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Changed
+
+- **Dev builds wear a DEV badge.** `bun tauri dev` puts a yellow DEV badge on the Dock and `⌘Tab` icon, so a dev build and the installed app are easy to tell apart. Release builds keep the normal icon.
+
+### Fixed
+
+- **A save's `BEGIN` or `COMMIT` stopped by the timeout now reads timed out.** In the console history it gets the same timed-out result as any other statement the statement timeout stops.
+
 ## [0.1.4] - 2026-11-30
 
 ### Added

@@ -359,29 +359,22 @@ async fn connect(conn: &Conn, database: &str, password: Option<String>, read_onl
 /// Text rows of a catalog query; every selected value is cast to text in the SQL itself.
 /// Each call is one console history entry, its binds shown after the SQL.
 async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Result<Vec<Vec<Option<String>>>, sqlx::Error> {
-    let st = console::start();
-    let r: Result<Vec<Vec<Option<String>>>, sqlx::Error> = on_pool!(pool, p => {
-        let mut q = sqlx::query(sql);
-        for b in binds {
-            q = q.bind(b.to_string());
-        }
-        let rows = q.fetch_all(p).await?;
-        Ok(rows.iter().map(|r| r.cells()).collect())
-    });
-    if console::on() {
-        log_rows(&st, console::with_binds(sql, binds, matches!(pool, Pool::Pg(_))), &r);
-    }
-    r
+    let fetch = async {
+        on_pool!(pool, p => {
+            let mut q = sqlx::query(sql);
+            for b in binds {
+                q = q.bind(b.to_string());
+            }
+            let rows = q.fetch_all(p).await?;
+            Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
+        })
+    };
+    console::sent(console::with_binds(sql, binds, matches!(pool, Pool::Pg(_)))).run(fetch, rows_text, err_text).await
 }
 
 /// Raw SQL (text protocol), rows only. One console history entry per call.
 async fn raw_rows(pool: &Pool, sql: &str) -> Result<Vec<Vec<Option<String>>>, sqlx::Error> {
-    let st = console::start();
-    let r = fetch_raw(pool, sql).await;
-    if console::on() {
-        log_rows(&st, sql, &r);
-    }
-    r
+    console::sent(sql).run(fetch_raw(pool, sql), rows_text, err_text).await
 }
 
 /// raw_rows without the history entry, for callers that record their own (the cancel statement)
@@ -392,11 +385,10 @@ async fn fetch_raw(pool: &Pool, sql: &str) -> Result<Vec<Vec<Option<String>>>, s
     })
 }
 
-fn log_rows(st: &console::Started, text: impl Into<String>, r: &Result<Vec<Vec<Option<String>>>, sqlx::Error>) {
-    match r {
-        Ok(rows) => console::log(st, text).result(plural(rows.len(), "row")).send(),
-        Err(e) => console::log(st, text).err(err_text(e)).send(),
-    }
+/// A result's size for the console history: "20 rows"
+#[allow(clippy::ptr_arg)] // `Log::run` hands the reply as it is
+fn rows_text<R>(rows: &Vec<R>) -> String {
+    plural(rows.len(), "row")
 }
 
 fn first(rows: &[Vec<Option<String>>]) -> String {
@@ -1153,18 +1145,7 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
     let (res, pid) = on_pool!(&open.pool, p => {
         let mut pc = p.acquire().await?;
         let pid = match &setup {
-            Some(s) => {
-                let st = console::start();
-                let rows = pc.rows(s).await;
-                if log {
-                    let l = console::log(&st, s.as_str()).app_as("Connect");
-                    match &rows {
-                        Ok(r) => l.result(plural(r.len(), "row")).send(),
-                        Err(e) => l.err(err_text(e)).send(),
-                    }
-                }
-                rows?.first().and_then(|r| r.cells().into_iter().next().flatten())
-            }
+            Some(s) => console::sent(s.as_str()).app_as("Connect").run(pc.rows(s), rows_text, err_text).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
             None => None,
         };
         if let Ok(mut r) = ran.lock() {
@@ -1254,15 +1235,7 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
             Engine::Postgres => format!("select pg_cancel_backend({pid})"),
             _ => format!("kill query {pid}"),
         };
-        let st = console::start();
-        let r = fetch_raw(&open.pool, &stop).await;
-        if log {
-            let l = console::log(&st, stop.as_str()).app_as("Cancel").flag(Flag::Cancel);
-            match r {
-                Ok(_) => l.send(),
-                Err(e) => l.err(err_text(&e)).send(),
-            }
-        }
+        let _ = console::sent(stop.as_str()).app_as("Cancel").flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text).await;
     }
     match res {
         Ok(Exec::Done(mut c)) if open.engine == Engine::Postgres => {
@@ -1570,67 +1543,34 @@ enum Applied {
 
 /// All statements in one transaction; each must change exactly one row, or nothing is kept. DDL changes no
 /// rows: it only has to run. (MySQL commits DDL on its own; the column editor sends it one ALTER.)
-/// Console history: BEGIN, each statement (flag write), then COMMIT, or ROLLBACK after the one that missed.
+/// Console history: BEGIN, each statement (flag write), then COMMIT, or ROLLBACK after the one that missed; the one
+/// the timeout stopped, as timed out.
 async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Result<Applied, sqlx::Error> {
-    // the statement running when the timeout drops the work, for its history entry
-    let running = std::sync::Mutex::new(None::<(usize, console::Started)>);
     let work = async {
         on_pool!(&open.pool, p => {
-            let st = console::start();
-            let mut tx = match p.begin().await {
-                Ok(tx) => tx,
-                Err(e) => {
-                    console::log(&st, "begin").err(err_text(&e)).send();
-                    return Err(e);
-                }
-            };
-            console::log(&st, "begin").send();
+            let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
             let mut total = 0;
             for (index, s) in stmts.iter().enumerate() {
-                let st = console::start();
-                if let Ok(mut r) = running.lock() {
-                    *r = Some((index, st));
-                }
-                let missed = match RawExec::changed(&mut *tx, s).await {
-                    Ok(_) if ddl => {
-                        console::log(&st, s.as_str()).flag(Flag::Write).send();
+                let r = console::sent(s.as_str())
+                    .run_with(RawExec::changed(&mut *tx, s), |l, r| match r {
+                        Ok(_) if ddl => l.flag(Flag::Write),
+                        Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
+                        Err(e) => l.err(err_text(e)),
+                    })
+                    .await;
+                let missed = match r {
+                    Ok(n) if ddl || n == 1 => {
                         total += 1;
-                        None
+                        continue;
                     }
-                    Ok(1) => {
-                        console::log(&st, s.as_str()).result("1 affected").flag(Flag::Write).send();
-                        total += 1;
-                        None
-                    }
-                    Ok(n) => {
-                        console::log(&st, s.as_str()).result(format!("{n} affected")).flag(Flag::Err).send();
-                        Some(Applied::Miss { index, n })
-                    }
-                    Err(err) => {
-                        console::log(&st, s.as_str()).err(err_text(&err)).send();
-                        Some(Applied::Failed { index, err })
-                    }
+                    Ok(n) => Applied::Miss { index, n },
+                    Err(err) => Applied::Failed { index, err },
                 };
-                if let Some(a) = missed {
-                    // nothing is kept: roll back now (dropping the transaction would too, a moment later)
-                    let st = console::start();
-                    let _ = running.lock().map(|mut r| *r = None);
-                    match tx.rollback().await {
-                        Ok(()) => console::log(&st, "rollback").send(),
-                        Err(e) => console::log(&st, "rollback").err(err_text(&e)).send(),
-                    }
-                    return Ok(a);
-                }
+                // nothing is kept: roll back now (dropping the transaction would too, a moment later)
+                let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
+                return Ok(missed);
             }
-            let _ = running.lock().map(|mut r| *r = None);
-            let st = console::start();
-            match tx.commit().await {
-                Ok(()) => console::log(&st, "commit").send(),
-                Err(e) => {
-                    console::log(&st, "commit").err(err_text(&e)).send();
-                    return Err(e);
-                }
-            }
+            console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
             Ok(Applied::Done(total))
         })
     };
@@ -1638,8 +1578,8 @@ async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Resu
         return work.await;
     }
     let out = tokio::time::timeout(Duration::from_secs(timeout_s), work).await.unwrap_or(Ok(Applied::TimedOut));
-    if let (Ok(Applied::TimedOut), Ok(Some((i, st)))) = (&out, running.lock().map(|r| *r)) {
-        console::log(&st, stmts[i].as_str()).cancelled(true).send();
+    if matches!(out, Ok(Applied::TimedOut)) {
+        console::stopped(true);
     }
     out
 }
@@ -1837,10 +1777,7 @@ macro_rules! beat_pool {
         } else {
             let mut fresh = held.is_empty();
             for c in held.iter_mut() {
-                let st = console::start();
-                let r = tokio::time::timeout(BEAT_WAIT, c.run("select 1")).await;
-                log_beat(&st, &r);
-                if !matches!(r, Ok(Ok(()))) {
+                if !console::ping("select 1", BEAT_WAIT, c.run("select 1"), select_1, err_text).await {
                     c.close_on_drop();
                     fresh = true;
                 }
@@ -1850,26 +1787,19 @@ macro_rules! beat_pool {
                 Some(true)
             } else {
                 // acquire() tests what it takes (test_before_acquire) and opens a new one in place of a dead one
-                let st = console::start();
                 let check = async {
                     let mut c = p.acquire().await?;
                     c.run("select 1").await
                 };
-                let r = tokio::time::timeout(BEAT_WAIT, check).await;
-                log_beat(&st, &r);
-                Some(matches!(r, Ok(Ok(()))))
+                Some(console::ping("select 1", BEAT_WAIT, check, select_1, err_text).await)
             }
         }
     }};
 }
 
-/// A heartbeat `select 1` in the console history: flag ping, or err when it got no answer
-fn log_beat(st: &console::Started, r: &Result<Result<(), sqlx::Error>, tokio::time::error::Elapsed>) {
-    match r {
-        Ok(Ok(())) => console::log(st, "select 1").result("1 row").flag(Flag::Ping).send(),
-        Ok(Err(e)) => console::log(st, "select 1").err(err_text(e)).send(),
-        Err(_) => console::log(st, "select 1").err(format!("No answer in {} s", BEAT_WAIT.as_secs())).send(),
-    }
+/// A heartbeat `select 1` that answered, in the console history
+fn select_1(_: &()) -> String {
+    "1 row".into()
 }
 
 /// Settings > Queries > Connection heartbeat (on by default; missing = on): every interval, `select 1` on each idle
@@ -2100,6 +2030,10 @@ mod tests {
         let t = Instant::now();
         let r = execute(&o, None, "select pg_sleep(30)", 10, CancellationToken::new(), 1).await.unwrap();
         assert!(matches!(r, Exec::Cancelled { timeout: true }));
+        assert!(t.elapsed() < Duration::from_secs(5));
+        // and a save: the transaction is dropped, nothing kept
+        let t = Instant::now();
+        assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut));
         assert!(t.elapsed() < Duration::from_secs(5));
 
         // catalog

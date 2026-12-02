@@ -112,17 +112,13 @@ async fn open_one(client: &Client, wait: Duration, name: &str) -> Result<Multipl
         hand.push(format!("SELECT {}", r.db()));
     }
     if !hand.is_empty() {
-        let l = console::log(&st, hand.join("\n"));
-        match &c {
-            Ok(_) => l.result("OK").send(),
-            Err(e) => l.err(err_text(e)).send(),
-        }
+        console::log(&st, hand.join("\n")).of(&c, |_| "OK".into(), err_text).send();
     }
     let mut c = c?;
     // the name shows in CLIENT LIST; a server that refuses it is fine
-    let st = console::start();
-    let set: Result<Value, _> = ::redis::cmd("CLIENT").arg("SETNAME").arg(name).query_async(&mut c).await;
-    log_reply(&st, format!("CLIENT SETNAME {}", arg_text(name.as_bytes())), &set);
+    let _ = console::sent(format!("CLIENT SETNAME {}", arg_text(name.as_bytes())))
+        .run(::redis::cmd("CLIENT").arg("SETNAME").arg(name).query_async::<Value>(&mut c), Value::short, err_text)
+        .await;
     Ok(c)
 }
 
@@ -168,22 +164,6 @@ fn line_text(args: &[Vec<u8>]) -> String {
         .join(" ")
 }
 
-/// One console history entry for a typed reply: `ok` words it, or the error
-fn logged<T>(st: &console::Started, text: impl Into<String>, r: &Result<T, RedisError>, ok: impl FnOnce(&T) -> String) {
-    match r {
-        Ok(v) => console::log(st, text).result(ok(v)).send(),
-        Err(e) => console::log(st, text).err(err_text(e)).send(),
-    }
-}
-
-/// One console history entry for a reply: its short form, or the error
-fn log_reply<T: ShortReply>(st: &console::Started, text: impl Into<String>, r: &Result<T, RedisError>) {
-    match r {
-        Ok(v) => console::log(st, text).result(v.short()).send(),
-        Err(e) => console::log(st, text).err(err_text(e)).send(),
-    }
-}
-
 /// A reply in a few words for the console history: OK, PONG, (integer) 3, 12 bytes, 20 elements
 trait ShortReply {
     fn short(&self) -> String;
@@ -203,18 +183,20 @@ impl ShortReply for String {
     }
 }
 
+/// A pipeline's replies in a few words: "3 replies"
+#[allow(clippy::ptr_arg)] // `Log::run` hands the reply as it is
+fn replies(g: &Vec<Value>) -> String {
+    format!("{} repl{}", g.len(), if g.len() == 1 { "y" } else { "ies" })
+}
+
 /// "Redis 7.2.4"; ", replica" when this server is one. INFO may be off for this user: then just "Redis".
 async fn server_of(c: &mut MultiplexedConnection) -> String {
-    let st = console::start();
-    let info: Result<String, _> = ::redis::cmd("INFO").arg("server").query_async(c).await;
-    log_reply(&st, "INFO server", &info);
+    let info = console::sent("INFO server").run(::redis::cmd("INFO").arg("server").query_async::<String>(c), String::short, err_text).await;
     let Ok(info) = info else { return "Redis".into() };
     let field = |k: &str| info.lines().find_map(|l| l.strip_prefix(k)).map(|v| v.trim().to_string());
     let name = if field("server_name:").as_deref() == Some("valkey") { "Valkey" } else { "Redis" };
     let mut s = format!("{name} {}", field("valkey_version:").or_else(|| field("redis_version:")).unwrap_or_default()).trim().to_string();
-    let st = console::start();
-    let rep: Result<String, _> = ::redis::cmd("INFO").arg("replication").query_async(c).await;
-    log_reply(&st, "INFO replication", &rep);
+    let rep = console::sent("INFO replication").run(::redis::cmd("INFO").arg("replication").query_async::<String>(c), String::short, err_text).await;
     if rep.is_ok_and(|r| r.lines().any(|l| l.trim() == "role:slave")) {
         s += ", replica";
     }
@@ -226,10 +208,7 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, String>
     let wait = secs(conn.connect_timeout, 15);
     let name = trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()).replace(char::is_whitespace, "-");
     let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name)).await.map_err(|_| format!("No answer in {} s", wait.as_secs()))?.map_err(|e| err_text(&e))?;
-    let st = console::start();
-    let pong: Result<Value, _> = ::redis::cmd("PING").query_async(&mut browse).await;
-    log_reply(&st, "PING", &pong);
-    pong.map_err(|e| err_text(&e))?;
+    console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(|e| err_text(&e))?;
     let server = server_of(&mut browse).await;
     Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, heartbeat: conn.heartbeat, db: db_of(conn)?, wait, name })
 }
@@ -258,10 +237,7 @@ impl ROpen {
     async fn renew(&self) -> bool {
         let fresh = console::again("Connect", async {
             let mut c = open_one(&self.client, self.wait, &self.name).await?;
-            let st = console::start();
-            let pong: Result<Value, RedisError> = ::redis::cmd("PING").query_async(&mut c).await;
-            log_reply(&st, "PING", &pong);
-            pong?;
+            console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await?;
             Ok::<_, RedisError>(c)
         });
         match tokio::time::timeout(super::BEAT_WAIT, fresh).await {
@@ -525,12 +501,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let t = Instant::now();
     let open = connect(conn, password).await?;
     let mut c = open.browse();
-    let st = console::start();
-    let size: Result<i64, _> = ::redis::cmd("DBSIZE").query_async(&mut c).await;
-    match &size {
-        Ok(n) => console::log(&st, "DBSIZE").result(console::count(*n as usize, "key")).send(),
-        Err(e) => console::log(&st, "DBSIZE").err(err_text(e)).send(),
-    }
+    let size = console::sent("DBSIZE").run(::redis::cmd("DBSIZE").query_async::<i64>(&mut c), |n| console::count(*n as usize, "key"), err_text).await;
     let size = size.ok();
     let ms = t.elapsed().as_millis() as u64;
     let server = match size {
@@ -606,27 +577,16 @@ async fn redis_scan_in(id: &str, cursor: String, pattern: Option<String>, state:
     q.arg("COUNT").arg(count);
     line += &format!(" COUNT {count}");
     let res = async {
-        let st = console::start();
-        let scanned: Result<(String, Vec<Vec<u8>>), RedisError> = q.query_async(&mut c).await;
-        match &scanned {
-            Ok((_, keys)) => console::log(&st, line).result(console::count(keys.len(), "key")).send(),
-            Err(e) => console::log(&st, line).err(err_text(e)).send(),
-        }
-        let (next, keys) = scanned?;
+        let (next, keys) = console::sent(line).run(q.query_async::<(String, Vec<Vec<u8>>)>(&mut c), |(_, keys)| console::count(keys.len(), "key"), err_text).await?;
         let mut p = ::redis::pipe();
         p.ignore_errors();
         for k in &keys {
             p.cmd("TYPE").arg(k.as_slice()).cmd("PTTL").arg(k.as_slice());
         }
         p.cmd("DBSIZE");
-        let st = console::start();
-        let got: Result<Vec<Value>, RedisError> = p.query_async(&mut c).await;
         let line = if keys.is_empty() { "DBSIZE".to_string() } else { format!("TYPE/PTTL ×{} + DBSIZE (pipeline)", keys.len()) };
-        match &got {
-            Ok(g) => console::log(&st, line).result(format!("{} repl{}", g.len(), if g.len() == 1 { "y" } else { "ies" })).send(),
-            Err(e) => console::log(&st, line).err(err_text(e)).send(),
-        }
-        Ok::<_, RedisError>((next, keys, got?))
+        let got = console::sent(line).run(p.query_async::<Vec<Value>>(&mut c), replies, err_text).await?;
+        Ok::<_, RedisError>((next, keys, got))
     }
     .await;
     let (next, keys, got) = match res {
@@ -707,10 +667,7 @@ async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> R
     let key = r.key.as_bytes();
     // console history: each command as sent, the key as redis-cli would take it
     let k = arg_text(key);
-    let st = console::start();
-    let got: Result<(String, i64), RedisError> = ::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async(c).await;
-    logged(&st, format!("TYPE {k}; PTTL {k} (pipeline)"), &got, |(t, _)| t.clone());
-    let (kind, ttl) = got?;
+    let (kind, ttl) = console::sent(format!("TYPE {k}; PTTL {k} (pipeline)")).run(::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async::<(String, i64)>(c), |(t, _)| t.clone(), err_text).await?;
     let mut p = KeyPage { kind: kind.clone(), ttl_ms: ttl, ..Default::default() };
     let len_cmd = match kind.as_str() {
         "string" => "STRLEN",
@@ -721,9 +678,7 @@ async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> R
         "stream" => "XLEN",
         _ => return Ok(p),
     };
-    let st = console::start();
-    let len: Result<i64, RedisError> = ::redis::cmd(len_cmd).arg(key).query_async(c).await;
-    logged(&st, format!("{len_cmd} {k}"), &len, |n| format!("(integer) {n}"));
+    let len = console::sent(format!("{len_cmd} {k}")).run(::redis::cmd(len_cmd).arg(key).query_async::<i64>(c), |n| format!("(integer) {n}"), err_text).await;
     p.len = len.ok();
     let pattern = r.pattern.as_deref().map(str::trim).filter(|x| !x.is_empty() && *x != "*");
     let cursor = r.cursor.as_deref().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
@@ -731,10 +686,9 @@ async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> R
     let next_offset = |n: usize| if (n as i64) < page { None } else { Some((offset + page).to_string()) };
     match kind.as_str() {
         "string" => {
-            let st = console::start();
-            let v: Result<Vec<u8>, RedisError> = ::redis::cmd("GETRANGE").arg(key).arg(0).arg(STRING_CAP - 1).query_async(c).await;
-            logged(&st, format!("GETRANGE {k} 0 {}", STRING_CAP - 1), &v, |v| console::count(v.len(), "byte"));
-            let v = v?;
+            let v = console::sent(format!("GETRANGE {k} 0 {}", STRING_CAP - 1))
+                .run(::redis::cmd("GETRANGE").arg(key).arg(0).arg(STRING_CAP - 1).query_async::<Vec<u8>>(c), |v| console::count(v.len(), "byte"), err_text)
+                .await?;
             p.binary = std::str::from_utf8(&v).is_err();
             p.cut = p.len.is_some_and(|l| l > STRING_CAP);
             p.value = Some(text(&v));
@@ -750,20 +704,16 @@ async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> R
             }
             q.arg("COUNT").arg(page);
             line += &format!(" COUNT {page}");
-            let st = console::start();
-            let got: Result<(String, Vec<Value>), RedisError> = q.query_async(c).await;
             let what = if kind == "hash" { "field" } else { "member" };
-            logged(&st, line, &got, |(_, l)| console::count(if kind == "hash" { l.len() / 2 } else { l.len() }, what));
-            let (next, list) = got?;
+            let (next, list) = console::sent(line).run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if kind == "hash" { l.len() / 2 } else { l.len() }, what), err_text).await?;
             let (cols, rows) = if kind == "hash" { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
             (p.columns, p.rows) = (cols, rows);
             p.next = Some(next).filter(|n| n != "0");
         }
         "list" => {
-            let st = console::start();
-            let list: Result<Vec<Value>, RedisError> = ::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async(c).await;
-            logged(&st, format!("LRANGE {k} {offset} {}", offset + page - 1), &list, |l| console::count(l.len(), "element"));
-            let list = list?;
+            let list = console::sent(format!("LRANGE {k} {offset} {}", offset + page - 1))
+                .run(::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async::<Vec<Value>>(c), |l| console::count(l.len(), "element"), err_text)
+                .await?;
             p.columns = vec![col("index", "integer"), col("value", "string")];
             p.rows = list.iter().enumerate().map(|(i, x)| vec![Some((offset + i as i64).to_string()), cell(x)]).collect();
             p.next = next_offset(list.len());
@@ -774,21 +724,19 @@ async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> R
             if !r.ascending {
                 q.arg("REV");
             }
-            let st = console::start();
-            let list: Result<Vec<Value>, RedisError> = q.arg("WITHSCORES").query_async(c).await;
-            logged(&st, format!("ZRANGE {k} {offset} {}{} WITHSCORES", offset + page - 1, if r.ascending { "" } else { " REV" }), &list, |l| console::count(l.len() / 2, "member"));
-            let list = list?;
+            let list = console::sent(format!("ZRANGE {k} {offset} {}{} WITHSCORES", offset + page - 1, if r.ascending { "" } else { " REV" }))
+                .run(q.arg("WITHSCORES").query_async::<Vec<Value>>(c), |l| console::count(l.len() / 2, "member"), err_text)
+                .await?;
             p.columns = vec![col("rank", "integer"), col("member", "string"), col("score", "double")];
             p.rows = list.chunks(2).enumerate().map(|(i, x)| vec![Some((offset + i as i64 + 1).to_string()), cell(&x[0]), x.get(1).and_then(cell)]).collect();
             p.next = next_offset(list.len() / 2);
         }
         "stream" => {
             let start = r.after.as_deref().map(|id| format!("({id}")).unwrap_or_else(|| "+".into());
-            let st = console::start();
             let line = format!("XREVRANGE {k} {} - COUNT {page}", arg_text(start.as_bytes()));
-            let list: Result<Vec<Value>, RedisError> = ::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async(c).await;
-            logged(&st, line, &list, |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }));
-            let list = list?;
+            let list = console::sent(line)
+                .run(::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async::<Vec<Value>>(c), |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }), err_text)
+                .await?;
             let (cols, rows) = entries(&list).unwrap_or_default();
             p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
             (p.columns, p.rows) = (cols, rows);
@@ -865,10 +813,7 @@ async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> Result<KeyIn
     let mut c = open.browse();
     let k = key.as_bytes();
     let kt = arg_text(k);
-    let st = console::start();
-    let kind: Result<String, RedisError> = ::redis::cmd("TYPE").arg(k).query_async(&mut c).await;
-    log_reply(&st, format!("TYPE {kt}"), &kind);
-    let kind = kind.map_err(|e| err_text(&e))?;
+    let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(|e| err_text(&e))?;
     let len_cmd = match kind.as_str() {
         "string" => Some("STRLEN"),
         "hash" => Some("HLEN"),
@@ -884,11 +829,11 @@ async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> Result<KeyIn
     if let Some(l) = len_cmd {
         p.cmd(l).arg(k);
     }
-    let st = console::start();
-    let got: Result<Vec<Value>, RedisError> = p.query_async(&mut c).await;
     let len_text = len_cmd.map(|l| format!("; {l} {kt}")).unwrap_or_default();
-    logged(&st, format!("OBJECT ENCODING {kt}; PTTL {kt}; MEMORY USAGE {kt} SAMPLES 5; OBJECT IDLETIME {kt}{len_text} (pipeline)"), &got, |g| format!("{} repl{}", g.len(), if g.len() == 1 { "y" } else { "ies" }));
-    let got = got.map_err(|e| err_text(&e))?;
+    let got = console::sent(format!("OBJECT ENCODING {kt}; PTTL {kt}; MEMORY USAGE {kt} SAMPLES 5; OBJECT IDLETIME {kt}{len_text} (pipeline)"))
+        .run(p.query_async::<Vec<Value>>(&mut c), replies, err_text)
+        .await
+        .map_err(|e| err_text(&e))?;
     let int = |i: usize| match got.get(i) {
         Some(Value::Int(n)) => Some(*n),
         _ => None,
@@ -977,8 +922,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         }
     };
     // console history: one entry per command, as each replies; the one in flight when Cancel or the timeout
-    // drops the work is told after
-    let running = std::sync::Mutex::new(None::<(usize, console::Started)>);
+    // drops the work is told after (console::stopped)
     let work = async {
         let mut con = match open.console().await {
             Ok(c) => c,
@@ -987,21 +931,10 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         let mut done = vec![];
         for (i, c) in cmds.iter().enumerate() {
             let t1 = Instant::now();
-            let st = console::start();
-            if let Ok(mut r) = running.lock() {
-                *r = Some((i, st));
-            }
-            let got = query(c).query_async::<Value>(&mut con).await;
-            if let Ok(mut r) = running.lock() {
-                *r = None;
-            }
-            if console::on() {
-                let l = console::log(&st, line_text(&c.args));
-                match &got {
-                    Ok(v) => l.result(v.short()).flag_if(matches!(redis_cli::kind(c), Kind::Write(_)), console::Flag::Write).send(),
-                    Err(e) => l.err(err_text(e)).send(),
-                }
-            }
+            let got = console::sent(line_text(&c.args))
+                .flag_if(matches!(redis_cli::kind(c), Kind::Write(_)), console::Flag::Write)
+                .run(query(c).query_async::<Value>(&mut con), Value::short, err_text)
+                .await;
             match got {
                 Ok(v) => done.push((c.clone(), v, t1.elapsed().as_millis() as u64)),
                 Err(e) => return Step::Failed(done, i, e),
@@ -1025,8 +958,8 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         runs.remove(&req.run_id);
     }
     let elapsed = ms(&t);
-    if let (Step::Cancelled(timeout), Ok(Some((i, st)))) = (&step, running.lock().map(|r| *r)) {
-        console::log(&st, line_text(&cmds[i].args)).cancelled(*timeout).send();
+    if let Step::Cancelled(timeout) = step {
+        console::stopped(timeout);
     }
     let outcome = match step {
         Step::Cancelled(timeout) => {
@@ -1055,14 +988,12 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 if e.code() == Some("WRONGTYPE") && c.args.len() > 1 {
                     let key = text(&c.args[1]);
                     let mut b = open.browse();
-                    let st = console::start();
-                    let real: Result<String, RedisError> = ::redis::cmd("TYPE").arg(&c.args[1]).query_async(&mut b).await;
                     // the app asks this, not the person: under the key's own label
-                    match &real {
-                        Ok(t) => console::log(&st, format!("TYPE {}", arg_text(&c.args[1]))).result(t.clone()).app_as(format!("{key} · Info")).send(),
-                        Err(e) => console::log(&st, format!("TYPE {}", arg_text(&c.args[1]))).err(err_text(e)).app_as(format!("{key} · Info")).send(),
-                    }
-                    let real = real.ok();
+                    let real = console::sent(format!("TYPE {}", arg_text(&c.args[1])))
+                        .app_as(format!("{key} · Info"))
+                        .run(::redis::cmd("TYPE").arg(&c.args[1]).query_async::<String>(&mut b), String::clone, err_text)
+                        .await
+                        .ok();
                     if let Some((ty, words)) = real.as_deref().and_then(|r| TYPE_WORDS.iter().find(|(k, _)| *k == r)) {
                         title = format!("{key} is {words}, and {} does not read {}", c.name(), if *ty == "string" { "strings" } else { "that type" });
                         fix = reader(ty, &key);
@@ -1129,15 +1060,7 @@ pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::B
         // the spawned heartbeat has no console scope: one per connection checked
         let up = console::scope(&id, Who::App, "Heartbeat", async {
             let mut c = o.browse();
-            let st = console::start();
-            let pong = tokio::time::timeout(super::BEAT_WAIT, ::redis::cmd("PING").query_async::<Value>(&mut c)).await;
-            let l = console::log(&st, "PING");
-            match &pong {
-                Ok(Ok(v)) => l.result(v.short()).flag(console::Flag::Ping).send(),
-                Ok(Err(e)) => l.err(err_text(e)).send(),
-                Err(_) => l.err(format!("No answer in {} s", super::BEAT_WAIT.as_secs())).send(),
-            }
-            matches!(pong, Ok(Ok(_))) || o.renew().await
+            console::ping("PING", super::BEAT_WAIT, ::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await || o.renew().await
         })
         .await;
         beat.done(&id, Some(up));

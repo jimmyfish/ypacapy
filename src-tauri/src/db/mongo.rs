@@ -105,14 +105,9 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
 /// "MongoDB 7.0.14, replica set rs0". Reading buildInfo is what makes the driver connect and sign in.
 async fn server_of(client: &Client) -> Result<String, MError> {
     let admin = client.database("admin");
-    let st = console::start();
-    let info = admin.run_command(doc! { "buildInfo": 1 }).await;
-    logged(&st, "db.adminCommand({ buildInfo: 1 })", &info, |_| "ok".into());
-    let info = info?;
+    let info = console::sent("db.adminCommand({ buildInfo: 1 })").run(admin.run_command(doc! { "buildInfo": 1 }), console::ok, err_text).await?;
     let mut s = format!("MongoDB {}", info.get_str("version").unwrap_or(""));
-    let st = console::start();
-    let hello = admin.run_command(doc! { "hello": 1 }).await;
-    logged(&st, "db.adminCommand({ hello: 1 })", &hello, |_| "ok".into());
+    let hello = console::sent("db.adminCommand({ hello: 1 })").run(admin.run_command(doc! { "hello": 1 }), console::ok, err_text).await;
     if let Ok(h) = hello {
         if let Ok(set) = h.get_str("setName") {
             s += &format!(", replica set {set}");
@@ -151,14 +146,6 @@ impl DbState {
         if let Some(o) = gone {
             tauri::async_runtime::spawn(async move { o.client.clone().shutdown().immediate(true).await });
         }
-    }
-}
-
-/// One console history entry for a driver call: `ok` words the result, or the error
-fn logged<T>(st: &console::Started, text: impl Into<String>, r: &Result<T, MError>, ok: impl FnOnce(&T) -> String) {
-    match r {
-        Ok(v) => console::log(st, text).result(ok(v)).send(),
-        Err(e) => console::log(st, text).err(err_text(e)).send(),
     }
 }
 
@@ -268,9 +255,9 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 /// database when even that is not allowed. admin, config and local are listed; the sidebar folds them away.
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.mongo(conn).await?;
-    let st = console::start();
-    let listed = open.client.list_database_names().authorized_databases(true).await;
-    logged(&st, "db.adminCommand({ listDatabases: 1, nameOnly: true, authorizedDatabases: true })", &listed, |d| console::count(d.len(), "db"));
+    let listed = console::sent("db.adminCommand({ listDatabases: 1, nameOnly: true, authorizedDatabases: true })")
+        .run(open.client.list_database_names().authorized_databases(true), |d| console::count(d.len(), "db"), err_text)
+        .await;
     let mut dbs = listed.unwrap_or_default();
     // no database picked or set on the connection: the first of the user's own (not admin, config or local)
     let cur = if database.trim().is_empty() && trimmed(&conn.database).is_none() {
@@ -289,9 +276,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
 pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result<SchemaObjects, String> {
     let open = state.mongo(conn).await?;
     let db = open.client.database(database);
-    let st = console::start();
-    let listed = async { db.list_collections().await?.try_collect::<Vec<_>>().await }.await;
-    logged(&st, "db.getCollectionInfos()", &listed, |c| console::count(c.len(), "coll"));
+    let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
     let mut specs = listed.map_err(|e| err_text(&e))?;
     specs.retain(|s| !s.name.starts_with("system."));
     specs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -1230,9 +1215,9 @@ pub async fn mongo_stats(id: String, database: Option<String>, collection: Strin
 async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
     let collection = collection.to_string();
     let mut info = CollInfo { read_at: conns::now_ms(), kind: "collection".into(), ..Default::default() };
-    let st = console::start();
-    let listed = db.run_command(doc! { "listCollections": 1, "filter": { "name": collection.clone() }, "nameOnly": false }).await;
-    logged(&st, format!("db.getCollectionInfos({{ name: {} }})", shell(&Bson::String(collection.clone()))), &listed, |_| "ok".into());
+    let listed = console::sent(format!("db.getCollectionInfos({{ name: {} }})", shell(&Bson::String(collection.clone()))))
+        .run(db.run_command(doc! { "listCollections": 1, "filter": { "name": collection.clone() }, "nameOnly": false }), console::ok, err_text)
+        .await;
     let spec: Option<Document> = listed
         .ok()
         .and_then(|r| r.get_document("cursor").ok().and_then(|c| c.get_array("firstBatch").ok()).and_then(|b| b.first().and_then(Bson::as_document).cloned()));
@@ -1253,15 +1238,15 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
     let shards: Vec<Document> = match db.collection::<Document>(&collection).aggregate([doc! { "$collStats": { "storageStats": {} } }]).await {
         Ok(c) => {
             let r = c.try_collect::<Vec<Document>>().await;
-            logged(&st, agg, &r, |d| console::count(d.len(), "shard"));
+            console::log(&st, agg).of(&r, |d| console::count(d.len(), "shard"), err_text).send();
             r.map_err(|e| err_text(&e))?
         }
         // older servers and some hosted tiers: the collStats command
         Err(e) => {
             console::log(&st, agg).err(err_text(&e)).send();
-            let st = console::start();
-            let r = db.run_command(doc! { "collStats": collection.clone() }).await;
-            logged(&st, format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))), &r, |_| "ok".into());
+            let r = console::sent(format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))))
+                .run(db.run_command(doc! { "collStats": collection.clone() }), console::ok, err_text)
+                .await;
             vec![doc! { "storageStats": r.map_err(|e| err_text(&e))? }]
         }
     };
@@ -1300,18 +1285,9 @@ pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::B
     let opens: Vec<(String, Arc<MOpen>)> = state.mongo.lock().await.iter().filter(|(_, o)| o.heartbeat.unwrap_or(global)).map(|(id, o)| (id.clone(), o.clone())).collect();
     for (id, o) in opens {
         beat.start(&id);
-        let st = console::start();
-        let r = tokio::time::timeout(super::BEAT_WAIT, o.client.database("admin").run_command(doc! { "ping": 1 })).await;
-        let up = matches!(r, Ok(Ok(_)));
-        console::scope(&id, Who::App, "Heartbeat", async {
-            let l = console::log(&st, "db.runCommand({ ping: 1 })");
-            match r {
-                Ok(Ok(_)) => l.result("ok").flag(console::Flag::Ping).send(),
-                Ok(Err(e)) => l.err(err_text(&e)).send(),
-                Err(_) => l.err(format!("No answer in {} s", super::BEAT_WAIT.as_secs())).send(),
-            }
-        })
-        .await;
+        let admin = o.client.database("admin");
+        let ping = console::ping("db.runCommand({ ping: 1 })", super::BEAT_WAIT, admin.run_command(doc! { "ping": 1 }), console::ok, err_text);
+        let up = console::scope(&id, Who::App, "Heartbeat", ping).await;
         beat.done(&id, Some(up));
     }
 }

@@ -32,6 +32,10 @@ pub mod mongo;
 pub mod redis;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
+mod pg_types;
+mod run_log;
+
+use run_log::{Collected, End, Outcome};
 
 /// Rows kept from one result set when no row limit could be added to the query itself.
 const HARD_CAP: usize = 10_000;
@@ -1110,12 +1114,6 @@ pub enum RunOutcome {
     Cancelled { ms: u64, timeout: bool },
 }
 
-struct Collected {
-    sets: Vec<ResultSet>,
-    messages: Vec<String>,
-    affected: Option<u64>,
-}
-
 enum Exec {
     Done(Collected),
     Cancelled { timeout: bool },
@@ -1138,43 +1136,26 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
         // (sqlite3_interrupt through the raw handle would stop a long single step too).
         Engine::Sqlite | Engine::Mongo | Engine::Redis => None,
     };
-    // console history: each statement's outcome as the server finishes it, kept outside the run so a
-    // cancelled run still tells what had finished
-    let log = console::on();
-    let ran = std::sync::Mutex::new(Ran { done: vec![], mark: console::start() });
+    // each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
+    // finished; res: whether the timeout (true) or Cancel stopped it
+    let mut c = Collected::new();
     let (res, pid) = on_pool!(&open.pool, p => {
         let mut pc = p.acquire().await?;
         let pid = match &setup {
             Some(s) => console::sent(s.as_str()).app_as("Connect").run(pc.rows(s), rows_text, err_text).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
             None => None,
         };
-        if let Ok(mut r) = ran.lock() {
-            r.mark = console::start();
-        }
+        c.mark = console::start();
         let outcome = {
             let fut = async {
                 let mut stream = pc.stream(sql);
-                let mut c = Collected { sets: vec![], messages: vec![], affected: None };
                 let mut cur: Option<ResultSet> = None;
                 let mut cut = false;
                 while let Some(item) = stream.try_next().await? {
                     match item {
                         Either::Left(done) => match cur.take() {
-                            Some(set) => {
-                                if log {
-                                    ran_one(&ran, Some(set.rows.len()), 0, false);
-                                }
-                                c.messages.push(format!("{} returned", plural(set.rows.len(), "row")));
-                                c.sets.push(set);
-                            }
-                            None => {
-                                let n = done.affected();
-                                if log {
-                                    ran_one(&ran, None, n, false);
-                                }
-                                c.affected = Some(c.affected.unwrap_or(0) + n);
-                                c.messages.push(format!("{} affected", plural(n as usize, "row")));
-                            }
+                            Some(set) => c.finish_set(set),
+                            None => c.finish(Outcome::Affected(done.affected())),
                         },
                         Either::Right(row) => {
                             let set = cur.get_or_insert_with(|| ResultSet::from_row(&row));
@@ -1189,13 +1170,9 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
                 }
                 drop(stream);
                 if let Some(set) = cur.take() {
-                    if log {
-                        ran_one(&ran, Some(set.rows.len()), 0, set.truncated);
-                    }
-                    c.messages.push(format!("{} returned{}", plural(set.rows.len(), "row"), if set.truncated { ", more were left unread" } else { "" }));
-                    c.sets.push(set);
+                    c.finish_set(set);
                 }
-                Ok::<_, sqlx::Error>((c, cut))
+                Ok::<_, sqlx::Error>(cut)
             };
             tokio::pin!(fut);
             let sleep = async {
@@ -1212,23 +1189,29 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
             }
         };
         match outcome {
-            Ok(Ok((c, cut))) => {
+            Ok(Ok(cut)) => {
                 // rows left unread on the wire: do not hand this connection to the next run
                 if cut {
                     pc.close_on_drop();
                 }
-                (Ok(Exec::Done(c)), None)
+                (Ok(None), None)
             }
             Ok(Err(e)) => (Err(e), None),
             Err(timeout) => {
                 pc.close_on_drop();
-                (Ok(Exec::Cancelled { timeout }), pid)
+                (Ok(Some(timeout)), pid)
             }
         }
     });
-    if log {
-        let ran = ran.into_inner().unwrap_or_else(|e| e.into_inner());
-        log_run(open.engine, sql, ran, &res);
+    if console::on() {
+        let end = match &res {
+            Ok(None) => End::Done,
+            Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
+            Err(e) => End::Failed(e),
+        };
+        for l in run_log::entries(open.engine, sql, &c, end) {
+            l.send();
+        }
     }
     if let Some(pid) = pid.and_then(|p| p.trim().parse::<i64>().ok()) {
         let stop = match open.engine {
@@ -1237,121 +1220,15 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
         };
         let _ = console::sent(stop.as_str()).app_as("Cancel").flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text).await;
     }
-    match res {
-        Ok(Exec::Done(mut c)) if open.engine == Engine::Postgres => {
-            name_pg_types(&open.pool, &mut c.sets).await;
+    match res? {
+        Some(timeout) => Ok(Exec::Cancelled { timeout }),
+        None => {
+            if open.engine == Engine::Postgres {
+                pg_types::name(&open.pool, &mut c.sets).await;
+            }
             Ok(Exec::Done(c))
         }
-        r => r,
     }
-}
-
-/// Names the result columns raw SQL left as "?" (types sqlx does not know: enums, domains, extension types)
-/// with one pg_type lookup by OID, and gives enum columns their labels. Runs only when such a column came back.
-/// A failed lookup leaves the columns as they were.
-async fn name_pg_types(pool: &Pool, sets: &mut [ResultSet]) {
-    let mut oids: Vec<u32> = sets.iter().flat_map(|s| s.columns.iter().filter_map(|c| c.oid)).collect();
-    oids.sort_unstable();
-    oids.dedup();
-    if oids.is_empty() {
-        return;
-    }
-    let list = format!("{{{}}}", oids.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
-    let Ok(rows) = catalog(
-        pool,
-        "select t.oid::text, format_type(t.oid, null), \
-         (select json_agg(e.enumlabel order by e.enumsortorder) from pg_enum e where e.enumtypid = t.oid)::text \
-         from pg_type t where t.oid = any($1::oid[])",
-        &[&list],
-    )
-    .await
-    else {
-        return;
-    };
-    let named: HashMap<u32, (String, Option<Vec<String>>)> = rows
-        .iter()
-        .filter_map(|r| {
-            let oid = col(r, 0).parse().ok()?;
-            let labels = r.get(2).cloned().flatten().and_then(|j| serde_json::from_str(&j).ok());
-            Some((oid, (col(r, 1), labels)))
-        })
-        .collect();
-    for c in sets.iter_mut().flat_map(|s| s.columns.iter_mut()) {
-        if let Some((ty, labels)) = c.oid.and_then(|o| named.get(&o)) {
-            c.ty = ty.clone();
-            c.enum_values = labels.clone();
-        }
-    }
-}
-
-/// One run's statements, as the console history saw them finish
-struct Ran {
-    /// each finished statement in order: its result, when it started, ms it took, and whether it returned rows
-    done: Vec<(String, console::Started, f64, bool)>,
-    /// when the statement now running started
-    mark: console::Started,
-}
-
-/// A statement finished: `rows` for one that returned a result set (`more` when rows were left unread),
-/// else `affected`. The bool kept with it says it returned rows (it is a query, not a write).
-fn ran_one(ran: &std::sync::Mutex<Ran>, rows: Option<usize>, affected: u64, more: bool) {
-    let Ok(mut r) = ran.lock() else { return };
-    let result = match rows {
-        Some(n) if more => format!("{n}+ rows"),
-        Some(n) => plural(n, "row"),
-        None => format!("{affected} affected"),
-    };
-    let st = r.mark;
-    r.done.push((result, st, st.ms(), rows.is_some()));
-    r.mark = console::start();
-}
-
-/// The run's console history entries: one per statement when the statements written match what the server
-/// finished, else one for the whole text. A failed or stopped run adds the statement it stopped on.
-fn log_run(engine: Engine, sql: &str, ran: Ran, res: &Result<Exec, sqlx::Error>) {
-    for l in run_entries(engine, sql, &ran, res) {
-        l.send();
-    }
-}
-
-fn run_entries(engine: Engine, sql: &str, ran: &Ran, res: &Result<Exec, sqlx::Error>) -> Vec<console::Log> {
-    let pieces = guard::split(sql, engine);
-    let stopped = !matches!(res, Ok(Exec::Done(_)));
-    let total = ran.done.len() + usize::from(stopped);
-    let entry = |text: &str, result: &str, st: &console::Started, ms: f64, returned: bool| {
-        let l = console::log(st, text).result(result).took(ms);
-        // "0 affected" from a query that returned no rows reads as 0 rows
-        let l = if !returned && result == "0 affected" && guard::is_query(text, engine) { l.result("0 rows") } else { l };
-        l.flag_if(!returned && guard::writes(text, engine), Flag::Write)
-    };
-    let stop_on = |text: &str, st: &console::Started| match res {
-        Err(e) => Some(console::log(st, text).err(err_text(e))),
-        Ok(Exec::Cancelled { timeout }) => Some(console::log(st, text).cancelled(*timeout)),
-        Ok(Exec::Done(_)) => None,
-    };
-    let mut out = vec![];
-    if pieces.len() == total || (stopped && ran.done.len() < pieces.len()) {
-        for (i, (result, st, ms, returned)) in ran.done.iter().enumerate() {
-            out.push(entry(&pieces[i], result, st, *ms, *returned));
-        }
-        if stopped {
-            out.extend(stop_on(&pieces[ran.done.len()], &ran.mark));
-        }
-        return out;
-    }
-    // the server's count differs (a procedure body, a dialect quirk): the whole text as one entry
-    let first = ran.done.first().map(|d| d.1).unwrap_or(ran.mark);
-    if stopped {
-        out.extend(stop_on(sql, &first));
-    } else {
-        let result = match ran.done.len() {
-            1 => ran.done[0].0.clone(),
-            n => format!("{n} statements, last {}", ran.done.last().map(|d| d.0.as_str()).unwrap_or("")),
-        };
-        let ms = ran.done.iter().map(|d| d.2).sum();
-        out.push(entry(sql, &result, &first, ms, ran.done.iter().all(|d| d.3)));
-    }
-    out
 }
 
 fn capitalise(s: &str) -> String {
@@ -1477,8 +1354,8 @@ async fn run_query_in(
     let ms = t.elapsed().as_millis() as u64;
     let outcome = match res {
         Ok((Exec::Done(col), server)) => RunOutcome::Done {
-            messages: col.messages,
-            affected: col.affected,
+            messages: col.messages(),
+            affected: col.affected(),
             sets: col.sets,
             ms,
             limit,
@@ -1889,30 +1766,6 @@ mod tests {
     }
 
     #[test]
-    fn console_history_entries_per_statement() {
-        let st = console::start();
-        let pg = Engine::Postgres;
-        let peek = |v: Vec<console::Log>| v.iter().map(|l| l.peek()).collect::<Vec<_>>();
-        let done = |r: &[(&str, bool)]| Ran { done: r.iter().map(|(x, q)| (x.to_string(), st, 1.0, *q)).collect(), mark: st };
-        let ok = Ok(Exec::Done(Collected { sets: vec![], messages: vec![], affected: None }));
-        let sql = "select * from t;\nupdate t set a = 1 where id = 2;\nselect * from t where false";
-        assert_eq!(
-            peek(run_entries(pg, sql, &done(&[("20 rows", true), ("1 affected", false), ("0 affected", false)]), &ok)),
-            vec![
-                ("select * from t".to_string(), "20 rows".to_string(), None),
-                ("update t set a = 1 where id = 2".to_string(), "1 affected".to_string(), Some(Flag::Write)),
-                ("select * from t where false".to_string(), "0 rows".to_string(), None),
-            ]
-        );
-        // stopped on the second statement
-        let cancelled = Ok(Exec::Cancelled { timeout: true });
-        assert_eq!(peek(run_entries(pg, sql, &done(&[("20 rows", true)]), &cancelled))[1], ("update t set a = 1 where id = 2".to_string(), "timed out".to_string(), Some(Flag::Cancel)));
-        // the server finished more than were written: one entry for the whole text
-        let v = peek(run_entries(pg, "select 1", &done(&[("1 row", true), ("1 row", true)]), &ok));
-        assert_eq!(v, vec![("select 1".to_string(), "2 statements, last 1 row".to_string(), None)]);
-    }
-
-    #[test]
     fn mysql_defaults_read_as_sql() {
         let d = |v: Option<&str>, ty: &str, extra: &str, maria: bool| mysql_default(v.map(str::to_string), ty, extra, maria);
         assert_eq!(d(Some("pending"), "varchar", "", false).as_deref(), Some("'pending'"));
@@ -2003,7 +1856,7 @@ mod tests {
 
         // writes in a temp table report rows affected
         let c = done(execute(&o, None, "create temp table t (a int); insert into t select generate_series(1, 5)", 100, CancellationToken::new(), 10).await.unwrap());
-        assert_eq!(c.affected, Some(5));
+        assert_eq!(c.affected(), Some(5));
 
         // cut at the cap
         let c = done(execute(&o, None, "select generate_series(1, 50)", 10, CancellationToken::new(), 10).await.unwrap());
@@ -2137,7 +1990,7 @@ mod tests {
         assert_eq!(s.rows[1][1], None);
         assert_eq!(s.columns[5].ty, "integer");
         let r = done(execute(&o, None, "update t set name = 'b' where id = 2", 100, CancellationToken::new(), 10).await.unwrap());
-        assert_eq!(r.affected, Some(1));
+        assert_eq!(r.affected(), Some(1));
         // grid edits: one transaction, each statement exactly one row, else nothing is kept
         let stmts = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert!(matches!(apply(&o, &stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), 10, false).await.unwrap(), Applied::Done(2)));

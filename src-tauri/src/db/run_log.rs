@@ -1,0 +1,161 @@
+//! What a run's statements did, one record per statement the server finished: the run's messages and the
+//! console history's entries are both read from it. Kept outside the run, so a cancelled or failed run still
+//! tells what had finished before it stopped.
+
+use super::{err_text, plural, ResultSet};
+use crate::conns::Engine;
+use crate::console::{self, Flag, Log, Started};
+use crate::guard;
+
+/// What one statement gave back
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Outcome {
+    /// a result set; `more`: rows were left unread
+    Rows { n: usize, more: bool },
+    Affected(u64),
+}
+
+impl Outcome {
+    /// "20 rows", "20+ rows", "1 affected"
+    fn word(self) -> String {
+        match self {
+            Outcome::Rows { n, more: true } => format!("{n}+ rows"),
+            Outcome::Rows { n, .. } => plural(n, "row"),
+            Outcome::Affected(n) => format!("{n} affected"),
+        }
+    }
+    /// The run's message: "20 rows returned", "1 row affected"
+    fn message(self) -> String {
+        match self {
+            Outcome::Rows { n, more } => format!("{} returned{}", plural(n, "row"), if more { ", more were left unread" } else { "" }),
+            Outcome::Affected(n) => format!("{} affected", plural(n as usize, "row")),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Finished {
+    pub what: Outcome,
+    pub started: Started,
+    pub ms: f64,
+}
+
+/// A run as the server answered it: its result sets and each statement it finished
+pub struct Collected {
+    pub sets: Vec<ResultSet>,
+    pub done: Vec<Finished>,
+    /// when the statement now running started
+    pub mark: Started,
+}
+
+impl Collected {
+    pub fn new() -> Self {
+        Collected { sets: vec![], done: vec![], mark: console::start() }
+    }
+    /// The statement running since `mark` finished; the next one starts now
+    pub fn finish(&mut self, what: Outcome) {
+        let started = std::mem::replace(&mut self.mark, console::start());
+        self.done.push(Finished { what, started, ms: started.ms() });
+    }
+    /// A statement that returned a result set
+    pub fn finish_set(&mut self, set: ResultSet) {
+        self.finish(Outcome::Rows { n: set.rows.len(), more: set.truncated });
+        self.sets.push(set);
+    }
+    pub fn messages(&self) -> Vec<String> {
+        self.done.iter().map(|f| f.what.message()).collect()
+    }
+    /// Rows the writes changed, summed; None when no statement wrote
+    pub fn affected(&self) -> Option<u64> {
+        self.done.iter().filter_map(|f| if let Outcome::Affected(n) = f.what { Some(n) } else { None }).reduce(|a, b| a + b)
+    }
+}
+
+/// How a run ended, for its console history
+pub enum End<'a> {
+    Done,
+    Failed(&'a sqlx::Error),
+    Cancelled { timeout: bool },
+}
+
+/// The run's console history entries: one per statement when the statements written match what the server
+/// finished, else one for the whole text. A failed or stopped run adds the statement it stopped on.
+pub fn entries(engine: Engine, sql: &str, c: &Collected, end: End) -> Vec<Log> {
+    // one entry for `text`, standing for these finished statements
+    let entry = |text: &str, done: &[Finished], started: &Started| {
+        let result = match done {
+            // a query that returned no rows reports 0 affected: 0 rows
+            [f] if f.what == Outcome::Affected(0) && guard::is_query(text, engine) => "0 rows".into(),
+            [f] => f.what.word(),
+            [.., last] => format!("{} statements, last {}", done.len(), last.what.word()),
+            [] => "ok".into(),
+        };
+        let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_))) && guard::writes(text, engine);
+        console::log(started, text).result(result).took(done.iter().map(|f| f.ms).sum()).flag_if(wrote, Flag::Write)
+    };
+    let stop_on = |text: &str, started: &Started| match end {
+        End::Failed(e) => Some(console::log(started, text).err(err_text(e))),
+        End::Cancelled { timeout } => Some(console::log(started, text).cancelled(timeout)),
+        End::Done => None,
+    };
+    let pieces = guard::split(sql, engine);
+    let stopped = !matches!(end, End::Done);
+    let n = c.done.len();
+    let mut out = vec![];
+    if pieces.len() == n + usize::from(stopped) || (stopped && n < pieces.len()) {
+        for (f, text) in c.done.iter().zip(&pieces) {
+            out.push(entry(text, std::slice::from_ref(f), &f.started));
+        }
+        if stopped {
+            out.extend(stop_on(&pieces[n], &c.mark));
+        }
+        return out;
+    }
+    // the server's count differs (a procedure body, a dialect quirk): the whole text as one entry
+    let first = c.done.first().map(|f| f.started).unwrap_or(c.mark);
+    if stopped {
+        out.extend(stop_on(sql, &first));
+    } else {
+        out.push(entry(sql, &c.done, &first));
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ran(what: &[Outcome]) -> Collected {
+        let mark = console::start();
+        Collected { sets: vec![], done: what.iter().map(|&what| Finished { what, started: mark, ms: 1.0 }).collect(), mark }
+    }
+
+    fn peek(v: Vec<Log>) -> Vec<(String, String, Option<Flag>)> {
+        v.iter().map(|l| l.peek()).collect()
+    }
+
+    #[test]
+    fn one_entry_per_statement() {
+        let pg = Engine::Postgres;
+        let s = |x: &str| x.to_string();
+        let sql = "select * from t;\nupdate t set a = 1 where id = 2;\nselect * from t where false";
+        let c = ran(&[Outcome::Rows { n: 20, more: false }, Outcome::Affected(1), Outcome::Affected(0)]);
+        assert_eq!(
+            peek(entries(pg, sql, &c, End::Done)),
+            vec![
+                (s("select * from t"), s("20 rows"), None),
+                (s("update t set a = 1 where id = 2"), s("1 affected"), Some(Flag::Write)),
+                (s("select * from t where false"), s("0 rows"), None),
+            ]
+        );
+        assert_eq!(c.messages(), ["20 rows returned", "1 row affected", "0 rows affected"]);
+        assert_eq!(c.affected(), Some(1));
+        assert_eq!(ran(&[Outcome::Rows { n: 1, more: true }]).affected(), None);
+        // stopped on the second statement
+        let c = ran(&[Outcome::Rows { n: 20, more: false }]);
+        assert_eq!(peek(entries(pg, sql, &c, End::Cancelled { timeout: true }))[1], (s("update t set a = 1 where id = 2"), s("timed out"), Some(Flag::Cancel)));
+        // the server finished more than were written: one entry for the whole text
+        let c = ran(&[Outcome::Rows { n: 1, more: false }, Outcome::Rows { n: 1, more: false }]);
+        assert_eq!(peek(entries(pg, "select 1", &c, End::Done)), vec![(s("select 1"), s("2 statements, last 1 row"), None)]);
+    }
+}

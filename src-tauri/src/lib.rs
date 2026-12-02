@@ -4,6 +4,7 @@ mod db;
 mod fonts;
 mod guard;
 mod keychain;
+mod migrate;
 mod mongo_shell;
 mod redis_cli;
 mod paths;
@@ -105,6 +106,8 @@ mod menu {
 }
 
 pub fn run() {
+    // before the builder: config windows open their webview (and its data store) ahead of setup()
+    migrate::run();
     let builder = tauri::Builder::default();
 
     #[cfg(target_os = "macos")]

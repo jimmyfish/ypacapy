@@ -1,6 +1,5 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { isDirty, useCurrent, useStore } from "../store";
 import { ENGINE_LABEL, ENGINE_NAME, formatSql, statementAt } from "../lib/sql";
 import { highlightMongo, mongoStatementAt } from "../lib/mongosh";
@@ -11,9 +10,10 @@ import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "..
 import { api, errText } from "../lib/api";
 import type { QueryTab, ResultSet, RunOutcome, RunState } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
+import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { SqlEditor, type Completer } from "./SqlEditor";
 import { useDismiss } from "./useDismiss";
-import { Braces, ChevronDown, ChevronLeft, ChevronRight, CircleCheck, CircleSlash, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
+import { Braces, ChevronDown, CircleCheck, CircleSlash, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { LinkNote } from "./ConnStatus";
@@ -247,8 +247,8 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   const { conn, session } = useCurrent();
   const [sub, setSub] = useState<"results" | "messages">("results");
   const [setIdx, setSetIdx] = useState<number | null>(null);
-  // the results' toolbar (notes, paging | actions) sits on the Results line, here
-  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  // the results' toolbar (notes, paging | actions) sits on the Results line
+  const { slot, at } = useToolbarSlot();
   const st = useStore.getState();
   const run = tab.run;
   const o = run.outcome;
@@ -275,23 +275,22 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   // the hint: without an order the database may hand back rows in a different order on each run
   const ordered = mongo ? /\.sort\s*\(|\$sort\b/.test(run.sql ?? "") : /\border\s+by\b/i.test(run.sql ?? "");
   // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
+  const shift = mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages";
   const pager =
     limit !== null && limit > 0 && run.status !== "running" ? (
-      <div className="pager" role="group" aria-label="Pages">
-        {!ordered && <span className="pager-hint" title={mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages"}>{mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages"}</span>}
-        <span className="pager-n" aria-live="polite">
-          {pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : mongo ? "No more documents" : "No more rows"}
-        </span>
-        <button type="button" className="icon-btn" title="Previous page" aria-label="Previous page" disabled={offset === 0} onClick={() => void st.page(tab.id, offset - limit)}>
-          <ChevronLeft {...ico} />
-        </button>
-        <button type="button" className="icon-btn" title="Next page" aria-label="Next page" disabled={pageRows === 0} onClick={() => void st.page(tab.id, offset + limit)}>
-          <ChevronRight {...ico} />
-        </button>
-      </div>
+      <Pager
+        lead={
+          !ordered && (
+            <span className="pager-hint" title={shift}>
+              {shift}
+            </span>
+          )
+        }
+        range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : mongo ? "No more documents" : "No more rows"}
+        onPrev={offset === 0 ? undefined : () => void st.page(tab.id, offset - limit)}
+        onNext={pageRows === 0 ? undefined : () => void st.page(tab.id, offset + limit)}
+      />
     ) : undefined;
-  /** a toolbar of the body's own (no grid), on the Results line */
-  const onLine = (node: ReactNode) => tools && createPortal(node, tools);
   const target = useEditTarget(tab, mongo || redis ? undefined : shown, shownIdx);
   // no grid editing on MongoDB documents or Redis replies yet
   const edit: GridEdit | undefined = conn && session && shown && !mongo && !redis ? { target, connId: conn.id, connName: conn.name, database: session.database, key: `${tab.id}:${shownIdx}`, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
@@ -425,22 +424,20 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   else if (o.kind === "done" && shown && redis && as === "raw")
     body = (
       <div className="state">
-        {onLine(
-          <>
-            {sets.length > 1 ? (
-              <div className="seg" role="group" aria-label="Reply">
-                {sets.map((_, i) => (
-                  <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => setSetIdx(i)}>
-                    Reply {i + 1}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <span className="muted">As redis-cli prints it</span>
-            )}
-            {asSeg}
-          </>,
-        )}
+        <Toolbar>
+          {sets.length > 1 ? (
+            <div className="seg" role="group" aria-label="Reply">
+              {sets.map((_, i) => (
+                <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => setSetIdx(i)}>
+                  Reply {i + 1}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="muted">As redis-cli prints it</span>
+          )}
+          {asSeg}
+        </Toolbar>
         <pre className="code docs raw" tabIndex={0} aria-label={`Reply to ${tab.title}`}>
           {(shown.raw ?? "").split("\n").map((l, i) => {
             const m = /^(\s*\d+[)#] )+/.exec(l);
@@ -468,13 +465,11 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   else if (o.kind === "done" && shown && mongo && as === "json")
     body = (
       <div className="state">
-        {onLine(
-          <>
-            {asSeg}
-            {shown.truncated ? <span className="muted">First {shown.rows.length} documents; the rest were left unread</span> : <span className="muted">{shown.rows.length} documents</span>}
-            {pager}
-          </>,
-        )}
+        <Toolbar>
+          {asSeg}
+          {shown.truncated ? <span className="muted">First {shown.rows.length} documents; the rest were left unread</span> : <span className="muted">{shown.rows.length} documents</span>}
+          {pager}
+        </Toolbar>
         <DocCards docs={shown.docs ?? []} label={`Documents of ${tab.title}`} />
       </div>
     );
@@ -486,7 +481,6 @@ function QueryResults({ tab }: { tab: QueryTab }) {
           edit={edit}
           label={`Results of ${tab.title}`}
           exportName={tab.title}
-          toolsIn={tools}
           pager={pager}
           lead={
             sets.length > 1 ? (
@@ -541,9 +535,9 @@ function QueryResults({ tab }: { tab: QueryTab }) {
           Messages
         </button>
         <RunMeta run={run} />
-        {sub === "results" && <div className="res-tools sub-tools" ref={setTools} />}
+        {sub === "results" && slot}
       </nav>
-      {session && body}
+      <ToolbarSlot at={at}>{session && body}</ToolbarSlot>
     </section>
   );
 }

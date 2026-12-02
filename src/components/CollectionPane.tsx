@@ -9,9 +9,10 @@ import type { ColMeta, TableTab } from "../types";
 import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick } from "./TablePane";
 import { DocsActions, ResultGrid } from "./ResultGrid";
+import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
-import { Braces, ChevronLeft, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
+import { Braces, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
 /** a query bar box that grows with its text, one line to eight, then scrolls */
@@ -155,20 +156,17 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     </button>
   );
   const pager = (
-    <div className="pager" role="group" aria-label="Pages">
-      <RowPick tab={tab} rowLimit={rowLimit} label="Documents" />
-      <span className="pager-n" aria-live="polite">
-        {n ? `${from} – ${to}` : "No documents"}
-        {n > 0 && total !== null && <> of {total}</>}
-      </span>
-      <button type="button" className="icon-btn" title="Previous page" aria-label="Previous page" disabled={tab.offset === 0} onClick={() => read(Math.max(0, tab.offset - limit))}>
-        <ChevronLeft {...ico} />
-      </button>
-      {/* nothing is counted: Next stays on until a page comes back empty */}
-      <button type="button" className="icon-btn" title="Next page" aria-label="Next page" disabled={n === 0} onClick={() => read(tab.offset + limit)}>
-        <ChevronRight {...ico} />
-      </button>
-    </div>
+    <Pager
+      lead={<RowPick tab={tab} rowLimit={rowLimit} label="Documents" />}
+      range={
+        <>
+          {n ? `${from} – ${to}` : "No documents"}
+          {n > 0 && total !== null && <> of {total}</>}
+        </>
+      }
+      onPrev={tab.offset === 0 ? undefined : () => read(Math.max(0, tab.offset - limit))}
+      onNext={n === 0 ? undefined : () => read(tab.offset + limit)}
+    />
   );
   const add = () => {
     if (as !== "json") put({ as: "json" });

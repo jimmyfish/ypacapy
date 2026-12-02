@@ -1,5 +1,5 @@
 import "./TablePane.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableSelect } from "../lib/sql";
@@ -8,8 +8,9 @@ import { duration } from "../lib/time";
 import type { ColMeta, ResultSet, TableTab } from "../types";
 import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
+import { Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
-import { ChevronDown, ChevronLeft, ChevronRight, KeyRound, Link, Rows3, SearchX, ico } from "./Icon";
+import { ChevronDown, KeyRound, Link, Rows3, SearchX, ico } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
 /**
@@ -56,8 +57,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
   const st = useStore.getState();
   const busy = tab.run.status === "running";
-  // the grid's toolbar (paging | actions) sits on the Rows line, here
-  const [tools, setTools] = useState<HTMLDivElement | null>(null);
+  // the grid's toolbar (paging | actions) sits on the Rows line
+  const { slot, at } = useToolbarSlot();
   const o = tab.run.outcome;
   const set = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
   // an empty page past the first shows the grid with the columns of the last page that had rows (none come with no rows)
@@ -137,7 +138,6 @@ export function TablePane({ tab }: { tab: TableTab }) {
           set={shownSet}
           keys={keys}
           edit={rows > 0 ? edit : undefined}
-          toolsIn={tools}
           orderBy={tab.order}
           onOrderBy={(col) => {
             // ascending, then descending, then the table's own order; a new order reads from the first page
@@ -147,20 +147,12 @@ export function TablePane({ tab }: { tab: TableTab }) {
           label={`Rows of ${tab.table}`}
           exportName={tab.table}
           pager={
-            <div className="pager" role="group" aria-label="Pages">
-              <RowPick tab={tab} rowLimit={rowLimit} label="Rows" />
-              {/* the rows on screen; nothing is counted, so there is no "of N" */}
-              <span className="pager-n" aria-live="polite">
-                {rows > 0 ? `${from} – ${to}` : "No more rows"}
-              </span>
-              <button type="button" className="icon-btn" title="Previous page" aria-label="Previous page" disabled={tab.offset === 0} onClick={() => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}>
-                <ChevronLeft {...ico} />
-              </button>
-              {/* nothing is counted: Next stays on until a page comes back empty */}
-              <button type="button" className="icon-btn" title="Next page" aria-label="Next page" disabled={rows === 0} onClick={() => void st.readTable(tab.id, { offset: tab.offset + limit })}>
-                <ChevronRight {...ico} />
-              </button>
-            </div>
+            <Pager
+              lead={<RowPick tab={tab} rowLimit={rowLimit} label="Rows" />}
+              range={rows > 0 ? `${from} – ${to}` : "No more rows"}
+              onPrev={tab.offset === 0 ? undefined : () => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}
+              onNext={rows === 0 ? undefined : () => void st.readTable(tab.id, { offset: tab.offset + limit })}
+            />
           }
         />
       </div>
@@ -340,9 +332,9 @@ export function TablePane({ tab }: { tab: TableTab }) {
           <span className="push meta">
             <span className="dim">{busy ? "reading" : ms !== null ? duration(ms) : ""}</span>
           </span>
-          {view === "rows" && <div className="res-tools sub-tools" ref={setTools} />}
+          {view === "rows" && slot}
         </nav>
-        {view === "rows" ? rowsBody : structure}
+        <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
       </section>
     </div>
   );

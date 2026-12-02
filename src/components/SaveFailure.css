@@ -1,0 +1,9 @@
+/* A failed save, at the top of the inspector: the row, the database's words, its full text behind Details */
+.ins-fail { grid-column: 1 / -1; order: -1; display: grid; gap: var(--space-2xs); margin: calc(-1 * var(--space-sm)) calc(-1 * var(--space-md)) 0; padding: var(--space-xs) var(--space-md); border-bottom: 1px solid color-mix(in srgb, var(--color-error) 25%, var(--color-rule)); background: color-mix(in srgb, var(--color-error) 6%, var(--color-paper-3)); }
+.inspector:has(> .ins-fail:only-child) { padding-bottom: 0; }
+.ins-fail-head { margin: 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; overflow-wrap: anywhere; }
+.ins-fail-head strong { color: var(--color-error); font-weight: 600; }
+.ins-fail-hint { color: var(--color-muted); }
+.ins-fail-ico { display: inline-block; width: 15px; height: 15px; margin-right: var(--space-2xs); vertical-align: -3px; color: var(--color-error); }
+.ins-fail-more { margin-left: var(--space-3xs); padding: 0; border: 0; background: none; color: var(--color-link); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.ins-fail .db-says { margin: 0; padding: var(--space-xs) var(--space-sm); max-height: 8em; overflow: auto; font-size: var(--text-xs); }

@@ -1,0 +1,47 @@
+import { createContext, useContext, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ChevronLeft, ChevronRight, ico } from "./Icon";
+
+/** The pane's subtabs line, where its results' toolbar goes; null until it is mounted. Absent: in place. */
+const Slot = createContext<HTMLElement | null | undefined>(undefined);
+
+/**
+ * A pane that keeps its results' toolbar on its subtabs line (Results, Rows): `slot` goes on that line, and every
+ * Toolbar inside `<ToolbarSlot at={at}>` lands in it.
+ */
+export function useToolbarSlot(): { slot: ReactNode; at: HTMLElement | null } {
+  const [at, setAt] = useState<HTMLDivElement | null>(null);
+  return { slot: <div className="res-tools sub-tools" ref={setAt} />, at };
+}
+
+export function ToolbarSlot({ at, children }: { at: HTMLElement | null; children: ReactNode }) {
+  return <Slot.Provider value={at}>{children}</Slot.Provider>;
+}
+
+/** A result's toolbar: on its pane's subtabs line when the pane has one, else in place */
+export function Toolbar({ children }: { children: ReactNode }) {
+  const el = useContext(Slot);
+  if (el === undefined) return <div className="res-tools">{children}</div>;
+  return el && createPortal(children, el);
+}
+
+/**
+ * Paging: what comes first (a hint, the rows per page), the range on screen, Previous and Next. Nothing is counted,
+ * so Next stays on until a page comes back empty. No onPrev / onNext: that button is off.
+ */
+export function Pager({ lead, range, onPrev, onNext }: { lead?: ReactNode; range: ReactNode; onPrev?: () => void; onNext?: () => void }) {
+  return (
+    <div className="pager" role="group" aria-label="Pages">
+      {lead}
+      <span className="pager-n" aria-live="polite">
+        {range}
+      </span>
+      <button type="button" className="icon-btn" title="Previous page" aria-label="Previous page" disabled={!onPrev} onClick={onPrev}>
+        <ChevronLeft {...ico} />
+      </button>
+      <button type="button" className="icon-btn" title="Next page" aria-label="Next page" disabled={!onNext} onClick={onNext}>
+        <ChevronRight {...ico} />
+      </button>
+    </div>
+  );
+}

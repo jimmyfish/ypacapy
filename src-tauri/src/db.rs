@@ -1538,7 +1538,14 @@ async fn apply_edits_in(
             lost: false,
             ms, fix: None,
         },
-        Ok((Applied::Failed { index, err }, _)) => failed(&err, &req.statements[index]),
+        Ok((Applied::Failed { index, err }, _)) => {
+            let mut out = failed(&err, &req.statements[index]);
+            // the statement is one line ypacapy wrote: where PostgreSQL stopped in it says nothing about the row
+            if let RunOutcome::Error { hint, lost: false, .. } = &mut out {
+                *hint = None;
+            }
+            out
+        }
         Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
         Err(e) => failed(&e, &sql),
     };

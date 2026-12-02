@@ -5,11 +5,14 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { FORMATS, FORMAT_EXT, boolOf, kindOf, render, tsParts, type Format, type Kind } from "../lib/cells";
 import { MONGO_EXT, MONGO_FORMATS, cellValue, renderDocs, shellTokens, type MongoFormat } from "../lib/bson";
 import { api, errText } from "../lib/api";
-import { NO_EDITS, applied, editCount, editPlan, type EditTarget, type Edits } from "../lib/edit";
+import { NO_EDITS, applied, editCount, editPlan, type CellDone, type EditTarget, type Edits } from "../lib/edit";
 import { useStore } from "../store";
 import type { Approval, ColMeta, ResultSet, RunOutcome } from "../types";
 import { useDismiss } from "./useDismiss";
-import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, Check, ChevronDown, CircleAlert, CircleDot, Columns3, Copy, Download, Hash, IdCard, KeyRound, Link, ToggleLeft, Type, icoC, ico } from "./Icon";
+import { EnumEditor } from "./EnumEditor";
+import { SaveFailure, type SaveError } from "./SaveFailure";
+import { Toolbar } from "./ResultTools";
+import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, CircleAlert, CircleDot, Columns3, Copy, Download, Hash, IdCard, KeyRound, Link, ToggleLeft, Type, icoC, ico } from "./Icon";
 
 export interface ColKey {
   primary?: boolean;
@@ -202,7 +205,7 @@ const GridRow = memo(function GridRow({
 });
 
 /** The textbox over a cell being edited. Enter or leaving it keeps the text, Tab moves on, Esc puts the value back. */
-function CellEditor({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: (keep: boolean, move?: number, blurred?: boolean) => void }) {
+function CellEditor({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: (d: CellDone) => void }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(() => {
     const t = ref.current;
@@ -225,144 +228,20 @@ function CellEditor({ value, onChange, onDone }: { value: string; onChange: (v: 
         e.stopPropagation();
         if (e.key === "Escape") {
           e.preventDefault();
-          onDone(false);
+          onDone({ keep: false });
         } else if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
           e.preventDefault();
-          onDone(true);
+          onDone({ keep: true });
         } else if (e.key === "Tab") {
           e.preventDefault();
-          onDone(true, e.shiftKey ? -1 : 1);
+          onDone({ keep: true, move: e.shiftKey ? -1 : 1 });
         }
       }}
-      onBlur={() => onDone(true, undefined, true)}
+      onBlur={() => onDone({ keep: true, blurred: true })}
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => e.stopPropagation()}
     />
-  );
-}
-
-/**
- * Editing an enum cell: the box filters the type's labels (prefix matches first, then the rest that contain the
- * text, each in declared order) and the list under the cell picks one. Arrows move, Enter or a click sets, Tab
- * sets and moves on, Esc or leaving keeps the old value. Only a label can be set, so a typo never reaches the
- * server. The current value has the check.
- */
-function EnumEditor({ value, orig, typed, values, type, onDone }: { value: string; orig: string | null; typed: boolean; values: string[]; type: string; onDone: (keep: boolean, move?: number, blurred?: boolean, pick?: string) => void }) {
-  const ref = useRef<HTMLInputElement>(null);
-  const list = useRef<HTMLDivElement>(null);
-  const [text, setText] = useState(value);
-  const [q, setQ] = useState(typed ? value : "");
-  const shown = useMemo(() => {
-    const s = q.trim().toLowerCase();
-    if (!s) return values;
-    const starts = values.filter((v) => v.toLowerCase().startsWith(s));
-    return [...starts, ...values.filter((v) => !starts.includes(v) && v.toLowerCase().includes(s))];
-  }, [q, values]);
-  const [at, setAt] = useState(() => (typed ? 0 : Math.max(0, values.indexOf(orig ?? ""))));
-  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const t = ref.current;
-    if (!t) return;
-    t.focus();
-    if (typed) t.setSelectionRange(t.value.length, t.value.length);
-    else t.select();
-  }, []);
-  // the list sits under the cell (above it near the window's bottom), fixed, so the grid's overflow doesn't cut it
-  useLayoutEffect(() => {
-    const place = () => {
-      const td = ref.current?.closest("td");
-      const m = list.current?.parentElement;
-      if (!td || !m) return;
-      const r = td.getBoundingClientRect();
-      const h = m.offsetHeight;
-      const w = m.offsetWidth;
-      setPos({ left: Math.max(8, Math.min(r.left, innerWidth - w - 8)), top: r.bottom + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4 });
-    };
-    place();
-    window.addEventListener("resize", place);
-    document.addEventListener("scroll", place, true);
-    return () => {
-      window.removeEventListener("resize", place);
-      document.removeEventListener("scroll", place, true);
-    };
-  }, [shown.length]);
-  useEffect(() => {
-    list.current?.querySelector<HTMLElement>(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" });
-  }, [at, shown]);
-  const pick = (v: string | undefined, move?: number) => (v === undefined ? onDone(false) : onDone(true, move, undefined, v));
-  return (
-    <>
-      <input
-        ref={ref}
-        className="cell-input enum-input"
-        role="combobox"
-        aria-expanded="true"
-        aria-controls="enum-list"
-        aria-label={`Cell value, one of ${type}`}
-        spellCheck={false}
-        autoComplete="off"
-        value={text}
-        onChange={(e) => {
-          setText(e.target.value);
-          setQ(e.target.value);
-          setAt(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.metaKey && e.key === "s") return;
-          e.stopPropagation();
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-            e.preventDefault();
-            setAt((i) => Math.max(0, Math.min(shown.length - 1, i + (e.key === "ArrowDown" ? 1 : -1))));
-          } else if (e.key === "Enter") {
-            e.preventDefault();
-            pick(shown[at]);
-          } else if (e.key === "Tab") {
-            e.preventDefault();
-            pick(shown[at] ?? orig ?? undefined, e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            e.preventDefault();
-            onDone(false);
-          }
-        }}
-        onBlur={() => onDone(false, undefined, true)}
-        onClick={(e) => e.stopPropagation()}
-        onDoubleClick={(e) => e.stopPropagation()}
-        onContextMenu={(e) => e.stopPropagation()}
-      />
-      <ChevronDown {...icoC("enum-chev")} />
-      {createPortal(
-        <div className="menu enum-menu" style={pos ? { left: pos.left, top: pos.top } : { visibility: "hidden" }}>
-          <div className="enum-head">
-            <b>{type}</b>
-            <span className="enum-count">{q.trim() ? `${shown.length} of ${values.length}` : `${values.length} values`}</span>
-          </div>
-          <div className="enum-list" id="enum-list" role="listbox" aria-label={`Values of ${type}`} ref={list}>
-            {shown.map((v, i) => (
-              <button
-                key={v}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                data-i={i}
-                className="enum-item"
-                aria-selected={i === at}
-                aria-current={v === orig || undefined}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  pick(v);
-                }}
-              >
-                <Check {...icoC("enum-cur")} />
-                <span className="enum-name">{v}</span>
-              </button>
-            ))}
-          </div>
-          {!shown.length && <p className="enum-none">No value of {type} has that</p>}
-        </div>,
-        document.body,
-      )}
-    </>
   );
 }
 
@@ -458,7 +337,6 @@ export interface GridEdit {
   noNull?: boolean;
 }
 
-type SaveError = Extract<RunOutcome, { kind: "error" }>;
 
 /**
  * The result grid: values read by their column type, a cell is the unit (click or arrow keys), the inspector
@@ -521,11 +399,10 @@ export function DocsActions({ set, exportName }: { set: ResultSet; exportName: s
 }
 
 /**
- * pager: before Columns, Copy and Export (paging | actions). trail: after them, at the toolbar's right end.
- * toolsIn: the toolbar's place when the caller keeps it elsewhere (the Results or Rows line, so the toolbar and the
- * subtabs are one line); null while that place is not mounted yet.
+ * pager: before Columns, Copy and Export (paging | actions). trail: after them, at the toolbar's right end. The
+ * toolbar goes on the pane's subtabs line when the pane has one (ResultTools' ToolbarSlot).
  */
-export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, toolsIn }: { set: ResultSet; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void; toolsIn?: HTMLElement | null }) {
+export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy }: { set: ResultSet; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
   const target = edit && edit.target && typeof edit.target === "object" ? edit.target : null;
 
@@ -556,11 +433,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const [saving, setSaving] = useState(false);
   /** the last save's error; row: the row (index into set.rows) whose statement failed, when the error names one */
   const [saveErr, setSaveErr] = useState<{ err: SaveError; row: number | null } | null>(null);
-  const [failOpen, setFailOpen] = useState(false);
-  const failWith = (err: SaveError, row: number | null = null) => {
-    setFailOpen(false);
-    setSaveErr({ err, row });
-  };
+  const failWith = (err: SaveError, row: number | null = null) => setSaveErr({ err, row });
 
   // display order: indexes into set.rows
   const order = useMemo(() => {
@@ -674,9 +547,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     const v = cur(r, c) ?? null;
     setEditing({ r, c, draft: typed ?? v ?? "", orig: v });
   };
-  /** keep (or drop) the textbox's text; move: a column step after Tab; blurred: focus went elsewhere, leave it there */
-  /** pick: the value an enum list set, in place of the textbox's text */
-  const finishEdit = (keep: boolean, move?: number, blurred?: boolean, pick?: string) => {
+  const finishEdit = ({ keep, move, blurred, pick }: CellDone) => {
     const e = editingRef.current;
     if (!e) return;
     editingRef.current = null;
@@ -705,7 +576,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
 
   const submit = async (approval?: Approval) => {
     if (!edit || !target || saving) return;
-    if (editingRef.current) finishEdit(true, undefined, true);
+    if (editingRef.current) finishEdit({ keep: true, blurred: true });
     const base = set;
     const e = latest();
     if (edit.save) {
@@ -905,32 +776,9 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     setSel({ r: dr, c });
     wrap.current?.focus();
   };
-  const failBlock = saveErr && showFail && (() => {
-    const { err } = saveErr;
-    const pkVals = failRow !== null && target ? target.pk.map((i) => set.rows[failRow]?.[i]).filter((v) => v != null) : [];
-    const who = failRow === null ? null : pkVals.length ? `Row ${pkVals.join(", ")}` : `Row ${failRow + 1}`;
-    const what = failRow !== null && edits.deleted[failRow] ? "wasn't deleted" : "wasn't saved";
-    // "stopped at line 1" points into one generated statement: no help on a row
-    const hint = err.hint && !/stopped at line \d+/i.test(err.hint) ? err.hint : null;
-    return (
-      <div className="ins-fail" role="alert">
-        <p className="ins-fail-head">
-          <CircleAlert {...icoC("ins-fail-ico")} />
-          <strong>{who ? `${who} ${what}.` : "Nothing was saved."}</strong> <span>{err.title || err.message}</span>
-          {hint && <span className="ins-fail-hint"> {hint}</span>}
-          {err.says && (
-            <>
-              {" "}
-              <button type="button" className="ins-fail-more" aria-expanded={failOpen} onClick={() => setFailOpen((o) => !o)}>
-                {failOpen ? "Hide details" : "Details"}
-              </button>
-            </>
-          )}
-        </p>
-        {failOpen && err.says && <pre className="db-says">{err.says}</pre>}
-      </div>
-    );
-  })();
+  // the failed row by its key's values, else its number
+  const failName = failRow === null ? "" : target?.pk.map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
+  const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} />;
 
   /** the right-click menu's edit items for display row dr, column c */
   const editItems = (dr: number, c: number): MenuItem[] => {
@@ -1037,7 +885,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
 
   return (
     <>
-      {toolsIn === undefined ? <div className="res-tools">{tools}</div> : toolsIn && createPortal(tools, toolsIn)}
+      <Toolbar>{tools}</Toolbar>
       <div className="grid-wrap" tabIndex={0} aria-label={label} ref={wrap} onKeyDown={onKey} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
         <table className={`grid${pin ? " pin" : ""}${view.length === 1 ? " one" : ""}`} ref={table}>
           <thead>

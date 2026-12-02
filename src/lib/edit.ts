@@ -215,9 +215,15 @@ export function editPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string
   return out;
 }
 
-/** The statements of editPlan, SQL only. */
-export function editStatements(t: EditTarget, set: ResultSet, e: Edits): string[] {
-  return editPlan(t, set, e).map((p) => p.sql);
+/**
+ * A cell editor is done. keep: the text (or `pick`, the value an enum list set) is kept; move: a column step after
+ * Tab; blurred: focus went elsewhere, leave it there.
+ */
+export interface CellDone {
+  keep: boolean;
+  move?: number;
+  blurred?: boolean;
+  pick?: string;
 }
 
 /** The result after the changes were saved: edited values in, deleted rows out. */

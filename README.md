@@ -247,7 +247,7 @@ src/store.ts               app state (zustand)
 src/types.ts               shared types, mirrored by the Rust structs
 src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, grid edits, cell formats,
                            BSON, MongoDB document edits, ER diagram layout and exports, themes, updater
-src/components/            UI: Home, Sidebar, QueryPane, SqlEditor, ResultGrid, TablePane,
+src/components/            UI: Home, Sidebar, QueryPane, CodeEditor, ResultGrid, TablePane,
                            CollectionPane, DocCards, KeyPane, DiagramPane, ConnStatus, Modals, ...
                            Each component's own CSS sits next to it (Foo.tsx + Foo.css)
 .github/workflows/         release and Rust cache pipelines

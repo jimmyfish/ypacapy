@@ -8,9 +8,12 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 - **Dev builds wear a DEV badge.** `bun tauri dev` puts a yellow DEV badge on the Dock and `⌘Tab` icon, so a dev build and the installed app are easy to tell apart. Release builds keep the normal icon.
 
+- **Quotes wrap a selection.** In a console (SQL, MongoDB or Redis) and the Redis value editor, typing `'`, `"` or `` ` `` with text selected puts the quote on both sides instead of replacing the text. The text inside stays selected, and one `⌘Z` undoes it.
+
 ### Fixed
 
 - **A save's `BEGIN` or `COMMIT` stopped by the timeout now reads timed out.** In the console history it gets the same timed-out result as any other statement the statement timeout stops.
+- **Tab and Shift+Tab on a selection wiped it.** In a console (SQL, MongoDB or Redis) and the Redis value editor they replaced the selected text with two spaces. Now `Tab` indents every selected line by two spaces and `Shift+Tab` outdents them, with the selection kept so you can press it again. `Shift+Tab` with nothing selected outdents the caret's line. One `⌘Z` undoes it.
 
 ## [0.1.4] - 2026-11-30
 

@@ -9,7 +9,7 @@ import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { READ_WHOLE, RedisType, redisArg } from "./Sidebar";
 import { Select } from "./Select";
 import { useDismiss } from "./useDismiss";
-import { SqlEditor } from "./SqlEditor";
+import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/sql";
 import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
@@ -496,7 +496,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             }
           }}
         >
-          <SqlEditor ref={editor} value={draft.text} onChange={(text) => setDraft({ ...draft, text })} label={`Value of ${tab.key}`} highlight={draft.pretty ? highlightJson : highlightPlain} />
+          <CodeEditor ref={editor} value={draft.text} onChange={(text) => setDraft({ ...draft, text })} label={`Value of ${tab.key}`} highlight={draft.pretty ? highlightJson : highlightPlain} />
         </div>
         <p className="help str-note">
           Save writes it with SET … KEEPTTL, so its expiry stays.{draft.pretty && d.value !== null && minifyJson(d.value) === d.value ? " The JSON goes back compact, as it was." : ""}

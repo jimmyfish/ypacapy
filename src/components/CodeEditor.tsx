@@ -1,4 +1,4 @@
-import "./SqlEditor.css";
+import "./CodeEditor.css";
 import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { highlightSql } from "../lib/sql";
@@ -35,6 +35,39 @@ function ItemIcon({ it }: { it: Item }) {
   return <I {...ico} />;
 }
 
+/**
+ * Tab / Shift+Tab over the lines the selection touches: each gains two spaces, or loses up to two (or one tab).
+ * A selection that ends at a line's start leaves that line alone; blank lines in a block aren't indented.
+ * Returns the range to replace, its new text and where the selection lands, or null when nothing changes.
+ */
+function shiftLines(value: string, s: number, end: number, out: boolean) {
+  const from = value.lastIndexOf("\n", s - 1) + 1;
+  const toNl = value.indexOf("\n", end > s && value[end - 1] === "\n" ? end - 1 : end);
+  const to = toNl < 0 ? value.length : toNl;
+  const lines = value.slice(from, to).split("\n");
+  const delta = lines.map((l) => (out ? -(l[0] === "\t" ? 1 : /^ {0,2}/.exec(l)![0].length) : lines.length > 1 && !l.trim() ? 0 : 2));
+  if (delta.every((d) => d === 0)) return null;
+  const text = lines.map((l, i) => (delta[i] < 0 ? l.slice(-delta[i]) : " ".repeat(delta[i]) + l)).join("\n");
+  const total = text.length - (to - from);
+  // a position follows its text; a selection starting at column 0 stays there so whole lines stay selected
+  const at = (p: number, keepCol0: boolean) => {
+    if (p > to) return p + total;
+    let start = from;
+    let shift = 0;
+    for (let i = 0; i < lines.length; i++) {
+      const lineEnd = start + lines[i].length;
+      if (p <= lineEnd) {
+        const col = p - start;
+        return p + shift + (delta[i] < 0 ? Math.max(delta[i], -col) : keepCol0 && col === 0 ? 0 : delta[i]);
+      }
+      shift += delta[i];
+      start = lineEnd + 1;
+    }
+    return p + total;
+  };
+  return { from, to, text, s: at(s, s !== end), end: at(end, false) };
+}
+
 /** the typed part of a name in bold */
 function Marked({ name, word }: { name: string; word: string }) {
   const i = word ? name.toLowerCase().indexOf(word) : -1;
@@ -52,7 +85,7 @@ function Marked({ name, word }: { name: string; word: string }) {
  * voidHTTP's CodeArea for SQL: a coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
  * so caret, selection, typing and undo stay native. The caret's line is marked.
  */
-export const SqlEditor = forwardRef<HTMLTextAreaElement, Props>(function SqlEditor({ value, onChange, label, tools, empty, complete, highlight = highlightSql }, ref) {
+export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight = highlightSql }, ref) {
   const [line, setLine] = useState(0);
   const plain = value.length > HIGHLIGHT_LIMIT;
   const html = useMemo(() => (plain ? "" : highlight(value, line)), [value, line, plain, highlight]);
@@ -256,8 +289,31 @@ export const SqlEditor = forwardRef<HTMLTextAreaElement, Props>(function SqlEdit
       requestAnimationFrame(() => el.setSelectionRange(from, from + next.length));
       return;
     }
+    // a quote typed over a selection wraps it instead of replacing it; the text inside stays selected
+    if ((e.key === "'" || e.key === '"' || e.key === "`") && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart !== el.selectionEnd) {
+      e.preventDefault();
+      const { selectionStart: s, selectionEnd: end } = el;
+      const next = e.key + value.slice(s, end) + e.key;
+      quiet.current = true;
+      if (!document.execCommand("insertText", false, next)) onChange(value.slice(0, s) + next + value.slice(end));
+      quiet.current = false;
+      setAc(null);
+      requestAnimationFrame(() => el.setSelectionRange(s + 1, end + 1));
+      return;
+    }
     if (e.key !== "Tab" || e.metaKey || e.altKey) return;
     e.preventDefault();
+    // a selection, or Shift: the lines move as a block instead of the selection turning into spaces
+    if (e.shiftKey || el.selectionStart !== el.selectionEnd) {
+      const r = shiftLines(value, el.selectionStart, el.selectionEnd, e.shiftKey);
+      if (!r) return;
+      el.setSelectionRange(r.from, r.to);
+      quiet.current = true;
+      if (!document.execCommand("insertText", false, r.text)) onChange(value.slice(0, r.from) + r.text + value.slice(r.to));
+      quiet.current = false;
+      requestAnimationFrame(() => el.setSelectionRange(r.s, r.end));
+      return;
+    }
     // insertText keeps the change on the native undo stack (⌘Z)
     quiet.current = true;
     const ok = document.execCommand("insertText", false, "  ");

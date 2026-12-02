@@ -11,7 +11,7 @@ import { api, errText } from "../lib/api";
 import type { QueryTab, ResultSet, RunOutcome, RunState } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
-import { SqlEditor, type Completer } from "./SqlEditor";
+import { CodeEditor, type Completer } from "./CodeEditor";
 import { useDismiss } from "./useDismiss";
 import { Braces, ChevronDown, CircleCheck, CircleSlash, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
@@ -676,7 +676,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           <span className="path">{tab.savedId ? `Saved queries${tab.savedFolder ? ` / ${tab.savedFolder}` : ""}` : "Not saved"}</span>
         </div>
         <div className="section">
-          <SqlEditor
+          <CodeEditor
             ref={editor}
             value={tab.sql}
             onChange={(sql) => st.updateTab(tab.id, { sql })}

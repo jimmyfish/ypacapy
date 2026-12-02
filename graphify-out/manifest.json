@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/components/QueryPane.tsx": {
-    "mtime": 1796193417.683539,
-    "seen": 1796193527.5025952,
-    "ast_hash": "7090cdac64d40df26a0c3d0e16adeaec",
+    "mtime": 1796211013.4471092,
+    "seen": 1796211017.044461,
+    "ast_hash": "0854edb3290f7cc6ec2c1e946cb41fae",
     "semantic_hash": ""
   },
   "src/components/ResultGrid.tsx": {
@@ -153,12 +153,6 @@
     "mtime": 1795693717.9150438,
     "seen": 1795768926.068917,
     "ast_hash": "fa0dfb232b5035dcbcdd438f12b2edaa",
-    "semantic_hash": ""
-  },
-  "src/components/SqlEditor.tsx": {
-    "mtime": 1795597000.232749,
-    "seen": 1795609530.9659798,
-    "ast_hash": "98c86358de802f208d1017674ba4909f",
     "semantic_hash": ""
   },
   "src/components/TablePane.tsx": {
@@ -396,15 +390,15 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796199785.024511,
-    "seen": 1796199786.2427251,
-    "ast_hash": "72c10dd24133475299f36d8c96dee62d",
+    "mtime": 1796210963.8179421,
+    "seen": 1796210965.389591,
+    "ast_hash": "80aaa1ee6dfc1a91ccf8c260ce3fe273",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796199785.0246484,
-    "seen": 1796199786.242743,
-    "ast_hash": "d5f2c09b190fdae96de473a4f8c14660",
+    "mtime": 1796211013.4474187,
+    "seen": 1796211017.0455308,
+    "ast_hash": "e75f4dce14b8d5132c501c1888f0c5b8",
     "semantic_hash": ""
   },
   "docs/assets/icons/ban.svg": {
@@ -606,9 +600,9 @@
     "semantic_hash": ""
   },
   "src/components/KeyPane.tsx": {
-    "mtime": 1796193195.2940464,
-    "seen": 1796193261.3445,
-    "ast_hash": "a6bfa92b19f80d2071fd9ddeffac8add",
+    "mtime": 1796211013.4464774,
+    "seen": 1796211017.044414,
+    "ast_hash": "08cc514dc2aae6896924f25406054001",
     "semantic_hash": ""
   },
   "src/lib/rediscli.ts": {
@@ -837,6 +831,12 @@
     "mtime": 1796193542.22629,
     "seen": 1796199115.906122,
     "ast_hash": "e4fec0174f662e0f562707f2ff72f8b1",
+    "semantic_hash": ""
+  },
+  "src/components/CodeEditor.tsx": {
+    "mtime": 1796211013.4454434,
+    "seen": 1796211017.044211,
+    "ast_hash": "9fbd6bf37ccdecc1ebf03c47d86a305b",
     "semantic_hash": ""
   }
 }

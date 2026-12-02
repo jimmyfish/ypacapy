@@ -40,6 +40,13 @@ export function dayLabel(t: number): string {
 
 export const clockOf = clock;
 
+const p2 = (n: number) => String(n).padStart(2, "0");
+/** "09:41:07.123" (ms: false, "09:41:07"): when a statement was sent */
+export function stamp(t: number, ms = true): string {
+  const d = new Date(t);
+  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}${ms ? `.${String(d.getMilliseconds()).padStart(3, "0")}` : ""}`;
+}
+
 /** 38 ms, 1.2 s, 2 min 5 s */
 export function duration(ms: number): string {
   if (ms < 1000) return `${ms} ms`;

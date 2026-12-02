@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
-import { duration } from "../lib/time";
+import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, CircleAlert, Copy, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
@@ -28,12 +28,6 @@ const keep = (k: string, v: string) => {
   } catch {
     /* private storage off: it just isn't remembered */
   }
-};
-
-const p2 = (n: number) => String(n).padStart(2, "0");
-const clock = (at: number, ms = true) => {
-  const d = new Date(at);
-  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}${ms ? `.${String(d.getMilliseconds()).padStart(3, "0")}` : ""}`;
 };
 
 /** SQL in the scheme's colours; MongoDB and Redis as sent */
@@ -73,19 +67,14 @@ export function ConsoleHistory() {
   const stick = useRef(true);
   const sql = !!conn && conn.engine !== "mongo" && conn.engine !== "redis";
 
-  const toggle = (v = !open) => {
-    setOpen(v);
-    keep(OPEN_KEY, v ? "1" : "0");
-  };
+  const toggle = () => setOpen((v) => !v);
+  useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);
   // ⌘J opens and closes it
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!e.metaKey || e.key.toLowerCase() !== "j" || e.shiftKey || e.altKey || useStore.getState().modal) return;
       e.preventDefault();
-      setOpen((v) => {
-        keep(OPEN_KEY, v ? "0" : "1");
-        return !v;
-      });
+      toggle();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -161,7 +150,7 @@ export function ConsoleHistory() {
         </button>
         {!open && last && (
           <span className="ch-peek" aria-hidden="true">
-            <span className="ch-time">{clock(last.at, false)}</span>
+            <span className="ch-time">{stamp(last.at, false)}</span>
             <span className="ch-who" data-who={last.who}>
               {last.who}
             </span>
@@ -234,7 +223,7 @@ export function ConsoleHistory() {
                 return (
                   <li key={e.seq} className="ch-row" data-who={e.who} data-flag={e.flag}>
                     <button type="button" className="ch-line" aria-expanded={isOpen} onClick={() => flip(e.seq)}>
-                      <span className="ch-time">{clock(e.at)}</span>
+                      <span className="ch-time">{stamp(e.at)}</span>
                       <span className="ch-who" title={e.who === "you" ? "You typed it" : "ypacapy wrote it"}>
                         {e.who}
                       </span>

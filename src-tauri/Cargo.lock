@@ -6991,6 +6991,7 @@ dependencies = [
  "getrandom 0.3.4",
  "mongodb",
  "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
  "objc2-local-authentication",
  "pbkdf2 0.12.2",

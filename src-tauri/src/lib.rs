@@ -179,6 +179,37 @@ pub fn run() {
             paths::write_text_file,
             paths::write_binary_file,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ypacapy");
+        .build(tauri::generate_context!())
+        .expect("error while running ypacapy")
+        .run(|_app, _event| {
+            // Tauri sets the dev Dock icon from icons/icon.icns just before this Ready event
+            // reaches us, so setting ours here replaces it.
+            #[cfg(all(dev, target_os = "macos"))]
+            if let tauri::RunEvent::Ready = _event {
+                set_dev_dock_icon();
+            }
+        });
+}
+
+/// Puts the yellow DEV badge icon in the Dock and ⌘Tab while running under `tauri dev`.
+/// Release builds keep the bundled icon.
+#[cfg(all(dev, target_os = "macos"))]
+fn set_dev_dock_icon() {
+    use objc2::AllocAnyThread;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    const DEV_ICON: &[u8] = include_bytes!("../icons/dev/icon.png");
+
+    // RunEvent::Ready is delivered on the main thread.
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(DEV_ICON);
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe { app.setApplicationIconImage(Some(&image)) };
 }

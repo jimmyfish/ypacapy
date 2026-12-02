@@ -1,18 +1,18 @@
 # Graph Report - ypacapy  (2026-12-02)
 
 ## Corpus Check
-- 101 files · ~445,647 words
+- 101 files · ~445,822 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 41 file(s) not represented in the graph (top: .css 36, (none) 4, .lock 1)
 - WARNING: 41 of 184 files seen (22%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 1999 nodes · 5241 edges · 90 communities (69 shown, 21 thin omitted)
+- 2000 nodes · 5239 edges · 92 communities (70 shown, 22 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 173 edges (avg confidence: 0.77)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `d9e87cc9`
+- Built from commit: `2ec827a8`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -73,9 +73,10 @@
 - DbState
 - redis.sh
 - SslMode
-- start_heartbeat
+- lib.rs
 - check
 - classify
+- paths.rs
 - [0.1.1] - 2026-11-20
 - LegacyGuard
 - DiagramPane.tsx
@@ -94,10 +95,10 @@
 2. `useStore` - 55 edges
 3. `icoC()` - 42 edges
 4. `react` - 33 edges
-5. `ResultGrid()` - 29 edges
-6. `useCurrent()` - 29 edges
-7. `DiagramPane()` - 29 edges
-8. `errText()` - 29 edges
+5. `useCurrent()` - 29 edges
+6. `ResultGrid()` - 29 edges
+7. `errText()` - 29 edges
+8. `DiagramPane()` - 29 edges
 9. `run()` - 29 edges
 10. `EmptyState()` - 28 edges
 
@@ -108,25 +109,25 @@
   src-tauri/src/settings.rs → tsconfig.json
 - `rows_text()` --references--> `R`  [INFERRED]
   src-tauri/src/db.rs → src-tauri/src/mongo_shell.rs
-- `diagram()` --references--> `Pool`  [INFERRED]
-  src-tauri/src/db/erd.rs → src-tauri/src/db.rs
-- `links()` --references--> `Pool`  [INFERRED]
-  src-tauri/src/db/erd.rs → src-tauri/src/db.rs
+- `build()` --references--> `R`  [INFERRED]
+  src-tauri/src/lib.rs → src-tauri/src/mongo_shell.rs
+- `on_event()` --references--> `R`  [INFERRED]
+  src-tauri/src/lib.rs → src-tauri/src/mongo_shell.rs
 
 ## Import Cycles
 - 1-file cycle: `src-tauri/src/db/redis.rs -> src-tauri/src/db/redis.rs`
 - 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
 - 1-file cycle: `src-tauri/src/paths.rs -> src-tauri/src/paths.rs`
 
-## Communities (90 total, 21 thin omitted)
+## Communities (92 total, 22 thin omitted)
 
 ### Community 0 - "mongo.rs"
 Cohesion: 0.06
 Nodes (56): log(), nothing_is_sent_without_an_app(), on(), scope(), start(), Args, canonical(), client_options() (+48 more)
 
 ### Community 1 - "mongo_shell.rs"
-Cohesion: 0.06
-Nodes (42): ABOUT, build(), CHECK_UPDATES, CLOSE_TAB, CLOSE_WINDOW, on_event(), SETTINGS, command_kind() (+34 more)
+Cohesion: 0.09
+Nodes (35): command_kind(), date(), describe(), err(), errors_point_at_the_place(), guard_kinds(), int(), kind() (+27 more)
 
 ### Community 3 - "Ask.tsx"
 Cohesion: 0.07
@@ -241,8 +242,8 @@ Cohesion: 0.14
 Nodes (18): App(), SIDEBAR_DEFAULT, stack(), useTypeTokens(), LABEL, LinkBar(), LinkNote(), Mark() (+10 more)
 
 ### Community 31 - ".get"
-Cohesion: 0.20
-Nodes (17): check_schema(), col(), ColumnBrief, err_text(), load_schema(), outside(), password_for(), pinned() (+9 more)
+Cohesion: 0.17
+Nodes (20): capitalise(), check_schema(), err_text(), host_of(), load_schema(), open_connection(), open_connection_in(), OpenInfo (+12 more)
 
 ### Community 32 - "fonts.rs"
 Cohesion: 0.33
@@ -281,8 +282,8 @@ Cohesion: 0.12
 Nodes (29): Applied, Done, Failed, Miss, TimedOut, apply(), conn(), connect() (+21 more)
 
 ### Community 42 - "catalog"
-Cohesion: 0.31
-Nodes (5): catalog(), open_connection(), open_connection_in(), OpenInfo, name()
+Cohesion: 0.25
+Nodes (7): catalog(), col(), ColumnBrief, name(), table_columns(), table_columns_in(), truthy()
 
 ### Community 47 - "Changelog"
 Cohesion: 0.17
@@ -297,8 +298,8 @@ Cohesion: 0.29
 Nodes (3): Cells, ColMeta, ResultSet
 
 ### Community 52 - "save_settings"
-Cohesion: 0.12
-Nodes (13): run(), APP_DIR, base64(), config_dir(), config_path(), decode_base64(), write_atomic(), write_binary_file() (+5 more)
+Cohesion: 0.21
+Nodes (8): config_dir(), config_path(), write_atomic(), load_settings(), read_file(), save_settings(), SettingsState, strip_nulls()
 
 ### Community 53 - "Sidebar.tsx"
 Cohesion: 0.11
@@ -336,9 +337,9 @@ Nodes (3): db(), rc(), redis.sh script
 Cohesion: 0.33
 Nodes (6): SslMode, Disable, Prefer, Require, VerifyCa, VerifyFull
 
-### Community 63 - "start_heartbeat"
-Cohesion: 0.48
-Nodes (3): Beat, beat_pool!, start_heartbeat()
+### Community 63 - "lib.rs"
+Cohesion: 0.11
+Nodes (12): Beat, beat_pool!, start_heartbeat(), ABOUT, build(), CHECK_UPDATES, CLOSE_TAB, CLOSE_WINDOW (+4 more)
 
 ### Community 65 - "check"
 Cohesion: 0.29
@@ -347,6 +348,10 @@ Nodes (10): Approval, Confirm, Passphrase, TouchId, approve_lowering(), Ask, aut
 ### Community 66 - "classify"
 Cohesion: 0.17
 Nodes (16): Classified, classify(), classify_tokens(), console_history_splits_statements(), dialect(), fallback_tokenizer(), is_final(), is_query() (+8 more)
+
+### Community 67 - "paths.rs"
+Cohesion: 0.28
+Nodes (4): APP_DIR, base64(), decode_base64(), write_binary_file()
 
 ### Community 70 - "[0.1.1] - 2026-11-20"
 Cohesion: 0.50
@@ -394,27 +399,27 @@ Nodes (72): DocCards(), card(), example(), line(), removeUndo(), send(), DocEdit
 
 ### Community 102 - "db.rs"
 Cohesion: 0.05
-Nodes (19): BEAT_WAIT, capitalise(), HARD_CAP, host_of(), Link, impl_affected!, impl_cells!, impl_raw! (+11 more)
+Nodes (14): BEAT_WAIT, HARD_CAP, Link, impl_affected!, impl_cells!, impl_raw!, mysql_default(), mysql_defaults_read_as_sql() (+6 more)
 
 ## Knowledge Gaps
-- **52 isolated node(s):** `Done`, `Ask`, `Error`, `Cancelled`, `Done` (+47 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 603 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **21 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **52 isolated node(s):** `ypacapy`, `Cancelled`, `Done`, `Failed`, `Refused` (+47 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 604 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **22 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `App()` connect `App.tsx` to `Ask.tsx`, `Home.tsx`, `TaskManager.tsx`, `themes.ts`, `react-dom`, `Sidebar.tsx`, `README.md`, `ConsoleHistory.tsx`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
-- **What connects `Done`, `Ask`, `Error` to the rest of the system?**
+- **Why does `State` connect `State` to `types.ts`, `ConnectModal`, `Ask.tsx`, `AboutModal.tsx`, `DocCards.tsx`, `ResultGrid.tsx`?**
+  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **What connects `ypacapy`, `Cancelled`, `Done` to the rest of the system?**
   _52 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `mongo.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.057345360824742266 - nodes in this community are weakly interconnected._
-- **Why does `State` connect `State` to `types.ts`, `ConnectModal`, `Ask.tsx`, `AboutModal.tsx`, `DocCards.tsx`, `ResultGrid.tsx`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+- **Why does `SettingsState` connect `save_settings` to `mongo.rs`, `check`, `db.rs`, `conns.rs`, `warnings`, `redis.rs`, `DbState`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `mongo_shell.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.059921710328214396 - nodes in this community are weakly interconnected._
-- **Why does `Styles: one CSS file per component` connect `README.md` to `App.tsx`?**
-  _High betweenness centrality (0.024) - this node is a cross-community bridge._
+  _Cohesion score 0.08509615384615385 - nodes in this community are weakly interconnected._
+- **Why does `App()` connect `App.tsx` to `Ask.tsx`, `Home.tsx`, `TaskManager.tsx`, `themes.ts`, `react-dom`, `Sidebar.tsx`, `README.md`, `ConsoleHistory.tsx`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `Ask.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.06527682843472317 - nodes in this community are weakly interconnected._

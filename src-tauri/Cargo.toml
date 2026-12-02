@@ -48,7 +48,10 @@ getrandom = "0.3"
 security-framework = "3"
 # Touch ID for the write guard: LocalAuthentication's LAContext.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSData"] }
+# `tauri dev` only: swaps the Dock icon for icons/dev/icon.png (yellow DEV badge), so a dev
+# build and the installed app are easy to tell apart in the Dock and ⌘Tab. Same version as Tauri.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSImage"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
 block2 = "0.6"
 

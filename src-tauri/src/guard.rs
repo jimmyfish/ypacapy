@@ -363,39 +363,6 @@ pub fn is_query(sql: &str, engine: Engine) -> bool {
     classify(sql, engine).last_is_query
 }
 
-/// The table a grid save or column edit names: UPDATE t, DELETE FROM t, INSERT INTO t, ALTER TABLE t (the last
-/// part of a dotted name, unquoted). For the console history's label only.
-pub fn table_of(sql: &str, engine: Engine) -> Option<String> {
-    let d = dialect(engine);
-    let tokens = Tokenizer::new(&*d, sql).tokenize().ok()?;
-    let words: Vec<&Token> = tokens.iter().filter(|t| !matches!(t, Token::Whitespace(_))).collect();
-    let kw = |i: usize| match words.get(i) {
-        Some(Token::Word(w)) => Some(w.keyword),
-        _ => None,
-    };
-    let start = match kw(0)? {
-        Keyword::UPDATE => 1,
-        Keyword::DELETE if kw(1) == Some(Keyword::FROM) => 2,
-        Keyword::INSERT | Keyword::REPLACE if kw(1) == Some(Keyword::INTO) => 2,
-        Keyword::ALTER if kw(1) == Some(Keyword::TABLE) => 2,
-        _ => return None,
-    };
-    // ONLY / IF EXISTS before the name
-    let mut i = start;
-    while matches!(kw(i), Some(Keyword::ONLY | Keyword::IF | Keyword::EXISTS)) {
-        i += 1;
-    }
-    let mut name = None;
-    while let Some(Token::Word(w)) = words.get(i) {
-        name = Some(w.value.clone());
-        if words.get(i + 1) != Some(&&Token::Period) {
-            break;
-        }
-        i += 2;
-    }
-    name
-}
-
 // ---------- state ----------
 
 #[derive(Default)]
@@ -776,7 +743,7 @@ mod tests {
     }
 
     #[test]
-    fn console_history_splits_and_names() {
+    fn console_history_splits_statements() {
         let pg = Engine::Postgres;
         assert_eq!(split("select 1", pg), vec!["select 1"]);
         assert_eq!(split("select 'a;b';\n-- note\nupdate t set x = 1 where id = 2;\n", pg), vec!["select 'a;b'", "-- note\nupdate t set x = 1 where id = 2"]);
@@ -785,10 +752,6 @@ mod tests {
         assert!(writes("update t set x = 1 where id = 2", pg));
         assert!(!writes("select 1", pg));
         assert!(is_query("select * from t", pg));
-        assert_eq!(table_of("UPDATE \"public\".\"orders\" SET a = 1 WHERE id = 2", pg).as_deref(), Some("orders"));
-        assert_eq!(table_of("delete from `shop`.`items` where id = 1", Engine::Mysql).as_deref(), Some("items"));
-        assert_eq!(table_of("ALTER TABLE IF EXISTS ONLY users ADD COLUMN x int", pg).as_deref(), Some("users"));
-        assert_eq!(table_of("select 1", pg), None);
     }
 
     fn warned(sql: &str, e: Engine, skip_limit: bool, skip_update: bool) -> Vec<Warning> {

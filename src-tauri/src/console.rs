@@ -84,8 +84,8 @@ pub async fn scope<F: Future>(conn: &str, who: Who, what: impl Into<String>, f: 
     CTX.scope(Ctx { conn: conn.to_string(), who, what: what.into(), flight: Arc::default() }, f).await
 }
 
-/// The same connection under another label, sent by the app: opening a connection in the middle of something
-/// else. Without a scope it just runs `f`.
+/// The same connection under another label, sent by the app in the middle of something else: opening a
+/// connection, the cancel statement, a lookup the app makes for an error. Without a scope it just runs `f`.
 pub async fn again<F: Future>(what: &str, f: F) -> F::Output {
     match CTX.try_with(|c| c.clone()) {
         Ok(mut c) => {
@@ -150,7 +150,7 @@ pub struct Log {
     result: String,
     flag: Option<Flag>,
     error: Option<String>,
-    /// who and under what label, whatever the scope says: `app_as`, or the scope's own when the call was parked
+    /// who and under what label: the scope's own when the call was parked, so `stopped` tells it as sent
     label: Option<(Who, String)>,
     /// how long it took, when it is recorded after the fact; else the time since `started`
     ms: Option<f64>,
@@ -212,12 +212,6 @@ impl Log {
         self.ms = Some(ms);
         self
     }
-    /// sent by the app under this label, whatever the scope says
-    pub fn app_as(mut self, what: impl Into<String>) -> Self {
-        self.label = Some((Who::App, what.into()));
-        self
-    }
-
     /// Sends `call` and records it when it answers: `ok` words the reply, `err` the error. A flag set before
     /// (write, ping) stays unless it fails.
     pub async fn run<T, E>(self, call: impl IntoFuture<Output = Result<T, E>>, ok: impl FnOnce(&T) -> String, err: impl FnOnce(&E) -> String) -> Result<T, E> {

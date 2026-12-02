@@ -22,6 +22,8 @@ export interface EditTarget {
   engine: Engine;
   /** schema-qualified, quoted */
   from: string;
+  /** the table's own name, as shown */
+  table: string;
   /** the table column behind each result column; null: not editable (an expression, a rename, bytes) */
   cols: (string | null)[];
   /** result column indexes of the primary key */
@@ -183,7 +185,7 @@ export function targetOf(engine: Engine, schema: string, table: string, items: S
     if (at < 0) return `Add the primary key column ${k.name} to the select to edit these rows.`;
     pk.push(at);
   }
-  return { engine, from: qualified(engine, schema, table), cols, pk };
+  return { engine, from: qualified(engine, schema, table), table, cols, pk };
 }
 
 // ---------- writing the changes ----------

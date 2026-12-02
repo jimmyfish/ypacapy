@@ -270,7 +270,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
     setBusy(true);
     setErr("");
     const out: RunOutcome = await api
-      .applyEdits({ connId: conn.id, database: session.database, statements, approval, ddl: true })
+      .applyEdits({ connId: conn.id, database: session.database, statements, approval, ddl: true, table: table.table })
       .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, lost: false, ms: 0 }));
     setBusy(false);
     if (out.kind === "ask") {

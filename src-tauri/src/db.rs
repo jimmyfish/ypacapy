@@ -392,7 +392,7 @@ async fn fetch_raw(pool: &Pool, sql: &str) -> Result<Vec<Vec<Option<String>>>, s
 /// A result's size for the console history: "20 rows"
 #[allow(clippy::ptr_arg)] // `Log::run` hands the reply as it is
 fn rows_text<R>(rows: &Vec<R>) -> String {
-    plural(rows.len(), "row")
+    console::count(rows.len(), "row")
 }
 
 fn first(rows: &[Vec<Option<String>>]) -> String {
@@ -1119,10 +1119,6 @@ enum Exec {
     Cancelled { timeout: bool },
 }
 
-fn plural(n: usize, one: &str) -> String {
-    format!("{n} {one}{}", if n == 1 { "" } else { "s" })
-}
-
 /// Runs the SQL on one pooled connection. Cancel and the statement timeout drop the run, close that
 /// connection and ask the server to stop the statement (PostgreSQL pg_cancel_backend, MySQL KILL QUERY).
 async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
@@ -1142,7 +1138,7 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
     let (res, pid) = on_pool!(&open.pool, p => {
         let mut pc = p.acquire().await?;
         let pid = match &setup {
-            Some(s) => console::sent(s.as_str()).app_as("Connect").run(pc.rows(s), rows_text, err_text).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
+            Some(s) => console::again("Connect", console::sent(s.as_str()).run(pc.rows(s), rows_text, err_text)).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
             None => None,
         };
         c.mark = console::start();
@@ -1218,7 +1214,7 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
             Engine::Postgres => format!("select pg_cancel_backend({pid})"),
             _ => format!("kill query {pid}"),
         };
-        let _ = console::sent(stop.as_str()).app_as("Cancel").flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text).await;
+        let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
     }
     match res? {
         Some(timeout) => Ok(Exec::Cancelled { timeout }),
@@ -1408,6 +1404,8 @@ pub struct EditRequest {
     /// a table's structure (Columns › Review SQL): statements change no rows, and the schema tree is stale after
     #[serde(default)]
     ddl: bool,
+    /// the console history's label: the table's name ("orders" gives "orders · Save")
+    table: String,
 }
 
 enum Applied {
@@ -1483,11 +1481,7 @@ pub async fn apply_edits(
     if req.statements.is_empty() {
         return Err("Nothing to save.".into());
     }
-    // console history: "<table> · Save", the table read from the first statement
-    let what = match req.statements.first().and_then(|s| guard::table_of(s, conn.engine)) {
-        Some(t) => format!("{t} · Save"),
-        None => "Save".into(),
-    };
+    let what = format!("{} · Save", req.table);
     let conn_id = conn.id.clone();
     console::scope(&conn_id, Who::App, what, apply_edits_in(req, conn, state, settings, guard_state, store)).await
 }
@@ -1528,7 +1522,7 @@ async fn apply_edits_in(
     let outcome = match res {
         Ok((Applied::Done(n), server)) => RunOutcome::Done {
             sets: vec![],
-            messages: vec![if req.ddl { format!("{} ran", plural(n as usize, "statement")) } else { format!("{} changed", plural(n as usize, "row")) }],
+            messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }],
             ms,
             limit: None,
             affected: if req.ddl { None } else { Some(n) },

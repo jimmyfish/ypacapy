@@ -731,7 +731,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     setSaving(true);
     setSaveErr(null);
     const out: RunOutcome & { statement?: number } = await api
-      .applyEdits({ connId: edit.connId, database: edit.database, statements: plan.map((p) => p.sql), approval })
+      .applyEdits({ connId: edit.connId, database: edit.database, statements: plan.map((p) => p.sql), approval, table: target.table })
       .catch((err) => ({ kind: "error", title: errText(err), says: null, message: errText(err), hint: null, lost: false, ms: 0 }));
     setSaving(false);
     if (out.kind === "ask") {

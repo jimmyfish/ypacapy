@@ -304,7 +304,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const hashEdit: GridEdit | undefined =
     type === "hash" && set
       ? {
-          target: { engine: "redis", from: tab.key, cols: [null, "value"], pk: [0] },
+          target: { engine: "redis", from: tab.key, table: tab.key, cols: [null, "value"], pk: [0] },
           connId: conn.id,
           connName: conn.name,
           database: session.database,

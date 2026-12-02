@@ -2,7 +2,7 @@
 //! console history's entries are both read from it. Kept outside the run, so a cancelled or failed run still
 //! tells what had finished before it stopped.
 
-use super::{err_text, plural, ResultSet};
+use super::{err_text, ResultSet};
 use crate::conns::Engine;
 use crate::console::{self, Flag, Log, Started};
 use crate::guard;
@@ -20,15 +20,15 @@ impl Outcome {
     fn word(self) -> String {
         match self {
             Outcome::Rows { n, more: true } => format!("{n}+ rows"),
-            Outcome::Rows { n, .. } => plural(n, "row"),
+            Outcome::Rows { n, .. } => console::count(n, "row"),
             Outcome::Affected(n) => format!("{n} affected"),
         }
     }
     /// The run's message: "20 rows returned", "1 row affected"
     fn message(self) -> String {
         match self {
-            Outcome::Rows { n, more } => format!("{} returned{}", plural(n, "row"), if more { ", more were left unread" } else { "" }),
-            Outcome::Affected(n) => format!("{} affected", plural(n as usize, "row")),
+            Outcome::Rows { n, more } => format!("{} returned{}", console::count(n, "row"), if more { ", more were left unread" } else { "" }),
+            Outcome::Affected(n) => format!("{} affected", console::count(n as usize, "row")),
         }
     }
 }

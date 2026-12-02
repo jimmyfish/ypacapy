@@ -42,9 +42,9 @@ export const api = {
   redisKey: (req: { runId: string; connId: string; key: string; cursor?: string; offset?: number; after?: string; pattern?: string; ascending?: boolean }) => invoke<KeyPage>("redis_key", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
   redisKeyInfo: (id: string, key: string) => invoke<KeyInfo>("redis_key_info", { id, key }),
-  /** one transaction; every statement must change exactly one row */
+  /** one transaction; every statement must change exactly one row. table: the console history's label */
   /** ddl: a table's structure (the Columns editor): one transaction, no row counts, the schema tree is stale after */
-  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean }) =>
+  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string }) =>
     // statement: a failed or missed change, the index of its statement in the request
     invoke<RunOutcome & { statement?: number }>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */

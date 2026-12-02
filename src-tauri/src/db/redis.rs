@@ -481,7 +481,7 @@ fn summary(v: &Value) -> String {
         Value::Okay => "OK".into(),
         Value::SimpleString(s) => s.clone(),
         Value::BulkString(b) => format!("a string of {} byte{}", b.len(), if b.len() == 1 { "" } else { "s" }),
-        Value::Array(a) | Value::Set(a) => plural(a.len(), "element"),
+        Value::Array(a) | Value::Set(a) => console::count(a.len(), "element"),
         Value::Double(d) => format!("(double) {d}"),
         _ => "a reply".into(),
     }
@@ -989,11 +989,10 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                     let key = text(&c.args[1]);
                     let mut b = open.browse();
                     // the app asks this, not the person: under the key's own label
-                    let real = console::sent(format!("TYPE {}", arg_text(&c.args[1])))
-                        .app_as(format!("{key} · Info"))
-                        .run(::redis::cmd("TYPE").arg(&c.args[1]).query_async::<String>(&mut b), String::clone, err_text)
-                        .await
-                        .ok();
+                    let mut ty = ::redis::cmd("TYPE");
+                    ty.arg(&c.args[1]);
+                    let ask = console::sent(format!("TYPE {}", arg_text(&c.args[1]))).run(ty.query_async::<String>(&mut b), String::clone, err_text);
+                    let real = console::again(&format!("{key} · Info"), ask).await.ok();
                     if let Some((ty, words)) = real.as_deref().and_then(|r| TYPE_WORDS.iter().find(|(k, _)| *k == r)) {
                         title = format!("{key} is {words}, and {} does not read {}", c.name(), if *ty == "string" { "strings" } else { "that type" });
                         fix = reader(ty, &key);

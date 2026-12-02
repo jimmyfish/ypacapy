@@ -176,7 +176,7 @@ Hands off the mouse.
 | `⌘↵` | Run the selection, or the statement at the cursor (in a table tab: re-read the rows) |
 | `⇧⌘↵` | Run the whole editor |
 | `⌘S` | Save the query, write the grid's pending edits, or save a diagram's layout |
-| `⌘/` | Comment or uncomment the selected lines |
+| `⌘/` | Comment or uncomment the selected lines (`--` in SQL, `//` in MongoDB, `#` in Redis) |
 | `⌘\` | Show or hide the sidebar |
 | `⌘F` | Find a connection on Home |
 | `⌘,` | Settings |
@@ -245,7 +245,7 @@ src-tauri/src/fonts.rs     installed system fonts for Settings
 src-tauri/src/paths.rs     ~/.config/ypacapy (ypacapy_dev in dev), atomic writes, export files (text and images)
 src/store.ts               app state (zustand)
 src/types.ts               shared types, mirrored by the Rust structs
-src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, grid edits, cell formats,
+src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, editor commands, grid edits, cell formats,
                            BSON, MongoDB document edits, ER diagram layout and exports, themes, updater
 src/components/            UI: Home, Sidebar, QueryPane, CodeEditor, ResultGrid, TablePane,
                            CollectionPane, DocCards, KeyPane, DiagramPane, ConnStatus, Modals, ...

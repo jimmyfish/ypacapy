@@ -14,6 +14,7 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 - **A save's `BEGIN` or `COMMIT` stopped by the timeout now reads timed out.** In the console history it gets the same timed-out result as any other statement the statement timeout stops.
 - **Tab and Shift+Tab on a selection wiped it.** In a console (SQL, MongoDB or Redis) and the Redis value editor they replaced the selected text with two spaces. Now `Tab` indents every selected line by two spaces and `Shift+Tab` outdents them, with the selection kept so you can press it again. `Shift+Tab` with nothing selected outdents the caret's line. One `⌘Z` undoes it.
+- **`⌘/` in a MongoDB or Redis console wrote SQL comments.** It put `-- ` in front of the lines, which mongosh and redis-cli don't read as a comment. Now it's `//` in MongoDB and `#` in Redis. In the Redis value editor `⌘/` no longer touches the value.
 
 ## [0.1.4] - 2026-11-30
 

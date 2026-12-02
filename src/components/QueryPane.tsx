@@ -1,13 +1,14 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME, formatSql, statementAt } from "../lib/sql";
+import { ENGINE_LABEL, ENGINE_NAME, formatSql, highlightSql, statementAt } from "../lib/sql";
 import { highlightMongo, mongoStatementAt } from "../lib/mongosh";
 import { highlightRedis, redisCommandAt } from "../lib/rediscli";
 import { docsToSet, shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
+import { applyEdit } from "../lib/textEdit";
 import type { QueryTab, ResultSet, RunOutcome, RunState } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
@@ -542,11 +543,19 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   );
 }
 
+/** how the console colours each language, and the mark ⌘/ comments a line with */
+const SYNTAX = {
+  sql: { highlight: highlightSql, comment: "--" },
+  mongo: { highlight: highlightMongo, comment: "//" },
+  redis: { highlight: highlightRedis, comment: "#" },
+};
+
 export function QueryPane({ tab }: { tab: QueryTab }) {
   const { conn, session } = useCurrent();
   const editor = useRef<HTMLTextAreaElement>(null);
   // autocomplete reads the schema tree and the column cache; it changes only when those do, not per keystroke
   const engine = conn?.engine;
+  const syntax = engine === "mongo" || engine === "redis" ? SYNTAX[engine] : SYNTAX.sql;
   const { status, schema, info, tree, columns } = session ?? {};
   const complete = useMemo<Completer | undefined>(() => {
     // MongoDB and Redis: no autocomplete (documents and keys declare no columns)
@@ -560,7 +569,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       load: (s, t) => useStore.getState().loadColumns(s, t),
     };
   }, [engine, status, schema, info, tree, columns]);
-  // Format goes through insertText, like Tab and the comment toggle, so ⌘Z brings the text back as typed
+  // Format goes through applyEdit, like Tab and the comment toggle, so ⌘Z brings the text back as typed
   const formatEditor = () => {
     const el = editor.current;
     if (!conn || !tab.sql.trim()) return;
@@ -572,12 +581,8 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       return;
     }
     if (next === tab.sql) return;
-    if (el) {
-      el.focus();
-      el.select();
-      if (document.execCommand("insertText", false, next)) return;
-    }
-    st.updateTab(tab.id, { sql: next });
+    if (el) applyEdit(el, { from: 0, to: el.value.length, text: next, sel: [next.length, next.length] }, (sql) => st.updateTab(tab.id, { sql }));
+    else st.updateTab(tab.id, { sql: next });
   };
   const [ratio, setRatio] = useState(1);
   const st = useStore.getState();
@@ -682,7 +687,8 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             onChange={(sql) => st.updateTab(tab.id, { sql })}
             label={`${conn?.engine === "mongo" ? "Query" : conn?.engine === "redis" ? "Command" : "SQL"} editor, ${tab.title}`}
             complete={complete}
-            highlight={conn?.engine === "mongo" ? highlightMongo : conn?.engine === "redis" ? highlightRedis : undefined}
+            highlight={syntax.highlight}
+            comment={syntax.comment}
             empty={
               conn?.engine === "redis" ? (
                 <>

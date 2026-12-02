@@ -1,9 +1,9 @@
 import "./CodeEditor.css";
 import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { highlightSql } from "../lib/sql";
 import { kindOf, type Kind } from "../lib/cells";
 import { completeContext, suggest, type Ctx, type Item, type Source } from "../lib/complete";
+import { INDENT, applyEdit, insertAt, shiftLines, toggleComment, wrapSelection, type Edit } from "../lib/textEdit";
 import { Braces, CalendarClock, Eye, Folder, Hash, KeyRound, Table2, ToggleLeft, Type, ico, icoC } from "./Icon";
 
 /** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete stops here too. */
@@ -20,9 +20,13 @@ interface Props {
   empty?: ReactNode;
   /** table and column names as you type; leave out for no autocomplete */
   complete?: Completer;
-  /** the colouring; SQL when left out (MongoDB passes highlightMongo) */
-  highlight?: (src: string, cur?: number) => string;
+  /** the colouring: highlightSql, highlightMongo, highlightRedis, highlightJson, ... */
+  highlight: (src: string, cur?: number) => string;
+  /** the line-comment mark ⌘/ toggles ("--", "//", "#"); leave out and ⌘/ does nothing */
+  comment?: string;
 }
+
+const QUOTES = ["'", '"', "`"];
 
 const TYPE_ICON: Record<Kind, typeof Hash> = { num: Hash, ts: CalendarClock, bool: ToggleLeft, json: Braces, bytes: Type, text: Type, oid: Type, doc: Braces, arr: Braces };
 
@@ -33,39 +37,6 @@ function ItemIcon({ it }: { it: Item }) {
   if (it.primary) return <KeyRound {...icoC("pk")} />;
   const I = TYPE_ICON[kindOf(it.meta)];
   return <I {...ico} />;
-}
-
-/**
- * Tab / Shift+Tab over the lines the selection touches: each gains two spaces, or loses up to two (or one tab).
- * A selection that ends at a line's start leaves that line alone; blank lines in a block aren't indented.
- * Returns the range to replace, its new text and where the selection lands, or null when nothing changes.
- */
-function shiftLines(value: string, s: number, end: number, out: boolean) {
-  const from = value.lastIndexOf("\n", s - 1) + 1;
-  const toNl = value.indexOf("\n", end > s && value[end - 1] === "\n" ? end - 1 : end);
-  const to = toNl < 0 ? value.length : toNl;
-  const lines = value.slice(from, to).split("\n");
-  const delta = lines.map((l) => (out ? -(l[0] === "\t" ? 1 : /^ {0,2}/.exec(l)![0].length) : lines.length > 1 && !l.trim() ? 0 : 2));
-  if (delta.every((d) => d === 0)) return null;
-  const text = lines.map((l, i) => (delta[i] < 0 ? l.slice(-delta[i]) : " ".repeat(delta[i]) + l)).join("\n");
-  const total = text.length - (to - from);
-  // a position follows its text; a selection starting at column 0 stays there so whole lines stay selected
-  const at = (p: number, keepCol0: boolean) => {
-    if (p > to) return p + total;
-    let start = from;
-    let shift = 0;
-    for (let i = 0; i < lines.length; i++) {
-      const lineEnd = start + lines[i].length;
-      if (p <= lineEnd) {
-        const col = p - start;
-        return p + shift + (delta[i] < 0 ? Math.max(delta[i], -col) : keepCol0 && col === 0 ? 0 : delta[i]);
-      }
-      shift += delta[i];
-      start = lineEnd + 1;
-    }
-    return p + total;
-  };
-  return { from, to, text, s: at(s, s !== end), end: at(end, false) };
 }
 
 /** the typed part of a name in bold */
@@ -82,10 +53,10 @@ function Marked({ name, word }: { name: string; word: string }) {
 }
 
 /**
- * voidHTTP's CodeArea for SQL: a coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
+ * voidHTTP's CodeArea: a coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
  * so caret, selection, typing and undo stay native. The caret's line is marked.
  */
-export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight = highlightSql }, ref) {
+export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight, comment }, ref) {
   const [line, setLine] = useState(0);
   const plain = value.length > HIGHLIGHT_LIMIT;
   const html = useMemo(() => (plain ? "" : highlight(value, line)), [value, line, plain, highlight]);
@@ -171,23 +142,19 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     setAc((prev) => ({ ctx, sel: prev && prev.ctx.wordStart === ctx.wordStart && prev.ctx.word === ctx.word ? prev.sel : 0 }));
   };
 
-  // insertText keeps the pick on the native undo stack, so ⌘Z takes it back
+  /** every change the editor makes itself goes through here: on the undo stack, no autocomplete, the list closed */
+  const apply = (el: HTMLTextAreaElement, ed: Edit) => {
+    quiet.current = true;
+    applyEdit(el, ed, onChange);
+    quiet.current = false;
+    setAc(null);
+  };
+
   const accept = (i: number) => {
     const el = input.current;
     const it = sug?.items[i];
     if (!el || !it || !ac) return;
-    const s = ac.ctx.wordStart;
-    const e = el.selectionStart;
-    el.focus();
-    el.setSelectionRange(s, e);
-    quiet.current = true;
-    const ok = document.execCommand("insertText", false, it.insert);
-    quiet.current = false;
-    if (!ok) {
-      onChange(el.value.slice(0, s) + it.insert + el.value.slice(e));
-      requestAnimationFrame(() => el.setSelectionRange(s + it.insert.length, s + it.insert.length));
-    }
-    setAc(null);
+    apply(el, insertAt(ac.ctx.wordStart, el.selectionStart, it.insert));
     // picked a schema: list its tables
     if (it.kind === "schema") requestAnimationFrame(() => update(el, true, ""));
   };
@@ -272,57 +239,18 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
       }
       if (e.metaKey || /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown)$/.test(e.key)) setAc(null);
     }
-    // ⌘/ toggles -- on the selected lines
-    if ((e.metaKey || e.ctrlKey) && (e.key === "/" || e.code === "Slash")) {
+    // the editor's own keys: the key is taken even when there is nothing to change (Tab never moves focus)
+    const { selectionStart: s, selectionEnd: end } = el;
+    const take = (ed: Edit | null) => {
       e.preventDefault();
-      const { selectionStart: s, selectionEnd: end } = el;
-      const from = value.lastIndexOf("\n", s - 1) + 1;
-      const toNl = value.indexOf("\n", end > s && value[end - 1] === "\n" ? end - 1 : end);
-      const to = toNl < 0 ? value.length : toNl;
-      const lines = value.slice(from, to).split("\n");
-      const allOn = lines.every((l) => !l.trim() || /^\s*--/.test(l));
-      const next = lines.map((l) => (allOn ? l.replace(/^(\s*)-- ?/, "$1") : l.trim() ? l.replace(/^(\s*)/, "$1-- ") : l)).join("\n");
-      el.setSelectionRange(from, to);
-      quiet.current = true;
-      if (!document.execCommand("insertText", false, next)) onChange(value.slice(0, from) + next + value.slice(to));
-      quiet.current = false;
-      requestAnimationFrame(() => el.setSelectionRange(from, from + next.length));
-      return;
-    }
-    // a quote typed over a selection wraps it instead of replacing it; the text inside stays selected
-    if ((e.key === "'" || e.key === '"' || e.key === "`") && !e.metaKey && !e.ctrlKey && !e.altKey && el.selectionStart !== el.selectionEnd) {
-      e.preventDefault();
-      const { selectionStart: s, selectionEnd: end } = el;
-      const next = e.key + value.slice(s, end) + e.key;
-      quiet.current = true;
-      if (!document.execCommand("insertText", false, next)) onChange(value.slice(0, s) + next + value.slice(end));
-      quiet.current = false;
-      setAc(null);
-      requestAnimationFrame(() => el.setSelectionRange(s + 1, end + 1));
-      return;
-    }
-    if (e.key !== "Tab" || e.metaKey || e.altKey) return;
-    e.preventDefault();
-    // a selection, or Shift: the lines move as a block instead of the selection turning into spaces
-    if (e.shiftKey || el.selectionStart !== el.selectionEnd) {
-      const r = shiftLines(value, el.selectionStart, el.selectionEnd, e.shiftKey);
-      if (!r) return;
-      el.setSelectionRange(r.from, r.to);
-      quiet.current = true;
-      if (!document.execCommand("insertText", false, r.text)) onChange(value.slice(0, r.from) + r.text + value.slice(r.to));
-      quiet.current = false;
-      requestAnimationFrame(() => el.setSelectionRange(r.s, r.end));
-      return;
-    }
-    // insertText keeps the change on the native undo stack (⌘Z)
-    quiet.current = true;
-    const ok = document.execCommand("insertText", false, "  ");
-    quiet.current = false;
-    if (!ok) {
-      const { selectionStart: s, selectionEnd: end } = el;
-      onChange(value.slice(0, s) + "  " + value.slice(end));
-      requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
-    }
+      if (ed) apply(el, ed);
+    };
+    // ⌘/ toggles the comment mark on the selected lines
+    if (comment && (e.metaKey || e.ctrlKey) && (e.key === "/" || e.code === "Slash")) return take(toggleComment(value, s, end, comment));
+    // a quote typed over a selection wraps it instead of replacing it
+    if (QUOTES.includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && s !== end) return take(wrapSelection(value, s, end, e.key));
+    // Tab: a selection, or Shift, moves the lines as a block; a plain caret gets two spaces
+    if (e.key === "Tab" && !e.metaKey && !e.altKey) return take(e.shiftKey || s !== end ? shiftLines(value, s, end, e.shiftKey) : insertAt(s, end, INDENT));
   };
 
   return (

@@ -132,9 +132,9 @@
     "semantic_hash": ""
   },
   "src/components/QueryPane.tsx": {
-    "mtime": 1796211013.4471092,
-    "seen": 1796211017.044461,
-    "ast_hash": "0854edb3290f7cc6ec2c1e946cb41fae",
+    "mtime": 1796212211.6374207,
+    "seen": 1796212217.4042501,
+    "ast_hash": "eeaf67952e330478ed48d704a8228587",
     "semantic_hash": ""
   },
   "src/components/ResultGrid.tsx": {
@@ -390,15 +390,15 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1796210963.8179421,
-    "seen": 1796210965.389591,
-    "ast_hash": "80aaa1ee6dfc1a91ccf8c260ce3fe273",
+    "mtime": 1796212211.6351466,
+    "seen": 1796212217.405014,
+    "ast_hash": "d4327cd018fede9024399e67c556f58d",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796211013.4474187,
-    "seen": 1796211017.0455308,
-    "ast_hash": "e75f4dce14b8d5132c501c1888f0c5b8",
+    "mtime": 1796212211.635345,
+    "seen": 1796212217.4050298,
+    "ast_hash": "218b86f737b7a55da6207ffe262a710a",
     "semantic_hash": ""
   },
   "docs/assets/icons/ban.svg": {
@@ -834,9 +834,15 @@
     "semantic_hash": ""
   },
   "src/components/CodeEditor.tsx": {
-    "mtime": 1796211013.4454434,
-    "seen": 1796211017.044211,
-    "ast_hash": "9fbd6bf37ccdecc1ebf03c47d86a305b",
+    "mtime": 1796212211.637285,
+    "seen": 1796212217.404015,
+    "ast_hash": "19addfb024d90d40c640782b4bc0be5e",
+    "semantic_hash": ""
+  },
+  "src/lib/textEdit.ts": {
+    "mtime": 1796212211.6493907,
+    "seen": 1796212217.404632,
+    "ast_hash": "9255beee17d592870d7488ee96ad6530",
     "semantic_hash": ""
   }
 }

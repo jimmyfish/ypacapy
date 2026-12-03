@@ -19,7 +19,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -3249,7 +3249,22 @@ const chHlEl = (t) => t.split("\n").map((line) => {
   const mm = line.match(EL_METHOD);
   return mm && mm[4] ? hlEl(mm[1] + mm[2] + mm[3]) + hlEl(mm[4]) : hlEl(line);
 }).join("\n");
-const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, hl = chHl) => `
+// the bad name in an error ("column "totl"", "[match_phrse]") gets the editor's wavy underline where the statement uses it
+const chMark = (html, msg) => {
+  const tok = (msg.match(/"([^"]+)"|\[([^\]]+)\]/) || []).slice(1).find(Boolean);
+  if (!tok) return html;
+  const re = new RegExp(`((?:^|>)[^<]*?)\\b(${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})\\b`);
+  return html.replace(re, '$1<span class="q-err">$2</span>');
+};
+// the outcome, as the card's left side leads with it
+const chOutcome = (flag, res) => flag === "err" ? ["err", "circle-x", "Failed", /^\d{3}$/.test(res) ? `HTTP ${res}` : ""]
+  : flag === "cancel" ? ["cancel", "circle-stop", "Cancelled", ""]
+  : flag === "write" ? ["write", "pencil", res, "written"]
+  : ["ok", "circle-check", res, ""];
+const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, { hl = chHl, lang = "SQL", says = "Postgres" } = {}) => {
+  const lines = sqlText.split("\n");
+  const [tone, icon, head, sub] = chOutcome(flag, res);
+  return `
             <li class="ch-row" data-who="${who}"${flag ? ` data-flag="${flag}"` : ""}>
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-${i}">
                 <span class="ch-time">${t}</span>
@@ -3260,13 +3275,30 @@ const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, hl = ch
                 <span class="ch-ms">${ms}</span>
               </button>
               <div class="ch-x" id="ch-x-${i}" hidden>
-                <pre class="ch-full">${hl(sqlText)}</pre>${msg ? `
-                <p class="ch-err">${ic("circle-alert")}<span>${esc(msg)}</span></p>` : ""}
-                <div class="ch-x-acts"><button type="button" class="btn btn--quiet">${ic("copy")}Copy</button><button type="button" class="btn btn--quiet">${ic("square-code")}Open in a console</button></div>
+                <div class="ch-card">
+                  <aside class="ch-out" data-tone="${tone}">
+                    <p class="ch-out-head">${ic(icon)}<span>${esc(head)}</span>${sub ? `<small>${sub}</small>` : ""}</p>
+                    <dl class="ch-facts">
+                      <div><dt>Took</dt><dd class="num">${ms}</dd></div>
+                      <div><dt>Sent</dt><dd class="num">${t}</dd></div>
+                      <div><dt>${who === "you" ? "Typed in" : "Sent for"}</dt><dd>${what}</dd></div>
+                      <div><dt>By</dt><dd>${who === "you" ? "You" : "ypacapy"}</dd></div>
+                    </dl>
+                  </aside>
+                  <div class="ch-src">
+                    <div class="ch-src-bar">
+                      <span class="ch-lang">${lang}</span><span class="ch-count">${lines.length === 1 ? "1 line" : `${lines.length} lines`}</span>
+                      <span class="ch-x-acts"><button type="button" class="icon-btn" aria-label="Copy the statement" title="Copy the statement">${ic("copy")}</button><button type="button" class="btn btn--quiet">${ic("square-code")}Open in a console</button></span>
+                    </div>
+                    <pre class="ch-full">${lines.map((l) => `<span class="ch-l">${msg ? chMark(hl(l), msg) : hl(l)}</span>`).join("")}</pre>${msg ? `
+                    <div class="ch-err" role="note">${ic("circle-alert")}<div><p class="ch-err-who">${says} says</p><p class="ch-err-msg">${esc(msg)}</p></div></div>` : ""}
+                  </div>
+                </div>
               </div>
             </li>`;
-const chList = (id, rows, hidden = false, hl = chHl) => `
-          <ol class="ch-list" id="${id}"${hidden ? " hidden" : ""}>${rows.map((r, i) => chRow(r, `${id}-${i}`, hl)).join("")}
+};
+const chList = (id, rows, hidden = false, opts = {}) => `
+          <ol class="ch-list" id="${id}"${hidden ? " hidden" : ""}>${rows.map((r, i) => chRow(r, `${id}-${i}`, opts)).join("")}
           </ol>`;
 const CH_LAST = CH_PG[CH_PG.length - 1];
 const CONSOLE_BAR = `
@@ -3291,7 +3323,7 @@ const CONSOLE_BAR = `
           </div>
           <button type="button" class="icon-btn ch-chev" id="ch-chev" aria-label="Open console history" title="⌘J">${ic("chevron-up")}</button>
         </header>
-        <div class="ch-body" id="ch-body" hidden>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true)}${chList("ch-redis", CH_REDIS, true)}${chList("ch-es", CH_ES, true, chHlEl)}
+        <div class="ch-body" id="ch-body" hidden>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true, { lang: "mongosh", says: "MongoDB" })}${chList("ch-redis", CH_REDIS, true, { lang: "Redis", says: "Redis" })}${chList("ch-es", CH_ES, true, { hl: chHlEl, lang: "Query DSL", says: "Elasticsearch" })}
           <div class="ch-none" id="ch-none" hidden>${es({ size: "sm", icon: "square-terminal", title: "Nothing sent to shop_prod yet", line: "Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits." })}</div>
           <div class="ch-none" id="ch-nomatch" hidden><p class="muted">Nothing matches this filter.</p></div>
         </div>
@@ -3299,7 +3331,7 @@ const CONSOLE_BAR = `
 pages["console.html"] = page({
   title: "ypacapy preview, console history",
   desc: "Design preview of ypacapy's console history: a bar under every tab that logs each statement sent to the connection, typed by you or written by ypacapy.",
-  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
+  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand-ok", "Row opened"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
   body: app({ current: "shop_prod", conns: CONNS, side: schemaSide("") + historySide + savedSide, work: queryWork + CONSOLE_BAR }),
   script: js("page-console.js"),
 });

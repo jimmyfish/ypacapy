@@ -112,6 +112,8 @@ export {
   // empty states (EmptyState.tsx)
   ChevronsLeft,
   CircleSlash,
+  // console history: a failed statement's outcome
+  CircleX,
   Inbox,
   MessageSquareText,
   Rows3,

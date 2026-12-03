@@ -46,6 +46,7 @@ body.addEventListener("click", (e) => {
   const x = document.getElementById(line.getAttribute("aria-controls"));
   const open = line.getAttribute("aria-expanded") !== "true";
   line.setAttribute("aria-expanded", String(open)); x.hidden = !open;
+  line.closest(".ch-row").dataset.open = String(open);
 });
 // drag the top edge: between 120 px and most of the work area
 {
@@ -70,12 +71,12 @@ window.pvShow = (k) => {
   if (k === "pings") filt.pings = true;
   if (k === "filter") filt.q = "orders";
   if (k === "nomatch") filt.q = "invoices";
-  body.style.height = k === "tall" ? "420px" : "";
-  $$(".ch-line").forEach((l) => { l.setAttribute("aria-expanded", "false"); document.getElementById(l.getAttribute("aria-controls")).hidden = true; });
+  body.style.height = ["tall", "expand", "expand-ok"].includes(k) ? "420px" : "";
+  $$(".ch-line").forEach((l) => { l.setAttribute("aria-expanded", "false"); l.closest(".ch-row").dataset.open = "false"; document.getElementById(l.getAttribute("aria-controls")).hidden = true; });
   chApply();
   chOpen(k !== "closed");
-  if (k === "expand") {
-    const err = $('.ch-row[data-flag="err"] .ch-line', list());
-    err.click(); err.scrollIntoView({ block: "center" });
+  if (k === "expand" || k === "expand-ok") {
+    const row = k === "expand" ? $('.ch-row[data-flag="err"] .ch-line', list()) : $$(".ch-row:not([data-flag]) .ch-line", list())[5];
+    row.click(); row.scrollIntoView({ block: "center" });
   }
 };

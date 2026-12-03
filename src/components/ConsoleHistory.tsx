@@ -7,7 +7,8 @@ import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
 import { isSearch } from "../types";
 import { EmptyState } from "./EmptyState";
-import { ChevronUp, CircleAlert, Copy, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import { ChevronUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import type { Engine } from "../types";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -61,6 +62,132 @@ function Stmt({ text, sql }: { text: string; sql: boolean | "es" }) {
         ),
       )}
     </>
+  );
+}
+
+type Seg = [cls: string, text: string];
+
+/** the opened statement, one array of coloured runs per line: SQL is coloured whole, then cut at the newlines */
+function lineSegs(text: string, sql: boolean | "es"): Seg[][] {
+  if (sql === true) {
+    const lines: Seg[][] = [[]];
+    for (const [c, t] of runs(text)) {
+      t.split("\n").forEach((part, i) => {
+        if (i) lines.push([]);
+        if (part) lines[lines.length - 1].push([c, part]);
+      });
+    }
+    return lines;
+  }
+  return text.split("\n").map((l) => {
+    if (sql !== "es") return [["", l]];
+    const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)(.*)$/i.exec(l);
+    if (!m) return [["", l]];
+    const [path, qs = ""] = m[4].split(/(?=\?)/);
+    return [["", m[1]], [`el-m el-m-${m[2].toLowerCase()}`, m[2]], ["", m[3]], ["q-tb", path], ["q-f", qs], ["", m[5]]];
+  });
+}
+
+/** the name an error complains about ("column "totl"", "[match_phrse]"): underlined where the statement first uses it */
+function markErr(lines: Seg[][], error?: string): Seg[][] {
+  const m = error && /"([^"\n]+)"|\[([^\]\n]+)\]/.exec(error);
+  const tok = m ? m[1] ?? m[2] : "";
+  if (!tok) return lines;
+  const re = new RegExp(`(^|[^\\w$])(${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\w$])`);
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      const [c, t] = line[i];
+      const hit = re.exec(t);
+      if (!hit) continue;
+      const at = hit.index + hit[1].length;
+      line.splice(i, 1, [c, t.slice(0, at)], [`${c} q-err`.trim(), tok], [c, t.slice(at + tok.length)]);
+      return lines;
+    }
+  }
+  return lines;
+}
+
+const LANG: Record<Engine, [lang: string, says: string]> = {
+  postgres: ["SQL", "Postgres"],
+  mysql: ["SQL", "MySQL"],
+  sqlite: ["SQL", "SQLite"],
+  mongo: ["mongosh", "MongoDB"],
+  redis: ["Redis", "Redis"],
+  elasticsearch: ["Query DSL", "Elasticsearch"],
+  opensearch: ["Query DSL", "OpenSearch"],
+};
+
+/** an opened row: the outcome on the left, the statement as the editor shows it on the right */
+function EntryCard({ e, sql, engine, onCopy, onOpen }: { e: ConsoleEntry; sql: boolean | "es"; engine: Engine; onCopy: () => void; onOpen: () => void }) {
+  const lines = useMemo(() => markErr(lineSegs(e.text, sql), e.error), [e.text, e.error, sql]);
+  const [lang, says] = LANG[engine];
+  const [tone, Ico, head, sub] =
+    e.flag === "err"
+      ? (["err", CircleX, "Failed", /^\d{3}$/.test(e.result) ? `HTTP ${e.result}` : ""] as const)
+      : e.flag === "cancel"
+        ? (["cancel", CircleStop, "Cancelled", ""] as const)
+        : e.flag === "write"
+          ? (["write", Pencil, e.result, "written"] as const)
+          : (["ok", CircleCheck, e.result, ""] as const);
+  return (
+    <div className="ch-card">
+      <aside className="ch-out" data-tone={tone}>
+        <p className="ch-out-head">
+          <Ico {...ico} />
+          <span>{head}</span>
+          {sub && <small>{sub}</small>}
+        </p>
+        <dl className="ch-facts">
+          <div>
+            <dt>Took</dt>
+            <dd className="num">{duration(Math.round(e.ms))}</dd>
+          </div>
+          <div>
+            <dt>Sent</dt>
+            <dd className="num">{stamp(e.at)}</dd>
+          </div>
+          <div>
+            <dt>{e.who === "you" ? "Typed in" : "Sent for"}</dt>
+            <dd title={e.what}>{e.what}</dd>
+          </div>
+          <div>
+            <dt>By</dt>
+            <dd>{e.who === "you" ? "You" : "ypacapy"}</dd>
+          </div>
+        </dl>
+      </aside>
+      <div className="ch-src">
+        <div className="ch-src-bar">
+          <span className="ch-lang">{lang}</span>
+          <span className="ch-count">{lines.length === 1 ? "1 line" : `${lines.length} lines`}</span>
+          <span className="ch-x-acts">
+            <button type="button" className="icon-btn" aria-label="Copy the statement" title="Copy the statement" onClick={onCopy}>
+              <Copy {...ico} />
+            </button>
+            <button type="button" className="btn btn--quiet" onClick={onOpen}>
+              <SquareCode {...ico} />
+              Open in a console
+            </button>
+          </span>
+        </div>
+        <pre className="ch-full">
+          {lines.map((l, i) => (
+            <span key={i} className="ch-l">
+              {l.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}
+            </span>
+          ))}
+        </pre>
+        {e.error && (
+          <div className="ch-err" role="note">
+            <CircleAlert {...ico} />
+            <div>
+              <p className="ch-err-who">{says} says</p>
+              <p className="ch-err-msg">{e.error}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -237,7 +364,7 @@ export function ConsoleHistory() {
               {shown.map((e) => {
                 const isOpen = opened.has(e.seq);
                 return (
-                  <li key={e.seq} className="ch-row" data-who={e.who} data-flag={e.flag}>
+                  <li key={e.seq} className="ch-row" data-who={e.who} data-flag={e.flag} data-open={isOpen || undefined}>
                     <button type="button" className="ch-line" aria-expanded={isOpen} onClick={() => flip(e.seq)}>
                       <span className="ch-time">{stamp(e.at)}</span>
                       <span className="ch-who" title={e.who === "you" ? "You typed it" : "ypacapy wrote it"}>
@@ -253,25 +380,7 @@ export function ConsoleHistory() {
                     </button>
                     {isOpen && (
                       <div className="ch-x">
-                        <pre className="ch-full">
-                          <Stmt text={e.text} sql={sql} />
-                        </pre>
-                        {e.error && (
-                          <p className="ch-err">
-                            <CircleAlert {...ico} />
-                            <span>{e.error}</span>
-                          </p>
-                        )}
-                        <div className="ch-x-acts">
-                          <button type="button" className="btn btn--quiet" onClick={() => void copy(e.text)}>
-                            <Copy {...ico} />
-                            Copy
-                          </button>
-                          <button type="button" className="btn btn--quiet" onClick={() => st.newQueryTab(e.text.trimEnd() + "\n")}>
-                            <SquareCode {...ico} />
-                            Open in a console
-                          </button>
-                        </div>
+                        <EntryCard e={e} sql={sql} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
                       </div>
                     )}
                   </li>

@@ -1,5 +1,5 @@
 import "./ConsoleHistory.css";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
@@ -7,7 +7,7 @@ import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
 import { isSearch } from "../types";
 import { EmptyState } from "./EmptyState";
-import { ChevronUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
 
 const NONE: ConsoleEntry[] = [];
@@ -191,14 +191,52 @@ function EntryCard({ e, sql, engine, onCopy, onOpen }: { e: ConsoleEntry; sql: b
   );
 }
 
+/** how long a row's details take to fold shut (--dur-short); they stay mounted until then */
+const FOLD_MS = 220;
+
+/**
+ * A row's details, unfolding from nothing to their own height (CSS grid rows 0fr to 1fr) as the card fades in.
+ * Mounted on open, one frame closed and then open, so the unfold plays; on close they fold back and unmount after
+ * FOLD_MS. Closed, they are inert: out of focus and the accessibility tree.
+ */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let inner = 0;
+      const outer = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(outer);
+        cancelAnimationFrame(inner);
+      };
+    }
+    setShown(false);
+    const t = setTimeout(() => setMounted(false), FOLD_MS);
+    return () => clearTimeout(t);
+  }, [open]);
+  if (!mounted) return null;
+  return (
+    <div className="ch-x" data-shown={shown} {...(shown ? {} : { inert: "" })}>
+      <div className="ch-x-in">{children}</div>
+    </div>
+  );
+}
+
 /**
  * Console history: a bar at the foot of the work area, under every tab, for the connection in front. Closed it is
  * one line (the count and the last statement); ⌘J or the chevron opens the log: newest at the bottom, like a
- * terminal, a row opens to its whole statement. Kept in memory until ypacapy quits.
+ * terminal, a row opens to its whole statement. Kept in memory until ypacapy quits, the last few (Settings >
+ * Console history) per connection. Rows open as many at once as you like, or one at a time when Settings says so.
  */
 export function ConsoleHistory() {
   const { conn } = useCurrent();
   const entries = useConsoleLog((s) => (conn ? s.byConn[conn.id] : undefined)) ?? NONE;
+  const cap = useConsoleLog((s) => s.cap);
+  const oneAtATime = useStore((s) => s.settings.consoleOpenRows === "one");
   const [open, setOpen] = useState(() => kept(OPEN_KEY) === "1");
   const [height, setHeight] = useState(() => Math.max(H_MIN, Number(kept(H_KEY)) || H_DEFAULT));
   const [who, setWho] = useState<"all" | "you" | "app">("all");
@@ -274,13 +312,19 @@ export function ConsoleHistory() {
       () => st.showToast("Copied the statement"),
       (err) => st.showToast(errText(err)),
     );
+  // one at a time: opening a row closes whichever was open
   const flip = (k: number) =>
     setOpened((s) => {
-      const n = new Set(s);
-      if (n.has(k)) n.delete(k);
-      else n.add(k);
-      return n;
+      if (s.has(k)) {
+        const n = new Set(s);
+        n.delete(k);
+        return n;
+      }
+      return oneAtATime ? new Set([k]) : new Set(s).add(k);
     });
+  const anyOpen = shown.some((e) => opened.has(e.seq));
+  const capped = cap > 0 && cap !== Infinity && entries.length >= cap;
+  const toSettings = () => st.openModal({ kind: "settings", section: "console" });
 
   return (
     <section className="ch" aria-label="Console history" data-open={open}>
@@ -333,6 +377,9 @@ export function ConsoleHistory() {
               <Search {...ico} />
               <input className="field" placeholder="Filter" aria-label="Filter console history" autoComplete="off" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
+            <button type="button" className="icon-btn" aria-label="Collapse all" title="Collapse all" disabled={!anyOpen} onClick={() => setOpened(new Set())}>
+              <ChevronsDownUp {...ico} />
+            </button>
             <button type="button" className="icon-btn" aria-label="Clear console history" title="Clear. It's only kept until ypacapy quits." disabled={!entries.length} onClick={() => useConsoleLog.getState().clear(conn.id)}>
               <Shredder {...ico} />
             </button>
@@ -344,7 +391,21 @@ export function ConsoleHistory() {
       </header>
       {open && (
         <div className="ch-body" style={{ height }}>
-          {!entries.length ? (
+          {cap === 0 ? (
+            <div className="ch-none">
+              <EmptyState
+                size="sm"
+                icon={SquareTerminal}
+                title="Console history is off"
+                line="Settings keeps 0 statements, so nothing is logged."
+                actions={
+                  <button type="button" className="btn" onClick={toSettings}>
+                    Open Settings
+                  </button>
+                }
+              />
+            </div>
+          ) : !entries.length ? (
             <div className="ch-none">
               <EmptyState size="sm" icon={SquareTerminal} title={`Nothing sent to ${conn.name} yet`} line="Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits." />
             </div>
@@ -353,6 +414,18 @@ export function ConsoleHistory() {
               <p className="muted">Nothing matches this filter.</p>
             </div>
           ) : (
+            <>
+            {capped && (
+              <p className="ch-cap">
+                <Info {...ico} />
+                <span>
+                  Keeping the last {cap.toLocaleString("en-US")} on {conn.name}. Older ones drop off the top.
+                </span>
+                <button type="button" className="link" onClick={toSettings}>
+                  Change
+                </button>
+              </p>
+            )}
             <ol
               className="ch-list"
               ref={list}
@@ -378,15 +451,14 @@ export function ConsoleHistory() {
                       <span className="ch-res">{e.result}</span>
                       <span className="ch-ms">{duration(Math.round(e.ms))}</span>
                     </button>
-                    {isOpen && (
-                      <div className="ch-x">
-                        <EntryCard e={e} sql={sql} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
-                      </div>
-                    )}
+                    <Fold open={isOpen}>
+                      <EntryCard e={e} sql={sql} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
+                    </Fold>
                   </li>
                 );
               })}
             </ol>
+            </>
           )}
         </div>
       )}

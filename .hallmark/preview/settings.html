@@ -163,6 +163,10 @@
     <button type="button" data-show="home" aria-pressed="false">Opened from Home</button>
     <button type="button" data-show="appearance" aria-pressed="false">Appearance</button>
     <button type="button" data-show="queries" aria-pressed="false">Queries</button>
+    <button type="button" data-show="console" aria-pressed="false">Console history</button>
+    <button type="button" data-show="console-bad" aria-pressed="false">Console: invalid number</button>
+    <button type="button" data-show="console-none" aria-pressed="false">Console: keep none</button>
+    <button type="button" data-show="console-one" aria-pressed="false">Console: one at a time</button>
     <button type="button" data-show="security" aria-pressed="false">Security</button>
     <button type="button" data-show="pass-set" aria-pressed="false">Passphrase set</button>
     <button type="button" data-show="pass-new" aria-pressed="false">Set passphrase</button>
@@ -517,6 +521,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
         <li class="group" data-conn-group>Global</li>
         <li><button type="button" data-section="appearance"><svg aria-hidden="true" class="ico"><use href="#i-type"/></svg>Appearance</button></li>
         <li><button type="button" data-section="queries"><svg aria-hidden="true" class="ico"><use href="#i-terminal"/></svg>Queries</button></li>
+        <li><button type="button" data-section="console"><svg aria-hidden="true" class="ico"><use href="#i-square-terminal"/></svg>Console history</button></li>
         <li><button type="button" data-section="security"><svg aria-hidden="true" class="ico"><use href="#i-shield-check"/></svg>Security</button></li>
         <li><button type="button" data-section="data"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg>Data on this Mac</button></li>
         <li><button type="button" data-section="updates"><svg aria-hidden="true" class="ico"><use href="#i-circle-arrow-down"/></svg>Updates</button></li>
@@ -689,6 +694,21 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
         </div>
       </div>
 
+      <div class="set-pane" data-pane="console" hidden>
+        <h3>Console history</h3>
+        <div class="set-list">
+              <div class="set-item">
+                <div class="set-text"><label for="set-ch-keep">Statements to keep</label><span class="desc" id="set-ch-keep-desc"><span data-keep-desc>Per connection. -1 keeps all of them, 0 keeps none</span></span></div>
+                <div class="set-ctl"><input id="set-ch-keep" class="field set-num" inputmode="numeric" value="1000" aria-describedby="set-ch-keep-desc"></div>
+              </div>
+              <div class="set-item">
+                <div class="set-text"><span class="set-label">Open rows</span><span class="desc"><span data-open-desc>Open as many as you like; Collapse all closes them</span></span></div>
+                <div class="set-ctl"><div class="seg seg--lg" role="group" aria-label="Open rows"><button type="button" data-ch-detail="one" aria-pressed="false">One at a time</button><button type="button" data-ch-detail="many" aria-pressed="true">Many at once</button></div></div>
+              </div>
+        </div>
+        <p class="set-note"><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>Console history lives in memory only. Quitting ypacapy always clears it, whatever you keep here.</span></p>
+      </div>
+
       <div class="set-pane" data-pane="security" hidden>
         <h3>Security</h3>
         <p class="pane-note">The passphrase is one for the whole app. Each connection keeps its own security level (None, Low or Strict) and the statements it asks about, set in its Options or the tabs bar. The warnings here hold for every SQL connection that does not set its own.</p>
@@ -737,6 +757,10 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
               <div class="set-item">
                 <div class="set-text"><span class="set-label">History and saved queries</span></div>
                 <div class="set-ctl"><span class="set-path">~/.config/ypacapy/ypacapy.db</span></div>
+              </div>
+              <div class="set-item">
+                <div class="set-text"><span class="set-label">Console history</span><span class="desc">Cleared when ypacapy quits</span></div>
+                <div class="set-ctl">Memory only</div>
               </div>
               <div class="set-item">
                 <div class="set-text"><span class="set-label">Passwords</span><span class="desc">Never synced to iCloud</span></div>
@@ -1467,6 +1491,22 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     cnSaved = cnLevel.value; renderCn();
   });
   $("#cn-protect-toggle").addEventListener("click", () => { if (cnUnlocked) { cnUnlocked = false; renderCn(); } else openAuth("unlock"); });
+  // Console history: -1 keeps all, 0 keeps none, any whole number above 0 keeps that many. Anything else is refused:
+  // the field turns red and the last good number stays in force.
+  const keep = $("#set-ch-keep"), keepDesc = $("[data-keep-desc]");
+  const KEEP_OK = "Per connection. -1 keeps all of them, 0 keeps none";
+  const checkKeep = () => {
+    const v = keep.value.trim(), ok = /^(-1|0|[1-9]\d*)$/.test(v);
+    keep.setAttribute("aria-invalid", String(!ok));
+    keepDesc.textContent = ok ? (v === "0" ? "Per connection. 0 keeps none, so nothing is logged" : v === "-1" ? "Per connection. -1 keeps all of them, until ypacapy quits" : KEEP_OK) : "Use -1, 0 or a whole number above 0";
+  };
+  keep.addEventListener("input", checkKeep);
+  // Open rows: one at a time is an accordion (opening a row closes the open one); many at once is the log as it is
+  const detail = (k) => {
+    $$("[data-ch-detail]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.chDetail === k)));
+    $("[data-open-desc]").textContent = k === "one" ? "Opening a row closes the one that's open" : "Open as many as you like; Collapse all closes them";
+  };
+  $$("[data-ch-detail]").forEach((b) => b.addEventListener("click", () => detail(b.dataset.chDetail)));
   // Heartbeat: on by default; its interval row exists only while it is on
   const beat = $("#set-beat");
   beat.addEventListener("change", () => { $("[data-when-beat]").hidden = !beat.checked; });
@@ -1540,6 +1580,12 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     closeSub();
     $("#sec-level").value = "none";
     if (["appearance", "queries", "data"].includes(k)) { go(k); return; }
+    if (k.startsWith("console")) {
+      fromConn(true); go("console");
+      keep.value = { "console-bad": "-5", "console-none": "0" }[k] ?? "1000"; checkKeep();
+      detail(k === "console-one" ? "one" : "many");
+      return;
+    }
     fromConn(k !== "home");
     if (k === "home") { go("appearance"); return; }
     closeAuth(); cnUnlocked = false;

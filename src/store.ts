@@ -11,7 +11,7 @@ import { isSearch } from "./types";
 import type { Approval, Ask, ColumnsEntry, Conn, DiagramTab, Engine, HistoryEntry, KeyTab, Link, SavedDiagram, SecurityLevel, QueryTab, ResultSet, RunOutcome, Saved, Session, Settings, Tab, TableOrder, TableTab } from "./types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
-export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "security" | "data" | "updates";
+export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
 export type SideView = "schema" | "history" | "saved";
 
 /** An ask's badge: red when something goes for good, amber when something is lost or risky, none (blue) when nothing is */

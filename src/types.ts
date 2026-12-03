@@ -114,6 +114,10 @@ export interface Settings {
   /** Connection heartbeat; missing = on */
   heartbeat?: boolean;
   heartbeatEvery?: number;
+  /** Console history: statements kept per connection, -1 all, 0 none; missing = CONSOLE_KEEP (1000) */
+  consoleKeep?: number;
+  /** Console history: "one" opens one row at a time (an accordion); missing = as many as you like */
+  consoleOpenRows?: "one";
   /** Warnings for every SQL connection that does not set its own; missing = on */
   warnBigLimit?: boolean;
   warnUpdateAll?: boolean;

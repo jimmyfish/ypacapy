@@ -1323,10 +1323,20 @@ const connQueriesPane = () => `
         <div class="set-list">${setItem("Row limit", "Added to a select that has no limit of its own", '<span class="unit-field"><input id="cn-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "cn-limit")}${setItem("Statement timeout", "0 lets a statement run as long as it takes", '<span class="unit-field"><input id="cn-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "cn-timeout")}${setItem("Keep query history", "", choice("cn-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "cn-hist")}${setItem("Connection heartbeat", "Keeps idle connections open with select 1", choice("cn-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "cn-beat")}
         </div>
       </div>`;
+// Settings > Console history: how many statements each connection keeps, and whether rows open one at a time (an
+// accordion: opening a row closes the open one) or many at once, as the log does today.
+// The log is memory only, so quitting always clears it, whatever the number says.
+const consolePane = () => `
+      <div class="set-pane" data-pane="console" hidden>
+        <h3>Console history</h3>
+        <div class="set-list">${setItem("Statements to keep", '<span data-keep-desc>Per connection. -1 keeps all of them, 0 keeps none</span>', '<input id="set-ch-keep" class="field set-num" inputmode="numeric" value="1000" aria-describedby="set-ch-keep-desc">', "set-ch-keep").replace('<span class="desc">', '<span class="desc" id="set-ch-keep-desc">')}${setItem("Open rows", '<span data-open-desc>Open as many as you like; Collapse all closes them</span>', `<div class="seg seg--lg" role="group" aria-label="Open rows"><button type="button" data-ch-detail="one" aria-pressed="false">One at a time</button><button type="button" data-ch-detail="many" aria-pressed="true">Many at once</button></div>`)}
+        </div>
+        <p class="set-note">${ic("info")}<span>Console history lives in memory only. Quitting ypacapy always clears it, whatever you keep here.</span></p>
+      </div>`;
 pages["settings.html"] = page({
   title: "ypacapy preview, settings",
   desc: "Design preview of ypacapy Settings: theme and color scheme per appearance, compact mode, three fonts, query defaults and where data lives.",
-  barHtml: bar("settings", [["conn-security", "Connection: Security"], ["conn-strict", "Connection: Strict"], ["lower-ask", "Lower from Strict"], ["lower-low", "Lower to Low, Touch ID"], ["lower-wrong", "Lower, wrong passphrase"], ["unlock-ask", "Unlock protection"], ["conn-queries", "Connection: Queries"], ["home", "Opened from Home"], ["appearance", "Appearance"], ["queries", "Queries"], ["security", "Security"], ["pass-set", "Passphrase set"], ["pass-new", "Set passphrase"], ["pass-new-differ", "Set, they differ"], ["pass-change", "Change passphrase"], ["pass-disable", "Disable passphrase"], ["pass-disable-wrong", "Disable, wrong passphrase"], ["pass-reset", "Forgot passphrase"], ["data", "Data on this Mac"], ["updates", "Updates"], ["upd-idle", "Not checked yet"], ["upd-checking", "Checking"], ["upd-available", "Update available"], ["upd-downloading", "Downloading"], ["upd-installing", "Installing"], ["upd-ready", "Ready to restart"], ["upd-error", "Check failed"], ["upd-dev", "Dev build"]]),
+  barHtml: bar("settings", [["conn-security", "Connection: Security"], ["conn-strict", "Connection: Strict"], ["lower-ask", "Lower from Strict"], ["lower-low", "Lower to Low, Touch ID"], ["lower-wrong", "Lower, wrong passphrase"], ["unlock-ask", "Unlock protection"], ["conn-queries", "Connection: Queries"], ["home", "Opened from Home"], ["appearance", "Appearance"], ["queries", "Queries"], ["console", "Console history"], ["console-bad", "Console: invalid number"], ["console-none", "Console: keep none"], ["console-one", "Console: one at a time"], ["security", "Security"], ["pass-set", "Passphrase set"], ["pass-new", "Set passphrase"], ["pass-new-differ", "Set, they differ"], ["pass-change", "Change passphrase"], ["pass-disable", "Disable passphrase"], ["pass-disable-wrong", "Disable, wrong passphrase"], ["pass-reset", "Forgot passphrase"], ["data", "Data on this Mac"], ["updates", "Updates"], ["upd-idle", "Not checked yet"], ["upd-checking", "Checking"], ["upd-available", "Update available"], ["upd-downloading", "Downloading"], ["upd-installing", "Installing"], ["upd-ready", "Ready to restart"], ["upd-error", "Check failed"], ["upd-dev", "Dev build"]]),
   body: app({ current: "shop_prod", side: schemaSide("") + historySide + savedSide, work: queryWork, overlay: `
 <div class="backdrop" data-close="./index.html">
   <div class="dialog wide" role="dialog" aria-modal="true" aria-label="Settings">
@@ -1339,6 +1349,7 @@ pages["settings.html"] = page({
         <li class="group" data-conn-group>Global</li>
         <li><button type="button" data-section="appearance">${ic("type")}Appearance</button></li>
         <li><button type="button" data-section="queries">${ic("terminal")}Queries</button></li>
+        <li><button type="button" data-section="console">${ic("square-terminal")}Console history</button></li>
         <li><button type="button" data-section="security">${ic("shield-check")}Security</button></li>
         <li><button type="button" data-section="data">${ic("lock")}Data on this Mac</button></li>
         <li><button type="button" data-section="updates">${ic("circle-arrow-down")}Updates</button></li>
@@ -1361,10 +1372,11 @@ ${connQueriesPane()}
         <div class="set-list">${setItem("Row limit", "Added to a select that has no limit of its own", unit("set-limit", "100", "rows"), "set-limit")}${setItem("Statement timeout", "", unit("set-timeout", "30", "s"), "set-timeout")}${setItem("Keep query history", "", sw("set-hist", true), "set-hist")}${setItem("Connection heartbeat", "Sends select 1 on every open connection, for servers that drop idle ones", sw("set-beat", true), "set-beat")}${setItem("Every", "Below the server idle timeout", unit("set-beat-every", "30", "s"), "set-beat-every").replace("class=\"set-item\"", "class=\"set-item set-item--sub\" data-when-beat")}
         </div>
       </div>
+${consolePane()}
 ${securityPane()}
       <div class="set-pane" data-pane="data" hidden>
         <h3>Data on this Mac</h3>
-        <div class="set-list">${setItem("Settings", "", '<span class="set-path">~/.config/ypacapy/settings.toml</span>')}${setItem("Connections", "No passwords", '<span class="set-path">~/.config/ypacapy/connections.toml</span>')}${setItem("History and saved queries", "", '<span class="set-path">~/.config/ypacapy/ypacapy.db</span>')}${setItem("Passwords", "Never synced to iCloud", "macOS login keychain")}${setItem("Network", "", "The databases you add, and GitHub for updates")}
+        <div class="set-list">${setItem("Settings", "", '<span class="set-path">~/.config/ypacapy/settings.toml</span>')}${setItem("Connections", "No passwords", '<span class="set-path">~/.config/ypacapy/connections.toml</span>')}${setItem("History and saved queries", "", '<span class="set-path">~/.config/ypacapy/ypacapy.db</span>')}${setItem("Console history", "Cleared when ypacapy quits", "Memory only")}${setItem("Passwords", "Never synced to iCloud", "macOS login keychain")}${setItem("Network", "", "The databases you add, and GitHub for updates")}
         </div>
         <button type="button" class="btn">${ic("folder-open")}Show in Finder</button>
       </div>
@@ -3299,7 +3311,7 @@ const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, { hl = 
                 ${flag === "write" ? '<span class="ch-tag">write</span>' : ""}<span class="ch-res">${res}</span>
                 <span class="ch-ms">${ms}</span>
               </button>
-              <div class="ch-x" id="ch-x-${i}" hidden>
+              <div class="ch-x" id="ch-x-${i}" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="${tone}">
                     <p class="ch-out-head">${ic(icon)}<span>${esc(head)}</span>${sub ? `<small>${sub}</small>` : ""}</p>
@@ -3319,7 +3331,7 @@ const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, { hl = 
                     <div class="ch-err" role="note">${ic("circle-alert")}<div><p class="ch-err-who">${says} says</p><p class="ch-err-msg">${esc(msg)}</p></div></div>` : ""}
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>`;
 };
 const chList = (id, rows, hidden = false, opts = {}) => `
@@ -3344,19 +3356,22 @@ const CONSOLE_BAR = `
             <button type="button" class="ch-chip" id="ch-pings" aria-pressed="false" title="Heartbeat pings, every 30 s">${ic("radio")}Pings</button>
             <button type="button" class="ch-chip" id="ch-errs" aria-pressed="false">${ic("circle-alert")}Errors</button>
             <div class="search ch-search">${ic("search")}<input class="field" id="ch-q" placeholder="Filter" aria-label="Filter console history" autocomplete="off" spellcheck="false"></div>
+            <button type="button" class="icon-btn" id="ch-fold" aria-label="Collapse all" title="Collapse all" disabled>${ic("chevrons-down-up")}</button>
             <button type="button" class="icon-btn" id="ch-clear" aria-label="Clear console history" title="Clear. It's only kept until ypacapy quits.">${ic("shredder")}</button>
           </div>
           <button type="button" class="icon-btn ch-chev" id="ch-chev" aria-label="Open console history" title="⌘J">${ic("chevron-up")}</button>
         </header>
-        <div class="ch-body" id="ch-body" hidden>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true, { lang: "mongosh", says: "MongoDB" })}${chList("ch-redis", CH_REDIS, true, { lang: "Redis", says: "Redis" })}${chList("ch-es", CH_ES, true, { hl: chHlEl, lang: "Query DSL", says: "Elasticsearch" })}
+        <div class="ch-body" id="ch-body" hidden>
+          <p class="ch-cap" id="ch-cap" hidden>${ic("info")}<span>Keeping the last 1,000 on shop_prod. Older ones drop off the top.</span><button type="button" class="link" data-href="./settings.html?show=console">Change</button></p>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true, { lang: "mongosh", says: "MongoDB" })}${chList("ch-redis", CH_REDIS, true, { lang: "Redis", says: "Redis" })}${chList("ch-es", CH_ES, true, { hl: chHlEl, lang: "Query DSL", says: "Elasticsearch" })}
           <div class="ch-none" id="ch-none" hidden>${es({ size: "sm", icon: "square-terminal", title: "Nothing sent to shop_prod yet", line: "Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits." })}</div>
+          <div class="ch-none" id="ch-off" hidden>${es({ size: "sm", icon: "square-terminal", title: "Console history is off", line: "Settings keeps 0 statements, so nothing is logged.", actions: '<button type="button" class="btn" data-href="./settings.html?show=console">Open Settings</button>' })}</div>
           <div class="ch-none" id="ch-nomatch" hidden><p class="muted">Nothing matches this filter.</p></div>
         </div>
       </section>`;
 pages["console.html"] = page({
   title: "ypacapy preview, console history",
   desc: "Design preview of ypacapy's console history: a bar under every tab that logs each statement sent to the connection, typed by you or written by ypacapy.",
-  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand-ok", "Row opened"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
+  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand-ok", "Row opened"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["fold", "Two rows open"], ["one", "Setting: one at a time"], ["capped", "At the limit"], ["keep-none", "Setting: keep none"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
   body: app({ current: "shop_prod", conns: CONNS, side: schemaSide("") + historySide + savedSide, work: queryWork + CONSOLE_BAR }),
   script: js("page-console.js"),
 });

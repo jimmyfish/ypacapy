@@ -164,6 +164,10 @@
     <button type="button" data-show="nomatch" aria-pressed="false">No match</button>
     <button type="button" data-show="none" aria-pressed="false">Nothing yet</button>
     <button type="button" data-show="tall" aria-pressed="false">Dragged taller</button>
+    <button type="button" data-show="fold" aria-pressed="false">Two rows open</button>
+    <button type="button" data-show="one" aria-pressed="false">Setting: one at a time</button>
+    <button type="button" data-show="capped" aria-pressed="false">At the limit</button>
+    <button type="button" data-show="keep-none" aria-pressed="false">Setting: keep none</button>
     <button type="button" data-show="mongo" aria-pressed="false">MongoDB</button>
     <button type="button" data-show="redis" aria-pressed="false">Redis</button>
     <button type="button" data-show="elastic" aria-pressed="false">Elasticsearch</button>
@@ -510,11 +514,13 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
             <button type="button" class="ch-chip" id="ch-pings" aria-pressed="false" title="Heartbeat pings, every 30 s"><svg aria-hidden="true" class="ico"><use href="#i-radio"/></svg>Pings</button>
             <button type="button" class="ch-chip" id="ch-errs" aria-pressed="false"><svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>Errors</button>
             <div class="search ch-search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="ch-q" placeholder="Filter" aria-label="Filter console history" autocomplete="off" spellcheck="false"></div>
+            <button type="button" class="icon-btn" id="ch-fold" aria-label="Collapse all" title="Collapse all" disabled><svg aria-hidden="true" class="ico"><use href="#i-chevrons-down-up"/></svg></button>
             <button type="button" class="icon-btn" id="ch-clear" aria-label="Clear console history" title="Clear. It's only kept until ypacapy quits."><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg></button>
           </div>
           <button type="button" class="icon-btn ch-chev" id="ch-chev" aria-label="Open console history" title="⌘J"><svg aria-hidden="true" class="ico"><use href="#i-chevron-up"/></svg></button>
         </header>
         <div class="ch-body" id="ch-body" hidden>
+          <p class="ch-cap" id="ch-cap" hidden><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>Keeping the last 1,000 on shop_prod. Older ones drop off the top.</span><button type="button" class="link" data-href="./settings.html?show=console">Change</button></p>
           <ol class="ch-list" id="ch-pg">
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-0">
@@ -525,7 +531,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">1 row</span>
                 <span class="ch-ms">3 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-0" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-0" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>1 row</span></p>
@@ -544,7 +550,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> current_database()::text, <span class="q-k">coalesce</span>(current_schema()::text, <span class="q-s">'public'</span>)</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-1">
@@ -555,7 +561,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">1 row</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-1" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-1" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>1 row</span></p>
@@ -574,7 +580,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">set</span> search_path to &quot;public&quot;; <span class="q-k">select</span> pg_backend_pid()::text</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-2">
@@ -585,7 +591,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">2 rows</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-2" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-2" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>2 rows</span></p>
@@ -604,7 +610,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> nspname::text <span class="q-k">from</span> pg_namespace <span class="q-k">where</span> nspname !~ <span class="q-s">'^pg_'</span> <span class="q-k">and</span> nspname &lt;> <span class="q-s">'information_schema'</span> <span class="q-k">order</span> <span class="q-k">by</span> nspname</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-3">
@@ -615,7 +621,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">11 rows</span>
                 <span class="ch-ms">4 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-3" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-3" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>11 rows</span></p>
@@ -634,7 +640,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> c.relname::text, c.relkind::text, <span class="q-k">case</span> <span class="q-k">when</span> c.reltuples &lt; <span class="q-n">0</span> <span class="q-k">then</span> <span class="q-k">null</span> <span class="q-k">else</span> c.reltuples::bigint::text <span class="q-k">end</span> <span class="q-k">from</span> pg_class c <span class="q-k">join</span> pg_namespace n <span class="q-k">on</span> n.oid = c.relnamespace <span class="q-k">where</span> n.nspname = $<span class="q-n">1</span> <span class="q-k">and</span> c.relkind <span class="q-k">in</span> (<span class="q-s">'r'</span>, <span class="q-s">'v'</span>, <span class="q-s">'m'</span>, <span class="q-s">'p'</span>) <span class="q-k">order</span> <span class="q-k">by</span> c.relname</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-4">
@@ -645,7 +651,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">ok</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-4" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-4" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>ok</span></p>
@@ -664,7 +670,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> <span class="q-n">1</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-5">
@@ -675,7 +681,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">20 rows</span>
                 <span class="ch-ms">6 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-5" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-5" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>20 rows</span></p>
@@ -694,7 +700,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> * <span class="q-k">from</span> &quot;public&quot;.&quot;orders&quot;</span><span class="ch-l"><span class="q-k">where</span> status <span class="q-k">in</span> (<span class="q-s">'paid'</span>, <span class="q-s">'shipped'</span>, <span class="q-s">'refunded'</span>)</span><span class="ch-l"><span class="q-k">limit</span> <span class="q-n">20</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-6">
@@ -705,7 +711,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">9 rows</span>
                 <span class="ch-ms">3 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-6" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-6" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>9 rows</span></p>
@@ -724,7 +730,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> a.attname::text, format_type(a.atttypid, a.atttypmod), (<span class="q-k">not</span> a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid) <span class="q-k">from</span> pg_attribute a left <span class="q-k">join</span> pg_attrdef d <span class="q-k">on</span> d.adrelid = a.attrelid <span class="q-k">and</span> d.adnum = a.attnum <span class="q-k">where</span> a.attrelid = $<span class="q-n">1</span>::regclass <span class="q-k">and</span> a.attnum > <span class="q-n">0</span> <span class="q-k">and</span> <span class="q-k">not</span> a.attisdropped <span class="q-k">order</span> <span class="q-k">by</span> a.attnum</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-7">
@@ -735,7 +741,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">20 rows</span>
                 <span class="ch-ms">11 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-7" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-7" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>20 rows</span></p>
@@ -754,7 +760,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> * <span class="q-k">from</span> &quot;public&quot;.&quot;orders&quot;</span><span class="ch-l"><span class="q-k">where</span> status <span class="q-k">in</span> (<span class="q-s">'paid'</span>, <span class="q-s">'shipped'</span>, <span class="q-s">'refunded'</span>)</span><span class="ch-l"><span class="q-k">order</span> <span class="q-k">by</span> &quot;total&quot; <span class="q-k">desc</span></span><span class="ch-l"><span class="q-k">limit</span> <span class="q-n">20</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-8">
@@ -765,7 +771,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">ok</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-8" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-8" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>ok</span></p>
@@ -784,7 +790,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> <span class="q-n">1</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you" data-flag="err">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-9">
@@ -795,7 +801,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">error</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-9" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-9" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="err">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-x"/></svg><span>Failed</span></p>
@@ -815,7 +821,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <div class="ch-err" role="note"><svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg><div><p class="ch-err-who">Postgres says</p><p class="ch-err-msg">column &quot;totl&quot; does not exist</p></div></div>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-10">
@@ -826,7 +832,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">7 rows</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-10" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-10" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>7 rows</span></p>
@@ -845,7 +851,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> a.attname::text, format_type(a.atttypid, a.atttypmod) <span class="q-k">from</span> pg_attribute a <span class="q-k">where</span> a.attrelid = $<span class="q-n">1</span>::regclass <span class="q-k">and</span> a.attnum > <span class="q-n">0</span> <span class="q-k">and</span> <span class="q-k">not</span> a.attisdropped <span class="q-k">order</span> <span class="q-k">by</span> a.attnum</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-11">
@@ -856,7 +862,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">14 rows</span>
                 <span class="ch-ms">18 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-11" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-11" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>14 rows</span></p>
@@ -875,7 +881,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> c.email, <span class="q-k">count</span>(*) <span class="q-k">as</span> refunds <span class="q-k">from</span> customers c <span class="q-k">join</span> refunds r <span class="q-k">on</span> r.customer_id = c.id <span class="q-k">group</span> <span class="q-k">by</span> c.email</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="write">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-12">
@@ -886,7 +892,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-tag">write</span><span class="ch-res">1 row</span>
                 <span class="ch-ms">4 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-12" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-12" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="write">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-pencil"/></svg><span>1 row</span><small>written</small></p>
@@ -905,7 +911,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">update</span> &quot;public&quot;.&quot;orders&quot; <span class="q-k">set</span> &quot;status&quot; = <span class="q-s">'shipped'</span> <span class="q-k">where</span> &quot;id&quot; = <span class="q-n">10463</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you" data-flag="cancel">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-pg-13">
@@ -916,7 +922,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">cancelled</span>
                 <span class="ch-ms">32.1 s</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-pg-13" hidden>
+              <div class="ch-x" id="ch-x-ch-pg-13" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="cancel">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-stop"/></svg><span>Cancelled</span></p>
@@ -935,7 +941,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">select</span> * <span class="q-k">from</span> events e <span class="q-k">join</span> sessions s <span class="q-k">using</span> (session_id)</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
           </ol>
           <ol class="ch-list" id="ch-mongo" hidden>
@@ -948,7 +954,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">3 dbs</span>
                 <span class="ch-ms">8 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-0" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-0" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>3 dbs</span></p>
@@ -967,7 +973,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.adminCommand({ listDatabases: <span class="q-n">1</span>, nameOnly: true })</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-1">
@@ -978,7 +984,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">6 colls</span>
                 <span class="ch-ms">5 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-1" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-1" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>6 colls</span></p>
@@ -997,7 +1003,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.getSiblingDB(&quot;shop&quot;).runCommand({ listCollections: <span class="q-n">1</span>, nameOnly: true })</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-2">
@@ -1008,7 +1014,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">~48k</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-2" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-2" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>~48k</span></p>
@@ -1027,7 +1033,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.orders.estimatedDocumentCount()</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-3">
@@ -1038,7 +1044,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">ok</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-3" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-3" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>ok</span></p>
@@ -1057,7 +1063,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.runCommand({ ping: <span class="q-n">1</span> })</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-4">
@@ -1068,7 +1074,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">20 docs</span>
                 <span class="ch-ms">9 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-4" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-4" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>20 docs</span></p>
@@ -1087,7 +1093,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.orders.<span class="q-k">find</span>({ status: <span class="q-s">'paid'</span> }).<span class="q-k">limit</span>(<span class="q-n">20</span>)</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-5">
@@ -1098,7 +1104,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">3</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-5" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-5" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>3</span></p>
@@ -1117,7 +1123,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.orders.getIndexes()</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-6">
@@ -1128,7 +1134,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">41 docs</span>
                 <span class="ch-ms">27 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-6" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-6" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>41 docs</span></p>
@@ -1147,7 +1153,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.orders.<span class="q-k">aggregate</span>([{ $match: { status: <span class="q-s">'refunded'</span> } }, { $<span class="q-k">group</span>: { _id: <span class="q-s">'$customer_id'</span>, n: { $<span class="q-k">sum</span>: <span class="q-n">1</span> } } }])</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="write">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-mongo-7">
@@ -1158,7 +1164,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-tag">write</span><span class="ch-res">1 doc</span>
                 <span class="ch-ms">6 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-mongo-7" hidden>
+              <div class="ch-x" id="ch-x-ch-mongo-7" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="write">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-pencil"/></svg><span>1 doc</span><small>written</small></p>
@@ -1177,7 +1183,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">db</span>.orders.updateOne({ _id: ObjectId(<span class="q-s">'6747c1e2a9f0b31d2c55e104'</span>) }, { $<span class="q-k">set</span>: { status: <span class="q-s">'shipped'</span> } })</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
           </ol>
           <ol class="ch-list" id="ch-redis" hidden>
@@ -1190,7 +1196,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">ok</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-0" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-0" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>ok</span></p>
@@ -1209,7 +1215,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">AUTH</span> ••••••••</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-1">
@@ -1220,7 +1226,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">ok</span>
                 <span class="ch-ms">0 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-1" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-1" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>ok</span></p>
@@ -1239,7 +1245,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">SELECT</span> <span class="q-n">0</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-2">
@@ -1250,7 +1256,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">500 keys</span>
                 <span class="ch-ms">4 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-2" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-2" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>500 keys</span></p>
@@ -1269,7 +1275,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">SCAN</span> <span class="q-n">0</span> <span class="q-k">MATCH</span> * <span class="q-k">COUNT</span> <span class="q-n">500</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-3">
@@ -1280,7 +1286,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">500</span>
                 <span class="ch-ms">6 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-3" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-3" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>500</span></p>
@@ -1299,7 +1305,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">TYPE</span> session:9f2c  ×<span class="q-n">500</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-4">
@@ -1310,7 +1316,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">PONG</span>
                 <span class="ch-ms">0 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-4" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-4" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>PONG</span></p>
@@ -1329,7 +1335,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">PING</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-5">
@@ -1340,7 +1346,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">12 fields</span>
                 <span class="ch-ms">1 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-5" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-5" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>12 fields</span></p>
@@ -1359,7 +1365,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">HSCAN</span> user:<span class="q-n">1042</span> <span class="q-n">0</span> <span class="q-k">COUNT</span> <span class="q-n">100</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-6">
@@ -1370,7 +1376,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">-1</span>
                 <span class="ch-ms">0 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-6" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-6" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>-1</span></p>
@@ -1389,7 +1395,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">TTL</span> user:<span class="q-n">1042</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-redis-7">
@@ -1400,7 +1406,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">nil</span>
                 <span class="ch-ms">0 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-redis-7" hidden>
+              <div class="ch-x" id="ch-x-ch-redis-7" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>nil</span></p>
@@ -1419,7 +1425,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="q-k">GET</span> cart:9f2c</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
           </ol>
           <ol class="ch-list" id="ch-es" hidden>
@@ -1432,7 +1438,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">8.15.1</span>
                 <span class="ch-ms">64 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-0" hidden>
+              <div class="ch-x" id="ch-x-ch-es-0" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>8.15.1</span></p>
@@ -1451,7 +1457,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">/</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-1">
@@ -1462,7 +1468,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">green</span>
                 <span class="ch-ms">5 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-1" hidden>
+              <div class="ch-x" id="ch-x-ch-es-1" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>green</span></p>
@@ -1481,7 +1487,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cluster/health</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-2">
@@ -1492,7 +1498,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">6 indices</span>
                 <span class="ch-ms">7 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-2" hidden>
+              <div class="ch-x" id="ch-x-ch-es-2" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>6 indices</span></p>
@@ -1511,7 +1517,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?format=json&amp;h=index,health,status,docs.count,store.size&amp;expand_wildcards=open</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-3">
@@ -1522,7 +1528,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">2 streams</span>
                 <span class="ch-ms">3 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-3" hidden>
+              <div class="ch-x" id="ch-x-ch-es-3" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>2 streams</span></p>
@@ -1541,7 +1547,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">_data_stream</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-4">
@@ -1552,7 +1558,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">2 aliases</span>
                 <span class="ch-ms">3 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-4" hidden>
+              <div class="ch-x" id="ch-x-ch-es-4" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>2 aliases</span></p>
@@ -1571,7 +1577,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">_alias</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-5">
@@ -1582,7 +1588,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">200</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-5" hidden>
+              <div class="ch-x" id="ch-x-ch-es-5" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>200</span></p>
@@ -1601,7 +1607,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-6">
@@ -1612,7 +1618,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">20 hits</span>
                 <span class="ch-ms">9 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-6" hidden>
+              <div class="ch-x" id="ch-x-ch-es-6" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>20 hits</span></p>
@@ -1631,7 +1637,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_search</span></span><span class="ch-l">{ <span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span>, <span class="j-key">&quot;track_total_hits&quot;</span>: <span class="q-k">false</span>, <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;match_all&quot;</span>: {} } }</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-7">
@@ -1642,7 +1648,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">13 fields</span>
                 <span class="ch-ms">3 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-7" hidden>
+              <div class="ch-x" id="ch-x-ch-es-7" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>13 fields</span></p>
@@ -1661,7 +1667,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_mapping</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-8">
@@ -1672,7 +1678,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">8 hits</span>
                 <span class="ch-ms">12 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-8" hidden>
+              <div class="ch-x" id="ch-x-ch-es-8" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>8 hits</span></p>
@@ -1691,7 +1697,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span></span><span class="ch-l">{</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;total&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-n">500</span> } } },</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;sort&quot;</span>: [{ <span class="j-key">&quot;total&quot;</span>: <span class="q-s">&quot;desc&quot;</span> }],</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span></span><span class="ch-l">}</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-9">
@@ -1702,7 +1708,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">10 buckets</span>
                 <span class="ch-ms">31 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-9" hidden>
+              <div class="ch-x" id="ch-x-ch-es-9" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>10 buckets</span></p>
@@ -1721,7 +1727,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span></span><span class="ch-l">{</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;size&quot;</span>: <span class="q-n">0</span>,</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-s">&quot;now-10d/d&quot;</span> } } },</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;aggs&quot;</span>: {</span><span class="ch-l"><span class="ind">    </span><span class="j-key">&quot;by_day&quot;</span>: {</span><span class="ch-l"><span class="ind">      </span><span class="j-key">&quot;date_histogram&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;created_at&quot;</span>, <span class="j-key">&quot;calendar_interval&quot;</span>: <span class="q-s">&quot;day&quot;</span> },</span><span class="ch-l"><span class="ind">      </span><span class="j-key">&quot;aggs&quot;</span>: { <span class="j-key">&quot;revenue&quot;</span>: { <span class="j-key">&quot;sum&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;total&quot;</span> } } }</span><span class="ch-l"><span class="ind">    </span>}</span><span class="ch-l"><span class="ind">  </span>}</span><span class="ch-l">}</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="app" data-flag="ping">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-10">
@@ -1732,7 +1738,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">200</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-10" hidden>
+              <div class="ch-x" id="ch-x-ch-es-10" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>200</span></p>
@@ -1751,7 +1757,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you" data-flag="err">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-11">
@@ -1762,7 +1768,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">400</span>
                 <span class="ch-ms">2 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-11" hidden>
+              <div class="ch-x" id="ch-x-ch-es-11" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="err">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-x"/></svg><span>Failed</span><small>HTTP 400</small></p>
@@ -1782,7 +1788,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <div class="ch-err" role="note"><svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg><div><p class="ch-err-who">Elasticsearch says</p><p class="ch-err-msg">parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?</p></div></div>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you" data-flag="write">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-12">
@@ -1793,7 +1799,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-tag">write</span><span class="ch-res">3,120 deleted</span>
                 <span class="ch-ms">842 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-12" hidden>
+              <div class="ch-x" id="ch-x-ch-es-12" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="write">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-pencil"/></svg><span>3,120 deleted</span><small>written</small></p>
@@ -1812,7 +1818,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_delete_by_query</span></span><span class="ch-l">{</span><span class="ch-l"><span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;lt&quot;</span>: <span class="q-s">&quot;2025-01-01&quot;</span> } } }</span><span class="ch-l">}</span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
             <li class="ch-row" data-who="you">
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-13">
@@ -1823,7 +1829,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <span class="ch-res">6 indices</span>
                 <span class="ch-ms">4 ms</span>
               </button>
-              <div class="ch-x" id="ch-x-ch-es-13" hidden>
+              <div class="ch-x" id="ch-x-ch-es-13" inert><div class="ch-x-in">
                 <div class="ch-card">
                   <aside class="ch-out" data-tone="ok">
                     <p class="ch-out-head"><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg><span>6 indices</span></p>
@@ -1842,10 +1848,11 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                     <pre class="ch-full"><span class="ch-l"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?v&amp;h=health,index,pri,rep,docs.count,store.size&amp;s=store.size:desc</span></span></pre>
                   </div>
                 </div>
-              </div>
+              </div></div>
             </li>
           </ol>
           <div class="ch-none" id="ch-none" hidden><div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-square-terminal"/></svg></span><strong class="es-title">Nothing sent to shop_prod yet</strong><p class="es-line">Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits.</p></div></div>
+          <div class="ch-none" id="ch-off" hidden><div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-square-terminal"/></svg></span><strong class="es-title">Console history is off</strong><p class="es-line">Settings keeps 0 statements, so nothing is logged.</p><div class="es-actions"><button type="button" class="btn" data-href="./settings.html?show=console">Open Settings</button></div></div></div>
           <div class="ch-none" id="ch-nomatch" hidden><p class="muted">Nothing matches this filter.</p></div>
         </div>
       </section>
@@ -2264,7 +2271,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
 const ch = $("#ch"), body = $("#ch-body"), tools = $("#ch-tools"), peek = $("#ch-peek");
 const lists = { pg: $("#ch-pg"), mongo: $("#ch-mongo"), redis: $("#ch-redis"), elastic: $("#ch-es") };
 const filt = { who: "all", pings: false, errs: false, q: "" };
-let engine = "pg", cleared = false;
+let engine = "pg", cleared = false, off = false, single = false;
 const list = () => lists[engine];
 
 function chOpen(open) {
@@ -2275,7 +2282,7 @@ function chOpen(open) {
   if (open) list().scrollTop = list().scrollHeight;
 }
 function chApply() {
-  Object.entries(lists).forEach(([k, l]) => { l.hidden = k !== engine || cleared; });
+  Object.entries(lists).forEach(([k, l]) => { l.hidden = k !== engine || cleared || off; });
   let shown = 0, total = 0;
   $$(".ch-row", list()).forEach((r) => {
     const ping = r.dataset.flag === "ping";
@@ -2284,14 +2291,16 @@ function chApply() {
       && (!filt.q || r.textContent.toLowerCase().includes(filt.q.toLowerCase()));
     r.hidden = !ok; if (ok) shown++;
   });
-  $("#ch-n").textContent = cleared ? "0" : String(total);
-  $("#ch-none").hidden = !cleared;
-  $("#ch-nomatch").hidden = cleared || shown > 0;
+  $("#ch-n").textContent = cleared || off ? "0" : $("#ch-cap").hidden ? String(total) : "1000";
+  $("#ch-none").hidden = !cleared || off;
+  $("#ch-off").hidden = !off;
+  $("#ch-nomatch").hidden = cleared || off || shown > 0;
+  chFold();
   $$("[data-ch-who]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.chWho === filt.who)));
   $("#ch-pings").setAttribute("aria-pressed", String(filt.pings));
   $("#ch-errs").setAttribute("aria-pressed", String(filt.errs));
   $("#ch-q").value = filt.q;
-  peek.style.visibility = cleared ? "hidden" : "";
+  peek.style.visibility = cleared || off ? "hidden" : "";
 }
 
 $("#ch-toggle").addEventListener("click", () => chOpen(ch.dataset.open !== "true"));
@@ -2302,12 +2311,22 @@ $("#ch-pings").addEventListener("click", () => { filt.pings = !filt.pings; chApp
 $("#ch-errs").addEventListener("click", () => { filt.errs = !filt.errs; chApply(); });
 $("#ch-q").addEventListener("input", (e) => { filt.q = e.target.value; chApply(); });
 $("#ch-clear").addEventListener("click", () => { cleared = true; chApply(); });
+// Collapse all: closes every open row of the log; off while none is open
+function setRow(line, open) {
+  line.setAttribute("aria-expanded", String(open));
+  // closed details stay in the DOM so they can fold away; inert keeps them out of focus and the a11y tree
+  document.getElementById(line.getAttribute("aria-controls")).inert = !open;
+  line.closest(".ch-row").dataset.open = String(open);
+}
+function chFold() { $("#ch-fold").disabled = cleared || off || !$('.ch-line[aria-expanded="true"]', list()); }
+$("#ch-fold").addEventListener("click", () => { $$(".ch-line", list()).forEach((l) => setRow(l, false)); chFold(); });
 body.addEventListener("click", (e) => {
   const line = e.target.closest(".ch-line"); if (!line) return;
-  const x = document.getElementById(line.getAttribute("aria-controls"));
   const open = line.getAttribute("aria-expanded") !== "true";
-  line.setAttribute("aria-expanded", String(open)); x.hidden = !open;
-  line.closest(".ch-row").dataset.open = String(open);
+  // Settings > Open rows, one at a time: an accordion, so opening a row closes whichever row was open
+  if (open && single) $$('.ch-line[aria-expanded="true"]', list()).forEach((l) => setRow(l, false));
+  setRow(line, open);
+  chFold();
 });
 // drag the top edge: between 120 px and most of the work area
 {
@@ -2325,17 +2344,21 @@ body.addEventListener("click", (e) => {
 const CONN = { pg: ["shop_prod", "Nothing sent to shop_prod yet"], mongo: ["shop_docs", ""], redis: ["cache", ""], elastic: ["logs_prod", ""] };
 window.pvShow = (k) => {
   Object.assign(filt, { who: "all", pings: false, errs: false, q: "" });
-  cleared = k === "none";
+  cleared = k === "none"; off = k === "keep-none"; single = k === "one";
+  $("#ch-cap").hidden = k !== "capped";
   engine = ["mongo", "redis", "elastic"].includes(k) ? k : "pg";
   $("#ch-conn strong").textContent = CONN[engine][0];
   if (k === "you" || k === "app") filt.who = k;
   if (k === "pings") filt.pings = true;
   if (k === "filter") filt.q = "orders";
   if (k === "nomatch") filt.q = "invoices";
-  body.style.height = ["tall", "expand", "expand-ok"].includes(k) ? "420px" : "";
-  $$(".ch-line").forEach((l) => { l.setAttribute("aria-expanded", "false"); l.closest(".ch-row").dataset.open = "false"; document.getElementById(l.getAttribute("aria-controls")).hidden = true; });
+  body.style.height = ["tall", "expand", "expand-ok", "fold", "one"].includes(k) ? "420px" : "";
+  $$(".ch-line").forEach((l) => setRow(l, false));
   chApply();
   chOpen(k !== "closed");
+  if (k === "fold") { const rows = $$(".ch-row:not([data-flag]) .ch-line", list()); setRow(rows[3], true); setRow(rows[5], true); chFold(); rows[5].scrollIntoView({ block: "center" }); }
+  // one at a time: row 3 was open, opening row 5 closed it
+  if (k === "one") { const rows = $$(".ch-row:not([data-flag]) .ch-line", list()); rows[3].click(); rows[5].click(); rows[5].scrollIntoView({ block: "center" }); }
   if (k === "expand" || k === "expand-ok") {
     const row = k === "expand" ? $('.ch-row[data-flag="err"] .ch-line', list()) : $$(".ch-row:not([data-flag]) .ch-line", list())[5];
     row.click(); row.scrollIntoView({ block: "center" });

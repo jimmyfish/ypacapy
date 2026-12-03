@@ -21,7 +21,7 @@ import { UpdateChip } from "./components/UpdateChip";
 import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
-import { listenConsole } from "./lib/consoleLog";
+import { listenConsole, useConsoleLog } from "./lib/consoleLog";
 import { isSearch, type Link } from "./types";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
@@ -221,6 +221,8 @@ export default function App() {
   }, []);
   // every statement Rust sends, for the console history bar
   useEffect(() => listenConsole(), []);
+  // Settings > Console history > Statements to keep: a lower number drops the oldest at once
+  useEffect(() => useConsoleLog.getState().setCap(settings.consoleKeep), [settings.consoleKeep]);
 
   // Updates: one quiet check once settings have loaded (autoUpdateCheck: false turns it off).
   // Dev builds never check (src/updates.ts). The title-strip chip shows what it finds.

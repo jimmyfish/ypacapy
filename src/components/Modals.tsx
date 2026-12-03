@@ -27,7 +27,10 @@ import { AlterColumnsAsk } from "./ColumnEditor";
 import { TaskManagerModal } from "./TaskManager";
 import type { CollInfo, KeyInfo } from "../types";
 import { heartbeatOn } from "../lib/heartbeat";
+import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import {
+  Info,
+  SquareTerminal,
   CircleAlert,
   CircleArrowDown,
   CircleCheck,
@@ -1354,6 +1357,7 @@ function SettingsModal({ section: initial, onClose }: { section?: SettingsSectio
   const items: [SettingsSection, string, ReactNode][] = [
     ["appearance", "Appearance", <Type {...ico} key="a" />],
     ["queries", "Queries", <Terminal {...ico} key="q" />],
+    ["console", "Console history", <SquareTerminal {...ico} key="ch" />],
     ["security", "Security", <ShieldCheck {...ico} key="s" />],
     ["data", "Data on this Mac", <Lock {...ico} key="d" />],
     ["updates", "Updates", <CircleArrowDown {...ico} key="u" />],
@@ -1386,6 +1390,8 @@ function SettingsModal({ section: initial, onClose }: { section?: SettingsSectio
           <ConnQueriesPane key={conn.id} conn={conn} />
         ) : section === "queries" ? (
           <QueriesPane />
+        ) : section === "console" ? (
+          <ConsolePane />
         ) : section === "security" ? (
           <SecurityPane />
         ) : section === "updates" ? (
@@ -1770,6 +1776,64 @@ function QueriesPane() {
           </SetItem>
         )}
       </div>
+    </div>
+  );
+}
+
+// Settings > Console history: how many statements each connection keeps, and whether rows open one at a time (an
+// accordion) or as many as you like. The log lives in memory only, so quitting clears it whatever the number says.
+const KEEP_RE = /^(-1|0|[1-9]\d*)$/;
+function ConsolePane() {
+  const s = useStore((st) => st.settings);
+  const set = useStore((st) => st.setSettings);
+  const saved = s.consoleKeep !== undefined && validKeep(s.consoleKeep) ? s.consoleKeep : CONSOLE_KEEP;
+  const [v, setV] = useState(String(saved));
+  useEffect(() => setV(String(saved)), [saved]);
+  const t = v.trim();
+  const ok = KEEP_RE.test(t);
+  const one = s.consoleOpenRows === "one";
+  const keepDesc = !ok
+    ? "Use -1, 0 or a whole number above 0"
+    : t === "0"
+      ? "Per connection. 0 keeps none, so nothing is logged"
+      : t === "-1"
+        ? "Per connection. -1 keeps all of them, until ypacapy quits"
+        : "Per connection. -1 keeps all of them, 0 keeps none";
+  return (
+    <div className="set-pane">
+      <h3>Console history</h3>
+      <div className="set-list">
+        <SetItem label="Statements to keep" desc={keepDesc} htmlFor="set-ch-keep">
+          <input
+            id="set-ch-keep"
+            className="field set-num"
+            inputMode="numeric"
+            value={v}
+            aria-invalid={!ok}
+            onChange={(e) => {
+              setV(e.target.value);
+              const n = e.target.value.trim();
+              // a value that is not -1, 0 or above 0 is refused: the field turns red and the last good number stays
+              if (KEEP_RE.test(n)) void set({ consoleKeep: Number(n) === CONSOLE_KEEP ? undefined : Number(n) });
+            }}
+            onBlur={() => setV(String(saved))}
+          />
+        </SetItem>
+        <SetItem label="Open rows" desc={one ? "Opening a row closes the one that's open" : "Open as many as you like; Collapse all closes them"}>
+          <div className="seg seg--lg" role="group" aria-label="Open rows">
+            <button type="button" aria-pressed={one} onClick={() => void set({ consoleOpenRows: "one" })}>
+              One at a time
+            </button>
+            <button type="button" aria-pressed={!one} onClick={() => void set({ consoleOpenRows: undefined })}>
+              Many at once
+            </button>
+          </div>
+        </SetItem>
+      </div>
+      <p className="set-note">
+        <Info {...ico} />
+        <span>Console history lives in memory only. Quitting ypacapy always clears it, whatever you keep here.</span>
+      </p>
     </div>
   );
 }
@@ -2285,6 +2349,9 @@ function DataPane() {
           {show("~/.config/ypacapy/connections.toml")}
         </SetItem>
         <SetItem label="History and saved queries">{show("~/.config/ypacapy/ypacapy.db")}</SetItem>
+        <SetItem label="Console history" desc="Cleared when ypacapy quits">
+          Memory only
+        </SetItem>
         <SetItem label="Passwords" desc="Never synced to iCloud">
           macOS login keychain
         </SetItem>

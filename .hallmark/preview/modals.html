@@ -955,6 +955,7 @@
         <li class="group" data-conn-group>Global</li>
         <li><button type="button" data-section="appearance"><svg aria-hidden="true" class="ico"><use href="#i-type"/></svg>Appearance</button></li>
         <li><button type="button" data-section="queries"><svg aria-hidden="true" class="ico"><use href="#i-terminal"/></svg>Queries</button></li>
+        <li><button type="button" data-section="console"><svg aria-hidden="true" class="ico"><use href="#i-square-terminal"/></svg>Console history</button></li>
         <li><button type="button" data-section="security"><svg aria-hidden="true" class="ico"><use href="#i-shield-check"/></svg>Security</button></li>
         <li><button type="button" data-section="data"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg>Data on this Mac</button></li>
         <li><button type="button" data-section="updates"><svg aria-hidden="true" class="ico"><use href="#i-circle-arrow-down"/></svg>Updates</button></li>
@@ -1127,6 +1128,21 @@
         </div>
       </div>
 
+      <div class="set-pane" data-pane="console" hidden>
+        <h3>Console history</h3>
+        <div class="set-list">
+              <div class="set-item">
+                <div class="set-text"><label for="set-ch-keep">Statements to keep</label><span class="desc" id="set-ch-keep-desc"><span data-keep-desc>Per connection. -1 keeps all of them, 0 keeps none</span></span></div>
+                <div class="set-ctl"><input id="set-ch-keep" class="field set-num" inputmode="numeric" value="1000" aria-describedby="set-ch-keep-desc"></div>
+              </div>
+              <div class="set-item">
+                <div class="set-text"><span class="set-label">Open rows</span><span class="desc"><span data-open-desc>Open as many as you like; Collapse all closes them</span></span></div>
+                <div class="set-ctl"><div class="seg seg--lg" role="group" aria-label="Open rows"><button type="button" data-ch-detail="one" aria-pressed="false">One at a time</button><button type="button" data-ch-detail="many" aria-pressed="true">Many at once</button></div></div>
+              </div>
+        </div>
+        <p class="set-note"><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>Console history lives in memory only. Quitting ypacapy always clears it, whatever you keep here.</span></p>
+      </div>
+
       <div class="set-pane" data-pane="security" hidden>
         <h3>Security</h3>
         <p class="pane-note">The passphrase is one for the whole app. Each connection keeps its own security level (None, Low or Strict) and the statements it asks about, set in its Options or the tabs bar. The warnings here hold for every SQL connection that does not set its own.</p>
@@ -1175,6 +1191,10 @@
               <div class="set-item">
                 <div class="set-text"><span class="set-label">History and saved queries</span></div>
                 <div class="set-ctl"><span class="set-path">~/.config/ypacapy/ypacapy.db</span></div>
+              </div>
+              <div class="set-item">
+                <div class="set-text"><span class="set-label">Console history</span><span class="desc">Cleared when ypacapy quits</span></div>
+                <div class="set-ctl">Memory only</div>
               </div>
               <div class="set-item">
                 <div class="set-text"><span class="set-label">Passwords</span><span class="desc">Never synced to iCloud</span></div>

@@ -126,6 +126,8 @@
   <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
   <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -525,23 +527,20 @@
     </form>
   </div>
 </div>
-<div class="backdrop" id="info-dlg" data-default="user:3107" hidden>
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">db0 · </span><span id="info-name">user:3107</span></h2>
+<div class="backdrop" id="info-dlg" data-default="user:3107" hidden><div class="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="auth-head"><span class="proj-tile inf-badge" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)"><svg class="engine-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.8L14.2 4.4L8 7L1.8 4.4Z" style="fill:light-dark(#d82c20, #ff5a4e)"/><path d="M1.8 7.4L8 10L14.2 7.4V8.8L8 11.4L1.8 8.8Z" style="fill:light-dark(#a41e11, #e8443a)"/><path d="M1.8 10.6L8 13.2L14.2 10.6V12L8 14.6L1.8 12Z" style="fill:light-dark(#a41e11, #e8443a)"/></svg></span><div class="auth-head-text"><h2 id="info-title"><span id="info-name">user:3107</span></h2><p>A key in <strong>db0</strong></p></div></div>
     <div class="info-body" data-info-state="ready">
-      <h3 class="cx-h">Key</h3>
-      <dl class="info-grid"><dt>Type</dt><dd>hash</dd><dt>Encoding</dt><dd>listpack<span class="info-note">Small hashes are packed</span></dd><dt>Length</dt><dd>12 fields</dd><dt>Expires</dt><dd>Never<span class="info-note">No TTL set</span></dd></dl>
-      <h3 class="cx-h">Memory</h3>
-      <dl class="info-grid"><dt>Size</dt><dd>~1.1 KB<span class="info-note">MEMORY USAGE, 5 samples</span></dd><dt>Idle</dt><dd>4 min<span class="info-note">Since the last read or write</span></dd></dl>
+      <h3 class="inf-h">Key</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Type</span><strong class="inf-v"><span class="rtype" style="--fg: var(--proj-4-fg); --bg: var(--proj-4-bg)" title="hash">HASH</span></strong></div><div class="inf-stat"><span class="inf-k">Length</span><strong class="inf-v">12 fields</strong></div><div class="inf-stat"><span class="inf-k">Encoding</span><strong class="inf-v">listpack</strong><small>Small hashes are packed</small></div><div class="inf-stat"><span class="inf-k">Expires</span><strong class="inf-v">Never</strong><small>No TTL set</small></div></div>
+      <h3 class="inf-h">Memory</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Size</span><strong class="inf-v">~1.1 KB</strong><small>MEMORY USAGE, 5 samples</small></div><div class="inf-stat"><span class="inf-k">Idle</span><strong class="inf-v">4 min</strong><small>Since the last read or write</small></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico"><use href="#i-clock"/></svg><span>Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span></p>
     </div>
-    <div class="info-body" data-info-state="loading" hidden><div class="empty"><span class="spinner"></span><span>Reading <span data-info-name>user:3107</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span>
-      <button type="button" class="btn" id="info-refresh"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div>
+    <div class="info-body" data-info-state="loading" hidden><h3 class="inf-h">Key</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div><h3 class="inf-h">Memory</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico spin"><use href="#i-loader-circle"/></svg><span>Reading <span data-info-name>user:3107</span></span></p>
+    </div>
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh"><svg aria-hidden="true" class="ico inf-r-idle"><use href="#i-refresh-cw"/></svg><svg aria-hidden="true" class="ico spin inf-r-busy"><use href="#i-loader-circle"/></svg>Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>
+  </div></div>
 </div>
 <script>
   const $ = (s, el = document) => el.querySelector(s);
@@ -1068,12 +1067,13 @@
   {
     const dlg = $("#info-dlg"), DEF = dlg.dataset.default || "orders";
     let timer;
-    const show = (st) => $$("[data-info-state]", dlg).forEach((b) => { b.hidden = b.dataset.infoState !== st; });
-    const read = () => { clearTimeout(timer); show("loading"); $("#info-refresh").disabled = true; timer = setTimeout(() => { show("ready"); $("#info-refresh").disabled = false; }, 600); };
+    // Refresh says it's busy while reading (aria-busy, the passphrase asks' pattern): its icon spins, clicks wait
+    const show = (st) => { $$("[data-info-state]", dlg).forEach((b) => { b.hidden = b.dataset.infoState !== st; }); $("#info-refresh").toggleAttribute("aria-busy", st === "loading"); };
+    const read = () => { clearTimeout(timer); show("loading"); timer = setTimeout(() => show("ready"), 600); };
     const open = (name, loading) => {
       $("#info-name").textContent = name; $$("[data-info-name]", dlg).forEach((x) => { x.textContent = name; });
       dlg.hidden = false;
-      if (loading) { clearTimeout(timer); show("loading"); $("#info-refresh").disabled = true; } else read();
+      if (loading) { clearTimeout(timer); show("loading"); } else read();
       $("[data-info-close]", dlg).focus();
     };
     const close = () => { clearTimeout(timer); dlg.hidden = true; };
@@ -1082,14 +1082,14 @@
       m.hidden = true; row?.classList.remove("menu-open");
       open(row ? $(".name", row).textContent : DEF);
     });
-    $("#info-refresh").addEventListener("click", read);
+    $("#info-refresh").addEventListener("click", (e) => { if (!e.currentTarget.hasAttribute("aria-busy")) read(); });
     $("[data-info-close]", dlg).addEventListener("click", close);
     dlg.addEventListener("click", (e) => { if (e.target === dlg) close(); });
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !dlg.hidden) close(); });
     // preview states: Info open on orders, ready or still reading
     window.mInfo = (k) => {
       close();
-      if (k === "info") { open(DEF); clearTimeout(timer); show("ready"); $("#info-refresh").disabled = false; }
+      if (k === "info") { open(DEF); clearTimeout(timer); show("ready"); }
       if (k === "info-loading") open(DEF, true);
     };
   }

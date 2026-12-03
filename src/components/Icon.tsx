@@ -109,6 +109,9 @@ export {
   Undo2,
   ZoomIn,
   ZoomOut,
+  // Info dialogs (Modals.tsx): a collection's kind, the read time
+  Layers,
+  Clock,
   // empty states (EmptyState.tsx)
   ChevronsLeft,
   CircleSlash,

@@ -8,7 +8,7 @@
  * connection; nothing is kept on its own. Export writes an image, Mermaid, DBML or a .drawio file on this Mac.
  */
 import "./DiagramPane.css";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, errText } from "../lib/api";
@@ -660,34 +660,48 @@ function Picker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; conn
   };
   const n = names.filter((x) => ticked.has(x)).length;
   const filtering = !!q.trim();
+  const connName = useStore((s) => s.conns.find((c) => c.id === connId)?.name);
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-      <div className="dialog erd-pick" role="dialog" aria-modal="true" aria-label="Tables to draw">
-        <h2>Tables to draw</h2>
+      <div className="dialog auth ask ep-dlg" role="dialog" aria-modal="true" aria-labelledby="ep-title">
+        <div className="auth-head">
+          <span className="auth-badge">
+            <Network {...ico} />
+          </span>
+          <div className="auth-head-text">
+            <h2 id="ep-title">Tables to draw</h2>
+            <p>
+              Tables of <strong>{tab.schema}</strong>
+              {connName ? ` on ${connName}` : ""}. Only the tables you pick are read from the catalog and drawn.
+            </p>
+          </div>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             if (n) st.pickDiagramTables(tab.id, names.filter((x) => ticked.has(x)));
           }}
         >
-          <p className="help">
-            Tables of <strong>{tab.schema}</strong>. Only the tables you pick are read from the catalog and drawn.
-          </p>
-          <div className="search">
-            <Search {...ico} />
-            <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && q && (e.preventDefault(), e.stopPropagation(), setQ(""))} />
-          </div>
+          <label className="auth-field ep-filter">
+            <span className="auth-input ask-input">
+              <Search {...ico} />
+              <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && q && (e.preventDefault(), e.stopPropagation(), setQ(""))} />
+            </span>
+          </label>
           <div className="ep-tools">
-            <button type="button" className="btn btn--quiet" onClick={() => set(new Set([...ticked, ...shown.map((t) => t.name)]))}>
+            <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked, ...shown.map((t) => t.name)]))}>
               {filtering ? "Pick shown" : "Pick all"}
             </button>
-            <button type="button" className="btn btn--quiet" onClick={() => set(new Set([...ticked].filter((x) => !shown.some((t) => t.name === x))))}>
+            <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked].filter((x) => !shown.some((t) => t.name === x))))}>
               {filtering ? "Clear shown" : "Clear all"}
             </button>
-            <button type="button" className="btn btn--quiet" disabled={!n || linking} aria-busy={linking || undefined} title="Pick every table one foreign key away from a ticked one (reads the schema's foreign keys)" onClick={() => void addLinked()}>
+            <button type="button" className="ep-tool" disabled={!n} aria-busy={linking || undefined} title="Pick every table one foreign key away from a ticked one (reads the schema's foreign keys)" onClick={() => !linking && void addLinked()}>
               {linking ? <LoaderCircle {...icoC("spin")} /> : <Link {...ico} />}
               Add linked tables
             </button>
+            <span className="ep-n" aria-live="polite">
+              {n} of {names.length} picked
+            </span>
           </div>
           {linkErr && <p className="help err">{linkErr}</p>}
           <div className="ep-list" role="group" aria-label={`Tables of ${tab.schema}`}>
@@ -717,7 +731,7 @@ function Picker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; conn
               />
             ) : (
               shown.map((t) => (
-                <label key={t.name} className="check ep-row">
+                <label key={t.name} className="ep-row">
                   <input
                     type="checkbox"
                     checked={ticked.has(t.name)}
@@ -728,6 +742,7 @@ function Picker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; conn
                       set(next);
                     }}
                   />
+                  <Table2 {...icoC("ep-ico")} />
                   <span className="ep-name">{t.name}</span>
                   {t.estimate !== null && (
                     <span className="ep-est" title="Estimate from table statistics">
@@ -738,14 +753,12 @@ function Picker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; conn
               ))
             )}
           </div>
-          <footer>
-            <span className="ep-n" aria-live="polite">
-              {n} of {names.length} picked
-            </span>
-            <button type="button" className="btn" onClick={cancel}>
+          <footer className="auth-actions">
+            <button type="button" className="btn auth-btn" onClick={cancel}>
               Cancel
             </button>
-            <button type="submit" className="btn btn--primary" disabled={!n}>
+            <button type="submit" className="btn auth-btn auth-btn--primary" disabled={!n}>
+              <Network {...ico} />
               {n ? `Show diagram (${n})` : "Show diagram"}
             </button>
           </footer>
@@ -781,42 +794,65 @@ function ImageDialog({ model, layout, detail, name, onClose }: { model: DiagramM
   };
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog erd-img" role="dialog" aria-modal="true" aria-label="Export image">
-        <h2>Export image</h2>
+      <div className="dialog auth ask ei-dlg" role="dialog" aria-modal="true" aria-labelledby="ei-title">
+        <div className="auth-head">
+          <span className="auth-badge">
+            <ImageIcon {...ico} />
+          </span>
+          <div className="auth-head-text">
+            <h2 id="ei-title">Export image</h2>
+            <p>
+              The whole diagram as drawn: {n} {n === 1 ? "table" : "tables"}, {{ all: "all columns", keys: "key columns", none: "table names only" }[detail]}. Exported at twice its size so the text stays sharp.
+            </p>
+          </div>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            void go();
+            if (!busy) void go();
           }}
         >
-          <p className="help">
-            The whole diagram as drawn: {n} {n === 1 ? "table" : "tables"}, {{ all: "all columns", keys: "key columns", none: "table names only" }[detail]}. Exported at twice its size so the text stays sharp.
-          </p>
-          <div className="seg ei-format" role="radiogroup" aria-label="Format">
-            {(["png", "jpg"] as const).map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={fmt === f} aria-pressed={fmt === f} onClick={() => setFmt(f)}>
-                {f.toUpperCase()}
+          <div className="ei-cards ei-format" role="radiogroup" aria-label="Format">
+            {(
+              [
+                ["png", "Can be transparent"],
+                ["jpg", "No transparency, always filled"],
+              ] as const
+            ).map(([f, note]) => (
+              <button key={f} type="button" className="ei-card" role="radio" aria-checked={fmt === f} onClick={() => setFmt(f)}>
+                <strong>{f.toUpperCase()}</strong>
+                <small>{note}</small>
               </button>
             ))}
           </div>
           {fmt === "png" && (
-            <fieldset className="ei-bg">
+            <fieldset className="ei-bgs">
               <legend>Background</legend>
-              <label className="check">
-                <input type="radio" name="ei-bg" checked={fill} onChange={() => setFill(true)} />
-                Fill with the diagram's background
-              </label>
-              <label className="check">
-                <input type="radio" name="ei-bg" checked={!fill} onChange={() => setFill(false)} />
-                Transparent
-              </label>
+              <div className="ei-cards">
+                <label className="ei-card ei-swatch-card">
+                  <input type="radio" name="ei-bg" checked={fill} onChange={() => setFill(true)} />
+                  <span className="ei-swatch ei-swatch--fill" aria-hidden="true">
+                    <span />
+                    <span />
+                  </span>
+                  <span>Fill with the diagram's background</span>
+                </label>
+                <label className="ei-card ei-swatch-card">
+                  <input type="radio" name="ei-bg" checked={!fill} onChange={() => setFill(false)} />
+                  <span className="ei-swatch ei-swatch--none" aria-hidden="true">
+                    <span />
+                    <span />
+                  </span>
+                  <span>Transparent</span>
+                </label>
+              </div>
             </fieldset>
           )}
-          <footer>
-            <button type="button" className="btn" onClick={onClose}>
+          <footer className="auth-actions">
+            <button type="button" className="btn auth-btn" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn btn--primary" disabled={busy} autoFocus>
+            <button type="submit" className="btn auth-btn auth-btn--primary" aria-busy={busy || undefined} autoFocus>
               {busy ? <LoaderCircle {...icoC("spin")} /> : <Download {...ico} />}
               Export {fmt.toUpperCase()}
             </button>
@@ -831,6 +867,77 @@ const CODE = {
   mermaid: { title: "Mermaid code", ext: "mmd", help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
   dbml: { title: "DBML for dbdiagram.io", ext: "dbml", help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
 } as const;
+
+/**
+ * The listing's colours: one line at a time, in the editor's SQL roles (tables, types, keywords, strings).
+ * Copy and Save as file take the plain text, never these spans. The lines are numbered by CSS.
+ */
+function mermaidLine(l: string): ReactNode {
+  let m: RegExpMatchArray | null;
+  if (l === "erDiagram") return <span className="q-k">{l}</span>;
+  if ((m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/)))
+    return (
+      <>
+        {m[1]}
+        <span className="q-tb">{m[2]}</span> <span className="q-f">{m[3]}</span> <span className="q-tb">{m[4]}</span> <span className="q-c mm-p">:</span> <span className="q-s">{m[5]}</span>
+      </>
+    );
+  if ((m = l.match(/^(\s*)(\S+) \{$/)))
+    return (
+      <>
+        {m[1]}
+        <span className="q-tb">{m[2]}</span> {"{"}
+      </>
+    );
+  if ((m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/)))
+    return (
+      <>
+        {m[1]}
+        <span className="q-t">{m[2]}</span> {m[3]}
+        {m[4]
+          .split(" ")
+          .filter(Boolean)
+          .map((k, i) => (
+            <span key={i}>
+              {" "}
+              <span className={`mm-key mm-key--${k.toLowerCase()}`}>{k}</span>
+            </span>
+          ))}
+        {m[5] && <span className="q-s">{m[5]}</span>}
+      </>
+    );
+  return l;
+}
+function dbmlLine(l: string): ReactNode {
+  let m: RegExpMatchArray | null;
+  if ((m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/))) {
+    const rest = m[3].match(/^ ([^{:]+)(.*)$/);
+    return (
+      <>
+        {m[1]}
+        <span className="q-k">{m[2]}</span>
+        {rest ? (
+          <>
+            {" "}
+            <span className="q-tb">{rest[1]}</span>
+            {rest[2]}
+          </>
+        ) : (
+          m[3]
+        )}
+      </>
+    );
+  }
+  if ((m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/)) && !l.trim().startsWith("("))
+    return (
+      <>
+        {m[1]}
+        {m[2]} <span className="q-t">{m[3]}</span>
+        {m[4] && <span className="q-c mm-p">{m[4]}</span>}
+      </>
+    );
+  return l;
+}
 
 /** Mermaid or DBML of the tables drawn: Copy, or Save as file */
 function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | "dbml"; model: DiagramModel; schema: string; name: string; onClose: () => void }) {
@@ -850,28 +957,41 @@ function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | 
   };
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog wide erd-code" role="dialog" aria-modal="true" aria-label={c.title}>
-        <h2>{c.title}</h2>
+      <div className="dialog auth ask ec-dlg" role="dialog" aria-modal="true" aria-labelledby="ec-title">
+        <div className="auth-head">
+          <span className="auth-badge">
+            <FileCode {...ico} />
+          </span>
+          <div className="auth-head-text">
+            <h2 id="ec-title">{c.title}</h2>
+            <p>{c.help}</p>
+          </div>
+        </div>
         <form
           onSubmit={(e) => {
             e.preventDefault();
             void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied the ${kind === "mermaid" ? "Mermaid code" : "DBML"}`));
           }}
         >
-          <p className="help">{c.help}</p>
-          <pre className="erd-code-pre" tabIndex={0} aria-label="Code">
-            {text}
-          </pre>
-          <footer>
-            <button type="button" className="btn" onClick={() => void saveFile()}>
+          <div className="ask-what ec-card">
+            <pre className="ec-code" tabIndex={0} aria-label="Code">
+              {text.split("\n").map((l, i) => (
+                <span key={i} className="l">
+                  {(kind === "mermaid" ? mermaidLine : dbmlLine)(l)}
+                </span>
+              ))}
+            </pre>
+          </div>
+          <footer className="ec-actions">
+            <button type="button" className="btn auth-btn ask-alt" onClick={() => void saveFile()}>
               <Download {...ico} />
               Save as file…
             </button>
             <span className="grow" />
-            <button type="button" className="btn" onClick={onClose}>
+            <button type="button" className="btn auth-btn" onClick={onClose}>
               Close
             </button>
-            <button type="submit" className="btn btn--primary" autoFocus>
+            <button type="submit" className="btn auth-btn auth-btn--primary" autoFocus>
               <Copy {...ico} />
               Copy
             </button>

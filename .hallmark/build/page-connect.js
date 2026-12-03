@@ -37,13 +37,22 @@
     kh.lastChild.textContent = el && auth === "key" ? "The API key stays in the macOS login keychain on this Mac" : "Passwords stay in the macOS login keychain on this Mac";
     // a Cloud ID stands in for the URL
     f("c-url").closest(".cx-grid").querySelectorAll('[for="c-url"], #c-url, #c-url-h').forEach((x) => { x.hidden = cloud; });
+    f("c-url").closest(".cx-grid").hidden = cloud;
+    // the engine field, its list and the badge follow the select, whoever set it (the list, the URL, a preview state)
+    $$(".cxn-opt").forEach((o) => o.setAttribute("aria-selected", String(o.dataset.engine === e)));
+    const cur = $(`.cxn-opt[data-engine="${e}"]`), eb = f("c-engine-btn");
+    if (cur) {
+      const glyph = cur.querySelector("svg");
+      f("c-badge").replaceChildren(glyph.cloneNode(true)); eb.querySelector(".cxn-eng-glyph").replaceChildren(glyph.cloneNode(true));
+      eb.querySelector(".cxn-eng-name").textContent = cur.dataset.name; eb.querySelector(".cxn-eng-fam").textContent = cur.closest("[data-family]").dataset.family;
+    }
     f("c-db").placeholder = redis ? "0" : "";
     // MongoDB: an SRV name has no port; the SSL tab is TLS
     const srv = mongo && f("c-srv").checked;
     [f("c-port"), $('label[for="c-port"]')].forEach((el) => { el.hidden = srv; });
     // no port: Host takes the whole row, so User stays on its own line
     f("c-host").classList.toggle("cx-full", srv);
-    f("t-ssl").textContent = mongo || redis || el ? "TLS" : "SSL";
+    f("t-ssl").lastChild.textContent = mongo || redis || el ? "TLS" : "SSL";
     f("c-url-h").textContent = urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
   }
   function setEngine(v) {
@@ -65,7 +74,58 @@
   }
   document.querySelectorAll("[data-auth]").forEach((b) => b.addEventListener("click", () => setAuth(b.dataset.auth)));
   f("c-engine").addEventListener("change", (e) => setEngine(e.target.value));
-  f("c-color").addEventListener("change", (e) => f("c-color").closest(".cx-color").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`));
+  // the engine picker: a field that opens a list grouped by family, with a filter on top.
+  // The list sits at dialog level, so the scrolling panel doesn't clip it; it closes when the panel scrolls.
+  const eBtn = f("c-engine-btn"), ePop = f("c-engine-pop"), eQ = f("c-engine-q"), eNone = f("c-engine-none");
+  let manyEngines = false; // the "20 engines" preview state shows the made-up ones too
+  const shown = () => $$(".cxn-opt").filter((o) => !o.hidden);
+  function filterEng() {
+    const q = eQ.value.trim().toLowerCase();
+    $$(".cxn-opt").forEach((o) => { o.hidden = (o.hasAttribute("data-example") && !manyEngines) || (q !== "" && !`${o.dataset.k} ${o.closest("[data-family]").dataset.family.toLowerCase()}`.includes(q)); });
+    $$(".cxn-eng-grp").forEach((g) => { g.hidden = !g.querySelector(".cxn-opt:not([hidden])"); });
+    eNone.hidden = shown().length > 0;
+  }
+  // placed in layout coordinates (offsets, not rects), so the dialog's open animation can't skew it
+  function placeEng() {
+    const dlg = ePop.offsetParent; let x = 0, y = eBtn.offsetHeight + 6;
+    for (let n = eBtn; n && n !== dlg; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+    for (let n = eBtn.parentElement; n && n !== dlg; n = n.parentElement) { x -= n.scrollLeft; y -= n.scrollTop; }
+    ePop.style.left = `${x}px`; ePop.style.top = `${y}px`; ePop.style.width = `${eBtn.offsetWidth}px`;
+  }
+  function openEng() {
+    ePop.hidden = false; eBtn.setAttribute("aria-expanded", "true"); eQ.value = ""; filterEng(); placeEng();
+    $('.cxn-opt[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); eQ.focus();
+  }
+  function closeEng(back) {
+    if (ePop.hidden) return;
+    ePop.hidden = true; eBtn.setAttribute("aria-expanded", "false"); if (back) eBtn.focus();
+  }
+  function pickEng(o) { if (o.hasAttribute("data-example")) return; setEngine(o.dataset.engine); closeEng(true); }
+  eBtn.addEventListener("click", () => (ePop.hidden ? openEng() : closeEng(true)));
+  eBtn.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" && ePop.hidden) { e.preventDefault(); openEng(); } });
+  eQ.addEventListener("input", filterEng);
+  // in the filter: Down goes into the list, Enter takes the first match
+  eQ.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); shown()[0]?.focus(); }
+    if (e.key === "Enter") { e.preventDefault(); const o = shown().find((x) => !x.hasAttribute("data-example")); if (o) pickEng(o); }
+  });
+  $$(".cxn-opt").forEach((o) => {
+    o.addEventListener("click", () => pickEng(o));
+    // arrows walk the visible options in reading order; Up from the first goes back to the filter
+    o.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+      e.preventDefault(); const l = shown(), i = l.indexOf(o) + d;
+      if (i < 0) eQ.focus(); else l[Math.min(i, l.length - 1)].focus();
+    });
+  });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ePop.hidden) { e.stopPropagation(); closeEng(true); } }, true);
+  document.addEventListener("mousedown", (e) => { if (!ePop.hidden && !ePop.contains(e.target) && !eBtn.contains(e.target)) closeEng(false); });
+  f("p-general").addEventListener("scroll", () => closeEng(false));
+  window.addEventListener("resize", () => { if (!ePop.hidden) placeEng(); });
+  f("c-color").addEventListener("change", (e) => {
+    f("c-color").closest(".cx-color").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`);
+    f("c-badge").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`); f("c-badge").style.setProperty("--bg", `var(--proj-${e.target.value}-bg)`);
+  });
 
   // fields to URL, and URL back to fields; a password typed into the URL moves to the keychain field
   const SCHEME = { postgres: "postgresql", mysql: "mysql" };
@@ -305,4 +365,7 @@
     if (k === "group-new") { naming(true); gNew.value = "Analytics"; }
     // the level picker, open
     const lm = f("c-level-menu"); lm.hidden = k !== "level-menu"; f("c-level-btn").setAttribute("aria-expanded", String(k === "level-menu"));
+    // the engine picker: open, open with a filter typed, open with 20 engines
+    closeEng(false); manyEngines = k === "engines-20";
+    if (["engine-menu", "engine-filter", "engines-20"].includes(k)) { openEng(); if (k === "engine-filter") { eQ.value = "sql"; filterEng(); } }
   };

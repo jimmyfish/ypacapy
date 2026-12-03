@@ -19,7 +19,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -492,6 +492,50 @@ const ENGINE_GLYPH = {
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
 const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${ENGINE_GLYPH[engine]}</svg>`;
+// New connection's engine picker: grouped by family, with a filter. The data-example engines are
+// stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
+const ENGINE_FAMILIES = [
+  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["sqlite", "sqlite file"], ["MariaDB", "mariadb"], ["SQL Server", "sql server mssql microsoft"], ["Oracle", "oracle"], ["CockroachDB", "cockroachdb crdb"]]],
+  ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
+  ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
+  ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
+  ["Columnar", [["ClickHouse", "clickhouse"], ["DuckDB", "duckdb"]]],
+  ["Graph", [["Neo4j", "neo4j cypher"]]],
+];
+const engOpt = ([id, k]) => {
+  const real = id in ENGINE_NAME, name = real ? ENGINE_NAME[id] : id;
+  return `<button type="button" class="cxn-opt" role="option" aria-selected="${id === "postgres"}" tabindex="-1" data-engine="${real ? id : id.toLowerCase().replace(/\W/g, "")}" data-name="${name}" data-k="${k}"${real ? "" : " data-example hidden"}>${real ? engIco(id, 18) : ic("database", "engine-ico")}<span>${name}</span>${ic("check", "tick")}</button>`;
+};
+const engPop = `<div class="cxn-eng-pop" id="c-engine-pop" hidden>
+        <div class="cxn-eng-find">${ic("search")}<input class="field" id="c-engine-q" placeholder="Find an engine" aria-label="Find an engine" aria-controls="c-engine-list" autocomplete="off" spellcheck="false"></div>
+        <div class="cxn-eng-list" id="c-engine-list" role="listbox" aria-labelledby="c-engine-l">${ENGINE_FAMILIES.map(([fam, list], i) => `<div class="cxn-eng-grp" role="group" aria-labelledby="eg-${i}" data-family="${fam}"${list.some(([id]) => id in ENGINE_NAME) ? "" : " hidden"}><span class="cxn-eng-h" id="eg-${i}">${fam}</span><div class="cxn-eng-opts">${list.map(engOpt).join("")}</div></div>`).join("")}</div>
+        <p class="cxn-eng-none" id="c-engine-none" hidden>No engine matches that.</p>
+      </div>`;
+
+// ---------- Proposed: Info in the asks' shape (.dialog.auth.ask) ----------
+// The same family as the approved asks: the engine's tile as the badge, the title and where it lives, the figures in
+// tiles, inset cards for storage and indexes with bars, and Refresh | Close as halves. Every id and data hook the
+// plain dialog carried stays, so page-mongo-info.js drives it as before. Reading keeps the dialog's shape: placeholder
+// tiles with a shimmer sweeping across them, the read line says what it's reading, and Refresh spins.
+const sShell = (cls, labelledby, inner, root = "") => `<div class="backdrop"${root}><div class="dialog auth ask ${cls}" role="dialog" aria-modal="true" aria-labelledby="${labelledby}">${inner}
+  </div></div>`;
+const sHead = (badge, id, title, sub) => `
+    <div class="auth-head">${badge}<div class="auth-head-text"><h2 id="${id}">${title}</h2>${sub ? `<p>${sub}</p>` : ""}</div></div>`;
+const sBadge = (icon, tone = "") => `<span class="auth-badge${tone ? " auth-badge--" + tone : ""}">${ic(icon)}</span>`;
+const sTileBadge = (engine, n) => `<span class="proj-tile inf-badge" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 20)}</span>`;
+const sStat = (k, v, note = "", extra = "") => `<div class="inf-stat"><span class="inf-k">${k}</span><strong class="inf-v">${extra}${v}</strong>${note ? `<small>${note}</small>` : ""}</div>`;
+const sSkel = (n) => `<div class="inf-stats inf-skel" aria-hidden="true">${Array.from({ length: n }, () => `<div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div>`).join("")}</div>`;
+const sSkelCard = (rows, cls = "") => `<div class="inf-card inf-skel-card${cls}" aria-hidden="true">${rows}</div>`;
+const sWhen = (busy, t) => `
+      <p class="inf-when">${ic(busy ? "loader-circle" : "clock", busy ? "spin" : "")}<span>${t}</span></p>`;
+// Refresh carries both icons; the loading state shows the spinning one (CSS), page-mongo-info.js sets aria-busy
+const sInfoActions = `
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh">${ic("refresh-cw", "inf-r-idle")}${ic("loader-circle", "spin inf-r-busy")}Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>`;
+const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = "" }) => sShell("inf-dlg", "info-title", `${sHead(badge, "info-title", `<span id="info-name">${name}</span>`, sub)}
+    <div class="info-body" data-info-state="ready">${ready}${sWhen(false, readWhen)}
+    </div>
+    <div class="info-body" data-info-state="loading" hidden>${skel}${sWhen(true, readingWhen)}
+    </div>${sInfoActions}`, ` id="info-dlg"${dflt ? ` data-default="${dflt}"` : ""} hidden`);
 
 // Home
 // A connection card. Its "…" shows on hover and holds every action: Edit, Duplicate, Pin to top, Move to group, Remove.
@@ -916,43 +960,38 @@ const ERD_LINKS = [...new Set(ERD.keys.filter((k) => k.schema === "public" && k.
 const ERD_TABS = [TABS[0], TABS[1], ["erd", "network", "public", ""]];
 // Export: the image dialog (PNG: fill or transparent background; JPG: nothing to choose), the code dialog for Mermaid
 // and DBML (Copy, Save as file), and a toast after a file is saved. Nothing is sent anywhere: the person pastes or opens it.
+// Proposed in the asks' shape (.dialog.auth.ask): format and background as picture cards, the code as a numbered,
+// coloured listing. Every id and data hook stays; page-diagram.js fills #ei-what, #ec-title, #ec-help and #ec-code.
+const mmLine = (l) => {
+  const e = esc(l);
+  if (/^erDiagram$/.test(l)) return `<span class="q-k">${e}</span>`;
+  let m = l.match(/^(\s*)(\w+) (\S+) (\w+) : (".*")$/);
+  if (m) return `${m[1]}<span class="q-tb">${m[2]}</span> <span class="q-f">${esc(m[3])}</span> <span class="q-tb">${m[4]}</span> <span class="q-c mm-p">:</span> <span class="q-s">${esc(m[5])}</span>`;
+  if ((m = l.match(/^(\s*)(\w+) \{$/))) return `${m[1]}<span class="q-tb">${m[2]}</span> {`;
+  if ((m = l.match(/^(\s*)(\w+) (\w+)(?: (PK|FK))?$/))) return `${m[1]}<span class="q-t">${m[2]}</span> ${m[3]}${m[4] ? ` <span class="mm-key mm-key--${m[4].toLowerCase()}">${m[4]}</span>` : ""}`;
+  return e;
+};
 const erdExport = `
-<div class="backdrop" id="erd-img-dlg" hidden>
-  <div class="dialog erd-img" role="dialog" aria-modal="true" aria-labelledby="ei-title">
-    <h2 id="ei-title">Export image</h2>
+${sShell("ei-dlg", "ei-title", `${sHead(sBadge("image"), "ei-title", "Export image", `<span id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</span>`)}
     <form>
-      <p class="help" id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</p>
-      <div class="seg ei-format" role="radiogroup" aria-label="Format">
-        <button type="button" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true">PNG</button>
-        <button type="button" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false">JPG</button>
+      <div class="ei-cards ei-format" role="radiogroup" aria-label="Format">
+        <button type="button" class="ei-card" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true"><strong>PNG</strong><small>Can be transparent</small></button>
+        <button type="button" class="ei-card" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false"><strong>JPG</strong><small>No transparency, always filled</small></button>
       </div>
-      <fieldset class="ei-bg" id="ei-bg">
+      <fieldset class="ei-bgs" id="ei-bg">
         <legend>Background</legend>
-        <label class="check"><input type="radio" name="ei-bg" value="fill" checked>Fill with the diagram's background</label>
-        <label class="check"><input type="radio" name="ei-bg" value="none">Transparent</label>
+        <div class="ei-cards">
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="fill" checked><span class="ei-swatch ei-swatch--fill" aria-hidden="true"><span></span><span></span></span><span>Fill with the diagram's background</span></label>
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="none"><span class="ei-swatch ei-swatch--none" aria-hidden="true"><span></span><span></span></span><span>Transparent</span></label>
+        </div>
       </fieldset>
-      <footer>
-        <button type="button" class="btn" data-ei-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ei-go">${ic("download")}Export</button>
-      </footer>
-    </form>
-  </div>
-</div>
-<div class="backdrop" id="erd-code-dlg" hidden>
-  <div class="dialog wide erd-code" role="dialog" aria-modal="true" aria-labelledby="ec-title">
-    <h2 id="ec-title">Mermaid code</h2>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ei-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ei-go">${ic("download")}Export</button></footer>
+    </form>`, ' id="erd-img-dlg" hidden')}
+${sShell("ec-dlg", "ec-title", `${sHead(sBadge("file-code"), "ec-title", "Mermaid code", "").replace("</h2>", '</h2><p id="ec-help"></p>')}
     <form>
-      <p class="help" id="ec-help"></p>
-      <pre class="erd-code-pre" id="ec-code" tabindex="0" aria-label="Code"></pre>
-      <footer>
-        <button type="button" class="btn" id="ec-save">${ic("download")}Save as file…</button>
-        <span class="grow"></span>
-        <button type="button" class="btn" data-ec-close>Close</button>
-        <button type="submit" class="btn btn--primary" id="ec-copy">${ic("copy")}Copy</button>
-      </footer>
-    </form>
-  </div>
-</div>
+      <div class="ask-what ec-card"><pre class="ec-code" id="ec-code" tabindex="0" aria-label="Code"></pre></div>
+      <footer class="ec-actions"><button type="button" class="btn auth-btn ask-alt" id="ec-save">${ic("download")}Save as file…</button><span class="grow"></span><button type="button" class="btn auth-btn" data-ec-close>Close</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ec-copy">${ic("copy")}Copy</button></footer>
+    </form>`, ' id="erd-code-dlg" hidden')}
 <div class="toast" role="status" id="erd-toast" hidden></div>
 <div class="backdrop" id="erd-close-dlg" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ecl-title">
@@ -967,32 +1006,25 @@ const erdExport = `
     </form>
   </div>
 </div>`;
-// the picker lists the schema's tables as the tree already has them (load_schema): no extra read to open it
+// the picker lists the schema's tables as the tree already has them (load_schema): no extra read to open it.
+// Proposed in the asks' shape: the filter in a 40px well, the tools and the count on one line, picked rows tinted.
 const pickRow = ([n, est]) => `
-          <label class="check ep-row"><input type="checkbox" value="${n}"><span class="ep-name">${n}</span><span class="ep-est" title="Estimate from table statistics">~${est}</span></label>`;
+          <label class="ep-row"><input type="checkbox" value="${n}">${ic("table-2", "ep-ico")}<span class="ep-name">${n}</span><span class="ep-est" title="Estimate from table statistics">~${est}</span></label>`;
 const erdPicker = `
-<div class="backdrop" id="erd-pick-dlg" hidden>
-  <div class="dialog erd-pick" role="dialog" aria-modal="true" aria-labelledby="ep-title">
-    <h2 id="ep-title">Tables to draw</h2>
+${sShell("ep-dlg", "ep-title", `${sHead(sBadge("network"), "ep-title", "Tables to draw", `Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.`)}
     <form>
-      <p class="help">Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.</p>
-      <div class="search">${ic("search")}<input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></div>
+      <label class="auth-field ep-filter"><span class="auth-input ask-input">${ic("search")}<input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></span></label>
       <div class="ep-tools">
-        <button type="button" class="btn btn--quiet" id="ep-all">Pick all</button>
-        <button type="button" class="btn btn--quiet" id="ep-none">Clear all</button>
-        <button type="button" class="btn btn--quiet" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)">${ic("link")}${ic("loader-circle", "ep-spin")}<span>Add linked tables</span></button>
+        <button type="button" class="ep-tool" id="ep-all">Pick all</button>
+        <button type="button" class="ep-tool" id="ep-none">Clear all</button>
+        <button type="button" class="ep-tool" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)">${ic("link")}${ic("loader-circle", "ep-spin")}<span>Add linked tables</span></button>
+        <span class="ep-n" id="ep-n" aria-live="polite"></span>
       </div>
       <div class="ep-list" id="ep-list" role="group" aria-label="Tables of public">${TABLES.map(pickRow).join("")}
         <p class="ep-empty" id="ep-empty" hidden>No table matches <span id="ep-empty-q"></span></p>
       </div>
-      <footer>
-        <span class="ep-n" id="ep-n" aria-live="polite"></span>
-        <button type="button" class="btn" data-ep-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ep-show">Show diagram</button>
-      </footer>
-    </form>
-  </div>
-</div>`;
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ep-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ep-show">${ic("network")}Show diagram</button></footer>
+    </form>`, ' id="erd-pick-dlg" hidden')}`;
 const erdTool = (icon, label, id, kbd = "") => `<button type="button" class="icon-btn" id="${id}" aria-label="${label}" title="${label}${kbd ? `  ${kbd}` : ""}">${ic(icon)}</button>`;
 pages["diagram.html"] = page({
   title: "ypacapy preview, diagram",
@@ -1350,34 +1382,35 @@ const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", 
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
   desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, MongoDB, Redis, Elasticsearch or OpenSearch connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"]]),
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
 </div>
 <div class="backdrop" data-close="./home.html">
-  <div class="dialog cx" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-    <h2 id="cx-title">New connection</h2>
+  <div class="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
+    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip">${engIco("postgres", 22)}</span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div>
     <form id="connect-form" data-endpoint="" novalidate>
-      <div class="cx-grid cx-head">
-        ${lab("c-name", "Name")}<input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" autocomplete="off" spellcheck="false">
-        ${lab("c-color", "Color")}<span class="cx-color" style="--fg: var(--proj-1-fg)">${csel("c-color", COLORS, "1")}</span>
-        <span class="help cx-full" id="c-name-h"></span>
-        ${lab("c-group-btn", "Group")}<div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
+      <div class="cxn-id">
+        <div class="cxn-f cxn-name">${lab("c-name", "Name")}<input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" placeholder="shop_prod" autocomplete="off" spellcheck="false"><span class="help" id="c-name-h"></span></div>
+        <div class="cxn-f">${lab("c-color", "Color")}<span class="cx-color" style="--fg: var(--proj-1-fg)">${csel("c-color", COLORS, "1")}</span></div>
+        <div class="cxn-f cxn-group">${lab("c-group-btn", "Group")}<div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
           <input type="hidden" id="c-group" name="group" value="">
           <button type="button" class="field group-btn" id="c-group-btn" data-menu="c-group-menu" aria-haspopup="menu" aria-expanded="false">${ic("folder-minus", "grp-ico")}<span class="env-name">No group</span>${ic("chevron-down", "select-chev")}</button>
           <input class="field group-new" id="c-group-new" placeholder="New group name" aria-label="New group name" aria-describedby="c-group-h" autocomplete="off" spellcheck="false" hidden>
           <div class="menu group-menu" id="c-group-menu" role="menu" aria-label="Group" hidden></div>
         </div>
-        <span class="help cx-full group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span>
+        <span class="help group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span></div>
       </div>
       <div class="subtabs cx-tabs" role="tablist" aria-label="Connection settings">
-        ${[["general", "General"], ["options", "Options"], ["ssl", "SSL"], ["advanced", "Advanced"]].map(([k, t], i) => `<button type="button" class="subtab" role="tab" id="t-${k}" aria-controls="p-${k}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${t}</button>`).join("")}
+        ${[["general", "General", "plug-zap"], ["options", "Options", "shield"], ["ssl", "SSL", "lock"], ["advanced", "Advanced", "sliders-horizontal"]].map(([k, t, icon], i) => `<button type="button" class="subtab" role="tab" id="t-${k}" aria-controls="p-${k}" aria-selected="${i === 0}" tabindex="${i === 0 ? 0 : -1}">${ic(icon)}${t}</button>`).join("")}
       </div>
 
+      ${engPop}
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
-          ${lab("c-engine", "Engine")}<span class="cx-full cx-driver">${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
+          <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1393,9 +1426,11 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
           <span class="cx-label">SRV record</span><label class="check cx-full"><input id="c-srv" type="checkbox">Host is a DNS seed list name (mongodb+srv), so there is no port</label></span>
           <span data-for="sqlite" class="cx-sub" hidden>${lab("c-file", "File")}<span class="with-btn cx-full"><input class="field mono" id="c-file" name="file" placeholder="~/data/analytics.sqlite" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span></span>
+          <span class="help cx-full cx-under cxn-keychain" id="c-pass-h" data-for="server">${ic("key-round")}Passwords stay in the macOS login keychain on this Mac</span>
+        </div>
+        <div class="cx-grid cxn-url">
           ${lab("c-url", "URL")}<input class="field mono cx-full" id="c-url" name="url" autocomplete="off" spellcheck="false" aria-describedby="c-url-h">
           <span class="help cx-full cx-under" id="c-url-h">Editing the URL fills in the settings above.</span>
-          <span class="help cx-full cx-under" id="c-pass-h" data-for="server">${ic("key-round")}Passwords stay in the macOS login keychain on this Mac</span>
         </div>
       </div>
 
@@ -1833,26 +1868,24 @@ ${mhrow("db.currentOp({ active: true })", "16:02", "1", "rows")}
 // dialog opens, and again on Refresh. Never read before that, never on a timer.
 const INFO_IDX = [["_id_", "1.6 MB"], ["customer.email_1", "1.4 MB"], ["status_1_created_at_-1", "1.2 MB"], ["shipped_at_1", "412 KB"], ["legacy_id_1", "296 KB"]];
 const infoRow = (k, v, note = "") => `<dt>${k}</dt><dd>${v}${note ? `<span class="info-note">${note}</span>` : ""}</dd>`;
+const mb = (v) => parseFloat(v) * (/KB/.test(v) ? 1 / 1024 : 1);
+const IDX_MAX = Math.max(...INFO_IDX.map(([, v]) => mb(v)));
 const mInfoDlg = `
-<div class="backdrop" id="info-dlg" hidden>
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">events.</span><span id="info-name">orders</span></h2>
-    <div class="info-body" data-info-state="ready">
-      <h3 class="cx-h">Documents</h3>
-      <dl class="info-grid">${infoRow("Count", "~48,213", "Kept by the server, not counted")}${infoRow("Average size", "712 B")}${infoRow("Data size", "33.1 MB", "Uncompressed")}${infoRow("On disk", "12.4 MB", "Compressed, zstd")}</dl>
-      <h3 class="cx-h">Indexes <span class="cx-h-note">${INFO_IDX.length}, 4.9 MB in all</span></h3>
-      <dl class="info-grid info-idx">${INFO_IDX.map(([n, v]) => `<dt class="mono">${n}</dt><dd>${v}</dd>`).join("")}</dl>
-      <h3 class="cx-h">Collection</h3>
-      <dl class="info-grid">${infoRow("Type", "Standard")}${infoRow("Validator", "$jsonSchema", "moderate, warn")}</dl>
-    </div>
-    <div class="info-body" data-info-state="loading" hidden><div class="empty"><span class="spinner"></span><span>Reading stats for <span data-info-name>orders</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with $collStats at 10:02</span>
-      <button type="button" class="btn" id="info-refresh">${ic("refresh-cw")}Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div>`;
+${infoDlg({ badge: sTileBadge("mongo", 2), name: "orders", sub: "A collection in <strong>events</strong>",
+  ready: `
+      <div class="inf-stats">${sStat("Documents", "~48,213", "Kept by the server, not counted")}${sStat("Average size", "712 B")}</div>
+      <div class="inf-card inf-store">
+        <div class="inf-store-head"><span class="inf-k">On disk</span><strong>12.4 MB</strong><span class="inf-of">of 33.1 MB data</span></div>
+        <div class="inf-bar" role="img" aria-label="12.4 MB on disk, 33.1 MB uncompressed"><span style="--w: ${((12.4 / 33.1) * 100).toFixed(1)}%"></span></div>
+        <small>Compressed, zstd. Data size is uncompressed.</small>
+      </div>
+      <div class="inf-card">
+        <div class="inf-card-head"><span>Indexes</span><small>${INFO_IDX.length}, 4.9 MB in all</small></div>
+        <ul class="inf-idx">${INFO_IDX.map(([n, v]) => `<li><code>${n}</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: ${((mb(v) / IDX_MAX) * 100).toFixed(1)}%"></span></span><span class="inf-idx-v">${v}</span></li>`).join("")}</ul>
+      </div>
+      <ul class="auth-scope inf-facts"><li>${ic("layers")}<span><strong>Standard</strong> collection</span></li><li>${ic("shield-check")}<span><strong>$jsonSchema</strong> validator <span class="inf-muted">moderate, warn</span></span></li></ul>`,
+  skel: `${sSkel(2)}${sSkelCard('<span class="sk sk-k"></span><span class="sk sk-bar"></span>')}${sSkelCard('<span class="sk sk-row"></span>'.repeat(5), " inf-skel-tall")}${sSkelCard('<span class="sk sk-row"></span>'.repeat(2))}`,
+  readWhen: "Read with $collStats at 10:02", readingWhen: "Reading stats for <span data-info-name>orders</span>" })}`;
 const MTABS = [["orders", "braces", "orders", "./collection.html"], ["q1", "square-code", "Query 1", "./mongo.html"], ["q2", "square-code", "Query 2", "./mongo.html?show=find"], ["q3", "square-code", "Query 3", "./mongo.html?show=error"], ["q4", "square-code", "Query 4", "./mongo.html?show=guard-confirm"], ["q5", "square-code", "Query 5", "./mongo.html?show=guard-merge"]];
 const mtabs = (active, local) => tabsbar(active, local, { tabs: MTABS, pinned: ["orders"], conn: MCONN });
 const MFORMATS = ["mongosh", "Extended JSON", "CSV", "Markdown table"];
@@ -2227,23 +2260,14 @@ ${rq("q5", 5, RQ5, true, ` data-fixed="${esc(rqLines("SCAN 0 MATCH session:* COU
 // Info, from a key's "…" menu or the key tab: TYPE, OBJECT ENCODING, the O(1) length, TTL and a sampled MEMORY USAGE,
 // read when the dialog opens and on Refresh. Never on a timer.
 const rInfoDlg = `
-<div class="backdrop" id="info-dlg" data-default="user:3107" hidden>
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">db0 · </span><span id="info-name">user:3107</span></h2>
-    <div class="info-body" data-info-state="ready">
-      <h3 class="cx-h">Key</h3>
-      <dl class="info-grid">${infoRow("Type", "hash")}${infoRow("Encoding", "listpack", "Small hashes are packed")}${infoRow("Length", "12 fields")}${infoRow("Expires", "Never", "No TTL set")}</dl>
-      <h3 class="cx-h">Memory</h3>
-      <dl class="info-grid">${infoRow("Size", "~1.1 KB", "MEMORY USAGE, 5 samples")}${infoRow("Idle", "4 min", "Since the last read or write")}</dl>
-    </div>
-    <div class="info-body" data-info-state="loading" hidden><div class="empty"><span class="spinner"></span><span>Reading <span data-info-name>user:3107</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span>
-      <button type="button" class="btn" id="info-refresh">${ic("refresh-cw")}Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div>`;
+${infoDlg({ badge: sTileBadge("redis", 6), name: "user:3107", sub: "A key in <strong>db0</strong>", dflt: "user:3107",
+  ready: `
+      <h3 class="inf-h">Key</h3>
+      <div class="inf-stats">${sStat("Type", rtype("hash"))}${sStat("Length", "12 fields")}${sStat("Encoding", "listpack", "Small hashes are packed")}${sStat("Expires", "Never", "No TTL set")}</div>
+      <h3 class="inf-h">Memory</h3>
+      <div class="inf-stats">${sStat("Size", "~1.1 KB", "MEMORY USAGE, 5 samples")}${sStat("Idle", "4 min", "Since the last read or write")}</div>`,
+  skel: `<h3 class="inf-h">Key</h3>${sSkel(4)}<h3 class="inf-h">Memory</h3>${sSkel(2)}`,
+  readWhen: "Read with TYPE, OBJECT and MEMORY USAGE at 10:02", readingWhen: "Reading <span data-info-name>user:3107</span>" })}`;
 pages["redis.html"] = page({
   title: "ypacapy preview, Redis",
   desc: "Design preview of a Redis connection in ypacapy: redis-cli commands, replies as a table or as redis-cli prints them, keys read with SCAN, and the write guard on Redis commands.",
@@ -2824,7 +2848,7 @@ const lowerWrong = lower.replace("data-auth-err hidden", "data-auth-err");
 const sub = (k) => grab(passAll, `data-sub="${k}"`);
 // DiagramPane.tsx: the picker with three tables ticked; the code dialog with what it holds
 let picked = 0;
-const erdPick = grab(erdPicker, 'id="erd-pick-dlg"').replace(/<input type="checkbox" value="/g, (m) => (picked++ < 3 ? '<input type="checkbox" checked value="' : m)).replace('<span class="ep-n" id="ep-n" aria-live="polite"></span>', '<span class="ep-n">3 of 8</span>');
+const erdPick = grab(erdPicker, 'id="erd-pick-dlg"').replace(/<input type="checkbox" value="/g, (m) => (picked++ < 3 ? '<input type="checkbox" checked value="' : m)).replace('<span class="ep-n" id="ep-n" aria-live="polite"></span>', '<span class="ep-n">3 of 8 picked</span>').replace('</svg>Show diagram</button>', '</svg>Show diagram (3)</button>');
 const MERMAID = `erDiagram
   customers ||--o{ orders : "customer_id"
   orders ||--o{ order_items : "order_id"
@@ -2839,10 +2863,11 @@ const MERMAID = `erDiagram
     text status
     numeric total
   }`;
-const erdCode = grab(erdExport, 'id="erd-code-dlg"').replace('<p class="help" id="ec-help"></p>', '<p class="help" id="ec-help">Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.</p>').replace('aria-label="Code"></pre>', `aria-label="Code">${esc(MERMAID)}</pre>`);
+const erdCode = grab(erdExport, 'id="erd-code-dlg"').replace('<p id="ec-help"></p>', '<p id="ec-help">Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.</p>').replace('aria-label="Code"></pre>', `aria-label="Code">${MERMAID.split("\n").map((l) => `<span class="l">${mmLine(l)}</span>`).join("")}</pre>`);
 // the info dialogs, ready and still reading
 const reading = (b) => b.replace('data-info-state="ready"', 'data-info-state="ready" hidden').replace('data-info-state="loading" hidden', 'data-info-state="loading"');
 const collInfo = grab(mInfoDlg, 'id="info-dlg"'), keyInfo = grab(rInfoDlg, 'id="info-dlg"');
+
 
 // [id, title, where it opens, what src calls it, dialog, wide]
 const MODAL_GROUPS = [
@@ -2891,13 +2916,13 @@ const MODAL_GROUPS = [
     ["pass-reset", "Reset passphrase", "Settings › Security › Forgot", "PassphraseDialog reset", sub("reset")],
     ["pass-disable", "Disable passphrase", "Settings › Security", "PassphraseDialog disable", sub("disable")],
   ]],
-  ["info", "Info", "Modals.tsx · CollInfoModal, KeyInfoModal: read when the dialog opens and on Refresh, never on a timer.", [
+  ["info", "Info", "Modals.tsx · CollInfoModal, KeyInfoModal: read when the dialog opens and on Refresh, never on a timer. Proposed in the asks' shape: the engine tile as the badge, figures in tiles, bars for sizes, Refresh and Close in halves.", [
     ["coll-info", "MongoDB collection", "Sidebar › collection ⋯ › Info", "collInfo", collInfo],
     ["coll-info-reading", "MongoDB collection, reading", "Sidebar › collection ⋯ › Info", "collInfo · loading", reading(collInfo)],
     ["key-info", "Redis key", "Sidebar › key ⋯ › Info, or the key tab", "keyInfo", keyInfo],
     ["key-info-reading", "Redis key, reading", "Sidebar › key ⋯ › Info", "keyInfo · loading", reading(keyInfo)],
   ]],
-  ["diagram", "Diagram", "DiagramPane.tsx: picking tables, and the two exports.", [
+  ["diagram", "Diagram", "DiagramPane.tsx: picking tables, and the two exports. Proposed in the asks' shape: the filter well, picked rows tinted, format and background as picture cards, a numbered listing.", [
     ["erd-pick", "Tables to draw", "Schema › Show diagram", "erd-pick", erdPick],
     ["erd-img", "Export image", "Diagram › Export › Image", "erd-img", grab(erdExport, 'id="erd-img-dlg"')],
     ["erd-code", "Mermaid code", "Diagram › Export › Mermaid", "erd-code", erdCode, true],

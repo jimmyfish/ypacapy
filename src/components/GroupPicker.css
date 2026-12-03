@@ -1,5 +1,4 @@
 /* GroupPicker.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
-.cx-head .cx-group { grid-column: 2 / -1; }
 /* Group: a field that opens the groups menu; New group… turns it into a name field */
 .group-pick { display: grid; gap: var(--space-2xs); }
 .group-btn { display: flex; align-items: center; gap: var(--space-xs); position: relative; padding-right: 32px; text-align: left; cursor: pointer; }

@@ -13,6 +13,8 @@ import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { GroupSelect } from "./GroupPicker";
 import { ColorPicker, ENGINE_LABELS, EnginePicker } from "./Picker";
+import { ConnTile } from "./ConnTile";
+import { RedisType } from "./Sidebar";
 import { ago, ttlLeft, when } from "../lib/time";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { useUpdates } from "../updates";
@@ -29,14 +31,18 @@ import {
   CircleAlert,
   CircleArrowDown,
   CircleCheck,
+  Clock,
   ExternalLink,
   FolderOpen,
   KeyRound,
+  Layers,
   LoaderCircle,
   Lock,
   LockOpen,
   PlugZap,
+  Shield,
   ShieldCheck,
+  SlidersHorizontal,
   Terminal,
   TriangleAlert,
   Type,
@@ -85,9 +91,109 @@ export function Modals() {
   }
 }
 
+/** the read time under an Info dialog's figures: "10:02" */
+const hhmm = (t: number) => new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+/**
+ * The Info dialogs (a Mongo collection, a Redis key), in the asks' family: the connection's tile as the badge, the name
+ * and where it lives, the figures in tiles. Reading keeps the same shape: quiet blocks with a sweep where the tiles go.
+ * Refresh | Close at the foot; Refresh spins and ignores clicks while it reads (aria-busy, never disabled).
+ */
+function InfoShell({
+  connId,
+  engine,
+  name,
+  sub,
+  busy,
+  when,
+  skel,
+  onRefresh,
+  onClose,
+  children,
+}: {
+  connId: string;
+  engine: Engine;
+  name: string;
+  sub: ReactNode;
+  busy: boolean;
+  /** the read line: what was read and when, or what is being read */
+  when: string;
+  skel: ReactNode;
+  onRefresh: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  const color = useStore((s) => s.conns.find((c) => c.id === connId)?.color ?? 1);
+  return (
+    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+        <div className="auth-head">
+          <ConnTile conn={{ engine, color }} typed />
+          <div className="auth-head-text">
+            <h2 id="info-title">{name}</h2>
+            <p>{sub}</p>
+          </div>
+        </div>
+        <div className="info-body" aria-busy={busy || undefined}>
+          {busy ? skel : children}
+          {when && (
+            <p className="inf-when">
+              {busy ? <LoaderCircle {...ico} className="ico spin" /> : <Clock {...ico} />}
+              <span>{when}</span>
+            </p>
+          )}
+        </div>
+        <footer className="auth-actions">
+          <button type="button" className="btn auth-btn" id="info-refresh" aria-busy={busy || undefined} onClick={() => !busy && onRefresh()}>
+            {busy ? <LoaderCircle {...ico} className="ico spin" /> : <RefreshCw {...ico} />}
+            Refresh
+          </button>
+          <button type="button" className="btn auth-btn auth-btn--primary" autoFocus onClick={onClose}>
+            Close
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}
+
+/** a figure in a tile: its name, the value, and a quiet note under it */
+function Stat({ k, v, note }: { k: string; v: ReactNode; note?: string }) {
+  return (
+    <div className="inf-stat">
+      <span className="inf-k">{k}</span>
+      <strong className="inf-v">{v}</strong>
+      {note && <small>{note}</small>}
+    </div>
+  );
+}
+/** reading: n quiet tiles where the figures go */
+const SkelStats = ({ n }: { n: number }) => (
+  <div className="inf-stats inf-skel" aria-hidden="true">
+    {Array.from({ length: n }, (_, i) => (
+      <div key={i} className="inf-stat">
+        <span className="sk sk-k" />
+        <span className="sk sk-v" />
+        <span className="sk sk-n" />
+      </div>
+    ))}
+  </div>
+);
+const SkelCard = ({ rows, bar, tall }: { rows?: number; bar?: boolean; tall?: boolean }) => (
+  <div className={`inf-card inf-skel-card${tall ? " inf-skel-tall" : ""}`} aria-hidden="true">
+    {bar ? (
+      <>
+        <span className="sk sk-k" />
+        <span className="sk sk-bar" />
+      </>
+    ) : (
+      Array.from({ length: rows ?? 2 }, (_, i) => <span key={i} className="sk sk-row" />)
+    )}
+  </div>
+);
+
 // ---------- Redis key Info ----------
 
-const REDIS_TYPE_NAME: Record<string, string> = { string: "string", hash: "hash", list: "list", set: "set", zset: "sorted set", stream: "stream" };
 const REDIS_PARTS: Record<string, string> = { string: "bytes", hash: "fields", list: "items", set: "members", zset: "members", stream: "entries" };
 
 /**
@@ -108,78 +214,64 @@ function KeyInfoModal({ m, onClose }: { m: Extract<Modal, { kind: "keyInfo" }>; 
     );
   };
   useEffect(read, [m.connId, m.key]);
-  const row = (k: string, v: ReactNode, note?: string) => (
+  const idle = (s: number) => (s < 60 ? `${s} s` : ttlLeft(s * 1000));
+  const skel = (
     <>
-      <dt>{k}</dt>
-      <dd>
-        {v}
-        {note && <span className="info-note">{note}</span>}
-      </dd>
+      <h3 className="inf-h">Key</h3>
+      <SkelStats n={4} />
+      <h3 className="inf-h">Memory</h3>
+      <SkelStats n={2} />
     </>
   );
-  const idle = (s: number) => (s < 60 ? `${s} s` : ttlLeft(s * 1000));
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-        <h2 id="info-title">
-          <span className="info-db">db{db} · </span>
-          {m.key}
-        </h2>
-        {busy && !info ? (
-          <div className="info-body">
-            <div className="empty">
-              <span className="spinner" />
-              <span>Reading {m.key}</span>
-            </div>
+    <InfoShell
+      connId={m.connId}
+      engine="redis"
+      name={m.key}
+      sub={
+        <>
+          A key in <strong>db{db}</strong>
+        </>
+      }
+      busy={busy}
+      when={busy ? `Reading ${m.key}` : info && !err ? `Read with TYPE, OBJECT and MEMORY USAGE at ${hhmm(info.readAt)}` : ""}
+      skel={skel}
+      onRefresh={read}
+      onClose={onClose}
+    >
+      {err ? (
+        <div className="error-box">
+          <strong>Could not read {m.key}</strong>
+          <span className="msg">{err}</span>
+        </div>
+      ) : info?.type === "none" ? (
+        <EmptyState
+          tone="empty"
+          icon={TimerOff}
+          title={
+            <>
+              <Obj>{m.key}</Obj> is gone
+            </>
+          }
+          line="It expired or was deleted."
+        />
+      ) : info ? (
+        <>
+          <h3 className="inf-h">Key</h3>
+          <div className="inf-stats">
+            <Stat k="Type" v={<RedisType type={info.type} />} />
+            <Stat k="Length" v={info.len === null ? "unknown" : `${info.len.toLocaleString("en-US")} ${REDIS_PARTS[info.type] ?? ""}`} />
+            <Stat k="Encoding" v={info.encoding ?? "unknown"} />
+            <Stat k="Expires" v={info.ttlMs >= 0 ? `in ${ttlLeft(info.ttlMs)}` : "Never"} note={info.ttlMs >= 0 ? undefined : "No TTL set"} />
           </div>
-        ) : err ? (
-          <div className="info-body">
-            <div className="error-box">
-              <strong>Could not read {m.key}</strong>
-              <span className="msg">{err}</span>
-            </div>
+          <h3 className="inf-h">Memory</h3>
+          <div className="inf-stats">
+            <Stat k="Size" v={info.memory === null ? "unknown" : `~${bytes(info.memory)}`} note={info.memory === null ? "MEMORY USAGE is not allowed for this user" : "MEMORY USAGE, 5 samples"} />
+            <Stat k="Idle" v={info.idle === null ? "unknown" : idle(info.idle)} note={info.idle === null ? "Not kept under an LFU eviction policy" : "Since the last read or write"} />
           </div>
-        ) : info?.type === "none" ? (
-          <div className="info-body">
-            <EmptyState
-              tone="empty"
-              icon={TimerOff}
-              title={
-                <>
-                  <Obj>{m.key}</Obj> is gone
-                </>
-              }
-              line="It expired or was deleted."
-            />
-          </div>
-        ) : info ? (
-          <div className="info-body" aria-busy={busy || undefined}>
-            <h3 className="cx-h">Key</h3>
-            <dl className="info-grid">
-              {row("Type", REDIS_TYPE_NAME[info.type] ?? info.type)}
-              {row("Encoding", info.encoding ?? "unknown")}
-              {info.len !== null && row("Length", `${info.len.toLocaleString("en-US")} ${REDIS_PARTS[info.type] ?? ""}`)}
-              {row("Expires", info.ttlMs >= 0 ? `in ${ttlLeft(info.ttlMs)}` : "Never", info.ttlMs >= 0 ? undefined : "No TTL set")}
-            </dl>
-            <h3 className="cx-h">Memory</h3>
-            <dl className="info-grid">
-              {row("Size", info.memory === null ? "unknown" : `~${bytes(info.memory)}`, info.memory === null ? "MEMORY USAGE is not allowed for this user" : "MEMORY USAGE, 5 samples")}
-              {row("Idle", info.idle === null ? "unknown" : idle(info.idle), info.idle === null ? "Not kept under an LFU eviction policy" : "Since the last read or write")}
-            </dl>
-          </div>
-        ) : null}
-        <footer>
-          <span className="help info-when">{info ? `Read with TYPE, OBJECT and MEMORY USAGE at ${new Date(info.readAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-          <button type="button" className="btn" disabled={busy} onClick={read}>
-            <RefreshCw {...ico} />
-            Refresh
-          </button>
-          <button type="button" className="btn btn--primary" autoFocus onClick={onClose}>
-            Close
-          </button>
-        </footer>
-      </div>
-    </div>
+        </>
+      ) : null}
+    </InfoShell>
   );
 }
 
@@ -198,6 +290,8 @@ function bytes(n: number | null | undefined): string {
   }
   return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
+/** a bar's width, as a share of the largest */
+const share = (n: number | null | undefined, of: number | null | undefined) => `${of && n ? Math.min(100, (n / of) * 100).toFixed(1) : 0}%`;
 
 /**
  * A collection's sizes and shape: one $collStats (storage stats are metadata; nothing is scanned), read when
@@ -216,84 +310,104 @@ function CollInfoModal({ m, onClose }: { m: Extract<Modal, { kind: "collInfo" }>
     );
   };
   useEffect(read, [m.connId, m.database, m.collection]);
-  const row = (k: string, v: ReactNode, note?: string) => (
+  const kind = info ? { collection: "Standard", view: "View", timeseries: "Time series" }[info.kind] ?? info.kind : "";
+  const idxMax = info ? Math.max(0, ...info.indexes.map(([, size]) => size ?? 0)) : 0;
+  const skel = (
     <>
-      <dt>{k}</dt>
-      <dd>
-        {v}
-        {note && <span className="info-note">{note}</span>}
-      </dd>
+      <SkelStats n={2} />
+      <SkelCard bar />
+      <SkelCard rows={5} tall />
+      <SkelCard rows={2} />
     </>
   );
-  const kind = info ? { collection: "Standard", view: "View", timeseries: "Time series" }[info.kind] ?? info.kind : "";
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-        <h2 id="info-title">
-          <span className="info-db">{m.database}.</span>
-          {m.collection}
-        </h2>
-        {busy && !info ? (
-          <div className="info-body">
-            <div className="empty">
-              <span className="spinner" />
-              <span>Reading stats for {m.collection}</span>
+    <InfoShell
+      connId={m.connId}
+      engine="mongo"
+      name={m.collection}
+      sub={
+        <>
+          A collection in <strong>{m.database}</strong>
+        </>
+      }
+      busy={busy}
+      when={busy ? `Reading stats for ${m.collection}` : info && !err ? `Read with $collStats at ${hhmm(info.readAt)}` : ""}
+      skel={skel}
+      onRefresh={read}
+      onClose={onClose}
+    >
+      {err ? (
+        <div className="error-box">
+          <strong>Could not read the stats</strong>
+          <span className="msg">{err}</span>
+        </div>
+      ) : info?.kind === "view" ? (
+        <ul className="auth-scope inf-facts">
+          <li>
+            <Layers {...ico} />
+            <span>
+              <strong>View</strong>. Reads another collection and stores nothing of its own
+            </span>
+          </li>
+        </ul>
+      ) : info ? (
+        <>
+          <div className="inf-stats">
+            <Stat k="Documents" v={info.count === null ? "unknown" : `~${info.count.toLocaleString("en-US")}`} note="Kept by the server, not counted" />
+            <Stat k="Average size" v={bytes(info.avgSize)} />
+          </div>
+          <div className="inf-card inf-store">
+            <div className="inf-store-head">
+              <span className="inf-k">On disk</span>
+              <strong>{bytes(info.storageSize)}</strong>
+              <span className="inf-of">of {bytes(info.dataSize)} data</span>
             </div>
-          </div>
-        ) : err ? (
-          <div className="info-body">
-            <div className="error-box">
-              <strong>Could not read the stats</strong>
-              <span className="msg">{err}</span>
+            <div className="inf-bar" role="img" aria-label={`${bytes(info.storageSize)} on disk, ${bytes(info.dataSize)} uncompressed`}>
+              <span style={{ "--w": share(info.storageSize, info.dataSize) } as CSSProperties} />
             </div>
+            <small>{info.compression ? `Compressed, ${info.compression}. ` : ""}Data size is uncompressed.</small>
           </div>
-        ) : info?.kind === "view" ? (
-          <div className="info-body">
-            <h3 className="cx-h">Collection</h3>
-            <dl className="info-grid">{row("Type", "View", "Reads another collection and stores nothing of its own")}</dl>
-          </div>
-        ) : info ? (
-          <div className="info-body" aria-busy={busy || undefined}>
-            <h3 className="cx-h">Documents</h3>
-            <dl className="info-grid">
-              {row("Count", info.count === null ? "unknown" : `~${info.count.toLocaleString("en-US")}`, "Kept by the server, not counted")}
-              {row("Average size", bytes(info.avgSize))}
-              {row("Data size", bytes(info.dataSize), "Uncompressed")}
-              {row("On disk", bytes(info.storageSize), info.compression ? `Compressed, ${info.compression}` : undefined)}
-            </dl>
-            <h3 className="cx-h">
-              Indexes{" "}
-              <span className="cx-h-note">
+          <div className="inf-card">
+            <div className="inf-card-head">
+              <span>Indexes</span>
+              <small>
                 {info.indexes.length}, {bytes(info.indexSize)} in all
-              </span>
-            </h3>
-            <dl className="info-grid info-idx">
+              </small>
+            </div>
+            <ul className="inf-idx">
               {info.indexes.map(([name, size]) => (
-                <span key={name} style={{ display: "contents" }}>
-                  <dt className="mono">{name}</dt>
-                  <dd>{bytes(size)}</dd>
-                </span>
+                <li key={name}>
+                  <code>{name}</code>
+                  <span className="inf-idx-bar" aria-hidden="true">
+                    <span style={{ "--w": share(size, idxMax) } as CSSProperties} />
+                  </span>
+                  <span className="inf-idx-v">{bytes(size)}</span>
+                </li>
               ))}
-            </dl>
-            <h3 className="cx-h">Collection</h3>
-            <dl className="info-grid">
-              {row("Type", info.capped ? `${kind}, capped` : kind)}
-              {row("Validator", info.validator ?? "none", info.validator ? [info.validationLevel, info.validationAction].filter(Boolean).join(", ") : undefined)}
-            </dl>
+            </ul>
           </div>
-        ) : null}
-        <footer>
-          <span className="help info-when">{info ? `Read with $collStats at ${new Date(info.readAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}` : ""}</span>
-          <button type="button" className="btn" disabled={busy} onClick={read}>
-            <RefreshCw {...ico} />
-            Refresh
-          </button>
-          <button type="button" className="btn btn--primary" autoFocus onClick={onClose}>
-            Close
-          </button>
-        </footer>
-      </div>
-    </div>
+          <ul className="auth-scope inf-facts">
+            <li>
+              <Layers {...ico} />
+              <span>
+                <strong>{info.capped ? `${kind}, capped` : kind}</strong> collection
+              </span>
+            </li>
+            <li>
+              <ShieldCheck {...ico} />
+              {info.validator ? (
+                <span>
+                  <strong>{info.validator}</strong> validator
+                  {(info.validationLevel || info.validationAction) && <span className="inf-muted">{[info.validationLevel, info.validationAction].filter(Boolean).join(", ")}</span>}
+                </span>
+              ) : (
+                <span>No validator</span>
+              )}
+            </li>
+          </ul>
+        </>
+      ) : null}
+    </InfoShell>
   );
 }
 
@@ -338,7 +452,7 @@ const READ_PREFS: [ReadPref, string][] = [
   ["nearest", "Nearest"],
 ];
 type ConnTab = "general" | "options" | "ssl" | "advanced";
-const CONN_TABS: [ConnTab, string][] = [["general", "General"], ["options", "Options"], ["ssl", "SSL"], ["advanced", "Advanced"]];
+const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
 
 interface UrlParts {
   engine: Engine;
@@ -738,10 +852,18 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
 
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog cx" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-        <h2 id="cx-title">{conn ? "Edit connection" : "New connection"}</h2>
+      <div className="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
+        {/* the badge is the connection as Home and the tab strip will show it: its engine, in its colour */}
+        <div className="auth-head cxn-head">
+          <ConnTile conn={{ engine, color }} typed />
+          <div className="auth-head-text">
+            <h2 id="cx-title">{conn ? "Edit connection" : "New connection"}</h2>
+            <p>Everything stays on this Mac, in ~/.config/ypacapy.</p>
+          </div>
+        </div>
         <form onSubmit={submit} noValidate>
-          <div className="cx-grid cx-head">
+          <div className="cxn-id">
+            <div className="cxn-f">
             <label htmlFor="c-name">Name</label>
             <input
               ref={nameRef}
@@ -751,6 +873,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               aria-required="true"
               aria-invalid={nameBad}
               aria-describedby="c-name-h"
+              placeholder="shop_prod"
               autoComplete="off"
               spellCheck={false}
               autoFocus
@@ -758,19 +881,24 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               onBlur={() => name && setTouched(true)}
               onChange={(e) => setName(e.target.value)}
             />
-            <label htmlFor="c-color">Color</label>
-            <ColorPicker id="c-color" value={color} engine={engine} onChange={setColor} />
             {nameBad && (
               <span className="help err" id="c-name-h">
                 Give the connection a name so you can find it again
               </span>
             )}
-            <label htmlFor="c-group">Group</label>
-            <GroupSelect id="c-group" value={group} groups={groups} onChange={setGroup} />
+            </div>
+            <div className="cxn-f">
+              <label htmlFor="c-color">Color</label>
+              <ColorPicker id="c-color" value={color} engine={engine} onChange={setColor} />
+            </div>
+            <div className="cxn-f cxn-group">
+              <label htmlFor="c-group">Group</label>
+              <GroupSelect id="c-group" value={group} groups={groups} onChange={setGroup} />
+            </div>
           </div>
 
           <div className="subtabs cx-tabs" role="tablist" aria-label="Connection settings">
-            {CONN_TABS.map(([k, label], i) => (
+            {CONN_TABS.map(([k, label, TabIcon], i) => (
               <button
                 key={k}
                 ref={(el) => {
@@ -786,6 +914,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                 onClick={() => setTab(k)}
                 onKeyDown={(e) => tabKey(e, i)}
               >
+                <TabIcon {...ico} />
                 {k === "ssl" && (mongo || redis || search) ? "TLS" : label}
               </button>
             ))}
@@ -794,7 +923,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
           <div className="cx-panel" role="tabpanel" id="cp-general" aria-labelledby="ct-general" hidden={tab !== "general"}>
             <div className="cx-grid">
               <label htmlFor="c-engine">Engine</label>
-              <span className="cx-full cx-driver">
+              <span className="cx-full">
                 <EnginePicker id="c-engine" value={engine} onChange={(e) => (pickEngine(e), setUrlDraft(null))} />
               </span>
               {lite ? (
@@ -913,22 +1042,23 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   )}
                 </>
               )}
-              {!cloudOn && (
-                <>
-                  <label htmlFor="c-url">URL</label>
-                  <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
-                  <span className="help cx-full cx-under" id="c-url-h">
-                    {urlOnly ? "Paste the whole URL. A password in it moves to the field above." : "Editing the URL fills in the settings above."}
-                  </span>
-                </>
-              )}
               {!lite && !(search && auth === "none") && (
-                <span className="help cx-full cx-under" id="c-pass-h">
+                <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
                   <KeyRound {...ico} />
                   {search && auth === "key" ? "The API key stays in the macOS login keychain on this Mac" : "Passwords stay in the macOS login keychain on this Mac"}
                 </span>
               )}
             </div>
+            {/* the URL, in its own card under the fields; a Cloud ID stands in for it */}
+            {!cloudOn && (
+              <div className="cx-grid cxn-url">
+                <label htmlFor="c-url">URL</label>
+                <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
+                <span className="help cx-full cx-under" id="c-url-h">
+                  {urlOnly ? "Paste the whole URL. A password in it moves to the field above." : "Editing the URL fills in the settings above."}
+                </span>
+              </div>
+            )}
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-options" aria-labelledby="ct-options" hidden={tab !== "options"}>

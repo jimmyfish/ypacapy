@@ -126,6 +126,8 @@
   <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
   <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -359,72 +361,54 @@
     </main>
   </div>
 </div>
-<div class="backdrop" id="erd-pick-dlg" hidden>
-  <div class="dialog erd-pick" role="dialog" aria-modal="true" aria-labelledby="ep-title">
-    <h2 id="ep-title">Tables to draw</h2>
+<div class="backdrop" id="erd-pick-dlg" hidden><div class="dialog auth ask ep-dlg" role="dialog" aria-modal="true" aria-labelledby="ep-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg></span><div class="auth-head-text"><h2 id="ep-title">Tables to draw</h2><p>Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.</p></div></div>
     <form>
-      <p class="help">Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.</p>
-      <div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></div>
+      <label class="auth-field ep-filter"><span class="auth-input ask-input"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></span></label>
       <div class="ep-tools">
-        <button type="button" class="btn btn--quiet" id="ep-all">Pick all</button>
-        <button type="button" class="btn btn--quiet" id="ep-none">Clear all</button>
-        <button type="button" class="btn btn--quiet" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)"><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico ep-spin"><use href="#i-loader-circle"/></svg><span>Add linked tables</span></button>
+        <button type="button" class="ep-tool" id="ep-all">Pick all</button>
+        <button type="button" class="ep-tool" id="ep-none">Clear all</button>
+        <button type="button" class="ep-tool" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)"><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico ep-spin"><use href="#i-loader-circle"/></svg><span>Add linked tables</span></button>
+        <span class="ep-n" id="ep-n" aria-live="polite"></span>
       </div>
       <div class="ep-list" id="ep-list" role="group" aria-label="Tables of public">
-          <label class="check ep-row"><input type="checkbox" value="orders"><span class="ep-name">orders</span><span class="ep-est" title="Estimate from table statistics">~12k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="order_items"><span class="ep-name">order_items</span><span class="ep-est" title="Estimate from table statistics">~41k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="customers"><span class="ep-name">customers</span><span class="ep-est" title="Estimate from table statistics">~3.2k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="products"><span class="ep-name">products</span><span class="ep-est" title="Estimate from table statistics">~640</span></label>
-          <label class="check ep-row"><input type="checkbox" value="refunds"><span class="ep-name">refunds</span><span class="ep-est" title="Estimate from table statistics">~318</span></label>
-          <label class="check ep-row"><input type="checkbox" value="shipments"><span class="ep-name">shipments</span><span class="ep-est" title="Estimate from table statistics">~11k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="warehouses"><span class="ep-name">warehouses</span><span class="ep-est" title="Estimate from table statistics">~4</span></label>
-          <label class="check ep-row"><input type="checkbox" value="schema_migrations"><span class="ep-name">schema_migrations</span><span class="ep-est" title="Estimate from table statistics">~57</span></label>
+          <label class="ep-row"><input type="checkbox" value="orders"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">orders</span><span class="ep-est" title="Estimate from table statistics">~12k</span></label>
+          <label class="ep-row"><input type="checkbox" value="order_items"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">order_items</span><span class="ep-est" title="Estimate from table statistics">~41k</span></label>
+          <label class="ep-row"><input type="checkbox" value="customers"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">customers</span><span class="ep-est" title="Estimate from table statistics">~3.2k</span></label>
+          <label class="ep-row"><input type="checkbox" value="products"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">products</span><span class="ep-est" title="Estimate from table statistics">~640</span></label>
+          <label class="ep-row"><input type="checkbox" value="refunds"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">refunds</span><span class="ep-est" title="Estimate from table statistics">~318</span></label>
+          <label class="ep-row"><input type="checkbox" value="shipments"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">shipments</span><span class="ep-est" title="Estimate from table statistics">~11k</span></label>
+          <label class="ep-row"><input type="checkbox" value="warehouses"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">warehouses</span><span class="ep-est" title="Estimate from table statistics">~4</span></label>
+          <label class="ep-row"><input type="checkbox" value="schema_migrations"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">schema_migrations</span><span class="ep-est" title="Estimate from table statistics">~57</span></label>
         <p class="ep-empty" id="ep-empty" hidden>No table matches <span id="ep-empty-q"></span></p>
       </div>
-      <footer>
-        <span class="ep-n" id="ep-n" aria-live="polite"></span>
-        <button type="button" class="btn" data-ep-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ep-show">Show diagram</button>
-      </footer>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ep-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ep-show"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram</button></footer>
     </form>
-  </div>
-</div>
-<div class="backdrop" id="erd-img-dlg" hidden>
-  <div class="dialog erd-img" role="dialog" aria-modal="true" aria-labelledby="ei-title">
-    <h2 id="ei-title">Export image</h2>
+  </div></div>
+<div class="backdrop" id="erd-img-dlg" hidden><div class="dialog auth ask ei-dlg" role="dialog" aria-modal="true" aria-labelledby="ei-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-image"/></svg></span><div class="auth-head-text"><h2 id="ei-title">Export image</h2><p><span id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</span></p></div></div>
     <form>
-      <p class="help" id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</p>
-      <div class="seg ei-format" role="radiogroup" aria-label="Format">
-        <button type="button" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true">PNG</button>
-        <button type="button" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false">JPG</button>
+      <div class="ei-cards ei-format" role="radiogroup" aria-label="Format">
+        <button type="button" class="ei-card" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true"><strong>PNG</strong><small>Can be transparent</small></button>
+        <button type="button" class="ei-card" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false"><strong>JPG</strong><small>No transparency, always filled</small></button>
       </div>
-      <fieldset class="ei-bg" id="ei-bg">
+      <fieldset class="ei-bgs" id="ei-bg">
         <legend>Background</legend>
-        <label class="check"><input type="radio" name="ei-bg" value="fill" checked>Fill with the diagram's background</label>
-        <label class="check"><input type="radio" name="ei-bg" value="none">Transparent</label>
+        <div class="ei-cards">
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="fill" checked><span class="ei-swatch ei-swatch--fill" aria-hidden="true"><span></span><span></span></span><span>Fill with the diagram's background</span></label>
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="none"><span class="ei-swatch ei-swatch--none" aria-hidden="true"><span></span><span></span></span><span>Transparent</span></label>
+        </div>
       </fieldset>
-      <footer>
-        <button type="button" class="btn" data-ei-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ei-go"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Export</button>
-      </footer>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ei-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ei-go"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Export</button></footer>
     </form>
-  </div>
-</div>
-<div class="backdrop" id="erd-code-dlg" hidden>
-  <div class="dialog wide erd-code" role="dialog" aria-modal="true" aria-labelledby="ec-title">
-    <h2 id="ec-title">Mermaid code</h2>
+  </div></div>
+<div class="backdrop" id="erd-code-dlg" hidden><div class="dialog auth ask ec-dlg" role="dialog" aria-modal="true" aria-labelledby="ec-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg></span><div class="auth-head-text"><h2 id="ec-title">Mermaid code</h2><p id="ec-help"></p></div></div>
     <form>
-      <p class="help" id="ec-help"></p>
-      <pre class="erd-code-pre" id="ec-code" tabindex="0" aria-label="Code"></pre>
-      <footer>
-        <button type="button" class="btn" id="ec-save"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Save as file…</button>
-        <span class="grow"></span>
-        <button type="button" class="btn" data-ec-close>Close</button>
-        <button type="submit" class="btn btn--primary" id="ec-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button>
-      </footer>
+      <div class="ask-what ec-card"><pre class="ec-code" id="ec-code" tabindex="0" aria-label="Code"></pre></div>
+      <footer class="ec-actions"><button type="button" class="btn auth-btn ask-alt" id="ec-save"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Save as file…</button><span class="grow"></span><button type="button" class="btn auth-btn" data-ec-close>Close</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ec-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button></footer>
     </form>
-  </div>
-</div>
+  </div></div>
 <div class="toast" role="status" id="erd-toast" hidden></div>
 <div class="backdrop" id="erd-close-dlg" hidden>
   <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="ecl-title">
@@ -1543,7 +1527,7 @@ const TYPE_ICON = (t) => (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? 
     function count() {
       const n = boxesOf().filter((c) => c.checked).length;
       $("#ep-n").textContent = `${n} of ${ALL.length} picked`;
-      $("#ep-show").textContent = n ? `Show diagram (${n})` : "Show diagram";
+      $("#ep-show").lastChild.textContent = n ? `Show diagram (${n})` : "Show diagram";
       $("#ep-show").disabled = !n;
       $("#ep-linked").disabled = !n;
       const q = filter.value.trim();
@@ -1753,11 +1737,29 @@ const TYPE_ICON = (t) => (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? 
       mermaid: { title: "Mermaid code", ext: "mmd", type: "text/plain", help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.", text: () => E.toMermaid(model) },
       dbml: { title: "DBML for dbdiagram.io", ext: "dbml", type: "text/plain", help: "Paste it into the editor at dbdiagram.io (ypacapy doesn't open or send anything there). It lists every column of the tables drawn, their keys and references.", text: () => E.toDbml(model, ref.schema) },
     };
+    // the listing: one span per line (CSS numbers them), coloured with the editor's SQL roles. Copy and Save read
+    // textContent, so they get the plain code.
+    const escC = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const MM = (l) => {
+      let m;
+      if (/^erDiagram$/.test(l)) return `<span class="q-k">${l}</span>`;
+      if ((m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/))) return `${m[1]}<span class="q-tb">${escC(m[2])}</span> <span class="q-f">${escC(m[3])}</span> <span class="q-tb">${escC(m[4])}</span> <span class="q-c mm-p">:</span> <span class="q-s">${escC(m[5])}</span>`;
+      if ((m = l.match(/^(\s*)(\S+) \{$/))) return `${m[1]}<span class="q-tb">${escC(m[2])}</span> {`;
+      if ((m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/))) return `${m[1]}<span class="q-t">${escC(m[2])}</span> ${escC(m[3])}${m[4].split(" ").filter(Boolean).map((k) => ` <span class="mm-key mm-key--${k.toLowerCase()}">${k}</span>`).join("")}${m[5] ? `<span class="q-s">${escC(m[5])}</span>` : ""}`;
+      return escC(l);
+    };
+    const DB = (l) => {
+      let m;
+      if ((m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/))) return `${m[1]}<span class="q-k">${m[2]}</span>${escC(m[3]).replace(/^ ([^{:]+)/, ' <span class="q-tb">$1</span>')}`;
+      if ((m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/)) && !l.trim().startsWith("(")) return `${m[1]}${escC(m[2])} <span class="q-t">${escC(m[3])}</span>${m[4] ? `<span class="q-c mm-p">${escC(m[4])}</span>` : ""}`;
+      return escC(l);
+    };
+    const codeLines = (text, k) => text.split("\n").map((l) => `<span class="l">${(k === "mermaid" ? MM : DB)(l)}</span>`).join("");
     let code = null;
     function openCode(k) {
       closeMenu(); code = CODE[k];
       $("#ec-title").textContent = code.title; $("#ec-help").textContent = code.help;
-      $("#ec-code").textContent = code.text();
+      $("#ec-code").innerHTML = codeLines(code.text(), k);
       codeDlg.hidden = false; $("#ec-copy").focus();
     }
     $("[data-ec-close]", codeDlg).addEventListener("click", () => { codeDlg.hidden = true; });

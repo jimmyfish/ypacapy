@@ -126,6 +126,8 @@
   <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
   <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -789,184 +791,151 @@
       </div>
     </section>
     <section class="mg-group" data-group="info" aria-labelledby="mg-info">
-      <header class="mg-group-head"><h2 id="mg-info">Info</h2><span class="mg-n">4</span><p>Modals.tsx · CollInfoModal, KeyInfoModal: read when the dialog opens and on Refresh, never on a timer.</p></header>
+      <header class="mg-group-head"><h2 id="mg-info">Info</h2><span class="mg-n">4</span><p>Modals.tsx · CollInfoModal, KeyInfoModal: read when the dialog opens and on Refresh, never on a timer. Proposed in the asks' shape: the engine tile as the badge, figures in tiles, bars for sizes, Refresh and Close in halves.</p></header>
       <div class="mg-grid">
       <article class="mg-item" id="m-coll-info">
         <header class="mg-cap"><h3><a href="#m-coll-info">MongoDB collection</a></h3><span class="mg-kind">collInfo</span><p class="mg-where">Sidebar › collection ⋯ › Info</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">events.</span><span id="info-name">orders</span></h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="auth-head"><span class="proj-tile inf-badge" style="--fg: var(--proj-2-fg); --bg: var(--proj-2-bg)"><svg class="engine-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:light-dark(#00684a, #00a35c)"/><path d="M8 3.4V13.6" style="stroke:light-dark(#c1f2d6, #0b3b2a)" stroke-width="0.8" stroke-linecap="round"/></svg></span><div class="auth-head-text"><h2 id="info-title"><span id="info-name">orders</span></h2><p>A collection in <strong>events</strong></p></div></div>
     <div class="info-body" data-info-state="ready">
-      <h3 class="cx-h">Documents</h3>
-      <dl class="info-grid"><dt>Count</dt><dd>~48,213<span class="info-note">Kept by the server, not counted</span></dd><dt>Average size</dt><dd>712 B</dd><dt>Data size</dt><dd>33.1 MB<span class="info-note">Uncompressed</span></dd><dt>On disk</dt><dd>12.4 MB<span class="info-note">Compressed, zstd</span></dd></dl>
-      <h3 class="cx-h">Indexes <span class="cx-h-note">5, 4.9 MB in all</span></h3>
-      <dl class="info-grid info-idx"><dt class="mono">_id_</dt><dd>1.6 MB</dd><dt class="mono">customer.email_1</dt><dd>1.4 MB</dd><dt class="mono">status_1_created_at_-1</dt><dd>1.2 MB</dd><dt class="mono">shipped_at_1</dt><dd>412 KB</dd><dt class="mono">legacy_id_1</dt><dd>296 KB</dd></dl>
-      <h3 class="cx-h">Collection</h3>
-      <dl class="info-grid"><dt>Type</dt><dd>Standard</dd><dt>Validator</dt><dd>$jsonSchema<span class="info-note">moderate, warn</span></dd></dl>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Documents</span><strong class="inf-v">~48,213</strong><small>Kept by the server, not counted</small></div><div class="inf-stat"><span class="inf-k">Average size</span><strong class="inf-v">712 B</strong></div></div>
+      <div class="inf-card inf-store">
+        <div class="inf-store-head"><span class="inf-k">On disk</span><strong>12.4 MB</strong><span class="inf-of">of 33.1 MB data</span></div>
+        <div class="inf-bar" role="img" aria-label="12.4 MB on disk, 33.1 MB uncompressed"><span style="--w: 37.5%"></span></div>
+        <small>Compressed, zstd. Data size is uncompressed.</small>
+      </div>
+      <div class="inf-card">
+        <div class="inf-card-head"><span>Indexes</span><small>5, 4.9 MB in all</small></div>
+        <ul class="inf-idx"><li><code>_id_</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 100.0%"></span></span><span class="inf-idx-v">1.6 MB</span></li><li><code>customer.email_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 87.5%"></span></span><span class="inf-idx-v">1.4 MB</span></li><li><code>status_1_created_at_-1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 75.0%"></span></span><span class="inf-idx-v">1.2 MB</span></li><li><code>shipped_at_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 25.1%"></span></span><span class="inf-idx-v">412 KB</span></li><li><code>legacy_id_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 18.1%"></span></span><span class="inf-idx-v">296 KB</span></li></ul>
+      </div>
+      <ul class="auth-scope inf-facts"><li><svg aria-hidden="true" class="ico"><use href="#i-layers"/></svg><span><strong>Standard</strong> collection</span></li><li><svg aria-hidden="true" class="ico"><use href="#i-shield-check"/></svg><span><strong>$jsonSchema</strong> validator <span class="inf-muted">moderate, warn</span></span></li></ul>
+      <p class="inf-when"><svg aria-hidden="true" class="ico"><use href="#i-clock"/></svg><span>Read with $collStats at 10:02</span></p>
     </div>
-    <div class="info-body" data-info-state="loading" hidden><div class="empty"><span class="spinner"></span><span>Reading stats for <span data-info-name>orders</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with $collStats at 10:02</span>
-      <button type="button" class="btn" id="info-refresh"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div></div>
+    <div class="info-body" data-info-state="loading" hidden><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div><div class="inf-card inf-skel-card" aria-hidden="true"><span class="sk sk-k"></span><span class="sk sk-bar"></span></div><div class="inf-card inf-skel-card inf-skel-tall" aria-hidden="true"><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span></div><div class="inf-card inf-skel-card" aria-hidden="true"><span class="sk sk-row"></span><span class="sk sk-row"></span></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico spin"><use href="#i-loader-circle"/></svg><span>Reading stats for <span data-info-name>orders</span></span></p>
+    </div>
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh"><svg aria-hidden="true" class="ico inf-r-idle"><use href="#i-refresh-cw"/></svg><svg aria-hidden="true" class="ico spin inf-r-busy"><use href="#i-loader-circle"/></svg>Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>
+  </div></div></div>
       </article>
       <article class="mg-item" id="m-coll-info-reading">
         <header class="mg-cap"><h3><a href="#m-coll-info-reading">MongoDB collection, reading</a></h3><span class="mg-kind">collInfo · loading</span><p class="mg-where">Sidebar › collection ⋯ › Info</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">events.</span><span id="info-name">orders</span></h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="auth-head"><span class="proj-tile inf-badge" style="--fg: var(--proj-2-fg); --bg: var(--proj-2-bg)"><svg class="engine-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:light-dark(#00684a, #00a35c)"/><path d="M8 3.4V13.6" style="stroke:light-dark(#c1f2d6, #0b3b2a)" stroke-width="0.8" stroke-linecap="round"/></svg></span><div class="auth-head-text"><h2 id="info-title"><span id="info-name">orders</span></h2><p>A collection in <strong>events</strong></p></div></div>
     <div class="info-body" data-info-state="ready" hidden>
-      <h3 class="cx-h">Documents</h3>
-      <dl class="info-grid"><dt>Count</dt><dd>~48,213<span class="info-note">Kept by the server, not counted</span></dd><dt>Average size</dt><dd>712 B</dd><dt>Data size</dt><dd>33.1 MB<span class="info-note">Uncompressed</span></dd><dt>On disk</dt><dd>12.4 MB<span class="info-note">Compressed, zstd</span></dd></dl>
-      <h3 class="cx-h">Indexes <span class="cx-h-note">5, 4.9 MB in all</span></h3>
-      <dl class="info-grid info-idx"><dt class="mono">_id_</dt><dd>1.6 MB</dd><dt class="mono">customer.email_1</dt><dd>1.4 MB</dd><dt class="mono">status_1_created_at_-1</dt><dd>1.2 MB</dd><dt class="mono">shipped_at_1</dt><dd>412 KB</dd><dt class="mono">legacy_id_1</dt><dd>296 KB</dd></dl>
-      <h3 class="cx-h">Collection</h3>
-      <dl class="info-grid"><dt>Type</dt><dd>Standard</dd><dt>Validator</dt><dd>$jsonSchema<span class="info-note">moderate, warn</span></dd></dl>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Documents</span><strong class="inf-v">~48,213</strong><small>Kept by the server, not counted</small></div><div class="inf-stat"><span class="inf-k">Average size</span><strong class="inf-v">712 B</strong></div></div>
+      <div class="inf-card inf-store">
+        <div class="inf-store-head"><span class="inf-k">On disk</span><strong>12.4 MB</strong><span class="inf-of">of 33.1 MB data</span></div>
+        <div class="inf-bar" role="img" aria-label="12.4 MB on disk, 33.1 MB uncompressed"><span style="--w: 37.5%"></span></div>
+        <small>Compressed, zstd. Data size is uncompressed.</small>
+      </div>
+      <div class="inf-card">
+        <div class="inf-card-head"><span>Indexes</span><small>5, 4.9 MB in all</small></div>
+        <ul class="inf-idx"><li><code>_id_</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 100.0%"></span></span><span class="inf-idx-v">1.6 MB</span></li><li><code>customer.email_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 87.5%"></span></span><span class="inf-idx-v">1.4 MB</span></li><li><code>status_1_created_at_-1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 75.0%"></span></span><span class="inf-idx-v">1.2 MB</span></li><li><code>shipped_at_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 25.1%"></span></span><span class="inf-idx-v">412 KB</span></li><li><code>legacy_id_1</code><span class="inf-idx-bar" aria-hidden="true"><span style="--w: 18.1%"></span></span><span class="inf-idx-v">296 KB</span></li></ul>
+      </div>
+      <ul class="auth-scope inf-facts"><li><svg aria-hidden="true" class="ico"><use href="#i-layers"/></svg><span><strong>Standard</strong> collection</span></li><li><svg aria-hidden="true" class="ico"><use href="#i-shield-check"/></svg><span><strong>$jsonSchema</strong> validator <span class="inf-muted">moderate, warn</span></span></li></ul>
+      <p class="inf-when"><svg aria-hidden="true" class="ico"><use href="#i-clock"/></svg><span>Read with $collStats at 10:02</span></p>
     </div>
-    <div class="info-body" data-info-state="loading"><div class="empty"><span class="spinner"></span><span>Reading stats for <span data-info-name>orders</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with $collStats at 10:02</span>
-      <button type="button" class="btn" id="info-refresh"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div></div>
+    <div class="info-body" data-info-state="loading"><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div><div class="inf-card inf-skel-card" aria-hidden="true"><span class="sk sk-k"></span><span class="sk sk-bar"></span></div><div class="inf-card inf-skel-card inf-skel-tall" aria-hidden="true"><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span><span class="sk sk-row"></span></div><div class="inf-card inf-skel-card" aria-hidden="true"><span class="sk sk-row"></span><span class="sk sk-row"></span></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico spin"><use href="#i-loader-circle"/></svg><span>Reading stats for <span data-info-name>orders</span></span></p>
+    </div>
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh"><svg aria-hidden="true" class="ico inf-r-idle"><use href="#i-refresh-cw"/></svg><svg aria-hidden="true" class="ico spin inf-r-busy"><use href="#i-loader-circle"/></svg>Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>
+  </div></div></div>
       </article>
       <article class="mg-item" id="m-key-info">
         <header class="mg-cap"><h3><a href="#m-key-info">Redis key</a></h3><span class="mg-kind">keyInfo</span><p class="mg-where">Sidebar › key ⋯ › Info, or the key tab</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">db0 · </span><span id="info-name">user:3107</span></h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="auth-head"><span class="proj-tile inf-badge" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)"><svg class="engine-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.8L14.2 4.4L8 7L1.8 4.4Z" style="fill:light-dark(#d82c20, #ff5a4e)"/><path d="M1.8 7.4L8 10L14.2 7.4V8.8L8 11.4L1.8 8.8Z" style="fill:light-dark(#a41e11, #e8443a)"/><path d="M1.8 10.6L8 13.2L14.2 10.6V12L8 14.6L1.8 12Z" style="fill:light-dark(#a41e11, #e8443a)"/></svg></span><div class="auth-head-text"><h2 id="info-title"><span id="info-name">user:3107</span></h2><p>A key in <strong>db0</strong></p></div></div>
     <div class="info-body" data-info-state="ready">
-      <h3 class="cx-h">Key</h3>
-      <dl class="info-grid"><dt>Type</dt><dd>hash</dd><dt>Encoding</dt><dd>listpack<span class="info-note">Small hashes are packed</span></dd><dt>Length</dt><dd>12 fields</dd><dt>Expires</dt><dd>Never<span class="info-note">No TTL set</span></dd></dl>
-      <h3 class="cx-h">Memory</h3>
-      <dl class="info-grid"><dt>Size</dt><dd>~1.1 KB<span class="info-note">MEMORY USAGE, 5 samples</span></dd><dt>Idle</dt><dd>4 min<span class="info-note">Since the last read or write</span></dd></dl>
+      <h3 class="inf-h">Key</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Type</span><strong class="inf-v"><span class="rtype" style="--fg: var(--proj-4-fg); --bg: var(--proj-4-bg)" title="hash">HASH</span></strong></div><div class="inf-stat"><span class="inf-k">Length</span><strong class="inf-v">12 fields</strong></div><div class="inf-stat"><span class="inf-k">Encoding</span><strong class="inf-v">listpack</strong><small>Small hashes are packed</small></div><div class="inf-stat"><span class="inf-k">Expires</span><strong class="inf-v">Never</strong><small>No TTL set</small></div></div>
+      <h3 class="inf-h">Memory</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Size</span><strong class="inf-v">~1.1 KB</strong><small>MEMORY USAGE, 5 samples</small></div><div class="inf-stat"><span class="inf-k">Idle</span><strong class="inf-v">4 min</strong><small>Since the last read or write</small></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico"><use href="#i-clock"/></svg><span>Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span></p>
     </div>
-    <div class="info-body" data-info-state="loading" hidden><div class="empty"><span class="spinner"></span><span>Reading <span data-info-name>user:3107</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span>
-      <button type="button" class="btn" id="info-refresh"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div></div>
+    <div class="info-body" data-info-state="loading" hidden><h3 class="inf-h">Key</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div><h3 class="inf-h">Memory</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico spin"><use href="#i-loader-circle"/></svg><span>Reading <span data-info-name>user:3107</span></span></p>
+    </div>
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh"><svg aria-hidden="true" class="ico inf-r-idle"><use href="#i-refresh-cw"/></svg><svg aria-hidden="true" class="ico spin inf-r-busy"><use href="#i-loader-circle"/></svg>Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>
+  </div></div></div>
       </article>
       <article class="mg-item" id="m-key-info-reading">
         <header class="mg-cap"><h3><a href="#m-key-info-reading">Redis key, reading</a></h3><span class="mg-kind">keyInfo · loading</span><p class="mg-where">Sidebar › key ⋯ › Info</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog info-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-    <h2 id="info-title"><span class="info-db">db0 · </span><span id="info-name">user:3107</span></h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
+    <div class="auth-head"><span class="proj-tile inf-badge" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)"><svg class="engine-ico" width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.8L14.2 4.4L8 7L1.8 4.4Z" style="fill:light-dark(#d82c20, #ff5a4e)"/><path d="M1.8 7.4L8 10L14.2 7.4V8.8L8 11.4L1.8 8.8Z" style="fill:light-dark(#a41e11, #e8443a)"/><path d="M1.8 10.6L8 13.2L14.2 10.6V12L8 14.6L1.8 12Z" style="fill:light-dark(#a41e11, #e8443a)"/></svg></span><div class="auth-head-text"><h2 id="info-title"><span id="info-name">user:3107</span></h2><p>A key in <strong>db0</strong></p></div></div>
     <div class="info-body" data-info-state="ready" hidden>
-      <h3 class="cx-h">Key</h3>
-      <dl class="info-grid"><dt>Type</dt><dd>hash</dd><dt>Encoding</dt><dd>listpack<span class="info-note">Small hashes are packed</span></dd><dt>Length</dt><dd>12 fields</dd><dt>Expires</dt><dd>Never<span class="info-note">No TTL set</span></dd></dl>
-      <h3 class="cx-h">Memory</h3>
-      <dl class="info-grid"><dt>Size</dt><dd>~1.1 KB<span class="info-note">MEMORY USAGE, 5 samples</span></dd><dt>Idle</dt><dd>4 min<span class="info-note">Since the last read or write</span></dd></dl>
+      <h3 class="inf-h">Key</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Type</span><strong class="inf-v"><span class="rtype" style="--fg: var(--proj-4-fg); --bg: var(--proj-4-bg)" title="hash">HASH</span></strong></div><div class="inf-stat"><span class="inf-k">Length</span><strong class="inf-v">12 fields</strong></div><div class="inf-stat"><span class="inf-k">Encoding</span><strong class="inf-v">listpack</strong><small>Small hashes are packed</small></div><div class="inf-stat"><span class="inf-k">Expires</span><strong class="inf-v">Never</strong><small>No TTL set</small></div></div>
+      <h3 class="inf-h">Memory</h3>
+      <div class="inf-stats"><div class="inf-stat"><span class="inf-k">Size</span><strong class="inf-v">~1.1 KB</strong><small>MEMORY USAGE, 5 samples</small></div><div class="inf-stat"><span class="inf-k">Idle</span><strong class="inf-v">4 min</strong><small>Since the last read or write</small></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico"><use href="#i-clock"/></svg><span>Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span></p>
     </div>
-    <div class="info-body" data-info-state="loading"><div class="empty"><span class="spinner"></span><span>Reading <span data-info-name>user:3107</span></span></div></div>
-    <footer>
-      <span class="help info-when">Read with TYPE, OBJECT and MEMORY USAGE at 10:02</span>
-      <button type="button" class="btn" id="info-refresh"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh</button>
-      <button type="button" class="btn btn--primary" data-info-close>Close</button>
-    </footer>
-  </div>
-</div></div>
+    <div class="info-body" data-info-state="loading"><h3 class="inf-h">Key</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div><h3 class="inf-h">Memory</h3><div class="inf-stats inf-skel" aria-hidden="true"><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div><div class="inf-stat"><span class="sk sk-k"></span><span class="sk sk-v"></span><span class="sk sk-n"></span></div></div>
+      <p class="inf-when"><svg aria-hidden="true" class="ico spin"><use href="#i-loader-circle"/></svg><span>Reading <span data-info-name>user:3107</span></span></p>
+    </div>
+    <footer class="auth-actions"><button type="button" class="btn auth-btn" id="info-refresh"><svg aria-hidden="true" class="ico inf-r-idle"><use href="#i-refresh-cw"/></svg><svg aria-hidden="true" class="ico spin inf-r-busy"><use href="#i-loader-circle"/></svg>Refresh</button><button type="button" class="btn auth-btn auth-btn--primary" data-info-close>Close</button></footer>
+  </div></div></div>
       </article>
       </div>
     </section>
     <section class="mg-group" data-group="diagram" aria-labelledby="mg-diagram">
-      <header class="mg-group-head"><h2 id="mg-diagram">Diagram</h2><span class="mg-n">3</span><p>DiagramPane.tsx: picking tables, and the two exports.</p></header>
+      <header class="mg-group-head"><h2 id="mg-diagram">Diagram</h2><span class="mg-n">3</span><p>DiagramPane.tsx: picking tables, and the two exports. Proposed in the asks' shape: the filter well, picked rows tinted, format and background as picture cards, a numbered listing.</p></header>
       <div class="mg-grid">
       <article class="mg-item" id="m-erd-pick">
         <header class="mg-cap"><h3><a href="#m-erd-pick">Tables to draw</a></h3><span class="mg-kind">erd-pick</span><p class="mg-where">Schema › Show diagram</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog erd-pick" role="dialog" aria-modal="true" aria-labelledby="ep-title">
-    <h2 id="ep-title">Tables to draw</h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask ep-dlg" role="dialog" aria-modal="true" aria-labelledby="ep-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg></span><div class="auth-head-text"><h2 id="ep-title">Tables to draw</h2><p>Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.</p></div></div>
     <form>
-      <p class="help">Tables of <strong id="ep-schema">public</strong> on shop_prod. Only the tables you pick are read from the catalog and drawn.</p>
-      <div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></div>
+      <label class="auth-field ep-filter"><span class="auth-input ask-input"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="ep-filter" type="search" placeholder="Filter tables" aria-label="Filter tables" autocomplete="off" spellcheck="false"></span></label>
       <div class="ep-tools">
-        <button type="button" class="btn btn--quiet" id="ep-all">Pick all</button>
-        <button type="button" class="btn btn--quiet" id="ep-none">Clear all</button>
-        <button type="button" class="btn btn--quiet" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)"><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico ep-spin"><use href="#i-loader-circle"/></svg><span>Add linked tables</span></button>
+        <button type="button" class="ep-tool" id="ep-all">Pick all</button>
+        <button type="button" class="ep-tool" id="ep-none">Clear all</button>
+        <button type="button" class="ep-tool" id="ep-linked" title="Pick every table one foreign key away from a picked one (reads the schema's foreign keys)"><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico ep-spin"><use href="#i-loader-circle"/></svg><span>Add linked tables</span></button>
+        <span class="ep-n">3 of 8 picked</span>
       </div>
       <div class="ep-list" id="ep-list" role="group" aria-label="Tables of public">
-          <label class="check ep-row"><input type="checkbox" checked value="orders"><span class="ep-name">orders</span><span class="ep-est" title="Estimate from table statistics">~12k</span></label>
-          <label class="check ep-row"><input type="checkbox" checked value="order_items"><span class="ep-name">order_items</span><span class="ep-est" title="Estimate from table statistics">~41k</span></label>
-          <label class="check ep-row"><input type="checkbox" checked value="customers"><span class="ep-name">customers</span><span class="ep-est" title="Estimate from table statistics">~3.2k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="products"><span class="ep-name">products</span><span class="ep-est" title="Estimate from table statistics">~640</span></label>
-          <label class="check ep-row"><input type="checkbox" value="refunds"><span class="ep-name">refunds</span><span class="ep-est" title="Estimate from table statistics">~318</span></label>
-          <label class="check ep-row"><input type="checkbox" value="shipments"><span class="ep-name">shipments</span><span class="ep-est" title="Estimate from table statistics">~11k</span></label>
-          <label class="check ep-row"><input type="checkbox" value="warehouses"><span class="ep-name">warehouses</span><span class="ep-est" title="Estimate from table statistics">~4</span></label>
-          <label class="check ep-row"><input type="checkbox" value="schema_migrations"><span class="ep-name">schema_migrations</span><span class="ep-est" title="Estimate from table statistics">~57</span></label>
+          <label class="ep-row"><input type="checkbox" checked value="orders"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">orders</span><span class="ep-est" title="Estimate from table statistics">~12k</span></label>
+          <label class="ep-row"><input type="checkbox" checked value="order_items"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">order_items</span><span class="ep-est" title="Estimate from table statistics">~41k</span></label>
+          <label class="ep-row"><input type="checkbox" checked value="customers"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">customers</span><span class="ep-est" title="Estimate from table statistics">~3.2k</span></label>
+          <label class="ep-row"><input type="checkbox" value="products"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">products</span><span class="ep-est" title="Estimate from table statistics">~640</span></label>
+          <label class="ep-row"><input type="checkbox" value="refunds"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">refunds</span><span class="ep-est" title="Estimate from table statistics">~318</span></label>
+          <label class="ep-row"><input type="checkbox" value="shipments"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">shipments</span><span class="ep-est" title="Estimate from table statistics">~11k</span></label>
+          <label class="ep-row"><input type="checkbox" value="warehouses"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">warehouses</span><span class="ep-est" title="Estimate from table statistics">~4</span></label>
+          <label class="ep-row"><input type="checkbox" value="schema_migrations"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">schema_migrations</span><span class="ep-est" title="Estimate from table statistics">~57</span></label>
         <p class="ep-empty" id="ep-empty" hidden>No table matches <span id="ep-empty-q"></span></p>
       </div>
-      <footer>
-        <span class="ep-n">3 of 8</span>
-        <button type="button" class="btn" data-ep-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ep-show">Show diagram</button>
-      </footer>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ep-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ep-show"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram (3)</button></footer>
     </form>
-  </div>
-</div></div>
+  </div></div></div>
       </article>
       <article class="mg-item" id="m-erd-img">
         <header class="mg-cap"><h3><a href="#m-erd-img">Export image</a></h3><span class="mg-kind">erd-img</span><p class="mg-where">Diagram › Export › Image</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog erd-img" role="dialog" aria-modal="true" aria-labelledby="ei-title">
-    <h2 id="ei-title">Export image</h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask ei-dlg" role="dialog" aria-modal="true" aria-labelledby="ei-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-image"/></svg></span><div class="auth-head-text"><h2 id="ei-title">Export image</h2><p><span id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</span></p></div></div>
     <form>
-      <p class="help" id="ei-what">The whole diagram as drawn, at twice its size for sharp text.</p>
-      <div class="seg ei-format" role="radiogroup" aria-label="Format">
-        <button type="button" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true">PNG</button>
-        <button type="button" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false">JPG</button>
+      <div class="ei-cards ei-format" role="radiogroup" aria-label="Format">
+        <button type="button" class="ei-card" role="radio" data-fmt="png" aria-pressed="true" aria-checked="true"><strong>PNG</strong><small>Can be transparent</small></button>
+        <button type="button" class="ei-card" role="radio" data-fmt="jpg" aria-pressed="false" aria-checked="false"><strong>JPG</strong><small>No transparency, always filled</small></button>
       </div>
-      <fieldset class="ei-bg" id="ei-bg">
+      <fieldset class="ei-bgs" id="ei-bg">
         <legend>Background</legend>
-        <label class="check"><input type="radio" name="ei-bg" value="fill" checked>Fill with the diagram's background</label>
-        <label class="check"><input type="radio" name="ei-bg" value="none">Transparent</label>
+        <div class="ei-cards">
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="fill" checked><span class="ei-swatch ei-swatch--fill" aria-hidden="true"><span></span><span></span></span><span>Fill with the diagram's background</span></label>
+          <label class="ei-card ei-swatch-card"><input type="radio" name="ei-bg" value="none"><span class="ei-swatch ei-swatch--none" aria-hidden="true"><span></span><span></span></span><span>Transparent</span></label>
+        </div>
       </fieldset>
-      <footer>
-        <button type="button" class="btn" data-ei-close>Cancel</button>
-        <button type="submit" class="btn btn--primary" id="ei-go"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Export</button>
-      </footer>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ei-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ei-go"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Export</button></footer>
     </form>
-  </div>
-</div></div>
+  </div></div></div>
       </article>
       <article class="mg-item mg-item--wide" id="m-erd-code">
         <header class="mg-cap"><h3><a href="#m-erd-code">Mermaid code</a></h3><span class="mg-kind">erd-code</span><p class="mg-where">Diagram › Export › Mermaid</p></header>
-        <div class="mg-stage"><div class="backdrop">
-  <div class="dialog wide erd-code" role="dialog" aria-modal="true" aria-labelledby="ec-title">
-    <h2 id="ec-title">Mermaid code</h2>
+        <div class="mg-stage"><div class="backdrop"><div class="dialog auth ask ec-dlg" role="dialog" aria-modal="true" aria-labelledby="ec-title">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg></span><div class="auth-head-text"><h2 id="ec-title">Mermaid code</h2><p id="ec-help">Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.</p></div></div>
     <form>
-      <p class="help" id="ec-help">Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.</p>
-      <pre class="erd-code-pre" id="ec-code" tabindex="0" aria-label="Code">erDiagram
-  customers ||--o{ orders : &quot;customer_id&quot;
-  orders ||--o{ order_items : &quot;order_id&quot;
-  customers {
-    int8 id PK
-    text email
-    text full_name
-  }
-  orders {
-    int8 id PK
-    int8 customer_id FK
-    text status
-    numeric total
-  }</pre>
-      <footer>
-        <button type="button" class="btn" id="ec-save"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Save as file…</button>
-        <span class="grow"></span>
-        <button type="button" class="btn" data-ec-close>Close</button>
-        <button type="submit" class="btn btn--primary" id="ec-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button>
-      </footer>
+      <div class="ask-what ec-card"><pre class="ec-code" id="ec-code" tabindex="0" aria-label="Code"><span class="l"><span class="q-k">erDiagram</span></span><span class="l">  <span class="q-tb">customers</span> <span class="q-f">||--o{</span> <span class="q-tb">orders</span> <span class="q-c mm-p">:</span> <span class="q-s">&quot;customer_id&quot;</span></span><span class="l">  <span class="q-tb">orders</span> <span class="q-f">||--o{</span> <span class="q-tb">order_items</span> <span class="q-c mm-p">:</span> <span class="q-s">&quot;order_id&quot;</span></span><span class="l">  <span class="q-tb">customers</span> {</span><span class="l">    <span class="q-t">int8</span> id <span class="mm-key mm-key--pk">PK</span></span><span class="l">    <span class="q-t">text</span> email</span><span class="l">    <span class="q-t">text</span> full_name</span><span class="l">  }</span><span class="l">  <span class="q-tb">orders</span> {</span><span class="l">    <span class="q-t">int8</span> id <span class="mm-key mm-key--pk">PK</span></span><span class="l">    <span class="q-t">int8</span> customer_id <span class="mm-key mm-key--fk">FK</span></span><span class="l">    <span class="q-t">text</span> status</span><span class="l">    <span class="q-t">numeric</span> total</span><span class="l">  }</span></pre></div>
+      <footer class="ec-actions"><button type="button" class="btn auth-btn ask-alt" id="ec-save"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg>Save as file…</button><span class="grow"></span><button type="button" class="btn auth-btn" data-ec-close>Close</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ec-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button></footer>
     </form>
-  </div>
-</div></div>
+  </div></div></div>
       </article>
       </div>
     </section>
@@ -1452,28 +1421,33 @@
       <article class="mg-item mg-item--wide" id="m-connect">
         <header class="mg-cap"><h3><a href="#m-connect">New connection</a></h3><span class="mg-kind">ConnectModal</span><a class="mg-more" href="./connect.html">Every state<svg aria-hidden="true" class="ico"><use href="#i-arrow-right"/></svg></a><p class="mg-where">Home › New connection</p></header>
         <div class="mg-stage"><div class="backdrop">
-  <div class="dialog cx" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-    <h2 id="cx-title">New connection</h2>
+  <div class="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
+    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip"><svg class="engine-ico" width="22" height="22" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:light-dark(#336791, #4c82b5);stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div>
     <form id="connect-form" data-endpoint="" novalidate>
-      <div class="cx-grid cx-head">
-        <label for="c-name">Name</label><input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" autocomplete="off" spellcheck="false">
-        <label for="c-color">Color</label><span class="cx-color" style="--fg: var(--proj-1-fg)"><span class="select-wrap"><select class="field" id="c-color"><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6">Alizarin</option><option value="1" selected>River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
-        <span class="help cx-full" id="c-name-h"></span>
-        <label for="c-group-btn">Group</label><div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
+      <div class="cxn-id">
+        <div class="cxn-f cxn-name"><label for="c-name">Name</label><input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" placeholder="shop_prod" autocomplete="off" spellcheck="false"><span class="help" id="c-name-h"></span></div>
+        <div class="cxn-f"><label for="c-color">Color</label><span class="cx-color" style="--fg: var(--proj-1-fg)"><span class="select-wrap"><select class="field" id="c-color"><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6">Alizarin</option><option value="1" selected>River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span></div>
+        <div class="cxn-f cxn-group"><label for="c-group-btn">Group</label><div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
           <input type="hidden" id="c-group" name="group" value="">
           <button type="button" class="field group-btn" id="c-group-btn" data-menu="c-group-menu" aria-haspopup="menu" aria-expanded="false"><svg aria-hidden="true" class="ico grp-ico"><use href="#i-folder-minus"/></svg><span class="env-name">No group</span><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></button>
           <input class="field group-new" id="c-group-new" placeholder="New group name" aria-label="New group name" aria-describedby="c-group-h" autocomplete="off" spellcheck="false" hidden>
           <div class="menu group-menu" id="c-group-menu" role="menu" aria-label="Group" hidden></div>
         </div>
-        <span class="help cx-full group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span>
+        <span class="help group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span></div>
       </div>
       <div class="subtabs cx-tabs" role="tablist" aria-label="Connection settings">
-        <button type="button" class="subtab" role="tab" id="t-general" aria-controls="p-general" aria-selected="true" tabindex="0">General</button><button type="button" class="subtab" role="tab" id="t-options" aria-controls="p-options" aria-selected="false" tabindex="-1">Options</button><button type="button" class="subtab" role="tab" id="t-ssl" aria-controls="p-ssl" aria-selected="false" tabindex="-1">SSL</button><button type="button" class="subtab" role="tab" id="t-advanced" aria-controls="p-advanced" aria-selected="false" tabindex="-1">Advanced</button>
+        <button type="button" class="subtab" role="tab" id="t-general" aria-controls="p-general" aria-selected="true" tabindex="0"><svg aria-hidden="true" class="ico"><use href="#i-plug-zap"/></svg>General</button><button type="button" class="subtab" role="tab" id="t-options" aria-controls="p-options" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-shield"/></svg>Options</button><button type="button" class="subtab" role="tab" id="t-ssl" aria-controls="p-ssl" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg>SSL</button><button type="button" class="subtab" role="tab" id="t-advanced" aria-controls="p-advanced" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-sliders-horizontal"/></svg>Advanced</button>
       </div>
 
+      <div class="cxn-eng-pop" id="c-engine-pop" hidden>
+        <div class="cxn-eng-find"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="c-engine-q" placeholder="Find an engine" aria-label="Find an engine" aria-controls="c-engine-list" autocomplete="off" spellcheck="false"></div>
+        <div class="cxn-eng-list" id="c-engine-list" role="listbox" aria-labelledby="c-engine-l"><div class="cxn-eng-grp" role="group" aria-labelledby="eg-0" data-family="SQL"><span class="cxn-eng-h" id="eg-0">SQL</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="true" tabindex="-1" data-engine="postgres" data-name="PostgreSQL" data-k="postgres postgresql pg"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:light-dark(#336791, #4c82b5);stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:light-dark(#ffffff, #e6eef5)"/></svg><span>PostgreSQL</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mysql" data-name="MySQL" data-k="mysql"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.5 12C3.1 8.3 6.3 5.7 10.2 5.2C11 4.1 12.1 3.3 13.6 3.1C13.2 4 13.1 4.9 13.4 5.7C14.2 6.6 14.6 7.9 14.4 9.3C13.8 8.5 12.8 8 11.7 8C8.7 8 5.4 9.6 1.5 12Z" style="fill:light-dark(#00758f, #2a9bb5)"/><path d="M11.8 9.7C12.4 10.9 12.3 12.4 11.5 13.7C11.3 12.5 10.6 11.6 9.7 11.1" style="stroke:light-dark(#f29111, #f5a742)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>MySQL</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="sqlite" data-name="SQLite" data-k="sqlite file"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M2 3.5C2 2.67 2.67 2 3.5 2H10.2L7.6 14H3.5C2.67 14 2 13.33 2 12.5V3.5Z" style="fill:light-dark(#0f80cc, #3d8fd1)"/><path d="M14.2 1.4C11.3 2.4 9.3 5.4 8.6 9.3L8 14H8.9L9.5 9.7C12.6 8.6 14.5 5.4 14.2 1.4Z" style="fill:light-dark(#0b4f82, #9ccbf0)"/><path d="M13.4 2.9C11.7 4.6 10.4 6.9 9.5 9.6" style="stroke:light-dark(#bfe0f7, #1e3a52)" stroke-width="0.7" stroke-linecap="round"/></svg><span>SQLite</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mariadb" data-name="MariaDB" data-k="mariadb" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>MariaDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="sqlserver" data-name="SQL Server" data-k="sql server mssql microsoft" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>SQL Server</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="oracle" data-name="Oracle" data-k="oracle" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Oracle</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="cockroachdb" data-name="CockroachDB" data-k="cockroachdb crdb" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>CockroachDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-1" data-family="Document"><span class="cxn-eng-h" id="eg-1">Document</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mongo" data-name="MongoDB" data-k="mongodb mongo atlas"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:light-dark(#00684a, #00a35c)"/><path d="M8 3.4V13.6" style="stroke:light-dark(#c1f2d6, #0b3b2a)" stroke-width="0.8" stroke-linecap="round"/></svg><span>MongoDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="couchdb" data-name="CouchDB" data-k="couchdb" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>CouchDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-2" data-family="Key-value"><span class="cxn-eng-h" id="eg-2">Key-value</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="redis" data-name="Redis" data-k="redis cache"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M8 1.8L14.2 4.4L8 7L1.8 4.4Z" style="fill:light-dark(#d82c20, #ff5a4e)"/><path d="M1.8 7.4L8 10L14.2 7.4V8.8L8 11.4L1.8 8.8Z" style="fill:light-dark(#a41e11, #e8443a)"/><path d="M1.8 10.6L8 13.2L14.2 10.6V12L8 14.6L1.8 12Z" style="fill:light-dark(#a41e11, #e8443a)"/></svg><span>Redis</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="valkey" data-name="Valkey" data-k="valkey" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Valkey</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="memcached" data-name="Memcached" data-k="memcached" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Memcached</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="dynamodb" data-name="DynamoDB" data-k="dynamodb aws" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>DynamoDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-3" data-family="Search"><span class="cxn-eng-h" id="eg-3">Search</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="elasticsearch" data-name="Elasticsearch" data-k="elasticsearch elastic es"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><rect x="1.8" y="2.2" width="12.4" height="3.2" rx="1.6" style="fill:light-dark(#f0b400, #fec514)"/><rect x="1.8" y="6.4" width="8.6" height="3.2" rx="1.6" style="fill:light-dark(#00a69b, #24d0c4)"/><rect x="1.8" y="10.6" width="10.8" height="3.2" rx="1.6" style="fill:light-dark(#d6337f, #f76aab)"/></svg><span>Elasticsearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="opensearch" data-name="OpenSearch" data-k="opensearch os"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style="stroke:light-dark(#005eb8, #5aa2ec)" stroke-width="2.2" stroke-linecap="round"/><circle cx="11.6" cy="11.6" r="2.4" style="fill:light-dark(#0089c7, #3ec0f2)"/></svg><span>OpenSearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="meilisearch" data-name="Meilisearch" data-k="meilisearch" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Meilisearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="typesense" data-name="Typesense" data-k="typesense" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Typesense</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-4" data-family="Columnar" hidden><span class="cxn-eng-h" id="eg-4">Columnar</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="clickhouse" data-name="ClickHouse" data-k="clickhouse" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>ClickHouse</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="duckdb" data-name="DuckDB" data-k="duckdb" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>DuckDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-5" data-family="Graph" hidden><span class="cxn-eng-h" id="eg-5">Graph</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="neo4j" data-name="Neo4j" data-k="neo4j cypher" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Neo4j</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div></div>
+        <p class="cxn-eng-none" id="c-engine-none" hidden>No engine matches that.</p>
+      </div>
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
-          <label for="c-engine">Engine</label><span class="cx-full cx-driver"><svg aria-hidden="true" class="ico drv-ico"><use href="#i-server"/></svg><span class="select-wrap"><select class="field" id="c-engine"><option value="postgres" selected>PostgreSQL</option><option value="mysql">MySQL</option><option value="sqlite">SQLite</option><option value="mongo">MongoDB</option><option value="redis">Redis</option><option value="elasticsearch">Elasticsearch</option><option value="opensearch">OpenSearch</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:light-dark(#336791, #4c82b5);stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></button></span>
+          <span class="cx-driver" hidden><svg aria-hidden="true" class="ico drv-ico"><use href="#i-server"/></svg><span class="select-wrap"><select class="field" id="c-engine"><option value="postgres" selected>PostgreSQL</option><option value="mysql">MySQL</option><option value="sqlite">SQLite</option><option value="mongo">MongoDB</option><option value="redis">Redis</option><option value="elasticsearch">Elasticsearch</option><option value="opensearch">OpenSearch</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden><label for="c-cloud">Cloud ID</label><input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1489,9 +1463,11 @@
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
           <span class="cx-label">SRV record</span><label class="check cx-full"><input id="c-srv" type="checkbox">Host is a DNS seed list name (mongodb+srv), so there is no port</label></span>
           <span data-for="sqlite" class="cx-sub" hidden><label for="c-file">File</label><span class="with-btn cx-full"><input class="field mono" id="c-file" name="file" placeholder="~/data/analytics.sqlite" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span></span>
+          <span class="help cx-full cx-under cxn-keychain" id="c-pass-h" data-for="server"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg>Passwords stay in the macOS login keychain on this Mac</span>
+        </div>
+        <div class="cx-grid cxn-url">
           <label for="c-url">URL</label><input class="field mono cx-full" id="c-url" name="url" autocomplete="off" spellcheck="false" aria-describedby="c-url-h">
           <span class="help cx-full cx-under" id="c-url-h">Editing the URL fills in the settings above.</span>
-          <span class="help cx-full cx-under" id="c-pass-h" data-for="server"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg>Passwords stay in the macOS login keychain on this Mac</span>
         </div>
       </div>
 

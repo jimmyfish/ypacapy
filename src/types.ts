@@ -1,4 +1,4 @@
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch";
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql";
 /** Elasticsearch and OpenSearch: one REST API, the same tree, console and index tab */
 export const isSearch = (e: Engine | undefined): e is "elasticsearch" | "opensearch" => e === "elasticsearch" || e === "opensearch";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user */
@@ -17,8 +17,11 @@ export const LEVELS: [SecurityLevel, string, string][] = [
   ["strict", "Strict", "Passphrase for the picked statements"],
 ];
 export type SslMode = "disable" | "prefer" | "require" | "verify-ca" | "verify-full";
-/** MongoDB and Redis TLS; MongoDB: missing = on for an SRV record, off for a host and port. Redis: on = rediss:// */
-export type MongoTls = "off" | "on" | "insecure";
+/**
+ * MongoDB, Redis, Elasticsearch and SQL Server TLS. MongoDB: missing = on for an SRV record, off for a host and port.
+ * Redis: on = rediss://. SQL Server: Encrypt; missing = on; off still encrypts the sign-in.
+ */
+export type TlsMode = "off" | "on" | "insecure";
 export type ReadPref = "primary" | "primaryPreferred" | "secondary" | "secondaryPreferred" | "nearest";
 
 /** connections.toml: one connection, never its password (that is in the keychain). */
@@ -70,7 +73,7 @@ export interface Conn {
   /** MongoDB: host is a DNS seed list name (mongodb+srv), no port */
   srv?: boolean;
   /** MongoDB TLS; its CA file is sslCa */
-  tls?: MongoTls;
+  tls?: TlsMode;
   /** MongoDB: PEM with the client certificate and key, for X.509 sign-in */
   tlsCert?: string;
   replicaSet?: string;
@@ -90,6 +93,10 @@ export interface Conn {
   auth?: SearchAuth;
   /** Elasticsearch and OpenSearch behind a proxy on a sub-path: every request goes under it (/es) */
   pathPrefix?: string;
+  /** SQL Server: a named instance (SQLEXPRESS); without a port, SQL Server Browser gives its port */
+  instance?: string;
+  /** SQL Server: ApplicationIntent=ReadOnly, for an Always On readable secondary */
+  readIntent?: boolean;
   lastOpened?: number;
   /** ms since the epoch; missing on connections saved before it was recorded */
   createdAt?: number;
@@ -134,7 +141,7 @@ export interface Settings {
   autoUpdateCheck?: boolean;
 }
 
-export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 /**
  * MongoDB's guard kinds (guard::MONGO_KINDS in Rust), each with the methods it covers and a tag. An aggregate
  * that ends in $out or $merge writes, so it is one; a plain aggregate is a read.
@@ -286,6 +293,8 @@ export interface TreeTable {
 export interface SchemaObjects {
   tables: TreeTable[];
   functions: string[];
+  /** stored procedures, when the engine lists them (SQL Server); missing for the others */
+  procedures?: string[];
 }
 
 export interface TableColumn {
@@ -406,21 +415,26 @@ export interface Ask {
 /** guard::Warning. bigLimit: more than 100 rows; limit is the query's LIMIT or the row limit ypacapy adds (added), null when nothing bounds it. */
 export type Warning = { kind: "bigLimit"; limit: number | null; added: boolean } | { kind: "updateAll" };
 
+/** One Messages line: info (the server's), print (a SQL Server PRINT), note (ypacapy's own), err (the server's error) */
+export type Note = { kind: "info" | "print" | "note" | "err"; text: string };
+
 export type RunOutcome =
   | {
       kind: "done";
       sets: ResultSet[];
-      messages: string[];
+      messages: Note[];
       ms: number;
       limit: number | null;
       affected: number | null;
       ddl: boolean;
       lastIsQuery: boolean;
       server: string;
+      /** why Next has no page after this one (SQL Server without an order by) */
+      noPaging?: string;
     }
   | Ask
   /** fix: Redis, a command that does what was meant (HGETALL for a hash read with LRANGE) */
-  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** Elasticsearch: a page past max_result_window that from and size can't reach; nothing was sent */ deep?: boolean }
+  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** Elasticsearch: a page past max_result_window that from and size can't reach; nothing was sent */ deep?: boolean }
   | { kind: "cancelled"; ms: number; timeout: boolean };
 
 export type Approval = { kind: "confirm" } | { kind: "passphrase"; passphrase: string } | { kind: "touchId" };

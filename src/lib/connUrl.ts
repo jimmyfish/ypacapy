@@ -1,0 +1,175 @@
+// A connection's address: its default port, where its server is as one line, and its fields as a URL (or SQL
+// Server's connection string) and back for the connection dialog's URL field.
+
+import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
+import { isSearch } from "../types";
+
+/** Each engine's default port */
+export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433 };
+
+/** The port a connection reaches: its own, else its engine's default */
+export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
+
+/** SQL Server: `host\instance` when a named instance stands where the port would (SQL Server Browser gives it) */
+export function namedInstance(c: Conn): string | null {
+  return c.engine === "mssql" && c.instance?.trim() && !c.port ? `${c.host || "localhost"}\\${c.instance.trim()}` : null;
+}
+
+/** Where the server is, in one line: host:port, host\instance, or the host alone for an SRV name or a seed list */
+export function serverOf(c: Conn): string {
+  const host = c.host || "localhost";
+  if (c.engine === "mongo" && (c.srv || host.includes(","))) return host;
+  return namedInstance(c) ?? `${host}:${portOf(c)}`;
+}
+
+export const READ_PREFS: [ReadPref, string][] = [
+  ["primary", "Primary"],
+  ["primaryPreferred", "Primary, or a secondary if it is down"],
+  ["secondary", "Secondary"],
+  ["secondaryPreferred", "Secondary, or the primary if none is up"],
+  ["nearest", "Nearest"],
+];
+
+/** a URL part decoded; text that isn't valid percent-encoding stays as typed */
+function dec(x?: string): string {
+  try {
+    return decodeURIComponent(x ?? "");
+  } catch {
+    return x ?? "";
+  }
+}
+
+/** SQL Server: an ADO.NET connection string; a named instance goes after a backslash, a port after a comma */
+function adoString(p: UrlParts): string {
+  const inst = p.instance?.trim();
+  const server = `Server=tcp:${p.host}${inst ? "\\" + inst : ""}${p.port ? "," + p.port : ""}`;
+  return [server, p.database && `Database=${p.database}`, p.user && `User Id=${p.user}`, `Encrypt=${p.tlsMode === "off" ? "False" : "True"}`, p.tlsMode === "insecure" && "TrustServerCertificate=True", p.readIntent && "ApplicationIntent=ReadOnly"]
+    .filter(Boolean)
+    .join(";");
+}
+
+/** SQL Server's connection string read back: Server (or Data Source) as host\instance,port, and the keys ypacapy has fields for */
+function parseAdo(t: string): Partial<UrlParts> & { password?: string } {
+  const kv: Record<string, string> = {};
+  for (const part of t.split(";")) {
+    const i = part.indexOf("=");
+    if (i > 0) kv[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim().replace(/^\{(.*)\}$/, "$1");
+  }
+  const sv = (kv.server || kv["data source"] || kv.address || kv.addr || "").replace(/^tcp:/i, "").match(/^([^\\,]*)(?:\\([^,]*))?(?:,(\d+))?$/) ?? [];
+  const enc = (kv.encrypt || "true").toLowerCase();
+  const trust = ["true", "yes"].includes((kv.trustservercertificate || "").toLowerCase());
+  return {
+    engine: "mssql",
+    host: sv[1] || "",
+    instance: sv[2] || "",
+    port: sv[3] || (sv[2] ? "" : "1433"),
+    database: kv.database || kv["initial catalog"] || "",
+    user: kv["user id"] || kv.uid || kv.user || "",
+    password: kv.password ?? kv.pwd,
+    tlsMode: ["false", "no", "optional"].includes(enc) ? "off" : trust ? "insecure" : "on",
+    readIntent: (kv.applicationintent || "").toLowerCase() === "readonly",
+  };
+}
+
+export interface UrlParts {
+  engine: Engine;
+  host: string;
+  port: string;
+  user: string;
+  database: string;
+  file: string;
+  sslMode: SslMode;
+  /** MongoDB */
+  srv: boolean;
+  authSource: string;
+  replicaSet: string;
+  readPref: ReadPref;
+  /** Redis: rediss://. Elasticsearch and OpenSearch: https:// */
+  tls: boolean;
+  /** Elasticsearch and OpenSearch: the path prefix */
+  prefix?: string;
+  /** SQL Server: the named instance, Encrypt and ApplicationIntent=ReadOnly */
+  instance?: string;
+  tlsMode?: TlsMode;
+  readIntent?: boolean;
+}
+
+// MySQL spells the modes its own way in a URL (ssl-mode=VERIFY_IDENTITY)
+const MY_SSL: Record<SslMode, string> = { disable: "DISABLED", prefer: "PREFERRED", require: "REQUIRED", "verify-ca": "VERIFY_CA", "verify-full": "VERIFY_IDENTITY" };
+const SSL_ALIASES: Record<string, SslMode> = {
+  disable: "disable", disabled: "disable", prefer: "prefer", preferred: "prefer", require: "require", required: "require",
+  "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
+};
+
+/** The connection as a URL: postgresql://user@host:port/db, mysql://…, sqlite:path. Never carries the password. */
+export function connUrl(p: UrlParts): string {
+  if (p.engine === "sqlite") return `sqlite:${p.file}`;
+  if (p.engine === "mssql") return adoString(p);
+  const enc = encodeURIComponent;
+  // Elasticsearch and OpenSearch: http:// or https:// (TLS on), the path prefix after the port
+  if (isSearch(p.engine)) {
+    const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
+    return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
+  }
+  // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
+  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + p.database : ""}`;
+  // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
+  if (p.engine === "mongo") {
+    const qs = [["authSource", p.authSource], ["replicaSet", p.replicaSet], ["readPreference", p.readPref === "primary" ? "" : p.readPref]].filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`).join("&");
+    const port = p.srv || p.host.includes(",") || !p.port ? "" : ":" + p.port;
+    return `mongodb${p.srv ? "+srv" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${port}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
+  }
+  const q = p.sslMode === "prefer" ? "" : p.engine === "mysql" ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
+  return `${p.engine === "mysql" ? "mysql" : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
+}
+
+/** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one. */
+export function parseUrl(v: string): (Partial<UrlParts> & { password?: string }) | null {
+  const t = v.trim();
+  if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
+  // key=value;key=value with a Server or Data Source key: SQL Server's connection string
+  if (/(^|;)\s*(server|data source|address|addr)\s*=/i.test(t)) return parseAdo(t);
+  const mg = t.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/i);
+  if (mg) {
+    const hosts = mg[4] ?? "";
+    // one host with its port splits into Host and Port; a seed list stays whole in Host
+    const one = !hosts.includes(",") ? /^(.*?)(?::(\d+))?$/.exec(hosts) : null;
+    const q = new URLSearchParams(mg[6] ?? "");
+    const rp = q.get("readPreference");
+    return {
+      engine: "mongo",
+      srv: !!mg[1],
+      user: dec(mg[2]),
+      password: mg[3] === undefined ? undefined : dec(mg[3]),
+      host: one ? one[1] : hosts,
+      port: one?.[2] ?? (mg[1] ? "" : "27017"),
+      database: dec(mg[5]),
+      authSource: q.get("authSource") ?? "",
+      replicaSet: q.get("replicaSet") ?? "",
+      readPref: READ_PREFS.some(([v]) => v === rp) ? (rp as ReadPref) : "primary",
+    };
+  }
+  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays); the path is the prefix
+  const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
+  if (hs) {
+    return { tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || "9200", prefix: hs[6] ?? "" };
+  }
+  const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
+  if (rd) {
+    return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || "6379", database: rd[6] ?? "" };
+  }
+  const m = t.match(/^(postgres(?:ql)?|mysql|mariadb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
+  if (!m) return null;
+  const q = new URLSearchParams(m[7] ?? "");
+  const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
+  return {
+    engine: /^(mysql|mariadb)$/i.test(m[1]) ? "mysql" : "postgres",
+    user: dec(m[2]),
+    password: m[3] === undefined ? undefined : dec(m[3]),
+    host: m[4],
+    port: m[5] ?? "",
+    database: dec(m[6]),
+    ...(ssl ? { sslMode: ssl } : {}),
+  };
+}
+

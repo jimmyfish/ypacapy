@@ -111,6 +111,7 @@ const LANG: Record<Engine, [lang: string, says: string]> = {
   postgres: ["SQL", "Postgres"],
   mysql: ["SQL", "MySQL"],
   sqlite: ["SQL", "SQLite"],
+  mssql: ["T-SQL", "SQL Server"],
   mongo: ["mongosh", "MongoDB"],
   redis: ["Redis", "Redis"],
   elasticsearch: ["Query DSL", "Elasticsearch"],

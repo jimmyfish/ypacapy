@@ -21,8 +21,9 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt"] }
-tokio-util = "0.7"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net"] }
+# compat: tiberius speaks futures-io, tokio's TcpStream speaks tokio-io
+tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap"] }
 # PostgreSQL, MySQL/MariaDB and SQLite, one async driver family; also ypacapy.db (history, saved queries).
@@ -41,6 +42,12 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # Elastic Cloud's Cloud ID is base64
 base64 = "0.22"
+# SQL Server: tiberius (sqlx dropped MSSQL), on tokio with rustls; chrono for the date and time types, SQL Browser for
+# named instances (SQLEXPRESS). A vendored copy with one patch: QueryStream keeps PRINT output and row counts
+# (vendor/tiberius/YPACAPY-PATCH.md).
+tiberius = { path = "vendor/tiberius", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio"] }
+# chrono's formatting (alloc) for SQL Server's date and time values; tiberius builds chrono without it
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

@@ -89,7 +89,18 @@ function Opensearch() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch };
+/** Drawn for ypacapy, not Microsoft's logo: a database cylinder with a slash, in SQL Server red */
+function Mssql() {
+  return (
+    <>
+      <path d="M2.6 3.8V12.2C2.6 13.4 5 14.4 8 14.4C11 14.4 13.4 13.4 13.4 12.2V3.8" style={fill("#b52e31", "#e5484d")} />
+      <ellipse cx="8" cy="3.8" rx="5.4" ry="2.2" style={fill("#d9474b", "#ff6b6f")} />
+      <path d="M5 12L11.2 6.4" style={stroke("#ffffff", "#2a1011")} strokeWidth="1.3" strokeLinecap="round" />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

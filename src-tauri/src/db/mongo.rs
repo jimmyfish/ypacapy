@@ -15,7 +15,7 @@ use mongodb::options::{AuthMechanism, ClientOptions, Credential, Hint, IndexOpti
 use mongodb::{Client, Database, IndexModel};
 
 use super::*;
-use crate::conns::MongoTls;
+use crate::conns::TlsMode;
 use crate::mongo_shell::{self, Command, Target};
 
 /// Above this many collections the tree shows no estimates: each is one more round trip
@@ -72,14 +72,14 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
     }
     let ca = trimmed(&conn.ssl_ca).map(|c| crate::paths::expand_tilde(&c));
     let cert = trimmed(&conn.tls_cert).map(|c| crate::paths::expand_tilde(&c));
-    let tls = conn.tls.or(if conn.srv || ca.is_some() || cert.is_some() { Some(MongoTls::On) } else { None });
+    let tls = conn.tls.or(if conn.srv || ca.is_some() || cert.is_some() { Some(TlsMode::On) } else { None });
     match tls {
-        Some(MongoTls::Off) => o.tls = Some(Tls::Disabled),
+        Some(TlsMode::Off) => o.tls = Some(Tls::Disabled),
         Some(mode) => {
             let mut t = TlsOptions::default();
             t.ca_file_path = ca.map(Into::into);
             t.cert_key_file_path = cert.clone().map(Into::into);
-            if mode == MongoTls::Insecure {
+            if mode == TlsMode::Insecure {
                 // rustls has one switch: the certificate and its host name both go unchecked
                 t.allow_invalid_certificates = Some(true);
             }
@@ -192,13 +192,13 @@ fn lost(e: &MError) -> bool {
 fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
     if lost(e) {
         let what = if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) { format!("No server answered for {}", conn.name) } else { format!("Lost the connection to {}", conn.name) };
-        return RunOutcome::Error { title: what, says: None, message: err_text(e), hint: Some("Nothing was changed.".into()), lost: true, ms, fix: None };
+        return RunOutcome::Error { title: what, says: None, message: err_text(e), hint: Some("Nothing was changed.".into()), lost: true, ms, fix: None, messages: vec![] };
     }
     let msg = match e.kind.as_ref() {
         ErrorKind::Command(c) => c.message.clone(),
         _ => err_text(e),
     };
-    RunOutcome::Error { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, hint: None, lost: false, ms, fix: None }
+    RunOutcome::Error { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, hint: None, lost: false, ms, fix: None, messages: vec![] }
 }
 
 /// mongosh's way of printing a value, on one line: { status: 1, created_at: -1 }
@@ -316,7 +316,7 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
         }
     }
     let tables = specs.into_iter().zip(kinds).zip(estimates).map(|((s, k), e)| TreeTable { name: s.name, kind: k.into(), estimate: e }).collect();
-    Ok(SchemaObjects { tables, functions: vec![] })
+    Ok(SchemaObjects { tables, functions: vec![], procedures: None })
 }
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
@@ -932,7 +932,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 message: e.message.clone(),
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
                 lost: false,
-                ms: t.elapsed().as_millis() as u64, fix: None,
+                ms: t.elapsed().as_millis() as u64, fix: None, messages: vec![],
             })
         }
     };
@@ -947,10 +947,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     let row_limit = if req.add_limit { conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize } else { 0 };
     let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
     let database = database_of(&conn, req.database.as_deref());
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let st = console::start();
     let res = match state.mongo(&conn).await {
@@ -979,9 +976,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         }
         Err(e) => Got::NoConn(e),
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     let ms = t.elapsed().as_millis() as u64;
     // nothing reached the server: no console history entry
     let refused = matches!(res, Got::Refused(_) | Got::NoConn(_));
@@ -995,14 +990,15 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             }
             out
         }
-        Got::NoConn(msg) => RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: msg, hint: None, lost: true, ms, fix: None },
-        Got::Refused(msg) => RunOutcome::Error { title: msg.clone(), says: None, message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms, fix: None },
+        Got::NoConn(msg) => RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: msg, hint: None, lost: true, ms, fix: None, messages: vec![] },
+        Got::Refused(msg) => RunOutcome::Error { title: msg.clone(), says: None, message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms, fix: None, messages: vec![] },
         Got::Done(out, server) => {
             let docs = out.docs;
             RunOutcome::Done {
+                no_paging: None,
                 last_is_query: docs.is_some(),
                 sets: docs.map(|(d, cut)| vec![docs_set(d, cut)]).unwrap_or_default(),
-                messages: out.messages,
+                messages: infos(out.messages),
                 ms,
                 limit: out.limit,
                 affected: out.affected,
@@ -1020,7 +1016,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 let result = match (affected, docs) {
                     (Some(n), _) => format!("{n} affected"),
                     (None, Some(n)) => console::count(n, "doc"),
-                    _ => messages.first().cloned().unwrap_or_else(|| "ok".into()),
+                    _ => messages.first().map(|m| m.text.clone()).unwrap_or_else(|| "ok".into()),
                 };
                 l.result(result).flag_if(wrote, console::Flag::Write).send()
             }
@@ -1030,14 +1026,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         }
     }
     if req.history && conn.keeps_history(&settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { sets, affected, .. } => ("ok", affected.map(|a| a as i64).or(sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len() as i64)), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry { id: 0, conn_id: conn.id.clone(), conn_name: conn.name.clone(), engine: conn.engine, database, sql: req.sql.clone(), started_at, ms: ms as i64, rows, status: status.into(), error })
-            .await;
+        remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len() as i64))).await;
     }
     Ok(outcome)
 }
@@ -1083,7 +1072,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
                     message: e.message.clone(),
                     hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
                     lost: false,
-                    ms: t.elapsed().as_millis() as u64, fix: None,
+                    ms: t.elapsed().as_millis() as u64, fix: None, messages: vec![],
                 })
             }
         }
@@ -1091,10 +1080,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
     let (filter, projection, sort) = (parsed[0].take().unwrap_or_default(), parsed[1].take(), parsed[2].take());
     let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit.map(i64::from).unwrap_or_else(|| settings.u64("rowLimit", 100) as i64));
     let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     // console history: the find as sent, in mongosh's words
     let text = console::on().then(|| {
         let mut t = format!("{}.find({}", coll_text(&req.collection), shell(&Bson::Document(filter.clone())));
@@ -1132,9 +1118,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         }
         Err(e) => Ok(Err(MError::custom(e))),
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     let ms = t.elapsed().as_millis() as u64;
     if let Some(text) = text {
         let l = console::log(&st, text);
@@ -1153,7 +1137,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         Ok(Err(e)) => {
             if let ErrorKind::Custom(c) = e.kind.as_ref() {
                 if let Some(s) = c.downcast_ref::<String>() {
-                    return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: s.clone(), hint: None, lost: true, ms, fix: None });
+                    return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: s.clone(), hint: None, lost: true, ms, fix: None, messages: vec![] });
                 }
             }
             if lost(&e) {
@@ -1162,7 +1146,8 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
             run_error(&e, &conn, ms)
         }
         Ok(Ok(((docs, cut), server))) => RunOutcome::Done {
-            messages: vec![format!("{} returned", plural_docs(docs.len() as u64))],
+            no_paging: None,
+            messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],
             sets: vec![docs_set(docs, cut)],
             ms,
             limit: Some(limit as usize),

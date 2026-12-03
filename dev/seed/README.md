@@ -7,6 +7,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | PostgreSQL 13+ | `postgres.sql` | schemas `sanctuary`, `shop`, `lab` in the database you pick |
 | MySQL 8.0+ / MariaDB 10.6+ | `mysql.sql` | databases `capy_sanctuary`, `capy_shop`, `capy_lab` |
 | SQLite 3.37+ | `sqlite.sql` | tables in the file you pick (`shop_`, `lab_` prefixes stand in for schemas) |
+| SQL Server 2019+ / Azure SQL Edge | `mssql.sql` | database `capy` with schemas `sanctuary`, `shop`, `lab` |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
 | Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
@@ -23,6 +24,9 @@ mysql -u root -p < dev/seed/mysql.sql
 
 # SQLite
 sqlite3 ~/capy.sqlite < dev/seed/sqlite.sql
+
+# SQL Server (sqlcmd 18+ checks the certificate: -C trusts a local server's self-signed one)
+sqlcmd -S localhost,1433 -U sa -P '<pw>' -C -i dev/seed/mssql.sql
 
 # MongoDB
 mongosh "mongodb://localhost:27017" dev/seed/mongo.js
@@ -43,9 +47,23 @@ docker exec -i <mysql-container> mysql -uroot -p<pw> < dev/seed/mysql.sql
 docker exec -i <mongo-container> mongosh --quiet --file /dev/stdin < dev/seed/mongo.js
 ```
 
+No SQL Server on an Apple Silicon Mac? SQL Server 2022's image needs Rosetta (colima: `colima start --vm-type vz --vz-rosetta`). Azure SQL Edge runs natively on arm64 and takes the seed as is:
+
+```sh
+docker run -d --name capy-mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=<pw>' -p 1433:1433 mcr.microsoft.com/azure-sql-edge
+```
+
+Connect from ypacapy with Encrypt set to "On, without checking the certificate".
+
+The Azure SQL Edge image ships no `sqlcmd`. Without one on the Mac, seed it through ypacapy's own `GO` split, from `src-tauri`:
+
+```sh
+YPACAPY_TEST_MSSQL=localhost:1433 YPACAPY_TEST_MSSQL_PW='<pw>' YPACAPY_TEST_MSSQL_SEED=1 cargo test --lib seed_script_runs -- --ignored
+```
+
 ## What to test where
 
-Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite uses `<table>`, `shop_<table>` or `lab_<table>`.
+Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite uses `<table>`, `shop_<table>` or `lab_<table>`. SQL Server uses the Postgres names in database `capy`.
 
 ### Schema tree and connections
 
@@ -126,6 +144,23 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | `REPLACE` (MySQL) | `REPLACE INTO capy_lab.scratch (id, label) VALUES (1, 'x');` |
 | Write hidden in a CTE / `EXPLAIN ANALYZE` | `WITH d AS (DELETE FROM lab.scratch WHERE id < 5 RETURNING *) SELECT * FROM d;` |
 | `ALTER`, `CREATE`, `GRANT`, `REVOKE` | `lab.alter_me` |
+
+### SQL Server (`capy`)
+
+| Feature | Try |
+| --- | --- |
+| `top` added, Next with `offset … fetch` | `select * from lab.events order by id;` |
+| No `order by`: one page, the pager says why | `select * from lab.events;` |
+| A `top` of its own runs as written | `select top (500) * from sanctuary.feedings;` (and the more-than-100-rows warning) |
+| Several result sets and `PRINT` in Messages | `exec sanctuary.capy_report 1;` |
+| `GO` batches, `GO n` | `print 'one'`, `go`, `print 'again'`, `go 3`, each on its own line |
+| Cancel and the statement timeout (attention) | `exec lab.nap 60;` |
+| `Msg 208` with the script's line and batch | `select 1`, `go`, `select * from sanctuary.capybara;`, each on its own line |
+| Guard: `EXEC` asks, `#temp` doesn't | `exec lab.reset_scratch;` vs `create table #t (id int); insert #t values (1);` |
+| `CREATE PROCEDURE` is one create | `create procedure lab.p as begin update lab.scratch set n = 0 end` |
+| Every type the grid reads | `select * from lab.type_zoo;` |
+| `N'…'` edits, no primary key, column editor | `lab.type_zoo`, `lab.no_pk`, `lab.alter_me` |
+| ER diagram across schemas | `shop` (`shop.adoptions` points at `sanctuary.capybaras`), self link on `sanctuary.capybaras` |
 
 ### MongoDB (`capy`)
 

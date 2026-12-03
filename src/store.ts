@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errText } from "./lib/api";
-import { tableSelect } from "./lib/sql";
+import { tableKey, tableSelect } from "./lib/sql";
 import { editCount, type Edits } from "./lib/edit";
 import { changeCount, type ColDraft } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
@@ -1214,7 +1214,7 @@ export const useStore = create<State>()((set, get) => {
           .then((r): RunOutcome => {
             const last = r.hits[r.hits.length - 1] as { sort?: unknown[] } | undefined;
             if (Array.isArray(last?.sort)) pages.set(offset + r.hits.length, last.sort);
-            return { kind: "done", sets: [hitsToSet(r.hits)], messages: r.took !== null ? [`took ${r.took} ms`] : [], ms: r.ms, limit, affected: null, ddl: false, lastIsQuery: true, server: "" };
+            return { kind: "done", sets: [hitsToSet(r.hits)], messages: r.took !== null ? [{ kind: "info", text: `took ${r.took} ms` }] : [], ms: r.ms, limit, affected: null, ddl: false, lastIsQuery: true, server: "" };
           })
           .catch((e): RunOutcome => {
             const msg = errText(e);
@@ -1233,7 +1233,15 @@ export const useStore = create<State>()((set, get) => {
       const want = opts.order === undefined ? tab.order : (opts.order ?? undefined);
       const order = want && tab.info && !tab.info.columns.some((c) => c.name === want.col) ? undefined : want;
       if (order !== tab.order) patchTab(tabId, { order });
-      const sql = mongo ? `find(${tab.where.trim() || "{}"})` : tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, offset, order);
+      // SQL Server pages with offset … fetch, which needs an order: with no column picked it's the primary key, so
+      // a later page waits for the table's info. Only a table without one (or whose info failed) goes in any order.
+      let info = tab.info;
+      if (conn.engine === "mssql" && offset > 0 && !order && !info) {
+        await get().loadTableInfo(tabId);
+        const now = sessionOfTab(tabId)?.[2];
+        info = now?.kind === "table" ? now.info : undefined;
+      }
+      const sql = mongo ? `find(${tab.where.trim() || "{}"})` : tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, offset, order, tableKey(info));
       const runId = uid();
       const prev = tab.run;
       patchTab(tabId, { offset, view: "rows", run: { status: "running", runId, startedAt: Date.now(), outcome: prev.outcome, text: mongo ? `db.${tab.table}.${sql}` : sql } });
@@ -1289,7 +1297,7 @@ export const useStore = create<State>()((set, get) => {
       if (out.kind === "cancelled") return out.timeout ? "Stopped by the statement timeout" : "Cancelled";
       if (get().side === "history") void get().loadHistory();
       // an insert lands where the server puts it, often not on this page: say it happened
-      if (/\.insertOne\(/.test(cmd)) get().showToast(out.messages[0] ?? "Inserted 1 document");
+      if (/\.insertOne\(/.test(cmd)) get().showToast(out.messages[0]?.text ?? "Inserted 1 document");
       const now = sessionOfTab(tabId)?.[2];
       void get().readTable(tabId, { offset: now?.kind === "table" ? now.offset : 0, discard: true });
       return null;

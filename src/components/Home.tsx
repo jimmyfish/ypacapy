@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { ENGINE_LABEL, ENGINE_NAME } from "../lib/sql";
 import { when } from "../lib/time";
+import { namedInstance, portOf } from "../lib/connUrl";
 import { isSearch, type Conn } from "../types";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
@@ -22,7 +23,10 @@ function address(c: Conn): [string, string] {
   if (c.engine === "mongo" && (c.srv || c.host?.includes(","))) return [c.host || "localhost", db];
   // Elastic Cloud: the deployment's name, from the Cloud ID
   if (c.engine === "elasticsearch" && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
-  const port = c.port ?? (c.engine === "mysql" ? 3306 : c.engine === "mongo" ? 27017 : c.engine === "redis" ? 6379 : isSearch(c.engine) ? 9200 : 5432);
+  // SQL Server: a named instance stands where the port would
+  const named = namedInstance(c);
+  if (named) return [named, db];
+  const port = portOf(c);
   if (isSearch(c.engine)) return [c.host || "localhost", `:${port}${c.pathPrefix?.trim() ? "/" + c.pathPrefix.trim().replace(/^\/+|\/+$/g, "") : ""}`];
   // Redis: the database is a number, shown as db0
   if (c.engine === "redis") return [c.host || "localhost", `:${port} / db${c.database?.trim() || "0"}`];
@@ -30,7 +34,7 @@ function address(c: Conn): [string, string] {
 }
 
 /** what the search looks through: name, address, engine (its label and the short names people type) and group */
-const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search" } as const;
+const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", mssql: "sql server sqlserver mssql microsoft azure t-sql tsql" } as const;
 const haystack = (c: Conn) => {
   const [head, tail] = address(c);
   return `${c.name} ${head}${tail} ${c.user ?? ""} ${ENGINE_WORDS[c.engine]} ${c.group ?? ""}`.toLowerCase();
@@ -455,7 +459,7 @@ export function Home() {
                   New connection
                 </button>
                 <ul className="es-engines" aria-label="Engines">
-                  {(["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch"] as const).map((e) => (
+                  {(["postgres", "mysql", "sqlite", "mssql", "mongo", "redis", "elasticsearch", "opensearch"] as const).map((e) => (
                     <li key={e}>
                       <EngineIcon engine={e} />
                       {ENGINE_NAME[e]}

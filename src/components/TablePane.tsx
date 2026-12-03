@@ -2,7 +2,7 @@ import "./TablePane.css";
 import { useEffect, useMemo, useRef } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
-import { tableSelect } from "../lib/sql";
+import { tableKey, tableSelect } from "../lib/sql";
 import { targetOf } from "../lib/edit";
 import { duration } from "../lib/time";
 import type { ColMeta, ResultSet, TableTab } from "../types";
@@ -304,7 +304,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                   },
                 ]
               : []),
-            { label: "Open as a query", run: () => st.newQueryTab(tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order) + "\n", tab.table) },
+            { label: "Open as a query", run: () => st.newQueryTab(tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order, tableKey(tab.info)) + "\n", tab.table) },
             { label: "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
           ]}
         />

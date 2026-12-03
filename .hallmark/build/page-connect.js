@@ -21,13 +21,15 @@
   let urlOnly = false, cloud = false, auth = "basic";
   const showFor = (sel, on) => document.querySelectorAll(`[data-for="${sel}"]`).forEach((el) => (el.hidden = !on));
   function layout() {
-    const e = f("c-engine").value, lite = e === "sqlite", mongo = e === "mongo", redis = e === "redis", el = e === "elasticsearch" || e === "opensearch";
+    const e = f("c-engine").value, lite = e === "sqlite", mongo = e === "mongo", redis = e === "redis", el = e === "elasticsearch" || e === "opensearch", ms = e === "mssql";
     // Cloud ID is Elastic's; OpenSearch falls back to host and port
     if (cloud && e !== "elasticsearch") { cloud = false; document.querySelectorAll("[data-type]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === "default"))); }
     showFor("sqlite", lite); showFor("server", !lite); showFor("fields", !lite && !urlOnly && !cloud); showFor("db-fields", !lite && !urlOnly && !el);
-    showFor("sql-server", !lite && !mongo && !redis && !el); showFor("sql", !mongo && !redis && !el); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
+    showFor("sql-server", !lite && !mongo && !redis && !el && !ms); showFor("sql", !mongo && !redis && !el); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
     showFor("redis", redis); showFor("no-redis", !redis && !el); showFor("redis-fields", redis && !urlOnly);
     // Elasticsearch and OpenSearch: sign in with a password, an API key or nothing; Elastic Cloud by its Cloud ID
+    // SQL Server: a named instance, a SQL login only, its own Encrypt choice and read-only intent
+    showFor("ms", ms); showFor("ms-fields", ms && !urlOnly);
     showFor("el", el); showFor("es-only", e === "elasticsearch"); showFor("el-cloud", el && cloud); showFor("el-fields", el); showFor("el-key", el && auth === "key");
     const userOn = !el || auth === "basic";
     [f("c-user"), $('label[for="c-user"]')].forEach((x) => { x.hidden = !userOn; });
@@ -52,12 +54,14 @@
     [f("c-port"), $('label[for="c-port"]')].forEach((el) => { el.hidden = srv; });
     // no port: Host takes the whole row, so User stays on its own line
     f("c-host").classList.toggle("cx-full", srv);
-    f("t-ssl").lastChild.textContent = mongo || redis || el ? "TLS" : "SSL";
-    f("c-url-h").textContent = urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
+    f("t-ssl").lastChild.textContent = mongo || redis || el || ms ? "TLS" : "SSL";
+    // SQL Server has no URL of its own: the field is an ADO.NET connection string
+    $('label[for="c-url"]').textContent = ms ? "Connection string" : "URL";
+    f("c-url-h").textContent = ms ? (urlOnly ? "Paste the whole connection string. A Password in it moves to the keychain." : "Editing the connection string fills in the settings above.") : urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
   }
   function setEngine(v) {
     f("c-engine").value = v;
-    if (v !== "sqlite") f("c-port").value = { mysql: "3306", mongo: "27017", redis: "6379", elasticsearch: "9200", opensearch: "9200" }[v] || "5432";
+    if (v !== "sqlite") f("c-port").value = { mysql: "3306", mssql: "1433", mongo: "27017", redis: "6379", elasticsearch: "9200", opensearch: "9200" }[v] || "5432";
     f("c-engine").closest(".cx-driver").querySelector("use").setAttribute("href", v === "sqlite" ? "#i-hard-drive" : "#i-server");
     layout(); toUrl();
   }
@@ -145,8 +149,15 @@
     const u = auth === "basic" ? f("c-user").value : "", h = f("c-host").value, p = f("c-port").value, pre = f("c-prefix").value.replace(/\/+$/, "");
     return `http${f("c-etls").value === "off" ? "" : "s"}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${pre && pre !== "/" ? (pre.startsWith("/") ? pre : "/" + pre) : ""}`;
   };
+  // SQL Server: an ADO.NET connection string; a named instance goes after a backslash, a port after a comma
+  const msUrl = () => {
+    const h = f("c-host").value, p = f("c-port").value, i = f("c-inst").value.trim(), t = f("c-mtls").value;
+    const server = `Server=tcp:${h}${i ? "\\" + i : ""}${p ? "," + p : ""}`;
+    return [server, f("c-db").value && `Database=${f("c-db").value}`, f("c-user").value && `User Id=${f("c-user").value}`, `Encrypt=${t === "off" ? "False" : "True"}`, t === "insecure" && "TrustServerCertificate=True", f("c-ro").checked && "ApplicationIntent=ReadOnly"].filter(Boolean).join(";");
+  };
   function toUrl() {
     const e = f("c-engine").value;
+    if (e === "mssql") { f("c-url").value = msUrl(); return; }
     if (e === "elasticsearch" || e === "opensearch") { f("c-url").value = elUrl(); return; }
     if (e === "redis") { f("c-url").value = redisUrl(); return; }
     if (e === "sqlite") { f("c-url").value = "sqlite:" + (f("c-file").value || ""); return; }
@@ -156,6 +167,19 @@
   }
   function fromUrl() {
     const v = f("c-url").value.trim();
+    // key=value;key=value with a Server or Data Source key: SQL Server's connection string
+    if (/(^|;)\s*(server|data source|address)\s*=/i.test(v)) {
+      if (f("c-engine").value !== "mssql") { f("c-engine").value = "mssql"; layout(); }
+      const kv = Object.fromEntries(v.split(";").map((x) => x.split("=")).filter((x) => x.length > 1).map(([k, ...r]) => [k.trim().toLowerCase(), r.join("=").trim()]));
+      const sv = (kv.server || kv["data source"] || kv.address || "").replace(/^tcp:/i, "").match(/^([^\\,]*)(?:\\([^,]*))?(?:,(\d+))?$/) || [];
+      f("c-host").value = sv[1] || ""; f("c-inst").value = sv[2] || ""; f("c-port").value = sv[3] || (sv[2] ? "" : "1433");
+      f("c-db").value = kv.database || kv["initial catalog"] || ""; f("c-user").value = kv["user id"] || kv.uid || kv.user || "";
+      const enc = (kv.encrypt || "true").toLowerCase(), trust = (kv.trustservercertificate || "").toLowerCase() === "true";
+      f("c-mtls").value = ["false", "no", "optional"].includes(enc) ? "off" : trust ? "insecure" : "on";
+      f("c-ro").checked = (kv.applicationintent || "").toLowerCase() === "readonly";
+      if (kv.password || kv.pwd) { f("c-pass").value = kv.password || kv.pwd; toUrl(); }
+      return;
+    }
     if (/^sqlite:/.test(v)) { if (f("c-engine").value !== "sqlite") setEngine("sqlite"); f("c-file").value = v.slice(7); return; }
     // a seed list (h1:27017,h2:27017) stays whole in Host
     const mg = v.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/);
@@ -194,7 +218,8 @@
     f("c-user").value = m[2] || ""; f("c-host").value = m[4] || ""; f("c-port").value = m[5] || ""; f("c-db").value = m[6] || "";
     if (m[3]) { f("c-pass").value = decodeURIComponent(m[3]); toUrl(); }
   }
-  ["c-host", "c-port", "c-user", "c-db", "c-file", "c-authdb", "c-rs"].forEach((id) => f(id).addEventListener("input", toUrl));
+  ["c-host", "c-port", "c-user", "c-db", "c-file", "c-authdb", "c-rs", "c-inst"].forEach((id) => f(id).addEventListener("input", toUrl));
+  ["c-mtls", "c-ro"].forEach((id) => f(id).addEventListener("change", toUrl));
   f("c-prefix").addEventListener("input", toUrl);
   ["c-srv", "c-readpref", "c-rtls", "c-etls"].forEach((id) => f(id).addEventListener("change", () => { layout(); toUrl(); }));
   f("c-url").addEventListener("input", fromUrl);
@@ -214,11 +239,11 @@
     test.removeAttribute("aria-busy"); test.disabled = false; line.className = "test-line"; line.hidden = !kind && !text; line.title = "";
     test.textContent = kind === "testing" ? "Stop test" : "Test connection";
     test.toggleAttribute("data-stop", kind === "testing");
-    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis", os = f("c-engine").value === "opensearch", el = os || f("c-engine").value === "elasticsearch";
+    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis", os = f("c-engine").value === "opensearch", el = os || f("c-engine").value === "elasticsearch", ms = f("c-engine").value === "mssql";
     if (kind === "stopped") { line.textContent = "Stopped the test. Nothing was saved."; return; }
-    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis || el ? `${f("c-host").value}:${f("c-port").value}` : "localhost:5432"}`; }
-    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (os ? "Connected to OpenSearch 2.17.0, cluster audit (green, 1 node), in 6&nbsp;ms" : el ? "Connected to Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes), in 64&nbsp;ms" : mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
-    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (el ? "401 security_exception: unable to authenticate user [ops] for REST request [/]" : mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
+    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis || el ? `${f("c-host").value}:${f("c-port").value}` : ms ? (f("c-inst").value ? `${f("c-host").value}\\${f("c-inst").value}, asking SQL Server Browser for its port` : `${f("c-host").value}:${f("c-port").value}`) : "localhost:5432"}`; }
+    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (ms ? "Connected to SQL Server 2022 (16.0.4135.4), Standard Edition, in 21&nbsp;ms. The login opened erp" : os ? "Connected to OpenSearch 2.17.0, cluster audit (green, 1 node), in 6&nbsp;ms" : el ? "Connected to Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes), in 64&nbsp;ms" : mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
+    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (ms ? "Msg 18456, Level 14, State 1: Login failed for user 'ops'." : el ? "401 security_exception: unable to authenticate user [ops] for REST request [/]" : mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
     else if (kind === "mismatch") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>Connected, but it\'s OpenSearch 2.17.0, not Elasticsearch. <button type="button" class="link" id="c-swap">Switch to OpenSearch</button>'; $("#c-swap").addEventListener("click", () => { setEngine("opensearch"); f("c-port").value = "9200"; setLine("ok"); }); }
     else { line.textContent = text || ""; line.title = line.textContent; }
   }
@@ -329,8 +354,8 @@
   drawGroup();
 
   window.pvShow = (k) => {
-    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis"), es = k === "es" || k.startsWith("es-"), os = k === "os" || k.startsWith("os-");
-    setType(k === "url-only" || k === "mongo-url" || k === "redis-url" || k === "es-url" ? "url" : k === "es-cloud" ? "cloud" : "default");
+    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis"), es = k === "es" || k.startsWith("es-"), os = k === "os" || k.startsWith("os-"), ms = k === "ms" || k.startsWith("ms-");
+    setType(k === "url-only" || k === "mongo-url" || k === "redis-url" || k === "es-url" || k === "ms-url" ? "url" : k === "es-cloud" ? "cloud" : "default");
     auth = k === "es-apikey" ? "key" : "basic";
     document.querySelectorAll("[data-auth]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.auth === auth)));
     f("c-cloud").value = k === "es-cloud" ? "logs-prod:YXAtc291dGhlYXN0LTEuYXdzLmZvdW5kLmlvJGE4ZjNjMjkxZDQ0YjRlMGQ5YjE3YzA1ZTZmMmE3YzQxJGI3NjFlZTkwYzRkMTRmYWJhOWM1ZGYzMzIwZDE4YjZh" : "";
@@ -338,26 +363,29 @@
     f("c-etls").value = os ? "off" : "on"; f("c-prefix").value = k === "es-advanced" ? "/es" : "";
     // MongoDB states: an Atlas SRV host, or a plain host and port
     f("c-srv").checked = mongo && k !== "mongo-host";
-    f("c-host").value = es ? "logs-prod.es.ap-southeast-1.aws.found.io" : os ? "localhost" : redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
-    f("c-db").value = mongo ? "events" : redis ? "0" : "shop"; f("c-user").value = "ops"; f("c-rtls").value = "on";
+    f("c-inst").value = k === "ms-instance" ? "SQLEXPRESS" : ""; f("c-mtls").value = k === "ms-tls" ? "insecure" : "on"; f("c-ro").checked = k === "ms-advanced";
+    f("c-host").value = ms ? (k === "ms-instance" ? "10.0.4.20" : "erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com") : es ? "logs-prod.es.ap-southeast-1.aws.found.io" : os ? "localhost" : redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
+    f("c-db").value = mongo ? "events" : redis ? "0" : ms ? "erp" : "shop"; f("c-user").value = "ops"; f("c-rtls").value = "on";
     f("c-authdb").value = mongo ? "admin" : ""; f("c-rs").value = ""; f("c-readpref").value = k === "mongo-advanced" ? "secondaryPreferred" : "primary";
-    setEngine(["mysql", "sqlite"].includes(k) ? k : mongo ? "mongo" : redis ? "redis" : es ? "elasticsearch" : os ? "opensearch" : "postgres");
+    setEngine(["mysql", "sqlite"].includes(k) ? k : ms ? "mssql" : mongo ? "mongo" : redis ? "redis" : es ? "elasticsearch" : os ? "opensearch" : "postgres");
     if (es) f("c-port").value = "9243";
-    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced", "es-options": "options", "es-tls": "ssl", "es-advanced": "advanced" }[k] || "general");
-    f("c-level").value = k === "options-low" || k === "mongo-options" || k === "redis-options" || k === "es-options" ? "low" : k === "options-strict" ? "strict" : "none";
+    if (k === "ms-instance") f("c-port").value = "";
+    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced", "es-options": "options", "es-tls": "ssl", "es-advanced": "advanced", "ms-options": "options", "ms-tls": "ssl", "ms-advanced": "advanced" }[k] || "general");
+    f("c-level").value = k === "options-low" || k === "mongo-options" || k === "redis-options" || k === "es-options" || k === "ms-options" ? "low" : k === "options-strict" ? "strict" : "none";
     closeSub();
     passSet = k !== "options-nopass"; unlocked = false; renderPass(); renderLock();
-    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : "shop_prod";
+    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : ms ? (k === "ms-instance" ? "erp_dev" : "erp_prod") : "shop_prod";
     if (k === "name-missing") validate(); else { name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = ""; }
     f("c-file").value = k === "sqlite" ? "~/data/analytics.sqlite" : "";
-    f("c-pass").value = ["testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok"].includes(k) ? "correct-horse" : "";
+    f("c-pass").value = ["testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed"].includes(k) ? "correct-horse" : "";
     toUrl();
     if (k === "url-only") f("c-url").value = "postgresql://ops@billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com:5432/postgres?sslmode=require";
     if (k === "redis-url") { f("c-url").value = "rediss://ops@cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com:6379/0"; fromUrl(); }
+    if (k === "ms-url") { f("c-url").value = "Server=tcp:erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com,1433;Database=erp;User Id=ops;Encrypt=True"; fromUrl(); }
     if (k === "es-url") { f("c-url").value = "https://ops@logs-prod.es.ap-southeast-1.aws.found.io:9243"; fromUrl(); }
     if (k === "mongo-url") { f("c-url").value = "mongodb+srv://ops@events-prod.x1y2z.mongodb.net/events?authSource=admin&readPreference=secondaryPreferred"; fromUrl(); }
     clearTimeout(testTimer);
-    setLine({ testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok" }[k] || "");
+    setLine({ testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok", "ms-test-ok": "ok", "ms-test-failed": "fail" }[k] || "");
     // New connection here (a group's menu or its New connection card): Group starts with that group
     f("c-group").value = k === "group-menu" ? "Production" : q.get("group") || "";
     naming(false); drawGroup();

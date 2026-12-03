@@ -143,7 +143,7 @@ export function statementAt(src: string, cursor: number): string {
 }
 
 /** MongoDB never reaches the SQL formatter (its Format is lib/bson-free: mongosh is formatted as typed) */
-const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql", elasticsearch: "sql", opensearch: "sql" };
+const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql", elasticsearch: "sql", opensearch: "sql", mssql: "transactsql" };
 
 /**
  * Formats SQL in the dialect of the connection, one clause per line with its keyword beside it:
@@ -169,16 +169,38 @@ export function formatSql(src: string, engine: Engine): string {
 }
 
 export function quoteIdent(engine: Engine, name: string): string {
+  if (engine === "mssql") return "[" + name.replace(/]/g, "]]") + "]";
   return engine === "mysql" ? "`" + name.replace(/`/g, "``") + "`" : '"' + name.replace(/"/g, '""') + '"';
 }
 
-/** select * from the table, with the where clause the person typed; no order by they did not choose. */
-export function tableSelect(engine: Engine, schema: string, table: string, where: string, limit: number, offset: number, order?: { col: string; desc?: boolean }): string {
+/**
+ * select * from the table, with the where clause the person typed; no order by they did not choose.
+ * SQL Server has no limit: the first page is top (n); later pages are offset … fetch, which needs an order by, so
+ * they go by the picked column, else the primary key (`key`), else (select null), SQL Server's "any order".
+ */
+export function tableSelect(engine: Engine, schema: string, table: string, where: string, limit: number, offset: number, order?: { col: string; desc?: boolean }, key?: string[]): string {
   const from = engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
   const w = where.trim();
+  if (engine === "mssql") {
+    const filter = w ? `\nwhere ${w}` : "";
+    if (!order && !offset) return `select top (${limit}) * from ${from}${filter}`;
+    const by = order ? `${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : key?.length ? key.map((k) => quoteIdent(engine, k)).join(", ") : "(select null)";
+    return `select * from ${from}${filter}\norder by ${by}\noffset ${offset} rows fetch next ${limit} rows only`;
+  }
   const by = order ? `\norder by ${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : "";
   return `select * from ${from}${w ? `\nwhere ${w}` : ""}${by}\nlimit ${limit}${offset ? ` offset ${offset}` : ""}`;
 }
 
-export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS", elasticsearch: "ES", opensearch: "OS" };
-export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch" };
+/** A table's primary key columns, from its info; undefined until the info is read */
+export const tableKey = (info?: { columns: { name: string; primary: boolean }[] }) => info?.columns.filter((c) => c.primary).map((c) => c.name);
+
+/** The schema an unqualified table name means: MySQL's is the database, SQLite's main; PostgreSQL and SQL Server
+ *  take the session's (search_path, the login's default schema), else their own default. */
+export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
+  if (engine === "mysql") return s.database;
+  if (engine === "sqlite") return "main";
+  return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : "public");
+}
+
+export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS", elasticsearch: "ES", opensearch: "OS", mssql: "MS" };
+export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server" };

@@ -240,11 +240,12 @@ export const ENGINE_LABELS: Record<Engine, string> = {
   redis: "Redis",
   elasticsearch: "Elasticsearch",
   opensearch: "OpenSearch",
+  mssql: "SQL Server",
 };
 
 /** The engines by family, in list order. A family heads its group in the engine list and stands beside the name in the field. */
 const ENGINE_FAMILIES: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "sqlite"]],
+  ["SQL", ["postgres", "mysql", "sqlite", "mssql"]],
   ["Document", ["mongo"]],
   ["Key-value", ["redis"]],
   ["Search", ["elasticsearch", "opensearch"]],
@@ -258,6 +259,7 @@ const ENGINE_ALIASES: Record<Engine, string> = {
   redis: "cache",
   elasticsearch: "elastic es",
   opensearch: "os",
+  mssql: "sql server mssql microsoft azure sql t-sql tsql",
 };
 const familyOf = (e: Engine) => ENGINE_FAMILIES.find(([, list]) => list.includes(e))?.[0] ?? "";
 

@@ -66,7 +66,7 @@ const c = {
   json: (o) => (o === null ? NULLC() : `<td class="json" data-full="${esc(JSON.stringify(o))}">${jsonHtml(o)}</td>`),
 };
 // BSON types (MongoDB) read the same way: numbers, dates, booleans; objectId gets an id card (the key glyph is the primary-key mark), object braces, array brackets
-const TYPE_ICON = (t) => (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^(int|numeric|float|real|double|decimal|serial|bigint|smallint)/.test(t) ? "hash" : /timestamp|^date|^time/.test(t) ? "calendar-clock" : /^bool/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type");
+const TYPE_ICON = (t) => (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type");
 // a column head: type glyph, name, a key mark when the catalog says so (table views only), the sort control; the type under it
 // an enum (o.enum) gets the one-of glyph: its type is the enum's own name, so the name alone can't tell
 const th = (name, type, o = {}) => `<th scope="col"${o.num ? ' class="num"' : ""}${o.enum ? " data-enum" : ""} aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen">${ic(o.enum ? "circle-dot" : TYPE_ICON(type), "t-ico")}<span class="col-name">${name}</span>${o.key ? `<span class="col-key" title="${o.key}">${ic(o.key === "Primary key" ? "key-round" : "link", "k-ico")}</span>` : ""}${ic("arrow-up-down", "sort-ico")}</button><span class="col-type">${type}</span></th>`;
@@ -120,7 +120,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -419,7 +419,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -481,7 +481,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -493,13 +493,15 @@ const ENGINE_GLYPH = {
   elasticsearch: `<rect x="1.8" y="2.2" width="12.4" height="3.2" rx="1.6" style="fill:${ld("#f0b400", "#fec514")}"/><rect x="1.8" y="6.4" width="8.6" height="3.2" rx="1.6" style="fill:${ld("#00a69b", "#24d0c4")}"/><rect x="1.8" y="10.6" width="10.8" height="3.2" rx="1.6" style="fill:${ld("#d6337f", "#f76aab")}"/>`,
   // OpenSearch: an arc and a dot in OpenSearch blue; ypacapy's own drawing, not the OpenSearch logo
   opensearch: `<path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style="stroke:${ld("#005eb8", "#5aa2ec")}" stroke-width="2.2" stroke-linecap="round"/><circle cx="11.6" cy="11.6" r="2.4" style="fill:${ld("#0089c7", "#3ec0f2")}"/>`,
+  // SQL Server: a cylinder in SQL Server red with a light slash across it; ypacapy's own drawing, not the Microsoft logo
+  mssql: `<path d="M2.6 3.8V12.2C2.6 13.4 5 14.4 8 14.4C11 14.4 13.4 13.4 13.4 12.2V3.8" style="fill:${ld("#b52e31", "#e5484d")}"/><ellipse cx="8" cy="3.8" rx="5.4" ry="2.2" style="fill:${ld("#d9474b", "#ff6b6f")}"/><path d="M5 12L11.2 6.4" style="stroke:${ld("#ffffff", "#2a1011")}" stroke-width="1.3" stroke-linecap="round"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
 const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${ENGINE_GLYPH[engine]}</svg>`;
 // New connection's engine picker: grouped by family, with a filter. The data-example engines are
 // stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
 const ENGINE_FAMILIES = [
-  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["sqlite", "sqlite file"], ["MariaDB", "mariadb"], ["SQL Server", "sql server mssql microsoft"], ["Oracle", "oracle"], ["CockroachDB", "cockroachdb crdb"]]],
+  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["sqlite", "sqlite file"], ["MariaDB", "mariadb"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["CockroachDB", "cockroachdb crdb"]]],
   ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
@@ -1124,7 +1126,7 @@ const REDIS_OPS = [[["SET", "MSET", "APPEND", "INCR", "DECR"], "Strings"], [["HS
 const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update_by_query"], "Update"], [["DELETE _doc", "_delete_by_query"], "Delete documents"], [["_bulk"]], [["_reindex"]],
   [["DELETE &lt;index&gt;", "DELETE _data_stream"], "Drop"], [["PUT &lt;index&gt;", "_index_template", "_ingest/pipeline"], "Create"], [["_mapping", "_settings", "_aliases", "_close", "_open"], "Index settings"],
   [["_security", "_plugins/_security"], "Users, roles, API keys"], [["_snapshot"]], [["Any other POST, PUT or DELETE"], "Not on this list"]];
-const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
   <div class="backdrop sub-backdrop" data-sub="${key}" hidden>
@@ -1397,8 +1399,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, MongoDB, Redis, Elasticsearch or OpenSearch connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, MongoDB, Redis, Elasticsearch or OpenSearch connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1426,7 +1428,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1434,9 +1436,13 @@ pages["connect.html"] = page({
           <span data-for="el-key" class="cx-sub" hidden>${lab("c-apikey", "API key")}<input class="field mono cx-full" id="c-apikey" name="apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="c-apikey-h">
           <span class="help cx-full cx-under" id="c-apikey-h">The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.</span></span>
           <span data-for="fields" class="cx-sub">${lab("c-host", "Host")}<input class="field mono" id="c-host" name="host" value="localhost" autocomplete="off" spellcheck="false">${lab("c-port", "Port")}<input class="field mono cx-port" id="c-port" name="port" value="5432" inputmode="numeric" autocomplete="off">
+          <span data-for="ms-fields" class="cx-sub" hidden>${lab("c-inst", "Instance")}<input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
+          <span class="help cx-full cx-under" id="c-inst-h">A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.</span></span>
           ${lab("c-user", "User")}<input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
           <span data-for="server" class="cx-sub" id="c-pass-row">${lab("c-pass", "Password")}<input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
+          <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
           <span data-for="db-fields" class="cx-sub">${lab("c-db", "Database")}<input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
+          <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span></span>
           <span data-for="redis-fields" class="cx-sub" hidden><span class="help cx-full cx-under">A number, 0 to 15. Empty uses 0. ypacapy shows this database only.</span></span>
           <span data-for="mongo-fields" class="cx-sub" hidden>${lab("c-authdb", "Auth database")}<input class="field mono cx-full" id="c-authdb" name="authSource" placeholder="admin" autocomplete="off" spellcheck="false" aria-describedby="c-authdb-h">
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
@@ -1496,6 +1502,11 @@ pages["connect.html"] = page({
           ${lab("c-etlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-etlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-etlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           <span class="help cx-full cx-under" id="c-etlscert-h">For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.</span>
         </div>
+        <div class="cx-grid" data-for="ms" hidden>
+          ${lab("c-mtls", "Encrypt")}<span class="cx-full">${csel("c-mtls", [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
+          <span class="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
+          ${lab("c-mtlsca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-mtlsca" placeholder="~/certs/sqlserver-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+        </div>
         <p class="cx-none" data-for="sqlite" hidden>SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
 
@@ -1513,6 +1524,10 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-sep-h">The tree groups keys into folders on it: user:3107 goes in user. Empty shows every key flat.</span>
           ${lab("c-scan", "Keys per scan")}<span class="unit-field cx-full"><input class="field" id="c-scan" inputmode="numeric" placeholder="1000" aria-describedby="c-scan-h"><span class="unit">keys</span></span>
           <span class="help cx-full cx-under" id="c-scan-h">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span></span>
+        </div>
+        <div class="cx-grid" data-for="ms" hidden>
+          <span class="cx-label">Read-only intent</span><label class="check cx-full"><input id="c-ro" type="checkbox" aria-describedby="c-ro-h">Ask for a readable secondary (ApplicationIntent=ReadOnly)</label>
+          <span class="help cx-full cx-under" id="c-ro-h">An Always On listener sends you to a readable secondary. On any other server it changes nothing.</span>
         </div>
         <div class="cx-grid" data-for="el" hidden>
           ${lab("c-prefix", "Path prefix")}<input class="field mono cx-full" id="c-prefix" placeholder="/" autocomplete="off" spellcheck="false" aria-describedby="c-prefix-h">
@@ -3378,6 +3393,150 @@ pages["console.html"] = page({
   barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand-ok", "Row opened"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["fold", "Two rows open"], ["one", "Setting: one at a time"], ["capped", "At the limit"], ["keep-none", "Setting: keep none"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
   body: app({ current: "shop_prod", conns: CONNS, side: schemaSide("") + historySide + savedSide, work: queryWork + CONSOLE_BAR }),
   script: js("page-console.js"),
+});
+
+// ---------- SQL Server (proposed) ----------
+// A SQL engine like PostgreSQL and MySQL: the same query tab, grid, guard and history. What is SQL Server's own: T-SQL in
+// the editor, the row limit as top (n) with later pages as offset … fetch (which needs an order by), more than one result
+// set from one run, PRINT lines and GO batches in Messages, and Cancel as an attention signal on the query's own connection.
+const MSCONN = "erp_prod";
+const MSCONNS = [CONNS[0], [MSCONN, "server", 4, "mssql"]];
+const MSVER = "SQL Server 2022, 16.0.4135.4";
+const MSTABS = [["q1", "square-code", "Query 1", "./mssql.html"], ["q2", "square-code", "Query 2", "./mssql.html?show=sets"], ["q3", "square-code", "Query 3", "./mssql.html?show=messages"], ["q4", "square-code", "Query 4", "./mssql.html?show=error"], ["q5", "square-code", "Query 5", "./mssql.html?show=paged-noorder"]];
+const mstabs = (active, local) => tabsbar(active, local, { tabs: MSTABS, pinned: [], conn: MSCONN });
+const MF = (t) => `<span class="q-f">${t}</span>`, MN = (t) => `<span class="q-n">${t}</span>`, MC = (t) => `<span class="q-c">${t}</span>`, MV = (t) => `<span class="q-tb">${t}</span>`;
+const MSN = (t) => `<span class="q-s">N'${t}'</span>`, IND = (n) => `<span class="ind">${" ".repeat(n)}</span>`;
+const msCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="SQL editor, ${MSTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const MSQ = {
+  q1: [MC("-- Open invoices, newest first"), `${K("select")} i.id, i.number, v.name ${K("as")} vendor, i.amount, i.currency,`, `${IND(7)}i.issued_on, i.due_on, i.is_disputed, i.updated_at`, `${K("from")} ${TB("dbo.invoices")} i`, `${K("join")} ${TB("dbo.vendors")} v ${K("on")} v.id = i.vendor_id`, `${K("where")} i.status = ${MSN("open")}`, `${K("order by")} i.issued_on ${K("desc")};`],
+  q2: [MC("-- One invoice: header, lines, payments"), `${K("exec")} ${TB("dbo.usp_invoice_summary")} ${MV("@invoice_id")} = ${MN("48213")};`],
+  q3: [`${K("declare")} ${MV("@from")} ${K("date")} = ${S("2026-11-01")};`, `${K("print")} ${MF("concat")}(${S("Open invoices since ")}, ${MV("@from")});`, `${K("select")} ${MF("count")}(*) ${K("as")} open_invoices, ${MF("sum")}(amount) ${K("as")} open_amount`, `${K("from")} ${TB("dbo.invoices")} ${K("where")} status = ${MSN("open")} ${K("and")} issued_on &gt;= ${MV("@from")};`, K("go"), `${K("print")} ${S("Vendors without payment terms")};`, `${K("select")} id, name ${K("from")} ${TB("dbo.vendors")} ${K("where")} payment_terms ${K("is null")};`],
+  q4: [`${K("select top")} (${MN("50")}) id, number, amount`, `${K("from")} <span class="q-err" id="q4-tb">dbo.invoice</span>`, `${K("where")} status = ${MSN("overdue")};`],
+  q5: [`${K("select")} * ${K("from")} ${TB("dbo.vendors")};`],
+};
+const MSVEND = ["PT Sinar Baja Logistik", "CV Maju Kemas", "Lindqvist Freight AB", "Okonkwo Packaging Ltd", "Tanaka Paper Co.", "Haddad Office Supply", "Ferreira Cold Chain", "Nowak Print sp. z o.o.", "Mensah Cargo", "Bianchi Ricambi"];
+const MSAMT = [12840, 2310.5, 48200, 760, 15999.9, 3420, 870.25, 22150, 5400, 1260, 9800, 640.8, 31275, 4120, 2890, 18400, 1199, 7350.6, 2045, 66000];
+const msDate = (dd) => { const d = new Date(Date.UTC(2026, 11, 2)); d.setUTCDate(d.getUTCDate() - dd); return d.toISOString().slice(0, 10); };
+const MSINV = Array.from({ length: 34 }, (_, i) => [48213 - i * 7, `INV-2026-${String(4821 - i).padStart(5, "0")}`, MSVEND[(i * 3) % 10], MSAMT[i % 20] * (i % 4 === 2 ? 15800 : 1), i % 4 === 2 ? "IDR" : "USD", msDate(i * 2), msDate(i * 2 - 30), i % 9 === 4, `${msDate(Math.floor(i / 3))} ${String(9 + (i % 8)).padStart(2, "0")}:${String((i * 17) % 60).padStart(2, "0")}:${String((i * 31) % 60).padStart(2, "0")}+07:00`]);
+const MSINV_COLS = [["id", "int"], ["number", "nvarchar(20)"], ["vendor", "nvarchar(120)"], ["amount", "decimal(14,2)"], ["currency", "char(3)"], ["issued_on", "date"], ["due_on", "date"], ["is_disputed", "bit"], ["updated_at", "datetimeoffset(7)"]];
+const msNum = (t) => /^(int|bigint|smallint|tinyint|decimal|numeric|money|float|real)/.test(t);
+const msHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(([n, t]) => th(n, t, { num: msNum(t) })).join("")}</tr></thead>`;
+const msInvRow = (r, i) => tr(i, [c.id(r[0]), c.text(r[1]), c.text(r[2]), c.num(r[3], true), c.text(r[4]), c.text(r[5]), c.text(r[6]), c.bool(r[7]), c.ts(r[8])], i === 2);
+const msGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid${cols.length > 7 ? " pin" : ""}">${msHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+const MS_HEAD = [["id", "int"], ["number", "nvarchar(20)"], ["vendor", "nvarchar(120)"], ["amount", "decimal(14,2)"], ["currency", "char(3)"], ["status", "nvarchar(12)"]];
+const MS_LINES = [["line_no", "int"], ["sku", "nvarchar(32)"], ["description", "nvarchar(200)"], ["qty", "int"], ["unit_price", "decimal(14,2)"], ["line_total", "decimal(14,2)"]];
+const MS_PAYS = [["paid_on", "date"], ["method", "nvarchar(20)"], ["reference", "nvarchar(40)"], ["amount", "decimal(14,2)"], ["row_guid", "uniqueidentifier"]];
+const MS_SETS = {
+  q2: [
+    msGrid("Result 1 of Query 2", MS_HEAD, tr(1, [c.id(48213), c.text("INV-2026-04821"), c.text("PT Sinar Baja Logistik"), c.num(12840, true), c.text("USD"), c.text("open")])),
+    msGrid("Result 2 of Query 2", MS_LINES, [[1, "PAL-EUR-120", "Euro pallet, heat treated", 120, 18.5], [2, "WRAP-500", "Stretch wrap, 500 mm", 40, 42], [3, "STRAP-PP", "PP strapping, 12 mm", 60, 27.4], [4, "SVC-FREIGHT", "Freight, Cikarang to Tanjung Priok", 1, 6575]].map((r, i) => tr(i + 1, [c.id(r[0]), c.text(r[1]), c.text(r[2]), c.num(r[3]), c.num(r[4], true), c.num(r[3] * r[4], true)])).join("\n")),
+    msGrid("Result 3 of Query 2", MS_PAYS, [["2026-11-20", "transfer", "BCA 0021-7781-04", 6000, "3f2a9c1e-8b47-4d0a-9e61-2c5b7f0d4a18"], ["2026-11-29", "transfer", "BCA 0021-7781-11", 2500, "a71d04b6-5c2e-4f93-8d1a-6e0b3c9f2754"]].map((r, i) => tr(i + 1, [c.text(r[0]), c.text(r[1]), c.text(r[2]), c.num(r[3], true), `<td class="mono">${r[4]}</td>`])).join("\n")),
+  ],
+  q3: [
+    msGrid("Result 1 of Query 3", [["open_invoices", "int"], ["open_amount", "decimal(38,2)"]], tr(1, [c.num(37), c.num(412880.4, true)])),
+    msGrid("Result 2 of Query 3", [["id", "int"], ["name", "nvarchar(120)"]], [[1187, "Mensah Cargo"], [1203, "Bianchi Ricambi"], [1240, "CV Maju Kemas"]].map((r, i) => tr(i + 1, [c.id(r[0]), c.text(r[1])])).join("\n")),
+  ],
+};
+const MS_VENDORS = MSVEND.concat(["Adeyemi Textiles", "Moreau Emballage", "Kapoor Steel Traders", "Nguyen Ship Chandlers", "Pacific Drum Co.", "Selatan Pallet Works", "Borneo Kraft", "Java Label Print", "Tirta Water Supply", "Merapi Tools"]).map((n, i) => tr(i + 1, [c.id(1100 + i * 7), c.text(n), c.text(["ID", "SE", "NG", "JP", "LB", "PT", "PL", "GH", "IT", "NG"][i % 10]), i % 6 === 5 ? NULLC() : c.text(["net 30", "net 45", "net 14"][i % 3])])).join("\n");
+const MS_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const msSetSeg = `<span class="seg seg--lead" id="ms-sets" role="group" aria-label="Result set" hidden></span>`;
+const msWork = `${mstabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-mssql">MS</span><strong>${MSCONN}</strong><span class="sep">/</span>${sel("Database", ["erp", "erp_archive", "master"])}<span class="sep">/</span>${sel("Schema", ["dbo", "sales", "audit"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${refreshBtn("q-refresh", "Run this page again", true)}${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Open invoices</button><span class="path" id="q-path">Saved queries / Finance</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${Object.entries(MSQ).map(([q, l]) => msCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">18&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${msSetSeg}${qPager}${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+          <div class="state" data-when="full" data-for="q1" data-page="0">${msGrid("Results of Query 1, rows 1 to 20", MSINV_COLS, MSINV.slice(0, 20).map((r, i) => msInvRow(r, i + 1)).join("\n"), inspector("vendor", "nvarchar(120)", 3, MSINV[2][2]))}
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-page="20" hidden>${msGrid("Results of Query 1, rows 21 to 34", MSINV_COLS, MSINV.slice(20).map((r, i) => msInvRow(r, i + 21)).join("\n"))}
+          </div>
+          <div class="state" data-when="nomore" data-for="q1" hidden>${msGrid("Results of Query 1, page 3: no rows", MSINV_COLS, "")}
+          </div>
+${MS_SETS.q2.map((g, i) => MS_STATE("full", g, ` data-for="q2" data-set="${i}"`)).join("\n")}
+${MS_SETS.q3.map((g, i) => MS_STATE("full", g, ` data-for="q3" data-set="${i}"`)).join("\n")}
+${MS_STATE("full", msGrid("Results of Query 4", [["id", "int"], ["number", "nvarchar(20)"], ["amount", "decimal(14,2)"]], MSINV.filter((_, i) => i % 5 === 1).map((r, i) => tr(i + 1, [c.id(r[0]), c.text(r[1]), c.num(r[3], true)])).join("\n")), ' data-for="q4"')}
+${MS_STATE("full", msGrid("Results of Query 5", [["id", "int"], ["name", "nvarchar(120)"], ["country", "char(2)"], ["payment_terms", "nvarchar(20)"]], MS_VENDORS), ' data-for="q5"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${MSCONN}</strong><span>Session 57, started 4.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent an attention signal on the query's own connection, and SQL Server stopped the statement and rolled it back. No second connection and no KILL permission needed. If SQL Server doesn't answer within 5&nbsp;s, ypacapy closes that connection instead.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="error" hidden><div class="error-box">
+            <strong>There's no table called dbo.invoice</strong>
+            <span class="hint-line">SQL Server stopped at line 2. This schema has dbo.invoices.</span>
+<pre class="db-says"><span class="bad">Msg 208, Level 16, State 1, Line 2</span>
+Invalid object name 'dbo.invoice'.</pre>
+            <div class="actions"><button type="button" class="btn" id="q4-fix">Use dbo.invoices and run</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>Lost the connection to ${MSCONN}</strong>
+            <span class="msg">An existing connection was forcibly closed by the remote host.</span>
+            <span class="hint-line">erp-prod:1433 stopped answering while the query ran. A statement that was writing is rolled back by SQL Server.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="ms-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+const MS_TREE = `
+${schemaRow("dbo", "dbo", 14, 0, true, false)}
+${group("dbo/tables", "Tables", 7, 16, true)}
+${[["invoices", "48k"], ["invoice_lines", "212k"], ["payments", "41k"], ["vendors", "860"], ["products", "1.9k"], ["gl_entries", "3.1M"], ["fx_rates", "12k"]].map(([n, e]) => item(`dbo/tables/${n}`, "table-2", n, e, false, "")).join("\n")}
+${group("dbo/views", "Views", 2, 16, false)}
+${["v_open_invoices", "v_aging"].map((n) => item(`dbo/views/${n}`, "eye", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${group("dbo/procs", "Procedures", 3, 16, true)}
+${["usp_invoice_summary", "usp_close_month", "usp_rebuild_aging"].map((n) => item(`dbo/procs/${n}`, "square-terminal", n)).join("\n")}
+${group("dbo/functions", "Functions", 2, 16, false)}
+${["fn_net_amount", "fn_fx"].map((n) => item(`dbo/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${schemaRow("sales", "sales", 9, 0, false, false)}
+${schemaRow("audit", "audit", 3, 0, false, false)}
+`;
+const msSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${MS_TREE}${b.replace(/^\n/, "")}`).replace("Searches table, view and function names", "Searches table, view, procedure and function names").replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views, procedures and functions"');
+const mshrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${MSCONN} / ${db || "erp"}`);
+const msHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${MSCONN} history" aria-label="Search ${MSCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${mshrow("select i.id, i.number, v.name as vendor, i.amount from dbo.invoices i join dbo.vendors v on v.id = i.vendor_id where i.status = N'open' order by i.issued_on desc", "10:12", "20", "rows")}
+${mshrow("exec dbo.usp_invoice_summary @invoice_id = 48213", "10:04", "3 sets", "rows")}
+${mshrow("select top (50) id, number, amount from dbo.invoice", "09:58", "error", "fail")}
+${mshrow("select count(*) from dbo.gl_entries where posted_on >= '2026-11-01'", "09:31", "1", "rows", "erp_archive")}
+        <div class="day">Yesterday</div>
+${mshrow("select session_id, status, command, wait_type from sys.dm_exec_requests", "17:40", "6", "rows", "master")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="empty"><strong>No queries on ${MSCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+      </div>
+    </aside>`;
+const MS_EXEC = { sub: "ypacapy can't see what a procedure does, so it asks before EXEC.", kinds: ["EXEC"], cmd: "exec dbo.usp_invoice_summary @invoice_id = 48213;", icon: "circle-alert" };
+const msAsk = (id, o) => aGuard({ conn: MSCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const msGuardDialogs = msAsk("guard-confirm-dlg", MS_EXEC) + msAsk("guard-pass-dlg", { verify: true, touch: true, ...MS_EXEC });
+pages["mssql.html"] = page({
+  title: "ypacapy preview, SQL Server",
+  desc: "Design preview of a SQL Server connection in ypacapy: T-SQL in the query tab, the row limit as top, more than one result set, PRINT and GO in Messages, Cancel as an attention signal, and the guard on EXEC.",
+  barHtml: bar("mssql", [["results", "Results, top added"], ["paged", "Paged: page 2 (offset)"], ["paged-none", "Paged: empty page"], ["paged-noorder", "No order by: one page"], ["sets", "Three result sets"], ["sets-2", "Second result set"], ["messages", "PRINT and GO"], ["running", "Running"], ["cancelled", "Cancelled"], ["error", "Msg 208"], ["lost", "Connection lost"], ["guard-confirm", "Low: EXEC"], ["guard-pass", "Strict: EXEC"], ["history", "History"]]),
+  body: app({ current: MSCONN, conns: MSCONNS, side: msSide + msHistory + savedSide, work: msWork, overlay: msGuardDialogs }),
+  script: js("page-mssql.js"),
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });

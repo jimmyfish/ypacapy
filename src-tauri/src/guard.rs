@@ -9,18 +9,22 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use sqlparser::ast::{Expr, LimitClause, Query, SetExpr, Statement, Value, Visit, Visitor};
-use sqlparser::dialect::{Dialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
+use sqlparser::ast::{Expr, LimitClause, Query, SetExpr, Statement, TopQuantity, Value, Visit, Visitor};
+use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
 use sqlparser::keywords::Keyword;
-use sqlparser::parser::Parser;
+use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::{Token, Tokenizer};
 use tauri::State;
 
 use crate::conns::{Conn, Engine, SecurityLevel};
 
+mod mssql;
+pub use mssql::{go_batches, top_at, Batch};
+
 /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
 /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
-pub const STATEMENTS: [&str; 10] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
+/// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
+pub const STATEMENTS: [&str; 11] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
@@ -28,12 +32,13 @@ const INSERT: usize = 0;
 const UPDATE: usize = 1;
 const DELETE: usize = 2;
 const REPLACE: usize = 3;
-const ALTER: usize = 4;
-const DROP: usize = 5;
-const TRUNCATE: usize = 6;
-const CREATE: usize = 7;
-const GRANT: usize = 8;
-const REVOKE: usize = 9;
+pub const EXEC: usize = 4;
+const ALTER: usize = 5;
+const DROP: usize = 6;
+const TRUNCATE: usize = 7;
+const CREATE: usize = 8;
+const GRANT: usize = 9;
+const REVOKE: usize = 10;
 
 #[derive(Debug, Default)]
 pub struct Classified {
@@ -56,6 +61,8 @@ pub struct Classified {
     pub unlimited: usize,
     /// An UPDATE in the run, nested ones too, has no WHERE: it changes every row it reaches.
     pub update_all: bool,
+    /// The one limitable query has an ORDER BY of its own. SQL Server pages with OFFSET … FETCH, which needs one.
+    pub ordered: bool,
 }
 
 impl Classified {
@@ -73,19 +80,38 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         Engine::Postgres => Box::new(PostgreSqlDialect {}),
         Engine::Mysql => Box::new(MySqlDialect {}),
         Engine::Sqlite => Box::new(SQLiteDialect {}),
+        Engine::Mssql => Box::new(MsSqlDialect {}),
         // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
         Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Box::new(sqlparser::dialect::GenericDialect {}),
     }
 }
 
 pub fn classify(sql: &str, engine: Engine) -> Classified {
+    if engine == Engine::Mssql {
+        return mssql::classify(sql);
+    }
+    classify_one(sql, engine)
+}
+
+fn parse(sql: &str, engine: Engine, d: &dyn Dialect) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+    let mut p = Parser::new(d);
+    // T-SQL rarely ends a statement with a semicolon
+    if engine == Engine::Mssql {
+        let mut o = ParserOptions::new();
+        o.require_semicolon_stmt_delimiter = false;
+        p = p.with_options(o);
+    }
+    p.try_with_sql(sql)?.parse_statements()
+}
+
+fn classify_one(sql: &str, engine: Engine) -> Classified {
     let d = dialect(engine);
     let mut c = Classified { end: statement_end(sql, &*d), ..Default::default() };
-    match Parser::parse_sql(&*d, sql) {
+    match parse(sql, engine, &*d) {
         Ok(stmts) => {
             c.count = stmts.len();
             for s in &stmts {
-                classify_stmt(s, &mut c.kinds, &mut c.update_all);
+                classify_stmt(s, engine, &mut c.kinds, &mut c.update_all);
                 if let Statement::Query(q) = s {
                     match limit_of(q) {
                         Some(l) => c.limits.push(l),
@@ -95,11 +121,17 @@ pub fn classify(sql: &str, engine: Engine) -> Classified {
             }
             if let Some(Statement::Query(q)) = stmts.last() {
                 c.last_is_query = true;
-                let plain_body = matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none()) || matches!(q.body.as_ref(), SetExpr::SetOperation { .. } | SetExpr::Query(_));
+                let plain_body = if engine == Engine::Mssql {
+                    // top goes into the select itself: a union's first part only would be wrong
+                    matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none() && s.top.is_none())
+                } else {
+                    matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none()) || matches!(q.body.as_ref(), SetExpr::SetOperation { .. } | SetExpr::Query(_))
+                };
                 c.limitable = stmts.len() == 1 && plain_body && q.limit_clause.is_none() && q.fetch.is_none() && q.locks.is_empty() && q.for_clause.is_none();
+                c.ordered = q.order_by.is_some();
             }
         }
-        Err(_) => classify_tokens(sql, &*d, &mut c),
+        Err(_) => classify_tokens(sql, engine, &*d, &mut c),
     }
     c
 }
@@ -113,6 +145,17 @@ fn limit_of(q: &Query) -> Option<Option<u64>> {
         },
         _ => None,
     };
+    // SQL Server's TOP; TOP … PERCENT is no plain number
+    if let SetExpr::Select(s) = q.body.as_ref() {
+        if let Some(t) = &s.top {
+            return Some(match &t.quantity {
+                _ if t.percent => None,
+                Some(TopQuantity::Constant(c)) => Some(*c),
+                Some(TopQuantity::Expr(e)) => n(e),
+                None => None,
+            });
+        }
+    }
     match (&q.limit_clause, &q.fetch) {
         (Some(LimitClause::LimitOffset { limit, .. }), _) => Some(limit.as_ref().and_then(n)),
         (Some(LimitClause::OffsetCommaLimit { limit, .. }), _) => Some(n(limit)),
@@ -123,15 +166,23 @@ fn limit_of(q: &Query) -> Option<Option<u64>> {
     }
 }
 
-fn classify_stmt(s: &Statement, out: &mut BTreeSet<usize>, update_all: &mut bool) {
+fn classify_stmt(s: &Statement, engine: Engine, out: &mut BTreeSet<usize>, update_all: &mut bool) {
     // EXPLAIN without ANALYZE only plans: the statement under it does not run
     if matches!(s, Statement::Explain { analyze: false, .. } | Statement::ExplainTable { .. }) {
         return;
     }
-    struct V<'a>(&'a mut BTreeSet<usize>, &'a mut bool);
+    // defining a procedure, function or trigger runs none of its body (T-SQL's is parsed, not a string)
+    if let Statement::CreateProcedure { .. } | Statement::CreateFunction(_) | Statement::CreateTrigger(_) | Statement::AlterTrigger(_) | Statement::AlterFunction(_) = s {
+        kind_of(s, out);
+        return;
+    }
+    struct V<'a>(&'a mut BTreeSet<usize>, &'a mut bool, Engine);
     impl Visitor for V<'_> {
         type Break = ();
         fn pre_visit_statement(&mut self, s: &Statement) -> ControlFlow<()> {
+            if self.2 == Engine::Mssql && mssql::own_kind(s, self.0) {
+                return ControlFlow::Continue(());
+            }
             kind_of(s, self.0);
             if let Statement::Update(u) = s {
                 if u.selection.is_none() {
@@ -150,7 +201,7 @@ fn classify_stmt(s: &Statement, out: &mut BTreeSet<usize>, update_all: &mut bool
             ControlFlow::Continue(())
         }
     }
-    let _ = s.visit(&mut V(out, update_all));
+    let _ = s.visit(&mut V(out, update_all, engine));
 }
 
 fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
@@ -170,7 +221,8 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
         Statement::Truncate { .. } => {
             out.insert(TRUNCATE);
         }
-        Statement::Grant { .. } | Statement::GrantRole { .. } => {
+        // SQL Server's DENY changes permissions as GRANT does
+        Statement::Grant { .. } | Statement::GrantRole { .. } | Statement::Deny(_) => {
             out.insert(GRANT);
         }
         Statement::Revoke { .. } | Statement::RevokeRole { .. } => {
@@ -198,7 +250,7 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
 }
 
 /// The dialect could not parse the text: split it with the tokenizer and read the leading keywords.
-fn classify_tokens(sql: &str, d: &dyn Dialect, c: &mut Classified) {
+fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classified) {
     let Ok(tokens) = Tokenizer::new(d, sql).tokenize() else {
         c.unreadable = true;
         c.count = 1;
@@ -221,6 +273,10 @@ fn classify_tokens(sql: &str, d: &dyn Dialect, c: &mut Classified) {
     }
     stmts.retain(|s| !s.is_empty());
     c.count = stmts.len();
+    if engine == Engine::Mssql {
+        mssql::scan(&stmts, c);
+        return;
+    }
     for s in &stmts {
         let words: Vec<Keyword> = s.iter().map(|t| if let Token::Word(w) = t { w.keyword } else { Keyword::NoKeyword }).collect();
         let first = words.iter().find(|k| **k != Keyword::NoKeyword).copied().unwrap_or(Keyword::NoKeyword);

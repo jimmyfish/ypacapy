@@ -78,7 +78,7 @@ function ident(t: Tok, engine: Engine): string {
 }
 
 const isName = (t: Tok | undefined) => t?.t === "id" || t?.t === "qid";
-const AFTER_FROM = ["where", "order", "limit", "offset", "fetch", "for"];
+const AFTER_FROM = ["where", "order", "limit", "offset", "fetch", "for", "option"];
 const NOT_ALIAS = new Set([...AFTER_FROM, "join", "inner", "left", "right", "full", "cross", "natural", "group", "having", "union", "intersect", "except", "window", "using", "on", "lateral", "tablesample"]);
 
 export interface Source {
@@ -88,12 +88,30 @@ export interface Source {
   items: "*" | (string | null)[];
 }
 
+/** SQL Server: past a `top (n) [percent] [with ties]` at `i`, if there is one. It limits the rows; they're
+ *  still the same table's. */
+function afterTop(s: Tok[], i: number): number {
+  if (!kw(s[i], "top")) return i;
+  i++;
+  if (s[i]?.t === "p" && s[i].v === "(") {
+    for (let d = 0; i < s.length; i++) {
+      if (s[i].t === "p" && s[i].v === "(") d++;
+      else if (s[i].t === "p" && s[i].v === ")" && --d === 0) break;
+    }
+  }
+  i++;
+  if (kw(s[i], "percent")) i++;
+  if (kw(s[i], "with") && kw(s[i + 1], "ties")) i += 2;
+  return i;
+}
+
 /** The one table a plain select reads, or why its rows cannot be edited. */
 export function sourceOf(s: Tok[], engine: Engine): Source | string {
   if (!kw(s[0], "select")) return "Only the rows of a plain select can be edited.";
   let i = 1;
   if (kw(s[i], "all")) i++;
   if (kw(s[i], "distinct")) return "A select distinct has no row to change.";
+  if (engine === "mssql") i = afterTop(s, i);
   // the select list, to the top-level from
   const items: Tok[][] = [[]];
   let depth = 0;
@@ -195,7 +213,8 @@ export function literal(engine: Engine, v: string | null): string {
   let s = v.replace(/'/g, "''");
   // MySQL reads backslash escapes in strings unless NO_BACKSLASH_ESCAPES is set
   if (engine === "mysql") s = s.replace(/\\/g, "\\\\");
-  return `'${s}'`;
+  // SQL Server: N'…' keeps text outside the database's code page
+  return engine === "mssql" ? `N'${s}'` : `'${s}'`;
 }
 
 /** One UPDATE or DELETE per changed row, keyed by the row's primary key values as read, each with the row it

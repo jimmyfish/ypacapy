@@ -7,8 +7,12 @@
 //! direction. MySQL brings the tables of other schemas a picked table references (not the other way: finding
 //! those means reading every schema's keys), and none when the connection is limited to one database.
 //! SQLite keys never leave their file.
+//! SQL Server reaches other schemas both ways, as PostgreSQL does; its reads are in erd/sqlserver.rs.
 
 use super::*;
+
+/// SQL Server's catalog reads for a diagram
+pub(in crate::db) mod sqlserver;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -51,14 +55,25 @@ pub struct SchemaDiagram {
     keys: Vec<ErdKey>,
 }
 
-async fn open_sql(id: &str, database: Option<String>, schema: &str, state: &DbState) -> Result<(Conn, Arc<Open>), String> {
+/// Where a diagram's catalog reads go: a sqlx pool, or SQL Server's clients
+enum Source {
+    Sql(Arc<Open>),
+    Mssql(Arc<mssql::SOpen>),
+}
+
+async fn open_source(id: &str, database: Option<String>, schema: &str, state: &DbState) -> Result<(Conn, Source), String> {
     let conn = conns::find(id)?;
-    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch) {
-        return Err("Diagrams draw foreign keys, and MongoDB and Redis declare none.".into());
+    let database = database.unwrap_or_default();
+    if conn.engine == Engine::Mssql {
+        let open = state.mssql(&conn, &database).await.map_err(|e| mssql::ms_err(&e))?;
+        return Ok((conn, Source::Mssql(open)));
+    }
+    if conn.engine.sqlx().is_none() {
+        return Err(format!("Diagrams draw foreign keys, and {} declares none.", conn.engine.label()));
     }
     check_schema(&conn, schema)?;
-    let open = state.get(&conn, &database.unwrap_or_default()).await.map_err(|e| err_text(&e))?;
-    Ok((conn, open))
+    let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
+    Ok((conn, Source::Sql(open)))
 }
 
 /// The diagram of `tables` (picked in the diagram's table picker) in `schema`; `None` reads every table.
@@ -66,13 +81,17 @@ async fn open_sql(id: &str, database: Option<String>, schema: &str, state: &DbSt
 pub async fn schema_diagram(id: String, database: Option<String>, schema: String, tables: Option<Vec<String>>, state: State<'_, DbState>) -> Result<SchemaDiagram, String> {
     // console history: every catalog read below is one "Diagram" entry
     console::scope(&id, Who::App, "Diagram", async {
-        let (conn, open) = open_sql(&id, database, &schema, &state).await?;
         if tables.as_ref().is_some_and(Vec::is_empty) {
             return Ok(SchemaDiagram { tables: vec![], keys: vec![] });
         }
-        // MySQL: a schema is a database, and a connection limited to one database reads no other
-        let cross = !(conn.engine == Engine::Mysql && pinned(&conn).is_some());
-        diagram(&open.pool, conn.engine, &schema, tables.as_deref(), cross).await.map_err(|e| err_text(&e))
+        match open_source(&id, database, &schema, &state).await? {
+            (_, Source::Mssql(open)) => sqlserver::diagram(&open, &schema, tables.as_deref()).await,
+            (conn, Source::Sql(open)) => {
+                // MySQL: a schema is a database, and a connection limited to one database reads no other
+                let cross = !(conn.engine == Engine::Mysql && pinned(&conn).is_some());
+                diagram(&open.pool, &schema, tables.as_deref(), cross).await.map_err(|e| err_text(&e))
+            }
+        }
     })
     .await
 }
@@ -82,8 +101,10 @@ pub async fn schema_diagram(id: String, database: Option<String>, schema: String
 #[tauri::command]
 pub async fn schema_links(id: String, database: Option<String>, schema: String, state: State<'_, DbState>) -> Result<Vec<[String; 2]>, String> {
     console::scope(&id, Who::App, "Diagram", async {
-        let (conn, open) = open_sql(&id, database, &schema, &state).await?;
-        links(&open.pool, conn.engine, &schema).await.map_err(|e| err_text(&e))
+        match open_source(&id, database, &schema, &state).await? {
+            (_, Source::Mssql(open)) => sqlserver::links(&open, &schema).await,
+            (_, Source::Sql(open)) => links(&open.pool, &schema).await.map_err(|e| err_text(&e)),
+        }
     })
     .await
 }
@@ -97,14 +118,16 @@ fn kind_of(raw: &str) -> &'static str {
     }
 }
 
-/// `col in (…)` over the picked tables, `true` when every table is wanted. PostgreSQL and SQLite number their
-/// placeholders from `first` (each list is bound once and may be named many times); MySQL's `?` take one bind each.
+/// `col in (…)` over the picked tables, always true when every table is wanted (`1 = 1`: T-SQL has no `true`).
+/// PostgreSQL, SQLite and SQL Server number their placeholders from `first` (each list is bound once and may be
+/// named many times); MySQL's `?` take one bind each.
 fn among(engine: Engine, col: &str, picked: Option<&[String]>, first: usize) -> String {
-    let Some(t) = picked else { return "true".into() };
+    let Some(t) = picked else { return if engine == Engine::Mssql { "1 = 1" } else { "true" }.into() };
     let marks: Vec<String> = (first..first + t.len())
         .map(|i| match engine {
             Engine::Postgres => format!("${i}"),
             Engine::Sqlite => format!("?{i}"),
+            Engine::Mssql => format!("@P{i}"),
             _ => "?".into(),
         })
         .collect();
@@ -167,18 +190,17 @@ fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
     }
 }
 
-pub(super) async fn diagram(pool: &Pool, engine: Engine, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
-    match engine {
-        Engine::Postgres => postgres(pool, s, picked).await,
-        Engine::Mysql => mysql(pool, s, picked, cross).await,
-        Engine::Sqlite => sqlite(pool, s, picked).await,
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Err(sqlx::Error::Configuration("MongoDB and Redis have no foreign keys".into())),
+pub(super) async fn diagram(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
+    match pool.kind() {
+        Sqlx::Postgres => postgres(pool, s, picked).await,
+        Sqlx::Mysql => mysql(pool, s, picked, cross).await,
+        Sqlx::Sqlite => sqlite(pool, s, picked).await,
     }
 }
 
-pub(super) async fn links(pool: &Pool, engine: Engine, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
-    let rows = match engine {
-        Engine::Postgres => {
+pub(super) async fn links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
+    let rows = match pool.kind() {
+        Sqlx::Postgres => {
             catalog(
                 pool,
                 &format!("select distinct cs.relname::text, cr.relname::text {PG_KEY_FROM} where con.contype = 'f' and ns.nspname::text = $1 and nr.nspname::text = $1 and not cs.relispartition and not cr.relispartition"),
@@ -186,7 +208,7 @@ pub(super) async fn links(pool: &Pool, engine: Engine, s: &str) -> Result<Vec<[S
             )
             .await?
         }
-        Engine::Mysql => {
+        Sqlx::Mysql => {
             catalog(
                 pool,
                 "select distinct cast(TABLE_NAME as char), cast(REFERENCED_TABLE_NAME as char) from information_schema.KEY_COLUMN_USAGE \
@@ -195,7 +217,7 @@ pub(super) async fn links(pool: &Pool, engine: Engine, s: &str) -> Result<Vec<[S
             )
             .await?
         }
-        Engine::Sqlite => {
+        Sqlx::Sqlite => {
             let master = format!("{}.sqlite_master", quote_ident(Engine::Sqlite, s));
             let names: Vec<String> = catalog(pool, &format!("select name from {master} m where m.type = 'table' and {SQLITE_OWN}"), &[]).await?.iter().map(|r| col(r, 0)).collect();
             let rows = catalog(pool, &format!("select distinct m.name, p.\"table\" from {master} m join pragma_foreign_key_list(m.name, ?1) p where m.type = 'table' and {SQLITE_OWN}"), &[s]).await?;
@@ -204,7 +226,6 @@ pub(super) async fn links(pool: &Pool, engine: Engine, s: &str) -> Result<Vec<[S
                 .filter_map(|r| names.iter().find(|n| n.eq_ignore_ascii_case(&col(&r, 1))).map(|n| vec![r[0].clone(), Some(n.clone())]))
                 .collect()
         }
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => vec![],
     };
     Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
 }
@@ -407,7 +428,7 @@ mod tests {
         .await
         .unwrap();
         let pool = Pool::Lite(p);
-        let d = diagram(&pool, Engine::Sqlite, "main", None, true).await.unwrap();
+        let d = diagram(&pool, "main", None, true).await.unwrap();
         // views are left out
         let names: Vec<&str> = d.tables.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["customers", "lines", "orders", "profiles"]);
@@ -425,11 +446,11 @@ mod tests {
 
         // picked tables only: their columns and the keys that leave them
         let picked = ["orders".to_string(), "customers".to_string()];
-        let d = diagram(&pool, Engine::Sqlite, "main", Some(&picked), true).await.unwrap();
+        let d = diagram(&pool, "main", Some(&picked), true).await.unwrap();
         assert_eq!(d.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["customers", "orders"]);
         assert_eq!(d.keys.iter().map(|k| k.table.as_str()).collect::<Vec<_>>(), ["orders"]);
 
-        let mut l = links(&pool, Engine::Sqlite, "main").await.unwrap();
+        let mut l = links(&pool, "main").await.unwrap();
         l.sort();
         assert_eq!(l, [["lines", "orders"], ["orders", "customers"], ["profiles", "customers"]].map(|p| p.map(String::from)));
     }

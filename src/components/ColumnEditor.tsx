@@ -13,6 +13,7 @@ const TYPES: Record<Engine, string[]> = {
   postgres: ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"],
   mysql: ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"],
   sqlite: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"],
+  mssql: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
   mongo: [],
   redis: [],
   elasticsearch: [],

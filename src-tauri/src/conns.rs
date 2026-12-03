@@ -18,6 +18,7 @@ pub enum Engine {
     Redis,
     Elasticsearch,
     Opensearch,
+    Mssql,
 }
 
 impl Engine {
@@ -30,11 +31,39 @@ impl Engine {
             Engine::Redis => "Redis",
             Engine::Elasticsearch => "Elasticsearch",
             Engine::Opensearch => "OpenSearch",
+            Engine::Mssql => "SQL Server",
         }
     }
     /// Elasticsearch or OpenSearch: one REST API, read the same way
     pub fn is_search(self) -> bool {
         matches!(self, Engine::Elasticsearch | Engine::Opensearch)
+    }
+    /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
+    pub fn sqlx(self) -> Option<Sqlx> {
+        match self {
+            Engine::Postgres => Some(Sqlx::Postgres),
+            Engine::Mysql => Some(Sqlx::Mysql),
+            Engine::Sqlite => Some(Sqlx::Sqlite),
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql => None,
+        }
+    }
+}
+
+/// An engine on a sqlx pool: what db.rs's catalog reads and runs match on
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Sqlx {
+    Postgres,
+    Mysql,
+    Sqlite,
+}
+
+impl From<Sqlx> for Engine {
+    fn from(k: Sqlx) -> Engine {
+        match k {
+            Sqlx::Postgres => Engine::Postgres,
+            Sqlx::Mysql => Engine::Mysql,
+            Sqlx::Sqlite => Engine::Sqlite,
+        }
     }
 }
 
@@ -48,10 +77,12 @@ pub enum SearchAuth {
     None,
 }
 
-/// MongoDB TLS. Missing = on for an SRV record (Atlas requires it), off for a host and port.
+/// A connection's TLS: off, on, or on without checking the certificate. What missing means is each engine's own:
+/// MongoDB on for an SRV record (Atlas requires it), else off; Redis and Elasticsearch off; SQL Server (Encrypt) on,
+/// and its off still encrypts the sign-in.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
-pub enum MongoTls {
+pub enum TlsMode {
     Off,
     On,
     /// on, without checking the server's certificate or host name
@@ -174,7 +205,7 @@ pub struct Conn {
     pub srv: bool,
     /// MongoDB and Redis TLS; the CA file is ssl_ca. Redis: on is rediss://
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub tls: Option<MongoTls>,
+    pub tls: Option<TlsMode>,
     /// MongoDB: a PEM file with the client certificate and its key, for X.509 sign-in. Redis: the same file,
     /// when the server asks for a client certificate
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -207,6 +238,12 @@ pub struct Conn {
     /// Elasticsearch and OpenSearch behind a proxy on a sub-path: every request goes under it (/es)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_prefix: Option<String>,
+    /// SQL Server: a named instance (SQLEXPRESS); without a port, SQL Server Browser (UDP 1434) gives its port
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instance: Option<String>,
+    /// SQL Server: ApplicationIntent=ReadOnly, so an Always On listener sends the connection to a readable secondary
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_intent: bool,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<i64>,

@@ -14,16 +14,16 @@ use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::mysql::{MySqlConnectOptions, MySqlDatabaseError, MySqlPool, MySqlPoolOptions, MySqlQueryResult, MySqlRow, MySqlSslMode};
 use sqlx::postgres::{PgConnectOptions, PgDatabaseError, PgErrorPosition, PgPool, PgPoolOptions, PgQueryResult, PgRow, PgSslMode};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions, SqliteQueryResult, SqliteRow};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteError, SqlitePool, SqlitePoolOptions, SqliteQueryResult, SqliteRow};
 use sqlx::{Column, Either, Executor, Row, TypeInfo, ValueRef};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
-use crate::conns::{self, Conn, Engine, SslMode};
+use crate::conns::{self, Conn, Engine, SslMode, Sqlx};
 use crate::console::{self, Flag, Who};
-use crate::guard::{self, Approval, Ask, GuardState};
+use crate::guard::{self, Approval, GuardState};
 use crate::settings::SettingsState;
-use crate::store::{HistoryEntry, LocalStore};
+use crate::store::LocalStore;
 
 /// MongoDB: the driver, the console's runs, the collection tab and Info (a child module, so it shares
 /// this module's result types)
@@ -32,12 +32,20 @@ pub mod mongo;
 pub mod redis;
 /// Elasticsearch and OpenSearch
 pub mod elastic;
+/// SQL Server, through tiberius: its own clients, GO batches, top/offset paging and attention for Cancel
+pub mod mssql;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
+mod history;
+mod outcome;
 mod pg_types;
 mod run_log;
 
+use history::{remember, sql_rows};
+pub use outcome::{Note, NoteKind, RunOutcome};
+use outcome::infos;
 use run_log::{Collected, End, Outcome};
+use edits::{Applied, EditOutcome, EditRequest};
 
 /// Rows kept from one result set when no row limit could be added to the query itself.
 const HARD_CAP: usize = 10_000;
@@ -46,6 +54,17 @@ pub enum Pool {
     Pg(PgPool),
     My(MySqlPool),
     Lite(SqlitePool),
+}
+
+impl Pool {
+    /// Which engine the pool speaks: every catalog read and run matches on this
+    pub fn kind(&self) -> Sqlx {
+        match self {
+            Pool::Pg(_) => Sqlx::Postgres,
+            Pool::My(_) => Sqlx::Mysql,
+            Pool::Lite(_) => Sqlx::Sqlite,
+        }
+    }
 }
 
 /// Runs the same block once per driver, with `$p` bound to that driver's pool (concrete types per arm).
@@ -59,9 +78,11 @@ macro_rules! on_pool {
     };
 }
 
+// after on_pool!, which it uses
+pub mod edits;
+
 pub struct Open {
     pool: Pool,
-    engine: Engine,
     /// "PostgreSQL 16.4"
     server: String,
     /// the connection's own heartbeat choice; None follows Settings
@@ -78,6 +99,8 @@ pub struct DbState {
     redis: tokio::sync::Mutex<HashMap<String, Arc<redis::ROpen>>>,
     /// Elasticsearch and OpenSearch: one HTTP client per connection
     elastic: tokio::sync::Mutex<HashMap<String, Arc<elastic::EOpen>>>,
+    /// SQL Server: (connection id, database; "" for the connection's own), a few clients each
+    mssql: tokio::sync::Mutex<HashMap<(String, String), Arc<mssql::SOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -284,6 +307,7 @@ fn port_of(conn: &Conn) -> u16 {
         Engine::Mysql => 3306,
         Engine::Mongo => 27017,
         Engine::Redis => 6379,
+        Engine::Mssql => 1433,
         _ => 5432,
     })
 }
@@ -294,8 +318,8 @@ async fn connect(conn: &Conn, database: &str, password: Option<String>, read_onl
     let acquire = Duration::from_secs(conn.connect_timeout.filter(|s| *s > 0).unwrap_or(15) as u64);
     let ssl = conn.ssl_mode.unwrap_or_default();
     let ca = conn.ssl_ca.as_deref().map(str::trim).filter(|c| !c.is_empty()).map(crate::paths::expand_tilde);
-    Ok(match conn.engine {
-        Engine::Postgres => {
+    Ok(match conn.engine.sqlx() {
+        Some(Sqlx::Postgres) => {
             let app = conn.app_name.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("ypacapy");
             let mut o = PgConnectOptions::new()
                 .host(&host_of(conn))
@@ -325,7 +349,7 @@ async fn connect(conn: &Conn, database: &str, password: Option<String>, read_onl
             }
             Pool::Pg(PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
-        Engine::Mysql => {
+        Some(Sqlx::Mysql) => {
             let mut o = MySqlConnectOptions::new().host(&host_of(conn)).port(port_of(conn)).ssl_mode(match ssl {
                 SslMode::Disable => MySqlSslMode::Disabled,
                 SslMode::Prefer => MySqlSslMode::Preferred,
@@ -355,15 +379,14 @@ async fn connect(conn: &Conn, database: &str, password: Option<String>, read_onl
             });
             Pool::My(opts.connect_with(o).await?)
         }
-        Engine::Sqlite => {
+        Some(Sqlx::Sqlite) => {
             let file = conn.file.clone().unwrap_or_default();
             // opened in place, never created or copied
             let o = SqliteConnectOptions::new().filename(crate::paths::expand_tilde(file.trim())).create_if_missing(false).read_only(read_only);
             Pool::Lite(SqlitePoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
-        // MongoDB goes through mongo.rs, never a SQL pool
-        // MongoDB and Redis go through their own modules, never a SQL pool
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err(sqlx::Error::Configuration("MongoDB and Redis have no SQL pool".into())),
+        // every other engine goes through its own module, never a sqlx pool
+        None => return Err(sqlx::Error::Configuration(format!("{} has no sqlx pool", conn.engine.label()).into())),
     })
 }
 
@@ -380,7 +403,7 @@ async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Result<Vec<Vec<Optio
             Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
         })
     };
-    console::sent(console::with_binds(sql, binds, matches!(pool, Pool::Pg(_)))).run(fetch, rows_text, err_text).await
+    console::sent(console::with_binds(sql, binds, if matches!(pool, Pool::Pg(_)) { console::Binds::Dollar } else { console::Binds::Question })).run(fetch, rows_text, err_text).await
 }
 
 /// Raw SQL (text protocol), rows only. One console history entry per call.
@@ -406,13 +429,13 @@ fn first(rows: &[Vec<Option<String>>]) -> String {
     rows.first().and_then(|r| r.first().cloned().flatten()).unwrap_or_default()
 }
 
-async fn server_version(pool: &Pool, engine: Engine) -> Result<String, sqlx::Error> {
-    Ok(match engine {
-        Engine::Postgres => {
+async fn server_version(pool: &Pool) -> Result<String, sqlx::Error> {
+    Ok(match pool.kind() {
+        Sqlx::Postgres => {
             let v = first(&raw_rows(pool, "select version()").await?);
             v.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
         }
-        Engine::Mysql => {
+        Sqlx::Mysql => {
             let v = first(&raw_rows(pool, "select version()").await?);
             let num = v.split('-').next().unwrap_or(&v).to_string();
             if v.to_lowercase().contains("mariadb") {
@@ -421,19 +444,16 @@ async fn server_version(pool: &Pool, engine: Engine) -> Result<String, sqlx::Err
                 format!("MySQL {num}")
             }
         }
-        Engine::Sqlite => format!("SQLite {}", first(&raw_rows(pool, "select sqlite_version()").await?)),
-        Engine::Mongo => "MongoDB".into(),
-        Engine::Redis => "Redis".into(),
-        e => e.label().into(),
+        Sqlx::Sqlite => format!("SQLite {}", first(&raw_rows(pool, "select sqlite_version()").await?)),
     })
 }
 
 /// The database a connection is limited to: its Database field, when filled (PostgreSQL and MySQL).
 fn pinned(conn: &Conn) -> Option<&str> {
     match conn.engine {
-        // SQLite has no databases; a MongoDB connection's Database is where it starts, not a limit
-        Engine::Sqlite | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
-        _ => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+        // SQLite has no databases; a MongoDB or SQL Server connection's Database is where it starts, not a limit
+        Engine::Postgres | Engine::Mysql => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+        _ => None,
     }
 }
 
@@ -449,7 +469,30 @@ fn check_schema(conn: &Conn, schema: &str) -> Result<(), String> {
     }
 }
 
+/// A run Cancel can reach: its token stays in `DbState.runs` until this drops
+pub(super) struct Running<'a> {
+    state: &'a DbState,
+    id: String,
+}
+
+impl Drop for Running<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut runs) = self.state.runs.lock() {
+            runs.remove(&self.id);
+        }
+    }
+}
+
 impl DbState {
+    /// A new run under `id`: its cancel token, kept where Cancel finds it while the guard lives
+    pub(super) fn track(&self, id: &str) -> (CancellationToken, Running<'_>) {
+        let token = CancellationToken::new();
+        if let Ok(mut runs) = self.runs.lock() {
+            runs.insert(id.to_string(), token.clone());
+        }
+        (token, Running { state: self, id: id.to_string() })
+    }
+
     async fn get(&self, conn: &Conn, database: &str) -> Result<Arc<Open>, sqlx::Error> {
         // a connection with a Database field opens that database only
         let database = match pinned(conn) {
@@ -464,8 +507,8 @@ impl DbState {
         let password = password_for(conn).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
         let pool = connect(conn, database, password, false, 4).await?;
         // whatever asked for the pool, its version query is part of connecting
-        let server = console::again("Connect", server_version(&pool, conn.engine)).await.unwrap_or_else(|_| conn.engine.label().to_string());
-        let open = Arc::new(Open { pool, engine: conn.engine, server, heartbeat: conn.heartbeat });
+        let server = console::again("Connect", server_version(&pool)).await.unwrap_or_else(|_| conn.engine.label().to_string());
+        let open = Arc::new(Open { pool, server, heartbeat: conn.heartbeat });
         let mut map = self.open.lock().await;
         // another call may have connected meanwhile: keep the first
         Ok(map.entry(key).or_insert(open).clone())
@@ -484,6 +527,7 @@ impl DbState {
             Engine::Mongo => self.mongo(conn).await.map(|_| ()),
             Engine::Redis => self.redis(conn).await.map(|_| ()),
             Engine::Elasticsearch | Engine::Opensearch => self.elastic(conn).await.map(|_| ()),
+            Engine::Mssql => self.mssql(conn, "").await.map(|_| ()).map_err(|e| mssql::ms_err(&e)),
             Engine::Sqlite => Ok(()),
             _ => self.get(conn, "").await.map(|_| ()).map_err(|e| err_text(&e)),
         }
@@ -509,6 +553,7 @@ impl DbState {
         self.drop_mongo(id).await;
         self.drop_redis(id).await;
         self.drop_elastic(id).await;
+        self.drop_mssql(id).await;
     }
 }
 
@@ -551,9 +596,12 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         if conn.engine.is_search() {
             return elastic::test(&conn, password).await;
         }
+        if conn.engine == Engine::Mssql {
+            return mssql::test(&conn, password).await;
+        }
         let t = Instant::now();
         let pool = connect(&conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
-        let server = server_version(&pool, conn.engine).await.map_err(|e| err_text(&e));
+        let server = server_version(&pool).await.map_err(|e| err_text(&e));
         let ms = t.elapsed().as_millis() as u64;
         on_pool!(&pool, p => p.close().await);
         Ok(TestResult { server: server?, ms })
@@ -600,11 +648,14 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
     if conn.engine.is_search() {
         return elastic::open_info(state, &conn).await;
     }
+    if conn.engine == Engine::Mssql {
+        return mssql::open_info(state, &conn, &database).await;
+    }
     let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
     let pool = &open.pool;
     let r = async {
-        Ok::<_, sqlx::Error>(match conn.engine {
-            Engine::Postgres => {
+        Ok::<_, sqlx::Error>(match open.pool.kind() {
+            Sqlx::Postgres => {
                 let databases = catalog(pool, "select datname::text from pg_database where datallowconn and not datistemplate order by datname", &[]).await?;
                 let cur = raw_rows(pool, "select current_database()::text, coalesce(current_schema()::text, 'public')").await?;
                 let def = cur.first().and_then(|r| r.get(1).cloned().flatten()).unwrap_or_else(|| "public".into());
@@ -626,11 +677,11 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
                     default_schema: def,
                 }
             }
-            Engine::Mysql if pinned(&conn).is_some() => {
+            Sqlx::Mysql if pinned(&conn).is_some() => {
                 let db = pinned(&conn).unwrap_or_default().to_string();
                 OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db }
             }
-            Engine::Mysql => {
+            Sqlx::Mysql => {
                 let dbs: Vec<String> = catalog(pool, "select cast(SCHEMA_NAME as char) from information_schema.SCHEMATA order by SCHEMA_NAME", &[])
                     .await?
                     .into_iter()
@@ -639,8 +690,7 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
                 let cur = first(&raw_rows(pool, "select cast(coalesce(database(), '') as char)").await?);
                 OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur }
             }
-            Engine::Sqlite => OpenInfo { server: open.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() },
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => unreachable!("MongoDB and Redis returned above"),
+            Sqlx::Sqlite => OpenInfo { server: open.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() },
         })
     }
     .await;
@@ -670,6 +720,9 @@ pub struct TreeTable {
 pub struct SchemaObjects {
     tables: Vec<TreeTable>,
     functions: Vec<String>,
+    /// Stored procedures, their own group in the tree: None for engines that don't list them (SQL Server does)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    procedures: Option<Vec<String>>,
 }
 
 fn quote_ident(engine: Engine, s: &str) -> String {
@@ -690,18 +743,21 @@ pub async fn load_schema(id: String, database: Option<String>, schema: String, s
         }
         // Redis: the tree reads keys with redis_scan
         if conn.engine == Engine::Redis {
-            return Ok(SchemaObjects { tables: vec![], functions: vec![] });
+            return Ok(SchemaObjects { tables: vec![], functions: vec![], procedures: None });
+        }
+        if conn.engine == Engine::Mssql {
+            return mssql::schema_objects(&state, &conn, &database.unwrap_or_default(), &schema).await;
         }
         check_schema(&conn, &schema)?;
         let open = state.get(&conn, &database.unwrap_or_default()).await.map_err(|e| err_text(&e))?;
-        schema_objects(&open.pool, conn.engine, &schema).await
+        schema_objects(&open.pool, &schema).await
     })
     .await
 }
 
-async fn schema_objects(pool: &Pool, engine: Engine, s: &str) -> Result<SchemaObjects, String> {
-    let (tables, functions) = match engine {
-        Engine::Postgres => (
+async fn schema_objects(pool: &Pool, s: &str) -> Result<SchemaObjects, String> {
+    let (tables, functions) = match pool.kind() {
+        Sqlx::Postgres => (
             catalog(
                 pool,
                 "select c.relname::text, c.relkind::text, case when c.reltuples < 0 then null else c.reltuples::bigint::text end \
@@ -712,7 +768,7 @@ async fn schema_objects(pool: &Pool, engine: Engine, s: &str) -> Result<SchemaOb
             .await,
             catalog(pool, "select distinct p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname::text = $1 order by 1", &[s]).await,
         ),
-        Engine::Mysql => (
+        Sqlx::Mysql => (
             catalog(
                 pool,
                 "select cast(TABLE_NAME as char), cast(TABLE_TYPE as char), cast(TABLE_ROWS as char) from information_schema.TABLES where TABLE_SCHEMA = ? order by TABLE_NAME",
@@ -721,8 +777,7 @@ async fn schema_objects(pool: &Pool, engine: Engine, s: &str) -> Result<SchemaOb
             .await,
             catalog(pool, "select cast(ROUTINE_NAME as char) from information_schema.ROUTINES where ROUTINE_SCHEMA = ? order by ROUTINE_NAME", &[s]).await,
         ),
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err("MongoDB and Redis list their own trees".into()),
-        Engine::Sqlite => (
+        Sqlx::Sqlite => (
             catalog(
                 pool,
                 &format!("select name, type, null from {}.sqlite_master where type in ('table', 'view') and name not like 'sqlite\\_%' escape '\\' order by name", quote_ident(Engine::Sqlite, s)),
@@ -750,7 +805,7 @@ async fn schema_objects(pool: &Pool, engine: Engine, s: &str) -> Result<SchemaOb
         })
         .collect();
     let functions = functions.map_err(|e| err_text(&e))?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
-    Ok(SchemaObjects { tables, functions })
+    Ok(SchemaObjects { tables, functions, procedures: None })
 }
 
 #[derive(Serialize)]
@@ -864,10 +919,13 @@ pub async fn table_columns(
 }
 
 async fn table_columns_in(conn: &Conn, database: Option<String>, schema: &str, table: &str, state: &DbState) -> Result<Vec<ColumnBrief>, String> {
+    if conn.engine == Engine::Mssql {
+        return mssql::table_columns(state, conn, &database.unwrap_or_default(), schema, table).await;
+    }
     let open = state.get(conn, &database.unwrap_or_default()).await.map_err(|e| err_text(&e))?;
     let (s, t) = (schema, table);
-    let rows = match conn.engine {
-        Engine::Postgres => {
+    let rows = match open.pool.kind() {
+        Sqlx::Postgres => {
             catalog(
                 &open.pool,
                 "select a.attname::text, format_type(a.atttypid, a.atttypmod), \
@@ -878,7 +936,7 @@ async fn table_columns_in(conn: &Conn, database: Option<String>, schema: &str, t
             )
             .await
         }
-        Engine::Mysql => {
+        Sqlx::Mysql => {
             catalog(
                 &open.pool,
                 "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(COLUMN_KEY = 'PRI' as char) \
@@ -887,8 +945,7 @@ async fn table_columns_in(conn: &Conn, database: Option<String>, schema: &str, t
             )
             .await
         }
-        Engine::Sqlite => catalog(&open.pool, "select name, lower(type), cast(pk > 0 as text) from pragma_table_info(?, ?) order by cid", &[t, s]).await,
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Ok(vec![]),
+        Sqlx::Sqlite => catalog(&open.pool, "select name, lower(type), cast(pk > 0 as text) from pragma_table_info(?, ?) order by cid", &[t, s]).await,
     }
     .map_err(|e| err_text(&e))?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
@@ -912,17 +969,20 @@ pub async fn table_info(
         return Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![] });
     }
     check_schema(&conn, &schema)?;
+    if conn.engine == Engine::Mssql {
+        return console::scope(&id, Who::App, format!("{table} · Columns"), mssql::table_info(&state, &conn, &database.unwrap_or_default(), &schema, &table)).await;
+    }
     console::scope(&id, Who::App, format!("{table} · Columns"), async {
         let open = state.get(&conn, &database.unwrap_or_default()).await.map_err(|e| err_text(&e))?;
-        table_catalog(&open.pool, conn.engine, &schema, &table, open.server.starts_with("MariaDB")).await
+        table_catalog(&open.pool, &schema, &table, open.server.starts_with("MariaDB")).await
     })
     .await
 }
 
-async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, String> {
+async fn table_catalog(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, String> {
     let r = async {
-        Ok::<_, sqlx::Error>(match engine {
-            Engine::Postgres => {
+        Ok::<_, sqlx::Error>(match pool.kind() {
+            Sqlx::Postgres => {
                 const REL: &str = "(quote_ident($1) || '.' || quote_ident($2))::regclass";
                 let cols = catalog(
                     pool,
@@ -961,7 +1021,7 @@ async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: b
                 .await?;
                 (cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect::<Vec<_>>(), idx.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect::<Vec<_>>(), fks.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), col(r, 3))).collect::<Vec<_>>())
             }
-            Engine::Mysql => {
+            Sqlx::Mysql => {
                 let cols = catalog(
                     pool,
                     "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(IS_NULLABLE as char), cast(COLUMN_DEFAULT as char), \
@@ -1002,7 +1062,7 @@ async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: b
                     fks.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), col(r, 3))).collect(),
                 )
             }
-            Engine::Sqlite => {
+            Sqlx::Sqlite => {
                 let cols = catalog(pool, "select name, type, \"notnull\", dflt_value, pk from pragma_table_info(?, ?) order by cid", &[t, s]).await?;
                 let list = catalog(pool, "select name, \"unique\", origin from pragma_index_list(?, ?) order by name", &[t, s]).await?;
                 let mut idx = vec![];
@@ -1034,11 +1094,21 @@ async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: b
                 }
                 (cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), col(r, 2) == "0", r.get(3).cloned().flatten(), None)).collect(), idx, fks)
             }
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err(sqlx::Error::Configuration("MongoDB indexes are read in mongo.rs".into())),
         })
     }
     .await;
     let (cols, idx, fks) = r.map_err(|e| err_text(&e))?;
+    Ok(build_info(cols, idx, fks))
+}
+
+type ColRow = (String, String, bool, Option<String>, Option<MysqlCol>);
+type IdxRow = (String, String, String, bool, bool);
+type KeyRow = (String, String, String, String);
+
+/// Columns (name, type, nullable, default, MySQL's extras), indexes (name, columns, method, unique, primary) and
+/// foreign keys (name, columns, references, on delete) as one TableInfo: a column's primary and references come
+/// from the indexes and keys.
+fn build_info(cols: Vec<ColRow>, idx: Vec<IdxRow>, fks: Vec<KeyRow>) -> TableInfo {
     let pk_cols: Vec<String> = idx.iter().filter(|i| i.4).flat_map(|i| i.1.split(", ").map(str::to_string).collect::<Vec<_>>()).collect();
     let columns = cols
         .into_iter()
@@ -1052,11 +1122,11 @@ async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: b
             default,
         })
         .collect();
-    Ok(TableInfo {
+    TableInfo {
         columns,
         indexes: idx.into_iter().map(|(name, columns, method, unique, primary)| TableIndex { name, columns, method, unique, primary }).collect(),
         foreign_keys: fks.into_iter().map(|(name, column, references, on_delete)| TableKey { name, column, references, on_delete }).collect(),
-    })
+    }
 }
 
 // ---------- commands: running SQL ----------
@@ -1094,42 +1164,6 @@ impl RunRequest {
     }
 }
 
-#[derive(Serialize)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum RunOutcome {
-    #[serde(rename_all = "camelCase")]
-    Done {
-        sets: Vec<ResultSet>,
-        messages: Vec<String>,
-        ms: u64,
-        /// the row limit ypacapy added, if it did
-        limit: Option<usize>,
-        affected: Option<u64>,
-        /// CREATE, ALTER or DROP ran: the schema tree reloads
-        ddl: bool,
-        last_is_query: bool,
-        server: String,
-    },
-    /// The write guard asks first; call again with an approval.
-    Ask(Ask),
-    #[serde(rename_all = "camelCase")]
-    Error {
-        title: String,
-        /// the database's own words, as its own client prints them
-        says: Option<String>,
-        message: String,
-        hint: Option<String>,
-        /// the connection is gone: Reconnect
-        lost: bool,
-        ms: u64,
-        /// Redis: a command that does what was meant (HGETALL for a hash read with LRANGE); the app offers it
-        #[serde(skip_serializing_if = "Option::is_none")]
-        fix: Option<String>,
-    },
-    #[serde(rename_all = "camelCase")]
-    Cancelled { ms: u64, timeout: bool },
-}
-
 enum Exec {
     Done(Collected),
     Cancelled { timeout: bool },
@@ -1138,15 +1172,15 @@ enum Exec {
 /// Runs the SQL on one pooled connection. Cancel and the statement timeout drop the run, close that
 /// connection and ask the server to stop the statement (PostgreSQL pg_cancel_backend, MySQL KILL QUERY).
 async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
-    let setup = match open.engine {
-        Engine::Postgres => Some(match schema.filter(|s| !s.is_empty()) {
+    let setup = match open.pool.kind() {
+        Sqlx::Postgres => Some(match schema.filter(|s| !s.is_empty()) {
             Some(s) => format!("set search_path to {}; select pg_backend_pid()::text", quote_ident(Engine::Postgres, s)),
             None => "select pg_backend_pid()::text".to_string(),
         }),
-        Engine::Mysql => Some("select cast(connection_id() as char)".to_string()),
+        Sqlx::Mysql => Some("select cast(connection_id() as char)".to_string()),
         // TODO: SQLite has no server to ask; a cancelled run stops at the worker's next row step
         // (sqlite3_interrupt through the raw handle would stop a long single step too).
-        Engine::Sqlite | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
+        Sqlx::Sqlite => None,
     };
     // each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
     // finished; res: whether the timeout (true) or Cancel stopped it
@@ -1219,23 +1253,23 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
         let end = match &res {
             Ok(None) => End::Done,
             Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
-            Err(e) => End::Failed(e),
+            Err(e) => End::Failed(err_text(e)),
         };
-        for l in run_log::entries(open.engine, sql, &c, end) {
+        for l in run_log::entries(open.pool.kind().into(), sql, &c, end) {
             l.send();
         }
     }
     if let Some(pid) = pid.and_then(|p| p.trim().parse::<i64>().ok()) {
-        let stop = match open.engine {
-            Engine::Postgres => format!("select pg_cancel_backend({pid})"),
-            _ => format!("kill query {pid}"),
+        let stop = match open.pool.kind() {
+            Sqlx::Postgres => format!("select pg_cancel_backend({pid})"),
+            Sqlx::Mysql | Sqlx::Sqlite => format!("kill query {pid}"),
         };
         let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
     }
     match res? {
         Some(timeout) => Ok(Exec::Cancelled { timeout }),
         None => {
-            if open.engine == Engine::Postgres {
+            if open.pool.kind() == Sqlx::Postgres {
                 pg_types::name(&open.pool, &mut c.sets).await;
             }
             Ok(Exec::Done(c))
@@ -1274,15 +1308,16 @@ fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn: &Conn, ms: u64) -
             message: err_text(e),
             hint: Some(format!("{where_} stopped answering while the query ran.")),
             lost: true,
-            ms, fix: None,
+            ms, fix: None, messages: vec![],
         };
     }
     let sqlx::Error::Database(db) = e else {
-        return RunOutcome::Error { title: "The query did not run".into(), says: None, message: err_text(e), hint: None, lost: false, ms, fix: None };
+        return RunOutcome::Error { title: "The query did not run".into(), says: None, message: err_text(e), hint: None, lost: false, ms, fix: None, messages: vec![] };
     };
     let mut hint = None;
-    let says = match engine {
-        Engine::Postgres => db.try_downcast_ref::<PgDatabaseError>().map(|pg| {
+    // the error's own type says which server wrote it
+    let says = if let Some(pg) = db.try_downcast_ref::<PgDatabaseError>() {
+        Some({
             let sev = format!("{:?}", pg.severity()).to_uppercase();
             let mut out = format!("{sev}:  {}", pg.message());
             if let Some(PgErrorPosition::Original(pos)) = pg.position() {
@@ -1297,12 +1332,13 @@ fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn: &Conn, ms: u64) -
                 out += &format!("\nHINT:  {h}");
             }
             out
-        }),
-        Engine::Mysql => db.try_downcast_ref::<MySqlDatabaseError>().map(|my| format!("ERROR {} ({}): {}", my.number(), my.code().unwrap_or("HY000"), my.message())),
-        Engine::Sqlite => Some(format!("Error: {}", db.message())),
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
+        })
+    } else if let Some(my) = db.try_downcast_ref::<MySqlDatabaseError>() {
+        Some(format!("ERROR {} ({}): {}", my.number(), my.code().unwrap_or("HY000"), my.message()))
+    } else {
+        db.try_downcast_ref::<SqliteError>().map(|_| format!("Error: {}", db.message()))
     };
-    RunOutcome::Error { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, lost: false, ms, fix: None }
+    RunOutcome::Error { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, lost: false, ms, fix: None, messages: vec![] }
 }
 
 #[tauri::command]
@@ -1338,6 +1374,10 @@ async fn run_query_in(
     if conn.engine.is_search() {
         return elastic::run(req, conn, &state, &settings, &guard_state, &store).await;
     }
+    // SQL Server: GO batches, top/offset and attention
+    if conn.engine == Engine::Mssql {
+        return mssql::run(req, conn, &state, &settings, &guard_state, &store).await;
+    }
     let c = guard::classify(&req.sql, conn.engine);
     let row_limit = conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize;
     let adds_limit = req.add_limit && c.limitable && row_limit > 0;
@@ -1353,10 +1393,7 @@ async fn run_query_in(
         (req.sql.clone(), None)
     };
     let cap = limit.unwrap_or(HARD_CAP);
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let t = Instant::now();
     let database = req.database.clone().unwrap_or_default();
@@ -1364,13 +1401,12 @@ async fn run_query_in(
         Ok(open) => execute(&open, req.schema.as_deref(), &sql, cap, token, conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30))).await.map(|e| (e, open.server.clone())),
         Err(e) => Err(e),
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     let ms = t.elapsed().as_millis() as u64;
     let outcome = match res {
         Ok((Exec::Done(col), server)) => RunOutcome::Done {
-            messages: col.messages(),
+            no_paging: None,
+            messages: infos(col.messages()),
             affected: col.affected(),
             sets: col.sets,
             ms,
@@ -1389,222 +1425,9 @@ async fn run_query_in(
         }
     };
     if req.history && conn.keeps_history(&settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { sets, affected, .. } => ("ok", sets.last().map(|s| s.rows.len() as i64).or(affected.map(|a| a as i64)), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry {
-                id: 0,
-                conn_id: conn.id.clone(),
-                conn_name: conn.name.clone(),
-                engine: conn.engine,
-                database,
-                sql: req.sql.clone(),
-                started_at,
-                ms: ms as i64,
-                rows,
-                status: status.into(),
-                error,
-            })
-            .await;
+        remember(&store, &conn, database, req.sql.clone(), started_at, ms, &outcome, sql_rows).await;
     }
     Ok(outcome)
-}
-
-/// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EditRequest {
-    conn_id: String,
-    database: Option<String>,
-    statements: Vec<String>,
-    approval: Option<Approval>,
-    /// a table's structure (Columns › Review SQL): statements change no rows, and the schema tree is stale after
-    #[serde(default)]
-    ddl: bool,
-    /// the console history's label: the table's name ("orders" gives "orders · Save")
-    table: String,
-}
-
-enum Applied {
-    Done(u64),
-    /// statement `index` changed `n` rows, not one: rolled back
-    Miss { index: usize, n: u64 },
-    Failed { index: usize, err: sqlx::Error },
-    TimedOut,
-}
-
-/// All statements in one transaction; each must change exactly one row, or nothing is kept. DDL changes no
-/// rows: it only has to run. (MySQL commits DDL on its own; the column editor sends it one ALTER.)
-/// Console history: BEGIN, each statement (flag write), then COMMIT, or ROLLBACK after the one that missed; the one
-/// the timeout stopped, as timed out.
-async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Result<Applied, sqlx::Error> {
-    let work = async {
-        on_pool!(&open.pool, p => {
-            let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
-            let mut total = 0;
-            for (index, s) in stmts.iter().enumerate() {
-                let r = console::sent(s.as_str())
-                    .run_with(RawExec::changed(&mut *tx, s), |l, r| match r {
-                        Ok(_) if ddl => l.flag(Flag::Write),
-                        Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
-                        Err(e) => l.err(err_text(e)),
-                    })
-                    .await;
-                let missed = match r {
-                    Ok(n) if ddl || n == 1 => {
-                        total += 1;
-                        continue;
-                    }
-                    Ok(n) => Applied::Miss { index, n },
-                    Err(err) => Applied::Failed { index, err },
-                };
-                // nothing is kept: roll back now (dropping the transaction would too, a moment later)
-                let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
-                return Ok(missed);
-            }
-            console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
-            Ok(Applied::Done(total))
-        })
-    };
-    if timeout_s == 0 {
-        return work.await;
-    }
-    let out = tokio::time::timeout(Duration::from_secs(timeout_s), work).await.unwrap_or(Ok(Applied::TimedOut));
-    if matches!(out, Ok(Applied::TimedOut)) {
-        console::stopped(true);
-    }
-    out
-}
-
-/// What a save answers: the run's outcome, and for a failed or missed change the index of its statement in the
-/// request, so the grid can mark that row.
-#[derive(Serialize)]
-pub struct EditOutcome {
-    #[serde(flatten)]
-    outcome: RunOutcome,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    statement: Option<usize>,
-}
-
-#[tauri::command]
-pub async fn apply_edits(
-    req: EditRequest,
-    state: State<'_, DbState>,
-    settings: State<'_, SettingsState>,
-    guard_state: State<'_, GuardState>,
-    store: State<'_, LocalStore>,
-) -> Result<EditOutcome, String> {
-    let conn = conns::find(&req.conn_id)?;
-    if req.statements.is_empty() {
-        return Err("Nothing to save.".into());
-    }
-    let what = format!("{} · Save", req.table);
-    let conn_id = conn.id.clone();
-    console::scope(&conn_id, Who::App, what, apply_edits_in(req, conn, state, settings, guard_state, store)).await
-}
-
-async fn apply_edits_in(
-    req: EditRequest,
-    conn: Conn,
-    state: State<'_, DbState>,
-    settings: State<'_, SettingsState>,
-    guard_state: State<'_, GuardState>,
-    store: State<'_, LocalStore>,
-) -> Result<EditOutcome, String> {
-    if conn.engine == Engine::Redis {
-        return Err("Editing values in the grid is not available for Redis yet.".into());
-    }
-    if conn.engine == Engine::Mongo {
-        return Err("Editing documents in the grid is not available for MongoDB yet.".into());
-    }
-    let sql = req.statements.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
-    let c = guard::classify(&sql, conn.engine);
-    if let Some(ask) = guard::check(&c, &conn, req.approval, &guard_state).await? {
-        return Ok(EditOutcome { outcome: RunOutcome::Ask(ask), statement: None });
-    }
-    let started_at = conns::now_ms();
-    let t = Instant::now();
-    let database = req.database.clone().unwrap_or_default();
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let res = match state.get(&conn, &database).await {
-        Ok(open) => apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone())),
-        Err(e) => Err(e),
-    };
-    let ms = t.elapsed().as_millis() as u64;
-    let failed = |e: &sqlx::Error, stmt: &str| run_error(e, conn.engine, stmt, &conn, ms);
-    let statement = match &res {
-        Ok((Applied::Miss { index, .. } | Applied::Failed { index, .. }, _)) => Some(*index),
-        _ => None,
-    };
-    let outcome = match res {
-        Ok((Applied::Done(n), server)) => RunOutcome::Done {
-            sets: vec![],
-            messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }],
-            ms,
-            limit: None,
-            affected: if req.ddl { None } else { Some(n) },
-            ddl: req.ddl,
-            last_is_query: false,
-            server,
-        },
-        Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error {
-            title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
-            says: Some(req.statements[index].clone()),
-            message: "The transaction was rolled back, so nothing was saved.".into(),
-            hint: Some(if n == 0 { "The row may have been changed or deleted since it was read. Refresh, then edit again.".into() } else { "Its key does not pick out a single row.".into() }),
-            lost: false,
-            ms, fix: None,
-        },
-        Ok((Applied::Failed { index, err }, _)) => {
-            let mut out = failed(&err, &req.statements[index]);
-            // the statement is one line ypacapy wrote: where PostgreSQL stopped in it says nothing about the row
-            if let RunOutcome::Error { hint, lost: false, .. } = &mut out {
-                *hint = None;
-            }
-            out
-        }
-        Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
-        Err(e) => failed(&e, &sql),
-    };
-    if let RunOutcome::Error { lost: true, .. } = outcome {
-        state.lose(&conn).await;
-    }
-    if conn.keeps_history(&settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { affected, .. } => ("ok", affected.map(|a| a as i64), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry {
-                id: 0,
-                conn_id: conn.id.clone(),
-                conn_name: conn.name.clone(),
-                engine: conn.engine,
-                database,
-                sql,
-                started_at,
-                ms: ms as i64,
-                rows,
-                status: status.into(),
-                error,
-            })
-            .await;
-    }
-    Ok(EditOutcome { outcome, statement })
-}
-
-/// What the write guard would ask before this SQL runs, without running it or touching the database: None when
-/// it runs as is (level None, nothing protected, or Strict still unlocked). The column editor's Review shows the
-/// passphrase well from this, and then sends its approval with apply_edits.
-#[tauri::command]
-pub async fn guard_ask(conn_id: String, sql: String, guard_state: State<'_, GuardState>) -> Result<Option<guard::Ask>, String> {
-    let conn = conns::find(&conn_id)?;
-    let c = guard::classify(&sql, conn.engine);
-    guard::check(&c, &conn, None, &guard_state).await
 }
 
 #[tauri::command]
@@ -1764,6 +1587,7 @@ pub fn start_heartbeat(app: AppHandle) {
                 beat.done(&id, up);
             }
             mongo::heartbeat(&state, global, &mut beat).await;
+            mssql::heartbeat(&state, global, &mut beat).await;
             redis::heartbeat(&state, global, &mut beat).await;
             elastic::heartbeat(&state, global, &mut beat).await;
         }
@@ -1772,12 +1596,13 @@ pub fn start_heartbeat(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    use super::edits::apply;
     use super::*;
 
     /// A failed save keeps the outcome's own shape (kind and fields at the top) and adds the statement's index.
     #[test]
     fn edit_outcome_names_the_statement() {
-        let e = RunOutcome::Error { title: "t".into(), says: None, message: "m".into(), hint: None, lost: false, ms: 1, fix: None };
+        let e = RunOutcome::Error { title: "t".into(), says: None, message: "m".into(), hint: None, lost: false, ms: 1, fix: None, messages: vec![] };
         let v = serde_json::to_value(EditOutcome { outcome: e, statement: Some(2) }).unwrap();
         assert_eq!(v["kind"], "error");
         assert_eq!(v["title"], "t");
@@ -1842,6 +1667,8 @@ mod tests {
             cloud_id: None,
             auth: None,
             path_prefix: None,
+            instance: None,
+            read_intent: false,
             last_opened: None,
             created_at: None,
         }
@@ -1850,8 +1677,8 @@ mod tests {
     async fn open(engine: Engine) -> Open {
         let c = conn(engine);
         let pool = connect(&c, "", None, false, 2).await.expect("connect");
-        let server = server_version(&pool, engine).await.unwrap();
-        Open { pool, engine, server, heartbeat: None }
+        let server = server_version(&pool).await.unwrap();
+        Open { pool, server, heartbeat: None }
     }
 
     fn done(e: Exec) -> Collected {
@@ -1934,11 +1761,11 @@ mod tests {
         .await
         .unwrap();
         let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-        let objs = schema_objects(&pool, Engine::Postgres, &schema).await.unwrap();
+        let objs = schema_objects(&pool, &schema).await.unwrap();
         let names: Vec<&str> = objs.tables.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["cust", "ord"]);
         assert_eq!(objs.tables[1].estimate, Some(0));
-        let info = table_catalog(&pool, Engine::Postgres, &schema, "ord", false).await.unwrap();
+        let info = table_catalog(&pool, &schema, "ord", false).await.unwrap();
         let cols: Vec<(&str, &str, bool)> = info.columns.iter().map(|c| (c.name.as_str(), c.ty.as_str(), c.nullable)).collect();
         assert_eq!(cols[0], ("id", "bigint", false));
         assert!(info.columns[0].primary);
@@ -1966,7 +1793,7 @@ mod tests {
         .await
         .unwrap();
         let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-        let d = serde_json::to_value(erd::diagram(&pool, Engine::Postgres, &schema, None, true).await.unwrap()).unwrap();
+        let d = serde_json::to_value(erd::diagram(&pool, &schema, None, true).await.unwrap()).unwrap();
         // views are left out
         let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["cust", "line", "ord", "prof"]);
@@ -1979,10 +1806,10 @@ mod tests {
         assert_eq!(d["keys"].as_array().unwrap().len(), 3);
         // picked tables only: line and ord, the composite key between them, nothing of cust or prof
         let picked = ["line".to_string(), "ord".to_string()];
-        let d = serde_json::to_value(erd::diagram(&pool, Engine::Postgres, &schema, Some(&picked), true).await.unwrap()).unwrap();
+        let d = serde_json::to_value(erd::diagram(&pool, &schema, Some(&picked), true).await.unwrap()).unwrap();
         let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(names, ["line", "ord"]);
-        let mut l = erd::links(&pool, Engine::Postgres, &schema).await.unwrap();
+        let mut l = erd::links(&pool, &schema).await.unwrap();
         l.sort();
         assert_eq!(l, [["line", "ord"], ["ord", "cust"], ["prof", "cust"]].map(|p| p.map(String::from)));
     }
@@ -2005,7 +1832,7 @@ mod tests {
         let mut c = conn(Engine::Sqlite);
         c.file = Some(file.to_string_lossy().into_owned());
         let pool = connect(&c, "", None, false, 1).await.unwrap();
-        let o = Open { pool, engine: Engine::Sqlite, server: String::new(), heartbeat: None };
+        let o = Open { pool, server: String::new(), heartbeat: None };
         let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
         let s = &r.sets[0];
         assert_eq!(s.rows.len(), 2);
@@ -2025,9 +1852,9 @@ mod tests {
         assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
         raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
         raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
-        let objs = schema_objects(&o.pool, Engine::Sqlite, "main").await.unwrap();
+        let objs = schema_objects(&o.pool, "main").await.unwrap();
         assert_eq!(objs.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["c", "o", "t"]);
-        let info = table_catalog(&o.pool, Engine::Sqlite, "main", "o", false).await.unwrap();
+        let info = table_catalog(&o.pool, "main", "o", false).await.unwrap();
         assert!(info.columns[0].primary);
         assert_eq!(info.columns[1].references.as_deref(), Some("c.id"));
         assert_eq!(info.foreign_keys[0].on_delete, "cascade");
@@ -2036,10 +1863,10 @@ mod tests {
         let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
         assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
         let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
-        assert_eq!(cols(table_catalog(&o.pool, Engine::Sqlite, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+        assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
         let bad = stmts(&["ALTER TABLE t RENAME COLUMN label TO title", "ALTER TABLE t DROP COLUMN nope"]);
         assert!(matches!(apply(&o, &bad, 10, true).await.unwrap(), Applied::Failed { index: 1, .. }));
-        assert_eq!(cols(table_catalog(&o.pool, Engine::Sqlite, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+        assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

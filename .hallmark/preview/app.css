@@ -2357,6 +2357,10 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* Elasticsearch and OpenSearch: engine colours, the Dev Tools method in its HTTP colour, index health in the tree
    (only when it isn't green), where an alias points, the Show hidden toggle, the note above aggregation buckets */
 .e-elasticsearch { color: var(--e-elasticsearch, var(--tag-carrot)); }
+/* SQL Server (proposed): its badge; Messages read ypacapy's own notes quieter than the batch's PRINT lines, errors in red */
+.e-mssql { color: var(--e-mssql, var(--tag-alizarin)); }
+.messages .msg-note { color: var(--color-muted); }
+.messages .msg-err { color: var(--color-error); }
 .e-opensearch { color: var(--e-opensearch, var(--tag-river)); }
 .el-m { font-weight: 700; }
 .el-m-get { color: var(--m-get); } .el-m-post { color: var(--m-post); } .el-m-put { color: var(--m-put); }

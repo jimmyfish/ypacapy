@@ -306,13 +306,43 @@ pub fn count(n: usize, one: &str) -> String {
     format!("{n} {one}{}", if n == 1 { "" } else { "s" })
 }
 
+/// 1204331 as 1,204,331
+pub fn thousands(n: impl Into<i128>) -> String {
+    let n: i128 = n.into();
+    let s = n.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (i, ch) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(ch);
+    }
+    if n < 0 { format!("-{out}") } else { out }
+}
+
+/// How a driver numbers its binds, for the console's copy of a catalog statement
+#[derive(Clone, Copy)]
+pub enum Binds {
+    /// PostgreSQL: $1, $2
+    Dollar,
+    /// MySQL and SQLite: ?1, ?2
+    Question,
+    /// SQL Server (tiberius): @P1, @P2, values as N'…'
+    AtP,
+}
+
 /// A catalog statement with its binds as a trailing comment, the way the console shows it:
-/// `select … where n.nspname = $1  -- $1 = 'public'`. PostgreSQL numbers them $n, the others ?n.
-pub fn with_binds(sql: &str, binds: &[&str], dollar: bool) -> String {
+/// `select … where n.nspname = $1  -- $1 = 'public'`.
+pub fn with_binds(sql: &str, binds: &[&str], style: Binds) -> String {
     if binds.is_empty() {
         return sql.to_string();
     }
-    let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{}{} = '{}'", if dollar { "$" } else { "?" }, i + 1, b.replace('\'', "''"))).collect();
+    let (mark, n) = match style {
+        Binds::Dollar => ("$", ""),
+        Binds::Question => ("?", ""),
+        Binds::AtP => ("@P", "N"),
+    };
+    let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{mark}{} = {n}'{}'", i + 1, b.replace('\'', "''"))).collect();
     format!("{sql}  -- {}", list.join(", "))
 }
 
@@ -326,9 +356,12 @@ mod tests {
 
     #[test]
     fn binds_trail_as_a_comment() {
-        assert_eq!(with_binds("select 1", &[], true), "select 1");
-        assert_eq!(with_binds("select $1, $2", &["a", "it's"], true), "select $1, $2  -- $1 = 'a', $2 = 'it''s'");
-        assert_eq!(with_binds("select ?", &["x"], false), "select ?  -- ?1 = 'x'");
+        assert_eq!(with_binds("select 1", &[], Binds::Dollar), "select 1");
+        assert_eq!(with_binds("select $1, $2", &["a", "it's"], Binds::Dollar), "select $1, $2  -- $1 = 'a', $2 = 'it''s'");
+        assert_eq!(with_binds("select ?", &["x"], Binds::Question), "select ?  -- ?1 = 'x'");
+        assert_eq!(with_binds("select @P1", &["it's"], Binds::AtP), "select @P1  -- @P1 = N'it''s'");
+        assert_eq!(thousands(1204331u32), "1,204,331");
+        assert_eq!(thousands(-1000i64), "-1,000");
     }
 
     #[tokio::test]

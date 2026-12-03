@@ -6,9 +6,10 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DEFAULT_ROW_LIMIT, uid, useStore, type Modal, type SettingsSection } from "../store";
 import { api, errText } from "../lib/api";
 import { highlightInline } from "../lib/sql";
+import { PORTS, READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
-import { DEFAULT_LEVEL, ES_KINDS, LEVELS, MONGO_KINDS, REDIS_KINDS, STATEMENTS, isSearch, type SearchAuth, type Approval, type Conn, type Engine, type MongoTls, type ReadPref, type SecurityLevel, type Settings, type SslMode } from "../types";
+import { DEFAULT_LEVEL, ES_KINDS, LEVELS, MONGO_KINDS, REDIS_KINDS, STATEMENTS, isSearch, type SearchAuth, type Approval, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type Settings, type SslMode } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { GroupSelect } from "./GroupPicker";
@@ -427,7 +428,6 @@ function Shell({ title, onClose, children, wide, style }: { title: string; onClo
 
 // ---------- New connection ----------
 
-const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200 };
 const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]];
 const ALL_KINDS = STATEMENTS.map(([k]) => k);
 /** MongoDB asks about kinds of write method, not statements */
@@ -442,143 +442,16 @@ function queryWords(e: Engine): [string, string, string, string, string] {
   if (e === "redis") return ["Page size", "How many fields, items or members a key tab reads at a time", "Command timeout", "Capy gives up waiting; Redis can't stop a command once it starts", "Keeps idle connections open with PING"];
   if (isSearch(e)) return ["Hits per page", "The size an index tab asks for. A request you type goes as you wrote it", "Request timeout", "Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks", "Keeps idle connections open with HEAD /"];
   if (e === "mongo") return ["Row limit", "Added to a find or aggregate that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with a ping command"];
+  if (e === "mssql") return ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"];
   return ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with select 1"];
 }
 /** a What to protect list as stored: missing when it holds every kind */
 const storedList = (l: string[], e: Engine) => (l.length === kindsOf(e).length ? undefined : l);
-const MONGO_TLS: [MongoTls, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
-const READ_PREFS: [ReadPref, string][] = [
-  ["primary", "Primary"],
-  ["primaryPreferred", "Primary, or a secondary if it is down"],
-  ["secondary", "Secondary"],
-  ["secondaryPreferred", "Secondary, or the primary if none is up"],
-  ["nearest", "Nearest"],
-];
+const MONGO_TLS: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
+/** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
+const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
 type ConnTab = "general" | "options" | "ssl" | "advanced";
 const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
-
-interface UrlParts {
-  engine: Engine;
-  host: string;
-  port: string;
-  user: string;
-  database: string;
-  file: string;
-  sslMode: SslMode;
-  /** MongoDB */
-  srv: boolean;
-  authSource: string;
-  replicaSet: string;
-  readPref: ReadPref;
-  /** Redis: rediss://. Elasticsearch and OpenSearch: https:// */
-  tls: boolean;
-  /** Elasticsearch and OpenSearch: the path prefix */
-  prefix?: string;
-}
-
-// MySQL spells the modes its own way in a URL (ssl-mode=VERIFY_IDENTITY)
-const MY_SSL: Record<SslMode, string> = { disable: "DISABLED", prefer: "PREFERRED", require: "REQUIRED", "verify-ca": "VERIFY_CA", "verify-full": "VERIFY_IDENTITY" };
-const SSL_ALIASES: Record<string, SslMode> = {
-  disable: "disable", disabled: "disable", prefer: "prefer", preferred: "prefer", require: "require", required: "require",
-  "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
-};
-
-/** The connection as a URL: postgresql://user@host:port/db, mysql://…, sqlite:path. Never carries the password. */
-function connUrl(p: UrlParts): string {
-  if (p.engine === "sqlite") return `sqlite:${p.file}`;
-  const enc = encodeURIComponent;
-  // Elasticsearch and OpenSearch: http:// or https:// (TLS on), the path prefix after the port
-  if (isSearch(p.engine)) {
-    const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
-    return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
-  }
-  // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
-  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + p.database : ""}`;
-  // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
-  if (p.engine === "mongo") {
-    const qs = [["authSource", p.authSource], ["replicaSet", p.replicaSet], ["readPreference", p.readPref === "primary" ? "" : p.readPref]].filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`).join("&");
-    const port = p.srv || p.host.includes(",") || !p.port ? "" : ":" + p.port;
-    return `mongodb${p.srv ? "+srv" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${port}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
-  }
-  const q = p.sslMode === "prefer" ? "" : p.engine === "mysql" ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
-  return `${p.engine === "mysql" ? "mysql" : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
-}
-
-/** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one. */
-function parseUrl(v: string): (Partial<UrlParts> & { password?: string }) | null {
-  const t = v.trim();
-  if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
-  const mg = t.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/i);
-  if (mg) {
-    const dec = (x?: string) => {
-      try {
-        return decodeURIComponent(x ?? "");
-      } catch {
-        return x ?? "";
-      }
-    };
-    const hosts = mg[4] ?? "";
-    // one host with its port splits into Host and Port; a seed list stays whole in Host
-    const one = !hosts.includes(",") ? /^(.*?)(?::(\d+))?$/.exec(hosts) : null;
-    const q = new URLSearchParams(mg[6] ?? "");
-    const rp = q.get("readPreference");
-    return {
-      engine: "mongo",
-      srv: !!mg[1],
-      user: dec(mg[2]),
-      password: mg[3] === undefined ? undefined : dec(mg[3]),
-      host: one ? one[1] : hosts,
-      port: one?.[2] ?? (mg[1] ? "" : "27017"),
-      database: dec(mg[5]),
-      authSource: q.get("authSource") ?? "",
-      replicaSet: q.get("replicaSet") ?? "",
-      readPref: READ_PREFS.some(([v]) => v === rp) ? (rp as ReadPref) : "primary",
-    };
-  }
-  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays); the path is the prefix
-  const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
-  if (hs) {
-    const dec = (x?: string) => {
-      try {
-        return decodeURIComponent(x ?? "");
-      } catch {
-        return x ?? "";
-      }
-    };
-    return { tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || "9200", prefix: hs[6] ?? "" };
-  }
-  const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
-  if (rd) {
-    const dec = (x?: string) => {
-      try {
-        return decodeURIComponent(x ?? "");
-      } catch {
-        return x ?? "";
-      }
-    };
-    return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || "6379", database: rd[6] ?? "" };
-  }
-  const m = t.match(/^(postgres(?:ql)?|mysql|mariadb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
-  if (!m) return null;
-  const dec = (s?: string) => {
-    try {
-      return decodeURIComponent(s ?? "");
-    } catch {
-      return s ?? "";
-    }
-  };
-  const q = new URLSearchParams(m[7] ?? "");
-  const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
-  return {
-    engine: /^(mysql|mariadb)$/i.test(m[1]) ? "mysql" : "postgres",
-    user: dec(m[2]),
-    password: m[3] === undefined ? undefined : dec(m[3]),
-    host: m[4],
-    port: m[5] ?? "",
-    database: dec(m[6]),
-    ...(ssl ? { sslMode: ssl } : {}),
-  };
-}
 
 const optNum = (s: string) => (s.trim() && Number(s) > 0 ? Number(s) : undefined);
 const optStr = (s: string) => s.trim() || undefined;
@@ -641,7 +514,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
   // MongoDB
   const [srv, setSrv] = useState(!!conn?.srv);
   const [authSource, setAuthSource] = useState(conn?.authSource ?? "");
-  const [tls, setTls] = useState<MongoTls | "">(conn?.tls ?? "");
+  const [tls, setTls] = useState<TlsMode | "">(conn?.tls ?? "");
   const [tlsCert, setTlsCert] = useState(conn?.tlsCert ?? "");
   const [replicaSet, setReplicaSet] = useState(conn?.replicaSet ?? "");
   const [readPref, setReadPref] = useState<ReadPref>(conn?.readPref ?? "primary");
@@ -655,6 +528,9 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
   const [cloudId, setCloudId] = useState(conn?.cloudId ?? "");
   const [auth, setAuth] = useState<SearchAuth>(conn?.auth ?? (conn && isSearch(conn.engine) && !conn.user ? "none" : "basic"));
   const [pathPrefix, setPathPrefix] = useState(conn?.pathPrefix ?? "");
+  // SQL Server
+  const [instance, setInstance] = useState(conn?.instance ?? "");
+  const [readIntent, setReadIntent] = useState(!!conn?.readIntent);
   // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch
   const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine } | null>(null);
   // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
@@ -672,12 +548,14 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
   const mongo = engine === "mongo";
   const redis = engine === "redis";
   const search = isSearch(engine);
+  const ms = engine === "mssql";
   // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
   const cloudOn = cloud && engine === "elasticsearch";
   // TLS as it will be. MongoDB: an SRV record turns it on unless it was set. Redis: off until it is set (redis://).
   // Elasticsearch and OpenSearch: on for a new connection (security on, as Elasticsearch 8 starts); a saved one without it is off
-  const tlsNow: MongoTls = tls || (search ? (conn && isSearch(conn.engine) ? "off" : "on") : !redis && (srv || sslCa || tlsCert) ? "on" : "off");
-  const url = urlDraft ?? connUrl({ engine, host, port, user: search && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix });
+  // SQL Server: Encrypt on unless it was set, as its drivers do since ODBC 18
+  const tlsNow: TlsMode = tls || (ms ? "on" : search ? (conn && isSearch(conn.engine) ? "off" : "on") : !redis && (srv || sslCa || tlsCert) ? "on" : "off");
+  const url = urlDraft ?? connUrl({ engine, host, port, user: search && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent });
   const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(engine);
 
   const pickEngine = (e: Engine) => {
@@ -699,6 +577,11 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
       setAuthSource(p.authSource ?? "");
       setReplicaSet(p.replicaSet ?? "");
       setReadPref(p.readPref ?? "primary");
+    }
+    if (p.engine === "mssql") {
+      setInstance(p.instance ?? "");
+      setTls(p.tlsMode ?? "on");
+      setReadIntent(!!p.readIntent);
     }
     // Redis: rediss:// is TLS on; a TLS mode picked before stays when the scheme agrees
     if (p.engine === "redis") setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
@@ -756,12 +639,13 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
           }
         : {
           host: host.trim() || "localhost",
-          port: mongo && srv ? undefined : Number(port) || PORTS[engine],
+          // SQL Server: a named instance without a port asks SQL Server Browser for it
+          port: (mongo && srv) || (ms && instance.trim() && !port) ? undefined : Number(port) || PORTS[engine],
           database: database.trim() || undefined,
           user: user.trim() || undefined,
           sslMode: mongo || sslMode === "prefer" ? undefined : sslMode,
           sslCa: optStr(sslCa),
-          appName: engine === "postgres" || mongo || redis ? optStr(appName) : undefined,
+          appName: engine === "postgres" || mongo || redis || ms ? optStr(appName) : undefined,
           connectTimeout: optNum(connectTimeout),
           ...(mongo
             ? {
@@ -781,7 +665,14 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   keySep: keySep === ":" ? undefined : keySep,
                   scanCount: optNum(scanCount),
                 }
-              : {}),
+              : ms
+                ? {
+                    instance: optStr(instance),
+                    // written even when on: the dialog reads a missing one as on
+                    tls: tlsNow,
+                    readIntent: readIntent || undefined,
+                  }
+                : {}),
           }),
   });
 
@@ -918,7 +809,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                 onKeyDown={(e) => tabKey(e, i)}
               >
                 <TabIcon {...ico} />
-                {k === "ssl" && (mongo || redis || search) ? "TLS" : label}
+                {k === "ssl" && (mongo || redis || search || ms) ? "TLS" : label}
               </button>
             ))}
           </div>
@@ -999,6 +890,15 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                           <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null))} />
                         </>
                       )}
+                      {ms && (
+                        <>
+                          <label htmlFor="c-inst">Instance</label>
+                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={instance} onChange={(e) => (setInstance(e.target.value), setUrlDraft(null))} />
+                          <span className="help cx-full cx-under" id="c-inst-h">
+                            A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.
+                          </span>
+                        </>
+                      )}
                     </>
                   )}
                   {!urlOnly && (!search || auth === "basic") && (
@@ -1011,6 +911,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                     <>
                       <label htmlFor="c-pass">Password</label>
                       <input className="field cx-full" id="c-pass" type="password" autoComplete="current-password" aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                      {ms && !urlOnly && <span className="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span>}
                     </>
                   )}
                   {search && auth === "key" && (
@@ -1027,6 +928,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                       <label htmlFor="c-db">Database</label>
                       <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
                       {redis && <span className="help cx-full cx-under">A number, 0 to 15. Empty uses 0. Capy only peeks at this one.</span>}
+                      {ms && <span className="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span>}
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
@@ -1055,10 +957,16 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
             {/* the URL, in its own card under the fields; a Cloud ID stands in for it */}
             {!cloudOn && (
               <div className="cx-grid cxn-url">
-                <label htmlFor="c-url">URL</label>
+                <label htmlFor="c-url">{ms ? "Connection string" : "URL"}</label>
                 <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
                 <span className="help cx-full cx-under" id="c-url-h">
-                  {urlOnly ? "Paste the whole URL. A password in it moves to the field above." : "Editing the URL fills in the settings above."}
+                  {ms
+                    ? urlOnly
+                      ? "Paste the whole connection string. A password in it moves to the field above."
+                      : "Editing the connection string fills in the settings above."
+                    : urlOnly
+                      ? "Paste the whole URL. A password in it moves to the field above."
+                      : "Editing the URL fills in the settings above."}
                 </span>
               </div>
             )}
@@ -1114,7 +1022,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               <div className="cx-grid">
                 <label htmlFor="c-tls">TLS</label>
                 <span className="cx-full">
-                  <Select id="c-tls" className="field" value={cloudOn ? "on" : tlsNow} disabled={cloudOn} onChange={(e) => (setTls(e.target.value as MongoTls), setUrlDraft(null))}>
+                  <Select id="c-tls" className="field" value={cloudOn ? "on" : tlsNow} disabled={cloudOn} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
                     {MONGO_TLS.map(([v, t]) => (
                       <option key={v} value={v}>
                         {t}
@@ -1150,7 +1058,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               <div className="cx-grid">
                 <label htmlFor="c-tls">TLS</label>
                 <span className="cx-full">
-                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => (setTls(e.target.value as MongoTls), setUrlDraft(null))}>
+                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
                     {MONGO_TLS.map(([v, t]) => (
                       <option key={v} value={v}>
                         {t}
@@ -1179,11 +1087,33 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   A file with the certificate and its key. Needed only when the server asks for one.
                 </span>
               </div>
+            ) : ms ? (
+              <div className="cx-grid">
+                <label htmlFor="c-tls">Encrypt</label>
+                <span className="cx-full">
+                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
+                    {MS_ENCRYPT.map(([v, t]) => (
+                      <option key={v} value={v}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+                <span className="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
+                <label htmlFor="c-tlsca">CA file</label>
+                <span className="with-btn cx-full">
+                  <input className="field mono" id="c-tlsca" placeholder="~/certs/sqlserver-ca.pem" autoComplete="off" spellCheck={false} disabled={tlsNow !== "on"} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
+                  <button type="button" className="btn" disabled={tlsNow !== "on"} onClick={() => void choose("Choose a CA certificate", setSslCa)}>
+                    <FolderOpen {...ico} />
+                    Choose
+                  </button>
+                </span>
+              </div>
             ) : mongo ? (
               <div className="cx-grid">
                 <label htmlFor="c-tls">TLS</label>
                 <span className="cx-full">
-                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => setTls(e.target.value as MongoTls)}>
+                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => setTls(e.target.value as TlsMode)}>
                     {MONGO_TLS.map(([v, t]) => (
                       <option key={v} value={v}>
                         {t}
@@ -1244,7 +1174,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               none("Nothing to set for an SQLite file.")
             ) : (
               <div className="cx-grid">
-                {(engine === "postgres" || mongo || redis) && (
+                {(engine === "postgres" || mongo || redis || ms) && (
                   <>
                     <label htmlFor="c-app">Application name</label>
                     <input className="field mono cx-full" id="c-app" placeholder="ypacapy" autoComplete="off" spellCheck={false} value={appName} onChange={(e) => setAppName(e.target.value)} />
@@ -1254,6 +1184,18 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                 <span className="cx-full">
                   <OptUnit id="c-ctimeout" unit="s" placeholder="15" value={connectTimeout} onChange={setConnectTimeout} />
                 </span>
+                {ms && (
+                  <>
+                    <span className="cx-label">Read-only intent</span>
+                    <label className="check cx-full">
+                      <input type="checkbox" aria-describedby="c-ro-h" checked={readIntent} onChange={(e) => (setReadIntent(e.target.checked), setUrlDraft(null))} />
+                      Ask for a readable secondary (ApplicationIntent=ReadOnly)
+                    </label>
+                    <span className="help cx-full cx-under" id="c-ro-h">
+                      An Always On listener sends you to a readable secondary. On any other server it changes nothing.
+                    </span>
+                  </>
+                )}
                 {search && (
                   <>
                     <label htmlFor="c-prefix">Path prefix</label>

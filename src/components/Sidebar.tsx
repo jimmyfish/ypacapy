@@ -9,7 +9,7 @@ import { ttlLeft } from "../lib/time";
 import { isSearch, type EsIndex, type Saved, type ScanKey } from "../types";
 import { useDismiss } from "./useDismiss";
 import { SideLink } from "./ConnStatus";
-import { Activity, Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Ellipsis, Eye, EyeOff, Folder, Link, ListTree, Settings2, HistoryIcon, Info, Key, KeyRound, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
+import { Activity, Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Ellipsis, Eye, EyeOff, Folder, Link, ListTree, Settings2, HistoryIcon, Info, Key, KeyRound, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 /** MongoDB's own databases: listed, but folded under one group at the end */
@@ -168,6 +168,8 @@ function SchemaSide() {
   // MongoDB: admin, config and local go last, under System databases, folded until opened
   const sysOpen = !!session.expanded["~system/"] || !!q;
   const ordered = mongo ? [...schemas.filter((x) => !MONGO_SYSTEM.includes(x)), ...schemas.filter((x) => MONGO_SYSTEM.includes(x))] : schemas;
+  // what the filter searches, in the tree's words
+  const [objects, names] = mongo ? ["collections and views", "collection and view names"] : engine === "mssql" ? ["tables, views, procedures and functions", "table, view, procedure and function names"] : ["tables, views and functions", "table, view and function names"];
   const renderSchema = (schema: string) => {
     const base = mongo && MONGO_SYSTEM.includes(schema) ? 16 : 0;
     const node = session.tree[schema];
@@ -175,13 +177,17 @@ function SchemaSide() {
     const tables = node?.data?.tables.filter((t) => t.kind !== "view") ?? [];
     const views = node?.data?.tables.filter((t) => t.kind === "view") ?? [];
     const fns = node?.data?.functions ?? [];
-    const groups: [string, string, { name: string; est?: number | null; kind: string }[]][] = [
+    const procs = node?.data?.procedures;
+    type Group = [string, string, { name: string; est?: number | null; kind: string }[]];
+    const groups: Group[] = [
       ["tables", mongo ? "Collections" : "Tables", tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
       ["views", "Views", views.map((t) => ({ name: t.name, kind: "view" }))],
-      ...(engine === "sqlite" || mongo ? [] : [["functions", "Functions", fns.map((f) => ({ name: f, kind: "function" }))] as [string, string, { name: string; kind: string }[]]]),
+      // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
+      ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
+      ...(engine === "sqlite" || mongo ? [] : [["functions", "Functions", fns.map((f) => ({ name: f, kind: "function" }))] as Group]),
     ];
     const matching = groups.map(([k, l, items]) => [k, l, items.filter((i) => hits(i.name))] as const);
-    const count = node?.data ? node.data.tables.length + node.data.functions.length : null;
+    const count = node?.data ? node.data.tables.length + node.data.functions.length + (procs?.length ?? 0) : null;
     if (q && node?.state === "loaded" && !matching.some(([, , items]) => items.length)) return null;
     if (q && node?.state !== "loaded") return null;
     return (
@@ -228,9 +234,10 @@ function SchemaSide() {
                 {gOpen &&
                   items.map((it) => {
                     anyLeaf = true;
-                    const isFn = it.kind === "function";
+                    // a function or procedure: its name to copy, nothing to open
+                    const isFn = it.kind === "function" || it.kind === "procedure";
                     const cur = activeTab?.kind === "table" && activeTab.schema === schema && activeTab.table === it.name;
-                    const Kind = isFn ? SquareFunction : it.kind === "view" ? Eye : mongo ? Braces : Table2;
+                    const Kind = it.kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : it.kind === "view" ? Eye : mongo ? Braces : Table2;
                     return (
                       <Row
                         key={it.name}
@@ -289,7 +296,7 @@ function SchemaSide() {
           <input
             className="field"
             placeholder={mongo ? "Filter collections" : "Filter tables"}
-            aria-label={mongo ? "Filter collections and views" : "Filter tables, views and functions"}
+            aria-label={`Filter ${objects}`}
             autoComplete="off"
             spellCheck={false}
             value={filter}
@@ -313,7 +320,7 @@ function SchemaSide() {
                 Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
               </>
             }
-            line={mongo ? "Searches collection and view names in the databases loaded so far." : "Searches table, view and function names in the schemas loaded so far."}
+            line={`Searches ${names} in the ${mongo ? "databases" : "schemas"} loaded so far.`}
           />
         )}
       </div>

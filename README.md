@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, Redis, Elasticsearch and OpenSearch, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch and OpenSearch, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -22,6 +22,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, Redis, Elasticsearch and OpenSearch,
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-supported-336791?style=flat-square&logo=postgresql&logoColor=white)](#what-it-does)
 [![MySQL](https://img.shields.io/badge/MySQL%20%2F%20MariaDB-supported-00758f?style=flat-square&logo=mysql&logoColor=white)](#what-it-does)
 [![SQLite](https://img.shields.io/badge/SQLite-supported-003b57?style=flat-square&logo=sqlite&logoColor=white)](#what-it-does)
+[![SQL Server](https://img.shields.io/badge/SQL%20Server-supported-cc2927?style=flat-square)](#sql-server)
 [![MongoDB](https://img.shields.io/badge/MongoDB-supported-47a248?style=flat-square&logo=mongodb&logoColor=white)](#mongodb)
 [![Redis](https://img.shields.io/badge/Redis-supported-dc382d?style=flat-square&logo=redis&logoColor=white)](#redis)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch%20%2F%20OpenSearch-supported-e67e22?style=flat-square&logo=elasticsearch&logoColor=white)](#elasticsearch-and-opensearch)
@@ -68,6 +69,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 ### <img src="docs/assets/icons/folder-tree.svg" width="20" height="20" align="top" alt="" /> Connections and the schema tree
 
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
+- **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
 - **MongoDB, Redis, Elasticsearch and OpenSearch** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis) and [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
 - **Per connection:** SSL mode (`disable` through `verify-full`, with a CA file), connect timeout, PostgreSQL `application_name`, and its own row limit, statement timeout, warnings, history and heartbeat. Test checks it before you save. Open Settings from a connection's tab and that connection's own Security and Queries come first, above the app-wide ones under Global.
@@ -94,6 +96,16 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Export** rows as CSV, JSON, Markdown table or plain text.
 - **Edit in place.** A result that reads one table plainly (no join, group, union or distinct), with its full primary key, can be edited. Type over a cell (a PostgreSQL enum picks from its values), `⌘⌫` a row, then `⌘S`. All changes go in one transaction, one `UPDATE` or `DELETE` per row keyed by the primary key. If any statement touches more or fewer than one row, the whole thing rolls back, and the row it stopped on turns red with the database's message.
 - **Table tabs:** rows with a `WHERE` filter, `ORDER BY` from a click on a column head, and paging (pick the rows per page right in the pager), plus the table's columns, indexes and foreign keys from the catalog. Edit the columns in place (rename, type, nullable, default, add, drop), review the `ALTER` SQL, then apply it through the write guard.
+
+### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> SQL Server
+
+- **Connect** with a host and port (1433), a named instance (`host\SQLEXPRESS`, found through SQL Browser when there's no port), or by pasting an ADO connection string. SQL login, Encrypt off, on, or on without checking the certificate (a local server's self-signed one), a CA file, an application name and read-only intent for an availability group's readable secondary. Azure SQL's redirect is followed. The Database field is where a session starts, not a limit: `USE` and the picker move to any database the login can open.
+- **Schema tree:** databases (system ones last), schemas, then tables with row estimates from `sys.partitions`, views, procedures and functions. Never a `count(*)`.
+- **T-SQL in the console.** `GO` splits a script into batches (`GO 5` runs one five times), and the first error stops the run. More than one result set from a run, or from one `EXEC`, shows as Result 1, Result 2, … Messages has the `PRINT` lines, `(n rows affected)`, and ypacapy's own notes in grey.
+- **Row limit as `top`.** A select with no `top` or `offset` of its own gets `top (100)`. Next adds `offset … rows fetch next 100 rows only`, which SQL Server only takes after an `order by`, so a query without one stops at its first page and says why. An `EXEC` runs as written, keeping up to 10,000 rows of each result set.
+- **Cancel** sends a TDS attention signal on the query's own connection: no second connection, no `KILL` permission. SQL Server stops the statement and rolls it back. If it doesn't answer within 5 s, ypacapy closes that connection. The statement timeout stops it the same way.
+- **Errors** read as SSMS prints them (`Msg 208, Level 16, State 1, Line 2`), with the line counted from the top of your script, and the batch when there are several.
+- **Edits, columns and diagrams** as on the other SQL engines: grid changes in one transaction with `xact_abort on`, column changes through `ALTER TABLE` and `sp_rename` (a column's default constraint is found and dropped first), and ER diagrams from `sys.foreign_keys`, across schemas.
 
 ### <img src="docs/assets/icons/leaf.svg" width="20" height="20" align="top" alt="" /> MongoDB
 
@@ -122,9 +134,9 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 ### <img src="docs/assets/icons/network.svg" width="20" height="20" align="top" alt="" /> ER diagrams
 
-- **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, MySQL/MariaDB and SQLite.
+- **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, MySQL/MariaDB, SQLite and SQL Server.
 - **You pick the tables.** A picker lists the schema's tables, with a filter, Select all, Unselect all and Add linked tables. Only the ticked tables are read, and only from the catalog: columns, keys and unique indexes, never a row. Views are left out, since they have no foreign keys.
-- **Tables from other schemas** that a picked table links to are drawn too, with a dashed border (PostgreSQL in both directions; MySQL for the tables a picked table references).
+- **Tables from other schemas** that a picked table links to are drawn too, with a dashed border (PostgreSQL and SQL Server in both directions; MySQL for the tables a picked table references).
 - **Drag tables, pan, zoom.** Select a table to see the columns its keys link and the cardinality at each end (`1`, `*`, `0..1`). Double-click opens its rows. Switch between all columns, key columns or table names only.
 - **Save keeps the layout.** Save (`⌘S`) stores the picked tables, where each one sits, the zoom and the column choice with the connection, so Show diagram brings it back as saved, after a restart too. Nothing is saved on its own: the toolbar says *Not saved* until you save, and closing asks first. Tables ticked later are placed to the right of the saved ones; a table altered since keeps its place.
 - **Export** as a PNG (with or without the background) or JPG image, Mermaid `erDiagram` code, DBML for dbdiagram.io, or a diagrams.net `.drawio` file. Everything is written on your Mac; ypacapy never opens or sends anything to those sites.
@@ -139,7 +151,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus the Ayu, Atom One and Xcode families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
-- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL and MySQL connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
+- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> The write guard
 
@@ -151,7 +163,7 @@ Every connection has a **security level**. Set it in the connection's Options or
 | **Low** | ypacapy asks you to confirm. |
 | **Strict** | ypacapy asks for the app passphrase, or Touch ID if the connection allows it. |
 
-**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks.
+**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
 
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
 - **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
@@ -227,7 +239,7 @@ bun run typecheck    # TypeScript check only
 - `bun tauri dev` swaps the Dock icon for `src-tauri/icons/dev/icon.png` (the capy with a yellow DEV badge), so you can tell it from the installed app in the Dock and `⌘Tab`.
 - New icon? `bunx tauri icon app-icon.svg` regenerates the lot, but not `src-tauri/icons/dev/icon.png`: update the dev icon yourself. Then `touch src-tauri/src/lib.rs` so `tauri dev` embeds it again.
 - The window stack at the top is drawn, not screenshotted. `node docs/assets/build-window.mjs` redraws `docs/assets/ypacapy-window.svg` with fresh dummy data.
-- Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), and the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default).
+- Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default), and the SQL Server tests (`YPACAPY_TEST_MSSQL=localhost:1433` and sa's password in `YPACAPY_TEST_MSSQL_PW`; run them with `--test-threads=1`, and add `YPACAPY_TEST_MSSQL_SEED=1` to rebuild the seed database `capy` first).
 - Need data to poke at? `dev/seed/` seeds a capybara sanctuary into each engine; see [dev/seed/README.md](dev/seed/README.md).
 - Agents (and the humans steering them) start at [AGENTS.md](AGENTS.md), which explains the graphify knowledge graph in `graphify-out/`.
 
@@ -237,18 +249,25 @@ bun run typecheck    # TypeScript check only
 <br />
 
 ```
-src-tauri/src/db.rs        SQL connection pools, catalog reads, run_query, cancel, apply_edits, heartbeat
+src-tauri/src/db.rs        SQL connection pools, catalog reads, run_query, cancel, heartbeat
 src-tauri/src/db/erd.rs    ER diagrams: the picked tables' columns, keys and links, from the catalog
+src-tauri/src/db/erd/sqlserver.rs  the same reads on SQL Server, from sys.foreign_keys and sys.columns
 src-tauri/src/db/run_log.rs   console history entries for a SQL run, from what each statement finished
 src-tauri/src/db/pg_types.rs  names PostgreSQL enum, domain and extension types with one pg_type lookup
+src-tauri/src/db/outcome.rs   what a run hands the app: RunOutcome and its Messages lines
+src-tauri/src/db/edits.rs     saving grid edits and column changes on any SQL engine: guard, timeout, outcome, History
+src-tauri/src/db/history.rs   a finished run's History row
 src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collStats Info
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/db/elastic.rs  Elasticsearch and OpenSearch: HTTP client, index tree, index tabs, console runs
+src-tauri/src/db/mssql.rs  SQL Server: tiberius clients and pool, errors, heartbeat; mssql/ holds schema, run, edits
+src-tauri/vendor/tiberius  tiberius 0.13 with ypacapy's patches (PRINT and row-count notes, attention); see YPACAPY-PATCH.md
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
 src-tauri/src/redis_cli.rs    redis-cli line splitting and command kinds for the guard
 src-tauri/src/es_req.rs       Dev Tools requests parsed into method, path and body, and their kinds for the guard
 src-tauri/src/console.rs   console history: each statement sent, told to the window as it happens
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
+src-tauri/src/guard/mssql.rs  the guard's SQL Server part: GO batches, EXEC, #temp tables, where top goes
 src-tauri/src/conns.rs     connections.toml, security level changes, groups
 src-tauri/src/store.rs     ypacapy.db: history, saved queries, open tabs, saved diagrams
 src-tauri/src/keychain.rs  connection passwords and the passphrase hash in the macOS Keychain
@@ -258,8 +277,9 @@ src-tauri/src/paths.rs     ~/.config/ypacapy (ypacapy_dev in dev), atomic writes
 src-tauri/src/migrate.rs   one-time move of WebKit data from the old bundle id (dev.ypacapy.app)
 src/store.ts               app state (zustand)
 src/types.ts               shared types, mirrored by the Rust structs
-src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, editor commands, grid edits, cell formats,
-                           BSON, MongoDB document edits, ER diagram layout and exports, themes, updater
+src/lib/                   SQL, mongosh and redis-cli helpers, connection URLs and SQL Server connection strings,
+                           autocomplete, editor commands, grid edits, cell formats, BSON, MongoDB document edits,
+                           ER diagram layout and exports, themes, updater
 src/components/            UI: Home, Sidebar, QueryPane, CodeEditor, ResultGrid, TablePane,
                            CollectionPane, DocCards, KeyPane, DiagramPane, ConnStatus, Modals, ...
                            Each component's own CSS sits next to it (Foo.tsx + Foo.css)

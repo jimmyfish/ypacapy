@@ -2,6 +2,7 @@ import "./ConnStatus.css";
 import { useStore } from "../store";
 import { clockOf } from "../lib/time";
 import { beatOn } from "../lib/heartbeat";
+import { serverOf } from "../lib/connUrl";
 import type { Conn, Link } from "../types";
 import { RefreshCw, Unplug } from "./Icon";
 
@@ -42,12 +43,6 @@ export function SideLink() {
   );
 }
 
-/** host:port, or the host alone for an SRV name or a seed list */
-function where(c: Conn): string {
-  const host = c.host || "localhost";
-  if (c.engine === "mongo" && (c.srv || host.includes(","))) return host;
-  return `${host}:${c.port ?? (c.engine === "mysql" ? 3306 : c.engine === "mongo" ? 27017 : c.engine === "redis" ? 6379 : c.engine === "elasticsearch" || c.engine === "opensearch" ? 9200 : 5432)}`;
-}
 
 /**
  * Dropped while nothing ran: a bar over the work area until the heartbeat gets an answer again or Reconnect works.
@@ -69,7 +64,7 @@ export function LinkBar() {
       <Unplug className="hb-bar-ico" aria-hidden="true" />
       <div className="hb-bar-text">
         <strong>{retry ? `Checking ${conn.name} again…` : `${conn.name} stopped answering`}</strong>
-        <span>{retry ? `Pinging ${where(conn)}. Nothing you typed is lost.` : `No reply from ${where(conn)} since ${clockOf(session.downAt ?? Date.now())}. Trying again every ${every} s.`}</span>
+        <span>{retry ? `Pinging ${serverOf(conn)}. Nothing you typed is lost.` : `No reply from ${serverOf(conn)} since ${clockOf(session.downAt ?? Date.now())}. Trying again every ${every} s.`}</span>
       </div>
       <button type="button" className="btn" disabled={retry} onClick={() => void useStore.getState().reconnect(conn.id)}>
         Reconnect

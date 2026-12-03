@@ -1,0 +1,210 @@
+//! Saving changes on any SQL engine: grid edits and the column editor's ALTERs. The request, the write guard, the
+//! statement timeout, the outcome and History, around each driver's own `apply` (sqlx here, SQL Server in
+//! mssql/edits.rs).
+
+use super::*;
+
+/// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditRequest {
+    pub(in crate::db) conn_id: String,
+    pub(in crate::db) database: Option<String>,
+    pub(in crate::db) statements: Vec<String>,
+    pub(in crate::db) approval: Option<Approval>,
+    /// a table's structure (Columns › Review SQL): statements change no rows, and the schema tree is stale after
+    #[serde(default)]
+    pub(in crate::db) ddl: bool,
+    /// the console history's label: the table's name ("orders" gives "orders · Save")
+    pub(in crate::db) table: String,
+}
+
+/// All statements in one transaction; each must change exactly one row, or nothing is kept. DDL changes no
+/// rows: it only has to run. (MySQL commits DDL on its own; the column editor sends it one ALTER.)
+/// Console history: BEGIN, each statement (flag write), then COMMIT, or ROLLBACK after the one that missed; the one
+/// the timeout stopped, as timed out.
+pub(super) async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Result<Applied<sqlx::Error>, sqlx::Error> {
+    let work = async {
+        on_pool!(&open.pool, p => {
+            let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
+            let mut total = 0;
+            for (index, s) in stmts.iter().enumerate() {
+                let r = console::sent(s.as_str())
+                    .run_with(RawExec::changed(&mut *tx, s), |l, r| match r {
+                        Ok(_) if ddl => l.flag(Flag::Write),
+                        Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
+                        Err(e) => l.err(err_text(e)),
+                    })
+                    .await;
+                let missed = match r {
+                    Ok(n) if ddl || n == 1 => {
+                        total += 1;
+                        continue;
+                    }
+                    Ok(n) => Applied::Miss { index, n },
+                    Err(err) => Applied::Failed { index, err },
+                };
+                // nothing is kept: roll back now (dropping the transaction would too, a moment later)
+                let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
+                return Ok(missed);
+            }
+            console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
+            Ok(Applied::Done(total))
+        })
+    };
+    if timeout_s == 0 {
+        return work.await;
+    }
+    let out = tokio::time::timeout(Duration::from_secs(timeout_s), work).await.unwrap_or(Ok(Applied::TimedOut));
+    if matches!(out, Ok(Applied::TimedOut)) {
+        console::stopped(true);
+    }
+    out
+}
+
+/// What a save answers: the run's outcome, and for a failed or missed change the index of its statement in the
+/// request, so the grid can mark that row.
+#[derive(Serialize)]
+pub struct EditOutcome {
+    #[serde(flatten)]
+    pub(in crate::db) outcome: RunOutcome,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::db) statement: Option<usize>,
+}
+
+#[tauri::command]
+pub async fn apply_edits(
+    req: EditRequest,
+    state: State<'_, DbState>,
+    settings: State<'_, SettingsState>,
+    guard_state: State<'_, GuardState>,
+    store: State<'_, LocalStore>,
+) -> Result<EditOutcome, String> {
+    let conn = conns::find(&req.conn_id)?;
+    if req.statements.is_empty() {
+        return Err("Nothing to save.".into());
+    }
+    let what = format!("{} · Save", req.table);
+    let conn_id = conn.id.clone();
+    console::scope(&conn_id, Who::App, what, apply_edits_in(req, conn, state, settings, guard_state, store)).await
+}
+
+async fn apply_edits_in(
+    req: EditRequest,
+    conn: Conn,
+    state: State<'_, DbState>,
+    settings: State<'_, SettingsState>,
+    guard_state: State<'_, GuardState>,
+    store: State<'_, LocalStore>,
+) -> Result<EditOutcome, String> {
+    if conn.engine == Engine::Redis {
+        return Err("Editing values in the grid is not available for Redis yet.".into());
+    }
+    if conn.engine == Engine::Mongo {
+        return Err("Editing documents in the grid is not available for MongoDB yet.".into());
+    }
+    if conn.engine == Engine::Mssql {
+        return mssql::apply_edits(req, &conn, &state, &settings, &guard_state, &store).await;
+    }
+    let mut req = req;
+    let approval = req.approval.take();
+    let (st, req, conn): (&DbState, &EditRequest, &Conn) = (&state, &req, &conn);
+    let apply = |database: String, timeout_s: u64| async move {
+        let open = st.get(conn, &database).await?;
+        apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))
+    };
+    save(req, approval, conn, st, &settings, &guard_state, &store, apply, |e, stmt, ms| run_error(e, conn.engine, stmt, conn, ms)).await
+}
+
+/// What the write guard would ask before this SQL runs, without running it or touching the database: None when
+/// it runs as is (level None, nothing protected, or Strict still unlocked). The column editor's Review shows the
+/// passphrase well from this, and then sends its approval with apply_edits.
+#[tauri::command]
+pub async fn guard_ask(conn_id: String, sql: String, guard_state: State<'_, GuardState>) -> Result<Option<guard::Ask>, String> {
+    let conn = conns::find(&conn_id)?;
+    let c = guard::classify(&sql, conn.engine);
+    guard::check(&c, &conn, None, &guard_state).await
+}
+
+/// What applying a save did, for any SQL driver's error `E`
+pub(in crate::db) enum Applied<E> {
+    Done(u64),
+    /// statement `index` changed `n` rows, not one: rolled back
+    Miss { index: usize, n: u64 },
+    Failed { index: usize, err: E },
+    TimedOut,
+}
+
+/// A save on any SQL engine around its driver's `apply`: the write guard, the statement timeout, the outcome
+/// (the row a miss or an error stopped on), a lost connection marked, and the history entry. `failed` words the
+/// driver's error for the statement it stopped on (or the whole save's text).
+#[allow(clippy::too_many_arguments)]
+pub(in crate::db) async fn save<E, Fut>(
+    req: &EditRequest,
+    approval: Option<Approval>,
+    conn: &Conn,
+    state: &DbState,
+    settings: &SettingsState,
+    guard_state: &GuardState,
+    store: &LocalStore,
+    apply: impl FnOnce(String, u64) -> Fut,
+    failed: impl Fn(&E, &str, u64) -> RunOutcome,
+) -> Result<EditOutcome, String>
+where
+    Fut: std::future::Future<Output = Result<(Applied<E>, String), E>>,
+{
+    let sql = req.statements.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
+    let c = guard::classify(&sql, conn.engine);
+    if let Some(ask) = guard::check(&c, conn, approval, guard_state).await? {
+        return Ok(EditOutcome { outcome: RunOutcome::Ask(ask), statement: None });
+    }
+    let started_at = conns::now_ms();
+    let t = Instant::now();
+    let database = req.database.clone().unwrap_or_default();
+    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let res = apply(database.clone(), timeout_s).await;
+    let ms = t.elapsed().as_millis() as u64;
+    let statement = match &res {
+        Ok((Applied::Miss { index, .. } | Applied::Failed { index, .. }, _)) => Some(*index),
+        _ => None,
+    };
+    let outcome = match res {
+        Ok((Applied::Done(n), server)) => RunOutcome::Done {
+            sets: vec![],
+            messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }.into()],
+            ms,
+            limit: None,
+            affected: if req.ddl { None } else { Some(n) },
+            ddl: req.ddl,
+            last_is_query: false,
+            server,
+            no_paging: None,
+        },
+        Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error {
+            title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
+            says: Some(req.statements[index].clone()),
+            message: "The transaction was rolled back, so nothing was saved.".into(),
+            hint: Some(if n == 0 { "The row may have been changed or deleted since it was read. Refresh, then edit again.".into() } else { "Its key does not pick out a single row.".into() }),
+            lost: false,
+            ms,
+            fix: None, messages: vec![],
+        },
+        Ok((Applied::Failed { index, err }, _)) => {
+            let mut out = failed(&err, &req.statements[index], ms);
+            // the statement is one line ypacapy wrote: where the server stopped in it says nothing about the row
+            if let RunOutcome::Error { hint, lost: false, .. } = &mut out {
+                *hint = None;
+            }
+            out
+        }
+        Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
+        Err(e) => failed(&e, &sql, ms),
+    };
+    if let RunOutcome::Error { lost: true, .. } = outcome {
+        state.lose(conn).await;
+    }
+    if conn.keeps_history(settings) {
+        remember(store, conn, database, sql, started_at, ms, &outcome, sql_rows).await;
+    }
+    Ok(EditOutcome { outcome, statement })
+}

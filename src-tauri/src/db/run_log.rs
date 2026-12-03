@@ -2,7 +2,7 @@
 //! console history's entries are both read from it. Kept outside the run, so a cancelled or failed run still
 //! tells what had finished before it stopped.
 
-use super::{err_text, ResultSet};
+use super::ResultSet;
 use crate::conns::Engine;
 use crate::console::{self, Flag, Log, Started};
 use crate::guard;
@@ -72,9 +72,10 @@ impl Collected {
 }
 
 /// How a run ended, for its console history
-pub enum End<'a> {
+pub enum End {
     Done,
-    Failed(&'a sqlx::Error),
+    /// the error's text, as the console history shows it
+    Failed(String),
     Cancelled { timeout: bool },
 }
 
@@ -93,9 +94,9 @@ pub fn entries(engine: Engine, sql: &str, c: &Collected, end: End) -> Vec<Log> {
         let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_))) && guard::writes(text, engine);
         console::log(started, text).result(result).took(done.iter().map(|f| f.ms).sum()).flag_if(wrote, Flag::Write)
     };
-    let stop_on = |text: &str, started: &Started| match end {
-        End::Failed(e) => Some(console::log(started, text).err(err_text(e))),
-        End::Cancelled { timeout } => Some(console::log(started, text).cancelled(timeout)),
+    let stop_on = |text: &str, started: &Started| match &end {
+        End::Failed(e) => Some(console::log(started, text).err(e.clone())),
+        End::Cancelled { timeout } => Some(console::log(started, text).cancelled(*timeout)),
         End::Done => None,
     };
     let pieces = guard::split(sql, engine);

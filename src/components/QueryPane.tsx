@@ -1,7 +1,7 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME, formatSql, highlightSql, statementAt } from "../lib/sql";
+import { ENGINE_LABEL, ENGINE_NAME, formatSql, highlightSql, homeSchema, statementAt } from "../lib/sql";
 import { highlightMongo, mongoStatementAt } from "../lib/mongosh";
 import { highlightRedis, redisCommandAt } from "../lib/rediscli";
 import { esRequestAt, esWriteTitle, formatEs, highlightEs, hitDoc } from "../lib/esreq";
@@ -10,7 +10,7 @@ import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
 import { applyEdit } from "../lib/textEdit";
-import { isSearch, type QueryTab, type ResultSet, type RunOutcome, type RunState } from "../types";
+import { isSearch, type Note, type QueryTab, type ResultSet, type RunOutcome, type RunState } from "../types";
 import { DocsActions, ResultGrid, ShellText, type GridEdit } from "./ResultGrid";
 import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { CodeEditor, type Completer } from "./CodeEditor";
@@ -231,7 +231,7 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined, index: numbe
     if (rowStmts.length !== sets) return "Could not tell which statement gave these rows.";
     const s = sourceOf(rowStmts[index], conn.engine);
     if (typeof s === "string") return s;
-    const schema = s.schema ?? (conn.engine === "postgres" ? session.schema || session.info?.defaultSchema || "public" : conn.engine === "mysql" ? session.database : "main");
+    const schema = s.schema ?? homeSchema(conn.engine, session);
     return { ...s, schema };
   })();
   const lookup = typeof src === "object" ? `${tab.run.runId}|${src.schema}|${src.table}` : "";
@@ -309,19 +309,27 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   const ordered = mongo ? /\.sort\s*\(|\$sort\b/.test(run.sql ?? "") : /\border\s+by\b/i.test(run.sql ?? "");
   // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
   const shift = mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages";
+  // SQL Server: pages need the query's own order by, so without one there's only the first page
+  const noPaging = o?.kind === "done" ? o.noPaging : undefined;
   const pager =
     limit !== null && limit > 0 && run.status !== "running" ? (
       <Pager
         lead={
-          !ordered && (
-            <span className="pager-hint" title={shift}>
-              {shift}
+          noPaging ? (
+            <span className="pager-hint" title={noPaging}>
+              {noPaging}
             </span>
+          ) : (
+            !ordered && (
+              <span className="pager-hint" title={shift}>
+                {shift}
+              </span>
+            )
           )
         }
         range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : mongo ? "No more documents" : "No more rows"}
         onPrev={offset === 0 ? undefined : () => void st.page(tab.id, offset - limit)}
-        onNext={pageRows === 0 ? undefined : () => void st.page(tab.id, offset + limit)}
+        onNext={pageRows === 0 || noPaging ? undefined : () => void st.page(tab.id, offset + limit)}
       />
     ) : undefined;
   const target = useEditTarget(tab, mongo || redis || search ? undefined : shown, shownIdx);
@@ -374,14 +382,14 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
 
   let body: ReactNode;
   if (sub === "messages") {
-    const lines = o?.kind === "done" ? [...o.messages, `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.server})`] : o?.kind === "error" ? (o.says ?? o.message).split("\n") : o?.kind === "cancelled" ? [o.timeout ? "Stopped by the statement timeout" : "Cancelled"] : [];
+    const lines = o ? messageLines(o, name) : [];
     body = (
       <div className="state">
         {lines.length ? (
           <pre className="code messages" aria-label="Messages">
             {lines.map((l, i) => (
-              <span className="l" key={i}>
-                {l}
+              <span className={`l msg-${l.kind}`} key={i}>
+                {l.text}
               </span>
             ))}
           </pre>
@@ -525,7 +533,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
       <div className="state">
         <div className="empty write-res">
           <CircleCheck {...icoC("ok-ico")} />
-          <strong>{[...o.messages].reverse().find((m) => / replied /.test(m)) ?? "Done"}</strong>
+          <strong>{[...o.messages].reverse().find((m) => / replied /.test(m.text))?.text ?? "Done"}</strong>
           {shown?.raw !== undefined && <pre className="db-says">{shown.raw}</pre>}
         </div>
       </div>
@@ -572,7 +580,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
       <div className="state">
         <div className="empty write-res">
           <CircleCheck {...icoC("ok-ico")} />
-          <strong>{o.messages[0] ?? "Done"}</strong>
+          <strong>{o.messages[0]?.text ?? "Done"}</strong>
           {shown?.docs?.[0] !== undefined && <pre className="db-says">{shellPretty(shown.docs[0])}</pre>}
         </div>
       </div>
@@ -639,7 +647,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
       <div className="state">
         <div className="empty">
           <strong>Done</strong>
-          <span>{o.affected !== null ? `${o.affected} row${o.affected === 1 ? "" : "s"} affected.` : o.messages.join(", ")}</span>
+          <span>{o.affected !== null ? `${o.affected} row${o.affected === 1 ? "" : "s"} affected.` : o.messages.map((m) => m.text).join(", ")}</span>
         </div>
       </div>
     );
@@ -676,6 +684,22 @@ const SYNTAX = {
   es: { highlight: highlightEs, comment: "#" },
 };
 
+
+/** What the Messages tab shows for an outcome. Each line's kind is its class: ypacapy's own notes read quieter,
+ *  the server's error in red. An error's own transcript (SQL Server keeps one: PRINT lines, then the error) wins
+ *  over the error text, which is all the other engines have. */
+function messageLines(o: RunOutcome, name: string): Note[] {
+  switch (o.kind) {
+    case "done":
+      return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.server})` }];
+    case "error":
+      return o.messages?.length ? o.messages : (o.says ?? o.message).split("\n").map((text) => ({ kind: "info", text }));
+    case "cancelled":
+      return [{ kind: "info", text: o.timeout ? "Stopped by the statement timeout" : "Cancelled" }];
+    default:
+      return [];
+  }
+}
 export function QueryPane({ tab }: { tab: QueryTab }) {
   const { conn, session } = useCurrent();
   const editor = useRef<HTMLTextAreaElement>(null);

@@ -17,7 +17,7 @@ use ::redis::aio::MultiplexedConnection;
 use ::redis::{AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
 
 use super::*;
-use crate::conns::MongoTls;
+use crate::conns::TlsMode;
 use crate::redis_cli::{self, Cmd, Kind};
 
 /// A string value is read up to this many bytes; the rest is left on the server
@@ -52,11 +52,11 @@ pub fn db_of(conn: &Conn) -> Result<i64, String> {
 fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
     let port = conn.port.unwrap_or(6379);
-    let tls = conn.tls.unwrap_or(MongoTls::Off);
+    let tls = conn.tls.unwrap_or(TlsMode::Off);
     let addr = match tls {
-        MongoTls::Off => ConnectionAddr::Tcp(host, port),
-        MongoTls::On => ConnectionAddr::TcpTls { host, port, insecure: false, tls_params: None },
-        MongoTls::Insecure => ConnectionAddr::TcpTls { host, port, insecure: true, tls_params: None },
+        TlsMode::Off => ConnectionAddr::Tcp(host, port),
+        TlsMode::On => ConnectionAddr::TcpTls { host, port, insecure: false, tls_params: None },
+        TlsMode::Insecure => ConnectionAddr::TcpTls { host, port, insecure: true, tls_params: None },
     };
     let mut r = RedisConnectionInfo::default().set_db(db_of(conn)?);
     if let Some(u) = trimmed(&conn.user) {
@@ -70,7 +70,7 @@ fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
         trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
     };
     let (ca, cert) = (read(&conn.ssl_ca)?, read(&conn.tls_cert)?);
-    if tls != MongoTls::Off && (ca.is_some() || cert.is_some()) {
+    if tls != TlsMode::Off && (ca.is_some() || cert.is_some()) {
         // one PEM file holds the client certificate and its key; each is read from it
         let certs = TlsCertificates { client_tls: cert.map(|b| ClientTlsConfig { client_cert: b.clone(), client_key: b }), root_cert: ca };
         return Client::build_with_tls(info, certs).map_err(|e| err_text(&e));
@@ -505,23 +505,10 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let size = size.ok();
     let ms = t.elapsed().as_millis() as u64;
     let server = match size {
-        Some(n) => format!("{}. db{} holds {} key{}", open.server, open.db, group(n), if n == 1 { "" } else { "s" }),
+        Some(n) => format!("{}. db{} holds {} key{}", open.server, open.db, console::thousands(n), if n == 1 { "" } else { "s" }),
         None => open.server.clone(),
     };
     Ok(TestResult { server, ms })
-}
-
-/// 1204331 as 1,204,331
-fn group(n: i64) -> String {
-    let s = n.abs().to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    if n < 0 { format!("-{out}") } else { out }
 }
 
 /// The connection's database is the only one: no list of the others is read
@@ -758,18 +745,13 @@ async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: Stat
     let t = Instant::now();
     let open = state.redis(&conn).await?;
     let page = conn.row_limit.map(i64::from).unwrap_or_else(|| settings.u64("rowLimit", 100) as i64).clamp(1, 10_000);
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
     let out = tokio::select! {
         r = read_key(&mut c, &req, page) => Some(r),
         _ = token.cancelled() => None,
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     match out {
         None => Err("Stopped reading the key.".into()),
         Some(Ok(mut p)) => {
@@ -891,14 +873,14 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
                 lost: false,
                 ms: ms(&t),
-                fix: None,
+                fix: None, messages: vec![],
             })
         }
     };
     let (ops, unknown) = match redis_cli::kinds(&cmds) {
         Ok(k) => k,
         Err((i, why)) => {
-            return Ok(RunOutcome::Error { title: format!("Capy won't send {}", cmds[i].name()), says: None, message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms: ms(&t), fix: None })
+            return Ok(RunOutcome::Error { title: format!("Capy won't send {}", cmds[i].name()), says: None, message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms: ms(&t), fix: None, messages: vec![] })
         }
     };
     let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
@@ -907,18 +889,12 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         return Ok(RunOutcome::Ask(ask));
     }
     let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let open = match state.redis(&conn).await {
         Ok(o) => o,
         Err(e) => {
-            if let Ok(mut runs) = state.runs.lock() {
-                runs.remove(&req.run_id);
-            }
-            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None });
+            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None, messages: vec![] });
         }
     };
     // console history: one entry per command, as each replies; the one in flight when Cancel or the timeout
@@ -954,9 +930,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         _ = token.cancelled() => Step::Cancelled(false),
         _ = sleep => Step::Cancelled(true),
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     let elapsed = ms(&t);
     if let Step::Cancelled(timeout) = step {
         console::stopped(timeout);
@@ -979,7 +953,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                     hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
                     lost: true,
                     ms: elapsed,
-                    fix: None,
+                    fix: None, messages: vec![],
                 }
             } else {
                 let c = &cmds[i];
@@ -999,7 +973,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                         hint = Some(format!("Redis checked the key's type and read nothing.{}{}", fix.as_ref().map(|f| format!(" {} reads {words} whole.", f.split(' ').next().unwrap_or(""))).unwrap_or_default(), ran.map(|r| format!(" {r}")).unwrap_or_default()));
                     }
                 }
-                RunOutcome::Error { title, says: Some(format!("(error) {msg}")), message: msg, hint, lost: false, ms: elapsed, fix }
+                RunOutcome::Error { title, says: Some(format!("(error) {msg}")), message: msg, hint, lost: false, ms: elapsed, fix, messages: vec![] }
             }
         }
         Step::Done(replies) => {
@@ -1023,13 +997,14 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             let (last_c, last_v, _) = replies.last().expect("at least one command");
             let wrote = matches!(redis_cli::kind(last_c), Kind::Write(_));
             RunOutcome::Done {
+                no_paging: None,
                 affected: match (wrote, last_v) {
                     (true, Value::Int(n)) if *n >= 0 => Some(*n as u64),
                     _ => None,
                 },
                 last_is_query: !wrote,
                 sets,
-                messages,
+                messages: infos(messages),
                 ms: elapsed,
                 limit: None,
                 ddl,
@@ -1038,14 +1013,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         }
     };
     if req.history && conn.keeps_history(&settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { sets, affected, .. } => ("ok", affected.map(|a| a as i64).or(sets.last().map(|s| s.rows.len() as i64)), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry { id: 0, conn_id: conn.id.clone(), conn_name: conn.name.clone(), engine: conn.engine, database: open.db.to_string(), sql: req.sql.clone(), started_at, ms: elapsed as i64, rows, status: status.into(), error })
-            .await;
+        remember(store, &conn, open.db.to_string(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.rows.len() as i64))).await;
     }
     Ok(outcome)
 }
@@ -1129,7 +1097,6 @@ mod tests {
         assert_eq!(db_of(&conn), Ok(3));
         conn.database = Some("main".into());
         assert!(db_of(&conn).is_err());
-        assert_eq!(group(1204331), "1,204,331");
     }
 
     /// A Redis to run against, with nothing in it worth keeping: it uses database 15 and flushes it.

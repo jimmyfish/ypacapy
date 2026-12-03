@@ -10,7 +10,7 @@ import { Activity, CircleCheck, CircleStop, LoaderCircle, X, ico } from "./Icon"
 /**
  * The Task manager (preview .hallmark/preview/tasks.html): what ypacapy is running, on every open connection, and Stop.
  * Only ypacapy's own runs, read from the tabs' run state: nothing is asked of the server to list them. Stop is the
- * result pane's Cancel (pg_cancel_backend, KILL QUERY; MongoDB and Redis drop the reply).
+ * result pane's Cancel (pg_cancel_backend, KILL QUERY, SQL Server's attention signal; MongoDB and Redis drop the reply).
  *
  * The title strip shows an Activity button while nothing runs (it opens the Task manager), and a chip while anything
  * runs: how many, and how long the oldest has been going. The chip opens a popover of the runs; its Task manager button
@@ -36,7 +36,7 @@ const useStopping = create<{ ids: Record<string, true>; add: (id: string) => voi
 
 // a write, roughly, from the first word: only for the tag and the note, never for the guard (that's Rust's)
 const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, "");
-const SQL_WRITE = /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|copy|vacuum|reindex|cluster|load)\b/i;
+const SQL_WRITE = /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|exec|execute|copy|vacuum|reindex|cluster|load)\b/i;
 const MONGO_WRITE = /\.(insert\w*|update\w*|replace\w*|delete\w*|findOneAnd\w+|bulkWrite|drop\w*|create\w*|renameCollection)\s*\(|\$(out|merge)\b/;
 const REDIS_WRITE = /^(set\w*|mset\w*|del|unlink|expire\w*|persist|incr\w*|decr\w*|append|hset\w*|hdel|hincr\w*|[lr]push\w*|[lr]pop|lrem|ltrim|lset|sadd|srem|smove|zadd|zrem\w*|zincrby|xadd|xdel|xtrim|rename\w*|flushdb|flushall|copy|move|restore)\b/i;
 // Elasticsearch: any PUT or DELETE, or a POST to an endpoint that writes (a POST to _search only reads)
@@ -49,10 +49,16 @@ function isWrite(engine: Engine, text: string): boolean {
   return SQL_WRITE.test(t);
 }
 
+/** The servers that stop a statement themselves: how ypacapy asks, and what a stopped write keeps */
+const SERVER_STOP: Partial<Record<Engine, { via: string; kept: string }>> = {
+  postgres: { via: "pg_cancel_backend", kept: "Statements before it stay done." },
+  mysql: { via: "KILL QUERY", kept: "Statements before it stay done." },
+  mssql: { via: "an attention signal", kept: "Batches before it stay done." },
+};
 /** what Stop does, said while it happens */
 function stoppingLine(c: Conn): string {
-  if (c.engine === "postgres") return `Asked ${c.name} to stop it, with pg_cancel_backend`;
-  if (c.engine === "mysql") return `Asked ${c.name} to stop it, with KILL QUERY`;
+  const stop = SERVER_STOP[c.engine];
+  if (stop) return `Asked ${c.name} to stop it, with ${stop.via}`;
   if (c.engine === "sqlite") return "Stopping at the next row";
   return "Stopping it…";
 }
@@ -60,7 +66,8 @@ function stoppingLine(c: Conn): string {
 function note(r: RunItem): string | null {
   if (r.conn.engine === "sqlite") return "SQLite stops at the next row it reads.";
   if (!r.write) return null;
-  if (r.conn.engine === "postgres" || r.conn.engine === "mysql") return "Stopping rolls back the statement it's on. Statements before it stay done.";
+  const stop = SERVER_STOP[r.conn.engine];
+  if (stop) return `Stopping rolls back the statement it's on. ${stop.kept}`;
   if (r.conn.engine === "mongo") return "MongoDB may still finish this write after you stop it.";
   return null;
 }

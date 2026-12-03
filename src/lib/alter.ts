@@ -7,6 +7,8 @@
  * MySQL/MariaDB: one ALTER TABLE (it commits DDL on its own, so one statement is what keeps it all-or-nothing).
  *   MODIFY / CHANGE restate the whole column, so its charset, auto_increment, on update and comment are said again.
  * SQLite: one ALTER TABLE per change, in one transaction. It can only add, rename and drop columns.
+ * SQL Server: one ALTER TABLE per change, in one transaction; sp_rename renames, last. A default is a constraint
+ *   with its own name, which the catalog doesn't give: changing or dropping one finds it by its column first.
  */
 import type { Engine, TableColumn, TableInfo } from "../types";
 import { quoteIdent } from "./sql";
@@ -56,6 +58,10 @@ export function noDrop(engine: Engine, d: ColDraft, info: TableInfo): string | n
   if (engine === "mysql" && c.references) {
     const fk = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name));
     return `MySQL won't drop it while ${fk?.name ?? "a foreign key"} uses it. Drop the key first.`;
+  }
+  if (engine === "mssql" && (c.references || indexed)) {
+    const by = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name))?.name ?? info.indexes.find((i) => i.columns.split(", ").includes(c.name))?.name;
+    return `SQL Server won't drop it while ${by ?? "an index or key"} uses it. Drop that first, in a console.`;
   }
   return null;
 }
@@ -109,11 +115,49 @@ function colDef(engine: Engine, d: ColDraft): string {
   );
 }
 
+/** T-SQL text in an N'' string */
+const nstr = (s: string) => `N'${s.replace(/'/g, "''")}'`;
+
+/** SQL Server: drop a column's default constraint, found by its column (its name is the server's own) */
+function dropDefault(t: string, col: string, n: number): string {
+  const v = `@df${n}`;
+  return (
+    `DECLARE ${v} sysname = (SELECT name FROM sys.default_constraints WHERE parent_object_id = OBJECT_ID(${nstr(t)}) ` +
+    `AND parent_column_id = COLUMNPROPERTY(OBJECT_ID(${nstr(t)}), ${nstr(col)}, 'ColumnId'));\n` +
+    `IF ${v} IS NOT NULL EXEC (N'ALTER TABLE ${t.replace(/'/g, "''")} DROP CONSTRAINT ' + QUOTENAME(${v}))`
+  );
+}
+
+function mssqlStatements(schema: string, table: string, live: ColDraft[]): string[] {
+  const e: Engine = "mssql";
+  const t = tableRef(e, schema, table);
+  const q = (n: string) => quoteIdent(e, n);
+  const out: string[] = [];
+  let n = 0;
+  for (const d of live.filter((d) => d.drop)) {
+    if (d.from!.default) out.push(dropDefault(t, d.from!.name, ++n));
+    out.push(`ALTER TABLE ${t} DROP COLUMN ${q(d.from!.name)}`);
+  }
+  for (const d of live.filter((d) => d.from && !d.drop)) {
+    const c = d.from!;
+    const retype = changed(d, "type") || changed(d, "nullable");
+    // a default blocks ALTER COLUMN: it goes first, and comes back after
+    const redef = changed(d, "def") || (retype && !!c.default);
+    if (redef && c.default) out.push(dropDefault(t, c.name, ++n));
+    if (retype) out.push(`ALTER TABLE ${t} ALTER COLUMN ${q(c.name)} ${d.type.trim()} ${d.nullable ? "NULL" : "NOT NULL"}`);
+    if (redef && d.def.trim()) out.push(`ALTER TABLE ${t} ADD DEFAULT ${d.def.trim()} FOR ${q(c.name)}`);
+  }
+  for (const d of live.filter((d) => !d.from)) out.push(`ALTER TABLE ${t} ADD ${colDef(e, d)}`);
+  for (const d of live.filter((d) => d.from && !d.drop && changed(d, "name"))) out.push(`EXEC sp_rename ${nstr(`${t}.${q(d.from!.name)}`)}, ${nstr(d.name.trim())}, 'COLUMN'`);
+  return out;
+}
+
 /** The statements that make the table match the drafts, in the order they run. */
 export function alterStatements(engine: Engine, schema: string, table: string, ds: ColDraft[]): string[] {
+  const live = ds.filter(touched);
+  if (engine === "mssql") return mssqlStatements(schema, table, live);
   const t = tableRef(engine, schema, table);
   const q = (n: string) => quoteIdent(engine, n);
-  const live = ds.filter(touched);
   if (engine === "postgres") {
     const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
     const cl: string[] = [];
@@ -143,6 +187,7 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
 /** The SQL as Review shows it and Open in a console writes it: the transaction spelled out where there is one. */
 export function alterText(engine: Engine, statements: string[]): string {
   const body = statements.map((s) => `${s};`).join("\n");
+  if (engine === "mssql") return `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`;
   return engine === "mysql" ? body : `BEGIN;\n${body}\nCOMMIT;`;
 }
 
@@ -164,10 +209,12 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
       w.push(
         engine === "postgres"
           ? `${n} changes type. Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`
-          : `${n} changes type. MySQL copies ${table} for that and blocks writes till it's done.`,
+          : engine === "mssql"
+            ? `${n} changes type. SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`
+            : `${n} changes type. MySQL copies ${table} for that and blocks writes till it's done.`,
       );
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
-    if (!c && !d.nullable && !d.def.trim() && engine === "postgres") w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
+    if (!c && !d.nullable && !d.def.trim() && (engine === "postgres" || engine === "mssql")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }
   return w;
 }

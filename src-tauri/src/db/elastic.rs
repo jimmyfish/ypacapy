@@ -16,7 +16,7 @@ use reqwest::{Client, Method};
 use serde_json::{json, Map, Value};
 
 use super::*;
-use crate::conns::{MongoTls, SearchAuth};
+use crate::conns::{TlsMode, SearchAuth};
 use crate::es_req::{self, Kind, Req};
 
 /// Elasticsearch refuses from + size past this (index.max_result_window's default)
@@ -92,7 +92,7 @@ pub fn base_url(conn: &Conn) -> Result<String, String> {
         Some(id) if conn.engine == Engine::Elasticsearch => cloud_url(&id)?,
         _ => {
             let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
-            let scheme = if conn.tls.unwrap_or(MongoTls::Off) == MongoTls::Off { "http" } else { "https" };
+            let scheme = if conn.tls.unwrap_or(TlsMode::Off) == TlsMode::Off { "http" } else { "https" };
             format!("{scheme}://{host}:{}", conn.port.unwrap_or(9200))
         }
     };
@@ -111,11 +111,11 @@ fn client(conn: &Conn) -> Result<Client, String> {
     let read = |f: &Option<String>| -> Result<Option<Vec<u8>>, String> {
         trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
     };
-    let tls = conn.tls.unwrap_or(MongoTls::Off);
-    if tls == MongoTls::Insecure {
+    let tls = conn.tls.unwrap_or(TlsMode::Off);
+    if tls == TlsMode::Insecure {
         b = b.tls_danger_accept_invalid_certs(true);
     }
-    if tls != MongoTls::Off || trimmed(&conn.cloud_id).is_some() {
+    if tls != TlsMode::Off || trimmed(&conn.cloud_id).is_some() {
         if let Some(ca) = read(&conn.ssl_ca)? {
             let certs = reqwest::Certificate::from_pem_bundle(&ca).map_err(|e| format!("The CA file isn't a PEM certificate: {e}"))?;
             b = b.tls_certs_merge(certs);
@@ -192,11 +192,11 @@ fn short(r: &Resp) -> String {
     }
     for k in ["deleted", "updated", "created"] {
         if let (Some(n), true) = (v.get(k).and_then(Value::as_u64), v.get("total").is_some()) {
-            return format!("{} {k}", group(n));
+            return format!("{} {k}", console::thousands(n));
         }
     }
     if let Some(n) = v.get("count").and_then(Value::as_u64) {
-        return group(n);
+        return console::thousands(n);
     }
     if let Some(s) = v.get("result").and_then(Value::as_str) {
         return s.to_string();
@@ -214,19 +214,6 @@ fn short(r: &Resp) -> String {
         Value::Array(a) => console::count(a.len(), "item"),
         _ => console::count(r.body.len(), "byte"),
     }
-}
-
-/// 1204331 as 1,204,331
-fn group(n: u64) -> String {
-    let s = n.to_string();
-    let mut out = String::new();
-    for (i, ch) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(ch);
-    }
-    out
 }
 
 impl EOpen {
@@ -778,7 +765,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
                 lost: false,
                 ms: ms(&t),
-                fix: None,
+                fix: None, messages: vec![],
             });
         }
     };
@@ -790,18 +777,12 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         return Ok(RunOutcome::Ask(ask));
     }
     let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
+    let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let open = match state.elastic(&conn).await {
         Ok(o) => o,
         Err(e) => {
-            if let Ok(mut runs) = state.runs.lock() {
-                runs.remove(&req.run_id);
-            }
-            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None });
+            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None, messages: vec![] });
         }
     };
     let work = async {
@@ -828,9 +809,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         _ = token.cancelled() => Step::Cancelled(false),
         _ = sleep => Step::Cancelled(true),
     };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
+    drop(running);
     let elapsed = ms(&t);
     if let Step::Cancelled(timeout) = step {
         console::stopped(timeout);
@@ -850,10 +829,10 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                         hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
                         lost: true,
                         ms: elapsed,
-                        fix: None,
+                        fix: None, messages: vec![],
                     }
                 }
-                Err(e) => RunOutcome::Error { title: "The request didn't get an answer".into(), says: None, message: err_text(&e), hint: ran, lost: false, ms: elapsed, fix: None },
+                Err(e) => RunOutcome::Error { title: "The request didn't get an answer".into(), says: None, message: err_text(&e), hint: ran, lost: false, ms: elapsed, fix: None, messages: vec![] },
                 Ok(resp) => {
                     let s = says(&resp);
                     let reason = s.split_once(": ").map(|(_, r)| r).unwrap_or(&s).to_string();
@@ -865,7 +844,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                         (None, None) if resp.status == 404 => Some(format!("{} answered 404 to {}.", open.server.split(' ').next().unwrap_or("The cluster"), r.head())),
                         _ => None,
                     };
-                    RunOutcome::Error { title: titled(reason.lines().next().unwrap_or(""), open.server.split(' ').next().unwrap_or("The cluster")), says: Some(s.clone()), message: s, hint, lost: false, ms: elapsed, fix }
+                    RunOutcome::Error { title: titled(reason.lines().next().unwrap_or(""), open.server.split(' ').next().unwrap_or("The cluster")), says: Some(s.clone()), message: s, hint, lost: false, ms: elapsed, fix, messages: vec![] }
                 }
             }
         }
@@ -892,18 +871,11 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             let wrote = matches!(es_req::kind(last_r), Kind::Write(_));
             let v = last_resp.value();
             let affected = v.as_ref().and_then(|v| ["deleted", "updated", "created"].iter().map(|k| v.get(*k).and_then(Value::as_u64).unwrap_or(0)).reduce(|a, b| a + b)).filter(|n| *n > 0);
-            RunOutcome::Done { affected: if wrote { affected } else { None }, last_is_query: !wrote, sets, messages, ms: elapsed, limit: None, ddl, server: open.server.clone() }
+            RunOutcome::Done { affected: if wrote { affected } else { None }, last_is_query: !wrote, sets, messages: infos(messages), ms: elapsed, limit: None, ddl, server: open.server.clone(), no_paging: None }
         }
     };
     if req.history && conn.keeps_history(settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { sets, affected, .. } => ("ok", affected.map(|a| a as i64).or(sets.last().map(|s| s.docs.as_ref().map_or(s.rows.len(), Vec::len) as i64)), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry { id: 0, conn_id: conn.id.clone(), conn_name: conn.name.clone(), engine: conn.engine, database: open.cluster.clone(), sql: req.sql.clone(), started_at, ms: elapsed as i64, rows, status: status.into(), error })
-            .await;
+        remember(store, &conn, open.cluster.clone(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.docs.as_ref().map_or(s.rows.len(), Vec::len) as i64))).await;
     }
     Ok(outcome)
 }

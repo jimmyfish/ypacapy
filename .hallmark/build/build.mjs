@@ -559,12 +559,12 @@ const C = {
   cms: card(CONNS[2], ["10.0.4.12", ":3306 / cms"], "Opened yesterday at 16:40", { id: "cms", group: "Production" }),
   events: card(["events_prod", "server", 2, "mongo"], ["events-prod.x1y2z.mongodb.net", " / events"], "Opened today at 09:58", { id: "events", group: "Production" }),
   cache: card(["cache_prod", "server", 3, "redis"], ["cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com", ":6379 / db0"], "Opened today at 10:02", { id: "cache", group: "Production" }),
-  staging: card(["loophealth-staging", "server", 4, "postgres"], ["loophealth-staging-3may.cwxkeicsyqw8.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "staging", group: "Staging" }),
+  staging: card(["billing_staging", "server", 4, "postgres"], ["billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "staging", group: "Staging" }),
   analytics: card(CONNS[1], ["~/data/", "analytics.sqlite"], "Opened today at 08:30", { id: "analytics" }),
-  backup: card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/Shelter/data/rabbit/backup/", "production.sqlite"], "Opened today at 08:55", { id: "backup" }),
+  backup: card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/data/backup/", "production.sqlite"], "Opened today at 08:55", { id: "backup" }),
 };
 // 40 connections: six groups (Archive folded) and nine strays, for how Home reads at scale
-const RDS = (h) => `${h}.cwxkeicsyqw8.ap-southeast-3.rds.amazonaws.com`;
+const RDS = (h) => `${h}.abc123xyz789.ap-southeast-3.rds.amazonaws.com`;
 const MANY = [
   ["Production", 1, [
     ["shop_prod", "postgres", 1, RDS("shop-prod"), ":5432 / shop", "Opened today at 09:41"],
@@ -579,7 +579,7 @@ const MANY = [
     ["reporting_replica", "postgres", 4, RDS("reporting-replica-1"), ":5432 / reporting", "Opened last week"],
   ]],
   ["Staging", 0, [
-    ["loophealth-staging", "postgres", 4, RDS("loophealth-staging-3may"), ":5432 / postgres", "Opened today at 09:12"],
+    ["billing_staging", "postgres", 4, RDS("billing-staging"), ":5432 / postgres", "Opened today at 09:12"],
     ["shop_staging", "postgres", 1, RDS("shop-staging"), ":5432 / shop", "Opened yesterday at 11:15"],
     ["orders_staging", "postgres", 1, RDS("orders-staging"), ":5432 / orders", "Opened 2 days ago"],
     ["cms_staging", "mysql", 3, "10.1.4.12", ":3306 / cms", "Opened 5 days ago"],
@@ -617,7 +617,7 @@ const MANY = [
 ];
 const STRAYS = [
   ["analytics.sqlite", "sqlite", 2, "~/data/", "analytics.sqlite", "Opened today at 08:30"],
-  ["production.sqlite", "sqlite", 2, "~/Shelter/data/rabbit/backup/", "production.sqlite", "Opened today at 08:55"],
+  ["production.sqlite", "sqlite", 2, "~/data/backup/", "production.sqlite", "Opened today at 08:55"],
   ["scratch", "postgres", 5, "localhost", ":5432 / scratch", "Opened yesterday at 22:10"],
   ["vendor_demo", "mysql", 6, "demo.vendor-db.example.com", ":3306 / demo", "Opened 2 days ago"],
   ["Chinook.sqlite", "sqlite", 2, "~/Downloads/", "Chinook.sqlite", "Opened 3 days ago"],
@@ -667,7 +667,7 @@ pages["home.html"] = page({
 ${manyHtml}
       <section data-when="flat" hidden>
         <h2>On this Mac</h2>
-        <div class="projects">${card(CONNS[0], ["localhost", ":5432 / shop"], "Opened today at 09:41", { id: "f-shop" })}${card(["loophealth-staging", "server", 4, "postgres"], ["loophealth-staging-3may.cwxkeicsyqw8.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "f-staging" })}${card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/Shelter/data/rabbit/backup/", "production.sqlite"], "Opened today at 08:55", { id: "f-backup" })}${card(CONNS[2], ["10.0.4.12", ":3306 / cms"], "Opened yesterday at 16:40", { id: "f-cms" })}${newCard("")}
+        <div class="projects">${card(CONNS[0], ["localhost", ":5432 / shop"], "Opened today at 09:41", { id: "f-shop" })}${card(["billing_staging", "server", 4, "postgres"], ["billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "f-staging" })}${card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/data/backup/", "production.sqlite"], "Opened today at 08:55", { id: "f-backup" })}${card(CONNS[2], ["10.0.4.12", ":3306 / cms"], "Opened yesterday at 16:40", { id: "f-cms" })}${newCard("")}
         </div>
         <p class="muted group-hint">${ic("folder-input")}To make a group, drag a card or use its Move to group button. You can also fill in Group when you add a connection.</p>
       </section>

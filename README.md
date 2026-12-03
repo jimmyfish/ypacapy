@@ -81,8 +81,9 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Autocomplete** for tables, aliases and columns. It reuses the schema tree you already loaded and reads a table's columns once, the first time a statement names it. Keystrokes never hit the database.
 - **Format** (via `sql-formatter`) and `⌘/` to comment lines. Both stay on the native undo stack, so `⌘Z` behaves.
 - **Row limit** (100 by default) is added to a query that has no `LIMIT` of its own. When it can't be added, ypacapy keeps at most 10,000 rows of a result set. When it was added, Next and Previous page through the rest: the same query again with an offset, kept out of History.
+- **Fold a pane away.** The chevron on the title line folds the editor, the one on the Results strip folds the results, or drag the divider to an edge. Drag it back, or click the chevron, and the pane comes back at its old size. A run opens folded results.
 - **Cancel** and the statement timeout (30 s by default) stop the query on the server too (`pg_cancel_backend`, `KILL QUERY`), so nothing keeps grinding after you've given up on it.
-- **Console history** (`⌘J`): a bar under every tab lists each statement sent to the connection, yours and ypacapy's own (table reads, saves, the schema tree, autocomplete, the heartbeat), with its result and time. Filter by who sent it, errors or text, and open any one in a console. It's kept in memory until ypacapy quits, and Redis passwords are masked.
+- **Console history** (`⌘J`): a bar under every tab lists each statement sent to the connection, yours and ypacapy's own (table reads, saves, the schema tree, autocomplete, the heartbeat), with its result and time. Filter by who sent it, errors or text. A row opens to its outcome and the whole statement, coloured and numbered, with the error under it; open any one in a console. It's kept in memory until ypacapy quits, the last 1,000 per connection (Settings › Console history: `-1` keeps all, `0` turns it off), and Redis passwords are masked.
 - **Task manager** (`⌥⌘A`) lists what ypacapy is running on every open connection, how long each has run, and a Stop for each one. A chip in the title strip counts the running queries. It reads only ypacapy's own tabs and never asks the server.
 - **Errors read like your database's own client**, with `LINE n:` and a caret under the spot. Lost the connection? It says so and offers Reconnect.
 - `CREATE`, `ALTER` or `DROP` reloads the schema tree by itself.
@@ -254,6 +255,7 @@ src-tauri/src/keychain.rs  connection passwords and the passphrase hash in the m
 src-tauri/src/settings.rs  settings.toml, and the parts Rust enforces (row limit, timeout, heartbeat)
 src-tauri/src/fonts.rs     installed system fonts for Settings
 src-tauri/src/paths.rs     ~/.config/ypacapy (ypacapy_dev in dev), atomic writes, export files (text and images)
+src-tauri/src/migrate.rs   one-time move of WebKit data from the old bundle id (dev.ypacapy.app)
 src/store.ts               app state (zustand)
 src/types.ts               shared types, mirrored by the Rust structs
 src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, editor commands, grid edits, cell formats,
@@ -261,7 +263,8 @@ src/lib/                   SQL, mongosh and redis-cli helpers, autocomplete, edi
 src/components/            UI: Home, Sidebar, QueryPane, CodeEditor, ResultGrid, TablePane,
                            CollectionPane, DocCards, KeyPane, DiagramPane, ConnStatus, Modals, ...
                            Each component's own CSS sits next to it (Foo.tsx + Foo.css)
-.github/workflows/         release and Rust cache pipelines
+site/                      the GitHub Pages site, static HTML and CSS (https://jimmyfish.github.io/ypacapy/)
+.github/workflows/         release, Rust cache and Pages pipelines
 ```
 
 </details>

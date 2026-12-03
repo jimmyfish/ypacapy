@@ -1,18 +1,18 @@
 # Graph Report - ypacapy  (2026-12-03)
 
 ## Corpus Check
-- 109 files · ~526,712 words
+- 109 files · ~527,301 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 44 file(s) not represented in the graph (top: .css 39, (none) 4, .lock 1)
 - WARNING: 44 of 214 files seen (21%) have no supported extractor and are missing from this graph entirely. It may look complete while representing only part of the codebase.
 
 ## Summary
-- 2233 nodes · 5930 edges · 109 communities (88 shown, 21 thin omitted)
+- 2233 nodes · 5929 edges · 112 communities (90 shown, 22 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 205 edges (avg confidence: 0.78)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6c12d3d5`
+- Built from commit: `f40a9e9e`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -31,7 +31,7 @@
 - redis_cli.rs
 - build-window.mjs
 - console.rs
-- diagramTab.ts
+- ConnectModal
 - AboutModal.tsx
 - redis.rs
 - guard.rs
@@ -62,13 +62,13 @@
 - Modals.tsx
 - EngineIcon.tsx
 - devDependencies
-- diagramExport.ts
+- Picker.tsx
 - disable_passphrase
 - ypacapy
 - ResultSet
 - save_settings
 - Log
-- AGENTS.md
+- Dummy data for live testing
 - <img src="docs/assets/icons/sparkles.svg" width="24" height="24" align="top" alt="" /> What it does
 - CollectionPane.tsx
 - ResultGrid.tsx
@@ -103,8 +103,11 @@
 - scripts
 - db.rs
 - SecurityLevel
-- MongoTls
+- AGENTS.md
+- [0.1.4] - 2026-11-30
 - sql.ts
+- LegacyGuard
+- SearchAuth
 - [0.1.0] - 2026-11-19
 
 ## God Nodes (most connected - your core abstractions)
@@ -126,17 +129,17 @@
   CHANGELOG.md → src/types.ts
 - `save_settings()` --references--> `strict`  [INFERRED]
   src-tauri/src/settings.rs → tsconfig.json
-- `useEditTarget()` --indirect_call--> `returnsRows()`  [INFERRED]
-  src/components/QueryPane.tsx → src/lib/edit.ts
 - `QueryResults()` --indirect_call--> `hitDoc()`  [INFERRED]
   src/components/QueryPane.tsx → src/lib/esreq.ts
+- `useEditTarget()` --indirect_call--> `returnsRows()`  [INFERRED]
+  src/components/QueryPane.tsx → src/lib/edit.ts
 
 ## Import Cycles
 - 1-file cycle: `src-tauri/src/db/redis.rs -> src-tauri/src/db/redis.rs`
 - 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
 - 1-file cycle: `src-tauri/src/paths.rs -> src-tauri/src/paths.rs`
 
-## Communities (109 total, 21 thin omitted)
+## Communities (112 total, 22 thin omitted)
 
 ### Community 0 - "mongo.rs"
 Cohesion: 0.06
@@ -163,8 +166,8 @@ Cohesion: 0.07
 Nodes (30): lucide-react, react, EnumEditor(), GroupSelect(), address(), dropAttr(), DropKey, ENGINE_WORDS (+22 more)
 
 ### Community 6 - "TaskManager.tsx"
-Cohesion: 0.10
-Nodes (30): AppStrip(), ConnTile(), EngineIcon(), ColorPicker(), ENGINE_ALIASES, ENGINE_FAMILIES, ENGINE_LABELS, EnginePicker() (+22 more)
+Cohesion: 0.18
+Nodes (18): AppStrip(), ConnTile(), goTo(), isWrite(), mmss(), note(), RunItem, RunsChip() (+10 more)
 
 ### Community 7 - "run"
 Cohesion: 0.21
@@ -194,9 +197,9 @@ Nodes (25): DARK, esc(), grid(), here, homeView(), icon(), iconCache, LIGHT (+17
 Cohesion: 0.11
 Nodes (21): a_dropped_call_waits_for_stopped(), again(), APP, binds_trail_as_a_comment(), Ctx, Entry, in_flight(), init() (+13 more)
 
-### Community 14 - "diagramTab.ts"
-Cohesion: 0.15
-Nodes (17): DiagramLayout, DiagramModel, diagramModel(), tableKey(), withMoves(), diagramCanSave(), diagramChanged(), diagramLayoutOf() (+9 more)
+### Community 14 - "ConnectModal"
+Cohesion: 0.12
+Nodes (29): AppearancePane(), ConnectModal(), ConnQueriesPane(), ConnSecurityPane(), connUrl(), ConsolePane(), DataPane(), FontRow() (+21 more)
 
 ### Community 15 - "AboutModal.tsx"
 Cohesion: 0.19
@@ -235,16 +238,16 @@ Cohesion: 0.08
 Nodes (24): app, security, windows, build, beforeBuildCommand, beforeDevCommand, devUrl, frontendDist (+16 more)
 
 ### Community 24 - "diagram.ts"
-Cohesion: 0.13
-Nodes (18): BODY_PAD, Box, boxSize(), Cardinality, DiagramColumn, DiagramDetail, DiagramEdge, DiagramRef (+10 more)
+Cohesion: 0.10
+Nodes (34): Box, anchorY(), BODY_PAD, Box, boxSize(), Cardinality, cardinality(), DiagramColumn (+26 more)
 
 ### Community 25 - "mongo.js"
 Cohesion: 0.10
 Nodes (20): archive, at(), capybaras, capyIds, customerIds, events, feedFoods, feedings (+12 more)
 
 ### Community 26 - "update"
-Cohesion: 0.30
-Nodes (12): clean_group(), ConnLock, delete_connection(), duplicate_connection(), new_id(), now_ms(), save_connection(), set_group() (+4 more)
+Cohesion: 0.36
+Nodes (11): ConnLock, delete_connection(), duplicate_connection(), new_id(), now_ms(), save_connection(), set_group(), set_level() (+3 more)
 
 ### Community 27 - "erd.rs"
 Cohesion: 0.20
@@ -271,8 +274,8 @@ Cohesion: 0.33
 Nodes (5): FontList, list_fonts(), mono_names(), named_mono(), scan()
 
 ### Community 33 - "store.ts"
-Cohesion: 0.08
-Nodes (25): AskAlt, AskEffect, AskIcon, AskTone, esAfter, flushWorkspace(), keptDiagrams(), KeptKey (+17 more)
+Cohesion: 0.09
+Nodes (22): AskAlt, AskEffect, AskIcon, AskTone, esAfter, flushWorkspace(), keptDiagrams(), KeptKey (+14 more)
 
 ### Community 34 - "run_log.rs"
 Cohesion: 0.13
@@ -299,8 +302,8 @@ Cohesion: 0.33
 Nodes (5): description, identifier, permissions, $schema, windows
 
 ### Community 40 - "conns.rs"
-Cohesion: 0.14
-Nodes (26): Conn, conn(), ConnFile, copy_name(), copy_names_skip_taken_ones(), group_is_trimmed_and_blank_is_none(), keep_history_overrides_settings_only_when_set(), LegacyGuard (+18 more)
+Cohesion: 0.15
+Nodes (23): clean_group(), Conn, conn(), ConnFile, copy_name(), copy_names_skip_taken_ones(), group_is_trimmed_and_blank_is_none(), keep_history_overrides_settings_only_when_set() (+15 more)
 
 ### Community 41 - "Pool"
 Cohesion: 0.12
@@ -308,7 +311,7 @@ Nodes (28): Applied, Done, Failed, Miss, TimedOut, apply(), conn(), connect() (+
 
 ### Community 42 - "Modals.tsx"
 Cohesion: 0.06
-Nodes (56): ALL_KINDS, AppearancePane(), CollInfoModal(), CONN_TABS, ConnectModal(), ConnQueriesPane(), ConnSecurityPane(), ConnTab (+48 more)
+Nodes (31): ALL_KINDS, CollInfoModal(), CONN_TABS, ConnTab, ES_ALL, hhmm(), MONGO_ALL, MONGO_TLS (+23 more)
 
 ### Community 43 - "EngineIcon.tsx"
 Cohesion: 0.38
@@ -318,9 +321,9 @@ Nodes (11): Elasticsearch(), fill(), GLYPHS, ld(), Mongo(), Mysql(), Opensearch(
 Cohesion: 0.13
 Nodes (15): devDependencies, @tauri-apps/cli@^2.0.0, @types/react@^18.3.11, @types/react-dom@^18.3.1, typescript@^5.6.3, vite@^5.4.10, @vitejs/plugin-react@^4.3.2, @tauri-apps/cli (+7 more)
 
-### Community 47 - "diagramExport.ts"
-Cohesion: 0.29
-Nodes (13): anchorY(), cardinality(), edgeGeometry(), visibleColumns(), DiagramPalette, diagramSvg(), mmId(), mmType() (+5 more)
+### Community 47 - "Picker.tsx"
+Cohesion: 0.17
+Nodes (14): EngineIcon(), ColorPicker(), ENGINE_ALIASES, ENGINE_FAMILIES, ENGINE_LABELS, EnginePicker(), familyOf(), Picker() (+6 more)
 
 ### Community 48 - "disable_passphrase"
 Cohesion: 0.18
@@ -337,10 +340,6 @@ Nodes (7): config_dir(), write_atomic(), load_settings(), read_file(), save_sett
 ### Community 53 - "Log"
 Cohesion: 0.13
 Nodes (11): Flag, Cancel, Err, Ping, Write, Log, ok(), ping() (+3 more)
-
-### Community 54 - "AGENTS.md"
-Cohesion: 0.20
-Nodes (6): AGENTS.md, Previews and proposals: always through /hallmark, Project knowledge: read the graphify graph first, Styles: one CSS file per component, Dummy data for live testing, Load it
 
 ### Community 55 - "<img src="docs/assets/icons/sparkles.svg" width="24" height="24" align="top" alt="" /> What it does"
 Cohesion: 0.20
@@ -399,24 +398,24 @@ Cohesion: 0.83
 Nodes (3): bulk(), es(), elastic.sh script
 
 ### Community 70 - "Changelog"
-Cohesion: 0.14
-Nodes (14): [0.0.1] - 2026-11-18, [0.1.1] - 2026-11-20, [0.1.3] - 2026-11-26, [0.1.4] - 2026-11-30, Added, Added, Added, Added (+6 more)
+Cohesion: 0.20
+Nodes (10): [0.0.1] - 2026-11-18, [0.1.1] - 2026-11-20, [0.1.3] - 2026-11-26, Added, Added, Added, Changed, Changed (+2 more)
 
 ### Community 71 - "redis_scan_in"
 Cohesion: 0.15
 Nodes (24): against_a_server(), client(), connect(), db_of(), DbState, err_text(), group(), heartbeat() (+16 more)
 
 ### Community 72 - "DiagramPane.tsx"
-Cohesion: 0.09
-Nodes (20): blobBase64(), Box, BoxItem, BoxMenu(), clampZoom(), CODE, CodeDialog(), DETAILS (+12 more)
+Cohesion: 0.07
+Nodes (33): blobBase64(), BoxItem, BoxMenu(), clampZoom(), CODE, CodeDialog(), DETAILS, DiagramPane() (+25 more)
 
 ### Community 73 - "State"
 Cohesion: 0.04
-Nodes (6): Edits, State, Approval, Saved, Session, TableOrder
+Nodes (5): Edits, State, Approval, Settings, TableOrder
 
 ### Community 74 - "types.ts"
-Cohesion: 0.08
-Nodes (34): UrlParts, KeyFolder, AskSubject, Ask, CollInfo, ColumnBrief, Conn, DEFAULT_LEVEL (+26 more)
+Cohesion: 0.07
+Nodes (34): KeyFolder, Ask, CollInfo, ColumnBrief, DEFAULT_LEVEL, DiagramTab, ErdColumn, ErdKey (+26 more)
 
 ### Community 75 - "UpdateChip"
 Cohesion: 0.43
@@ -459,8 +458,8 @@ Cohesion: 0.17
 Nodes (21): useTheme(), alpha(), BUILTIN, BuiltinId, contrast(), DEFAULT_SCHEME, FAMILIES, findScheme() (+13 more)
 
 ### Community 97 - "consoleLog.ts"
-Cohesion: 0.14
-Nodes (12): @tauri-apps/api@^2.0.0, @tauri-apps/api, ConsolePane(), capOf(), CONSOLE_KEEP, ConsoleEntry, ConsoleLog, trim() (+4 more)
+Cohesion: 0.15
+Nodes (11): @tauri-apps/api@^2.0.0, @tauri-apps/api, capOf(), CONSOLE_KEEP, ConsoleEntry, ConsoleLog, trim(), useConsoleLog (+3 more)
 
 ### Community 98 - "SslMode"
 Cohesion: 0.33
@@ -478,13 +477,25 @@ Nodes (18): BEAT_WAIT, capitalise(), HARD_CAP, host_of(), Link, impl_affected!, 
 Cohesion: 0.50
 Nodes (4): SecurityLevel, Low, None, Strict
 
-### Community 106 - "MongoTls"
+### Community 106 - "AGENTS.md"
+Cohesion: 0.40
+Nodes (4): AGENTS.md, Previews and proposals: always through /hallmark, Project knowledge: read the graphify graph first, Styles: one CSS file per component
+
+### Community 107 - "[0.1.4] - 2026-11-30"
 Cohesion: 0.50
-Nodes (4): MongoTls, Insecure, Off, On
+Nodes (4): [0.1.4] - 2026-11-30, Added, Changed, Fixed
 
 ### Community 108 - "sql.ts"
 Cohesion: 0.20
 Nodes (11): highlightJson(), highlightPlain(), DIALECT, esc(), highlightInline(), highlightSql(), KEEP_LIST, KEEP_WANT (+3 more)
+
+### Community 109 - "LegacyGuard"
+Cohesion: 0.50
+Nodes (4): LegacyGuard, Confirm, Run, Verify
+
+### Community 110 - "SearchAuth"
+Cohesion: 0.50
+Nodes (4): SearchAuth, Basic, Key, None
 
 ### Community 111 - "[0.1.0] - 2026-11-19"
 Cohesion: 0.67
@@ -492,23 +503,23 @@ Nodes (3): [0.1.0] - 2026-11-19, Added, Changed
 
 ## Knowledge Gaps
 - **61 isolated node(s):** `Cancelled`, `Done`, `Failed`, `Refused`, `Db` (+56 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 649 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **21 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 650 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **22 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `State` connect `State` to `store.ts`, `Ask.tsx`, `Modals.tsx`, `types.ts`, `ResultGrid.tsx`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
+- **Why does `react` connect `Home.tsx` to `Ask.tsx`, `CodeEditor.tsx`, `ConsoleHistory.tsx`, `QueryPane.tsx`, `TaskManager.tsx`, `DiagramPane.tsx`, `package.json`, `Modals.tsx`, `EngineIcon.tsx`, `AboutModal.tsx`, `DocCards.tsx`, `Picker.tsx`, `App.tsx`, `CollectionPane.tsx`, `ResultGrid.tsx`, `UpdateChip.tsx`, `Sidebar.tsx`, `react-dom`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **What connects `Cancelled`, `Done`, `Failed` to the rest of the system?**
   _61 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `mongo.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.05975485188968335 - nodes in this community are weakly interconnected._
-- **Why does `R` connect `mongo_shell.rs` to `ResultSet`, `Log`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `State` connect `State` to `store.ts`, `Ask.tsx`, `TaskManager.tsx`, `types.ts`, `ConnectModal`, `ResultGrid.tsx`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._
 - **Should `mongo_shell.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.056862745098039215 - nodes in this community are weakly interconnected._
-- **Why does `App()` connect `App.tsx` to `themes.ts`, `Ask.tsx`, `Home.tsx`, `ConsoleHistory.tsx`, `TaskManager.tsx`, `AGENTS.md`, `Sidebar.tsx`, `react-dom`?**
-  _High betweenness centrality (0.015) - this node is a cross-community bridge._
+- **Why does `Tab` connect `[Unreleased]` to `store.ts`, `types.ts`?**
+  _High betweenness centrality (0.017) - this node is a cross-community bridge._
 - **Should `Ask.tsx` be split into smaller, more focused modules?**
   _Cohesion score 0.06736842105263158 - nodes in this community are weakly interconnected._

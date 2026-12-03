@@ -17,7 +17,7 @@ import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
 /** a query bar box that grows with its text, one line to eight, then scrolls */
 /** icon: stands in for the label when the bar is narrow (the filter's funnel) */
-function Box({ id, label, icon, value, placeholder, invalid, onChange, className = "" }: { id: string; label: string; icon?: ReactNode; value: string; placeholder: string; invalid?: boolean; onChange: (v: string) => void; className?: string }) {
+export function Box({ id, label, icon, value, placeholder, invalid, onChange, className = "" }: { id: string; label: string; icon?: ReactNode; value: string; placeholder: string; invalid?: boolean; onChange: (v: string) => void; className?: string }) {
   const rows = Math.min(8, Math.max(1, value.split("\n").length));
   return (
     <label className={`mq-field${className ? " " + className : ""}`} htmlFor={id}>

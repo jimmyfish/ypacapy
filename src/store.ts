@@ -4,8 +4,10 @@ import { tableSelect } from "./lib/sql";
 import { editCount, type Edits } from "./lib/edit";
 import { changeCount, type ColDraft } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
+import { hitsToSet } from "./lib/esreq";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
+import { isSearch } from "./types";
 import type { Approval, Ask, ColumnsEntry, Conn, DiagramTab, Engine, HistoryEntry, KeyTab, Link, SavedDiagram, SecurityLevel, QueryTab, ResultSet, RunOutcome, Saved, Session, Settings, Tab, TableOrder, TableTab } from "./types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
@@ -76,6 +78,8 @@ export type Modal =
       kind: "guard";
       ask: Ask;
       connName: string;
+      /** Elasticsearch: the ask names the index or the kind of write in words (esAskWords) */
+      engine?: Engine;
       onApprove: (a: Approval) => void;
       alt?: AskAlt;
       /** a write ypacapy built (a document edited in the JSON view): what it does, the command itself, the button's word */
@@ -167,6 +171,10 @@ interface State {
   scanKeys(opts?: { more?: boolean; pattern?: string; connId?: string }): Promise<void>;
   /** Redis: a key in its own tab */
   openKey(key: string): void;
+  /** Elasticsearch: the tree (indices, data streams, aliases), read again */
+  loadEsTree(connId?: string): Promise<void>;
+  /** Elasticsearch: Show hidden, for hidden and system indices */
+  setEsHidden(on: boolean): void;
   /** Redis: a page of the key tab's key; page indexes the starts read so far, one past the last for the next */
   readKey(tabId: string, opts?: { page?: number; discard?: boolean }): Promise<void>;
 
@@ -245,6 +253,19 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Redis: the latest SCAN read per connection; an answer to an older one is dropped */
 const scanTokens = new Map<string, string>();
 const lastWritten = new Map<string, string>();
+/** Elasticsearch's from + size limit, index.max_result_window's default */
+const ES_WINDOW = 10_000;
+/** an index tab's pages read so far: the offset after each one, and its last hit's sort values (search_after) */
+const esAfter = new Map<string, { key: string; pages: Map<number, unknown[]> }>();
+/** the tab's pages, kept while the query, sort and page size stay as they were */
+function esPages(tabId: string, tab: TableTab, limit: number): Map<number, unknown[]> {
+  const key = JSON.stringify([tab.where.trim(), tab.sort?.trim() ?? "", tab.project?.trim() ?? "", limit]);
+  const had = esAfter.get(tabId);
+  if (had?.key === key) return had.pages;
+  const pages = new Map<number, unknown[]>();
+  esAfter.set(tabId, { key, pages });
+  return pages;
+}
 
 function workspaceOf(s: Session): string {
   const kept = s.tabs.filter((t) => t.pinned || (t.kind === "query" && (!!t.savedId || t.sql.trim() !== "")));
@@ -561,7 +582,8 @@ export const useStore = create<State>()((set, get) => {
         restored.add(id);
       }
       void api.touchConnection(id).then(() => get().refreshConns());
-      const mongo = get().conns.find((c) => c.id === id)?.engine === "mongo";
+      const engine = get().conns.find((c) => c.id === id)?.engine;
+      const mongo = engine === "mongo";
       try {
         const info = await api.openConnection(id);
         const schema = info.defaultSchema;
@@ -582,9 +604,11 @@ export const useStore = create<State>()((set, get) => {
             return { tabs: [t], activeTabId: t.id };
           })()),
         }));
-        if (schema) void get().loadSchema(schema);
+        // Elasticsearch: indices, data streams and aliases; the cluster's name stands in for a schema and has no tree
+        if (isSearch(engine)) void get().loadEsTree(id);
+        else if (schema) void get().loadSchema(schema);
         // Redis: the tree's first SCAN
-        if (get().conns.find((c) => c.id === id)?.engine === "redis") void get().scanKeys({ connId: id });
+        if (engine === "redis") void get().scanKeys({ connId: id });
         // pinned table tabs kept from last time read their rows and columns now that the pool is open
         for (const t of get().sessions[id]?.tabs ?? []) {
           if (t.kind === "key") {
@@ -629,7 +653,9 @@ export const useStore = create<State>()((set, get) => {
       if (!s || s.status !== "open" || s.link === link) return;
       patchSession(id, (x) => ({ link, downAt: link === "connected" ? undefined : x.downAt ?? Date.now() }));
       // back after a run lost it: the tree that run cleared reads again
-      if (link === "connected" && s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema);
+      const search = isSearch(get().conns.find((c) => c.id === id)?.engine);
+      if (link === "connected" && search && s.es?.state !== "loaded") void get().loadEsTree(id);
+      else if (link === "connected" && !search && s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema);
     },
 
     async setDatabase(db) {
@@ -729,6 +755,11 @@ export const useStore = create<State>()((set, get) => {
       if (!s) return;
       const open = Object.keys(s.tree);
       patchSession(id, () => ({ tree: {}, columns: {} }));
+      // Elasticsearch: one _cat/indices, _data_stream and _alias again
+      if (isSearch(get().conns.find((c) => c.id === id)?.engine)) {
+        void get().loadEsTree(id);
+        return;
+      }
       // Redis: the keys are read again from the start, with the same pattern
       if (get().conns.find((c) => c.id === id)?.engine === "redis") {
         void get().scanKeys({ connId: id, pattern: s.keys?.pattern ?? "" });
@@ -741,6 +772,23 @@ export const useStore = create<State>()((set, get) => {
           () => {},
         );
       if (id === get().currentId) for (const schema of open) void get().loadSchema(schema);
+    },
+
+    async loadEsTree(connId) {
+      const id = connId ?? get().currentId;
+      if (!id || !get().sessions[id]) return;
+      patchSession(id, (s) => ({ es: { ...s.es, state: "loading", error: undefined } }));
+      try {
+        const data = await api.esTree(id);
+        patchSession(id, (s) => ({ es: { ...s.es, state: "loaded", data } }));
+      } catch (e) {
+        patchSession(id, (s) => ({ es: { ...s.es, state: "error", error: errText(e) } }));
+      }
+    },
+
+    setEsHidden(on) {
+      const id = get().currentId;
+      if (id) patchSession(id, (s) => ({ es: { state: s.es?.state ?? "loading", ...s.es, hidden: on } }));
     },
 
     async scanKeys(opts = {}) {
@@ -1103,7 +1151,7 @@ export const useStore = create<State>()((set, get) => {
               },
             }
           : undefined;
-        get().openModal({ kind: "guard", ask: out, connName: conn?.name ?? "", onApprove: (approval) => void get().run(tabId, { ...opts, approval }), alt });
+        get().openModal({ kind: "guard", ask: out, connName: conn?.name ?? "", engine: conn?.engine, onApprove: (approval) => void get().run(tabId, { ...opts, approval }), alt });
         return;
       }
       dropEdits(tabId);
@@ -1144,6 +1192,42 @@ export const useStore = create<State>()((set, get) => {
       // the tab's rows per page (MongoDB: also the query bar's Limit), when set, is the page size
       const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
       const mongo = conn.engine === "mongo";
+      // Elasticsearch: one page of hits, from and size; the boxes are JSON, read in Rust before anything is sent
+      if (isSearch(conn.engine)) {
+        const runId = uid();
+        const prev = tab.run;
+        // past max_result_window (10,000), from and size can't page: with a sort, the next page asks for what comes
+        // after the last hit read (search_after), so only Next goes further. Without one, the tab says to add a sort.
+        const pages = esPages(tabId, tab, limit);
+        const after = offset + limit > ES_WINDOW ? pages.get(offset) : undefined;
+        if (offset + limit > ES_WINDOW && !after) {
+          const label = conn.engine === "opensearch" ? "OpenSearch" : "Elasticsearch";
+          const message = tab.sort?.trim() ? "Page there with Next from the pages before it, so each one knows where the last ended." : `That's index.max_result_window. Add a sort that ends on a field unique to each document, and Capy pages on past it with search_after.`;
+          patchTab(tabId, { offset, run: { status: "done", runId, sql: "", outcome: { kind: "error", title: `${label} pages with from and size up to 10,000 documents`, says: null, message, hint: null, lost: false, ms: 0, deep: true } } });
+          return;
+        }
+        patchTab(tabId, { offset, run: { status: "running", runId, startedAt: Date.now(), outcome: prev.outcome, text: `POST ${tab.table}/_search` } });
+        const t0 = Date.now();
+        const out: RunOutcome = await api
+          .esSearch({ id: connId, index: tab.table, query: tab.where, sort: tab.sort, source: tab.project, size: limit, from: offset, after })
+          .then((r): RunOutcome => {
+            const last = r.hits[r.hits.length - 1] as { sort?: unknown[] } | undefined;
+            if (Array.isArray(last?.sort)) pages.set(offset + r.hits.length, last.sort);
+            return { kind: "done", sets: [hitsToSet(r.hits)], messages: r.took !== null ? [`took ${r.took} ms`] : [], ms: r.ms, limit, affected: null, ddl: false, lastIsQuery: true, server: "" };
+          })
+          .catch((e): RunOutcome => {
+            const msg = errText(e);
+            // a box that isn't JSON says which ("The query isn't JSON: …"); the server's own error starts with its status
+            const bad = /^The (query|sort|_source) isn't JSON/.test(msg);
+            const lost = /^(Could not connect|No answer in time)/.test(msg);
+            return { kind: "error", title: bad ? msg.split(":")[0] : lost ? `Lost the connection to ${conn.name}` : "The search did not run", says: bad ? null : msg, message: msg, hint: bad ? `Capy reads it before sending, so nothing was sent to ${conn.name}.` : null, lost, ms: Date.now() - t0 };
+          });
+        const now = sessionOfTab(tabId)?.[2];
+        if (!now || now.run.runId !== runId) return;
+        if (out.kind === "error" && out.lost) patchSession(connId, (x) => lostLink(x));
+        patchTab(tabId, { run: { status: "done", runId, outcome: out, sql: `POST ${tab.table}/_search` } });
+        return;
+      }
       // an order kept from before on a column the table no longer has (dropped, renamed) is dropped, not sent
       const want = opts.order === undefined ? tab.order : (opts.order ?? undefined);
       const order = want && tab.info && !tab.info.columns.some((c) => c.name === want.col) ? undefined : want;
@@ -1284,6 +1368,16 @@ export const useStore = create<State>()((set, get) => {
       const hit = sessionOfTab(tabId);
       if (!hit || hit[2].kind !== "table") return;
       const [connId, s, tab] = hit as [string, Session, TableTab];
+      // Elasticsearch: the mapping and the settings, one read each
+      if (isSearch(get().conns.find((c) => c.id === connId)?.engine)) {
+        try {
+          const [mapping, settings] = await Promise.all([api.esIndexInfo(connId, tab.table, "mapping"), api.esIndexInfo(connId, tab.table, "settings")]);
+          patchTab(tabId, { esInfo: { mapping, settings } });
+        } catch (e) {
+          patchTab(tabId, { esInfo: { error: errText(e) } });
+        }
+        return;
+      }
       try {
         const info = await api.tableInfo(connId, s.database, tab.schema, tab.table);
         patchTab(tabId, { info, infoError: undefined });

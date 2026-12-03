@@ -6,6 +6,7 @@ mod guard;
 mod keychain;
 mod migrate;
 mod mongo_shell;
+mod es_req;
 mod redis_cli;
 mod paths;
 mod settings;
@@ -164,6 +165,10 @@ pub fn run() {
             db::redis::redis_scan,
             db::redis::redis_key,
             db::redis::redis_key_info,
+            db::elastic::es_tree,
+            db::elastic::es_search,
+            db::elastic::es_count,
+            db::elastic::es_index_info,
             guard::passphrase_status,
             guard::set_passphrase,
             guard::disable_passphrase,

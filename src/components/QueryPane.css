@@ -34,3 +34,6 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
   .mq-actions .btn--run { padding-inline: var(--space-sm); }
 }
 /* Query tabs: paging a run ypacapy added the row limit to. Next re-runs it with an offset; no totals, only the page number */
+
+/* Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets) */
+.el-from { margin: 0; padding: var(--space-md) var(--space-md) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }

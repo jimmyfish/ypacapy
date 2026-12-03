@@ -46,7 +46,7 @@ export function SideLink() {
 function where(c: Conn): string {
   const host = c.host || "localhost";
   if (c.engine === "mongo" && (c.srv || host.includes(","))) return host;
-  return `${host}:${c.port ?? (c.engine === "mysql" ? 3306 : c.engine === "mongo" ? 27017 : c.engine === "redis" ? 6379 : 5432)}`;
+  return `${host}:${c.port ?? (c.engine === "mysql" ? 3306 : c.engine === "mongo" ? 27017 : c.engine === "redis" ? 6379 : c.engine === "elasticsearch" || c.engine === "opensearch" ? 9200 : 5432)}`;
 }
 
 /**

@@ -68,7 +68,28 @@ function Redis() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis };
+/** Drawn for ypacapy, not Elastic's logo: three rounded bars in Elastic's yellow, teal and pink */
+function Elasticsearch() {
+  return (
+    <>
+      <rect x="1.8" y="2.2" width="12.4" height="3.2" rx="1.6" style={fill("#f0b400", "#fec514")} />
+      <rect x="1.8" y="6.4" width="8.6" height="3.2" rx="1.6" style={fill("#00a69b", "#24d0c4")} />
+      <rect x="1.8" y="10.6" width="10.8" height="3.2" rx="1.6" style={fill("#d6337f", "#f76aab")} />
+    </>
+  );
+}
+
+/** Drawn for ypacapy, not OpenSearch's logo: an arc and a dot in OpenSearch blue */
+function Opensearch() {
+  return (
+    <>
+      <path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style={stroke("#005eb8", "#5aa2ec")} strokeWidth="2.2" strokeLinecap="round" />
+      <circle cx="11.6" cy="11.6" r="2.4" style={fill("#0089c7", "#3ec0f2")} />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

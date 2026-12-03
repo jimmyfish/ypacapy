@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import { FORMATS, FORMAT_EXT, boolOf, kindOf, render, tsParts, type Format, type Kind } from "../lib/cells";
 import { MONGO_EXT, MONGO_FORMATS, cellValue, renderDocs, shellTokens, type MongoFormat } from "../lib/bson";
+import { ES_EXT, ES_FORMATS, renderEsDocs, type EsFormat } from "../lib/esreq";
 import { api, errText } from "../lib/api";
 import { NO_EDITS, applied, editCount, editPlan, type CellDone, type EditTarget, type Edits } from "../lib/edit";
 import { useStore } from "../store";
@@ -351,17 +352,23 @@ export interface GridEdit {
  * Copy and Export for MongoDB documents shown without the grid (the JSON view): the grid's two menus, in MongoDB's
  * formats, for every document on the page.
  */
-export function DocsActions({ set, exportName }: { set: ResultSet; exportName: string }) {
+/** es: Elasticsearch's documents (_id and _source): JSON and _bulk's NDJSON in place of mongosh and Extended JSON */
+export function DocsActions({ set, exportName, es }: { set: ResultSet; exportName: string; es?: boolean }) {
   const showToast = useStore((s) => s.showToast);
-  const text = (f: MongoFormat) => ((f === "mongosh" || f === "Extended JSON") && set.docs ? renderDocs(f, set.docs) : render(f as Format, set.columns, set.rows));
+  const text = (f: MongoFormat | EsFormat) =>
+    (f === "mongosh" || f === "Extended JSON") && set.docs
+      ? renderDocs(f, set.docs)
+      : (f === "JSON" || f === "NDJSON for _bulk") && set.docs
+        ? renderEsDocs(f, set.docs)
+        : render(f as Format, set.columns, set.rows);
   const n = `${set.rows.length} document${set.rows.length === 1 ? "" : "s"}`;
-  const run = async (what: "Copy" | "Export", f: MongoFormat) => {
+  const run = async (what: "Copy" | "Export", f: MongoFormat | EsFormat) => {
     if (what === "Copy")
       return navigator.clipboard?.writeText(text(f)).then(
         () => showToast(`Copied ${n} as ${f}`),
         (e) => showToast(errText(e)),
       );
-    const path = await save({ defaultPath: `${exportName}.${MONGO_EXT[f]}`, title: `Export documents as ${f}` }).catch(() => null);
+    const path = await save({ defaultPath: `${exportName}.${f in ES_EXT ? ES_EXT[f as EsFormat] : MONGO_EXT[f as MongoFormat]}`, title: `Export documents as ${f}` }).catch(() => null);
     if (!path) return;
     try {
       await api.writeTextFile(path, text(f));
@@ -377,7 +384,7 @@ export function DocsActions({ set, exportName }: { set: ResultSet; exportName: s
           {(close) => (
             <div className="menu" role="menu" aria-label={`${what} as`}>
               <p className="menu-note">{what} as</p>
-              {MONGO_FORMATS.map((f) => (
+              {(es ? ES_FORMATS : MONGO_FORMATS).map((f) => (
                 <button
                   key={f}
                   type="button"

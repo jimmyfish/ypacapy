@@ -238,9 +238,11 @@ export const ENGINE_LABELS: Record<Engine, string> = {
   sqlite: "SQLite",
   mongo: "MongoDB",
   redis: "Redis",
+  elasticsearch: "Elasticsearch",
+  opensearch: "OpenSearch",
 };
 
-const ENGINES: Engine[] = ["postgres", "mysql", "sqlite", "mongo", "redis"];
+const ENGINES: Engine[] = ["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch"];
 
 export function EnginePicker({
   id,

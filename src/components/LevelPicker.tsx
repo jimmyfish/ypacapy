@@ -10,7 +10,7 @@ export const LEVEL_ICON: Record<SecurityLevel, typeof Shield> = { none: ShieldOf
  * The three security levels as menu items: icon, name, what it does, a tick on the picked one.
  * `off` greys a level out; a string there replaces its description with the reason.
  */
-export function LevelItems({ value, off, onPick, commands }: { value: SecurityLevel; off?: (l: SecurityLevel) => boolean | string; onPick: (l: SecurityLevel) => void; commands?: boolean }) {
+export function LevelItems({ value, off, onPick, commands }: { value: SecurityLevel; off?: (l: SecurityLevel) => boolean | string; onPick: (l: SecurityLevel) => void; commands?: boolean | string }) {
   return (
     <>
       {LEVELS.map(([l, text, desc]) => {
@@ -21,8 +21,8 @@ export function LevelItems({ value, off, onPick, commands }: { value: SecurityLe
             <I {...ico} />
             <span className="gm-text">
               <span>{text}</span>
-              {/* Redis has commands, not statements */}
-              <small>{typeof why === "string" ? why : commands ? desc.replace("statement", "command") : desc}</small>
+              {/* Redis has commands, not statements; a string names the word (Elasticsearch: request) */}
+              <small>{typeof why === "string" ? why : commands ? desc.replace("statement", typeof commands === "string" ? commands : "command") : desc}</small>
             </span>
             <Check {...icoC("tick")} />
           </button>
@@ -33,7 +33,7 @@ export function LevelItems({ value, off, onPick, commands }: { value: SecurityLe
 }
 
 /** A dialog field for a security level that opens the tab bar's level menu. */
-export function LevelSelect({ id, value, off, onChange, commands }: { id: string; value: SecurityLevel; off?: (l: SecurityLevel) => boolean | string; onChange: (l: SecurityLevel) => void; commands?: boolean }) {
+export function LevelSelect({ id, value, off, onChange, commands }: { id: string; value: SecurityLevel; off?: (l: SecurityLevel) => boolean | string; onChange: (l: SecurityLevel) => void; commands?: boolean | string }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const [, label] = LEVELS.find(([l]) => l === value) ?? LEVELS[0];

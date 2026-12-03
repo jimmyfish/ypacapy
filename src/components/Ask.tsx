@@ -2,7 +2,8 @@ import "./Ask.css";
 import { useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useStore, type AskAlt, type AskEffect, type AskIcon, type AskSubject, type AskTone, type Modal } from "../store";
-import type { Approval, Warning } from "../types";
+import { isSearch, type Approval, type Warning } from "../types";
+import { esAskWords } from "../lib/esreq";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { ConnTile } from "./ConnTile";
 import {
@@ -297,8 +298,12 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
   const warns = ask.warnings ?? [];
   const warnOnly = warns.length > 0 && !ask.kinds.length && !ask.unreadable;
   const readOnly = warnOnly && warns.every((w) => w.kind === "bigLimit");
+  // Elasticsearch: one request asked about, said in words (the index it deletes, the documents a query changes)
+  const es = isSearch(m.engine) && ask.ops?.length === 1 && !ask.unreadable ? esAskWords(ask.ops[0]) : null;
   const sub = write
     ? write.help
+    : es
+      ? es.sub
     : ask.unreadable
       ? `Capy couldn't tell what this ${ask.ops ? "command" : "SQL"} does, so it asks first.`
       : keysOnly
@@ -394,7 +399,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
           onClose={onClose}
           danger={!(write?.safe && !ask.final)}
           icon={<RunIcon {...ico} />}
-          label={write ? write.label : keysOnly ? "Run KEYS" : "Run"}
+          label={write ? write.label : es?.label ? es.label : keysOnly ? "Run KEYS" : "Run"}
           autoFocus={!verify}
         />
       </form>

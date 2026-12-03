@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isDirty, useCurrent, useStore } from "../store";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
-import { LEVELS } from "../types";
+import { LEVELS, isSearch } from "../types";
 import { useDismiss } from "./useDismiss";
 import { LEVEL_ICON, LevelItems } from "./LevelPicker";
 import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
@@ -38,7 +38,7 @@ function GuardPicker() {
         <div className="menu guard-menu" role="menu" aria-label={`Security level for ${conn.name}`}>
           <p className="menu-note">Security level for {conn.name}</p>
           <LevelItems
-            commands={conn.engine === "redis"}
+            commands={conn.engine === "redis" || (isSearch(conn.engine) && "request")}
             value={level}
             off={(l) => l === "strict" && !passSet && level !== "strict" && "Set a passphrase in Settings first"}
             onPick={(l) => {
@@ -267,10 +267,10 @@ export function TabsBar() {
               <button
                 type="button"
                 className="tab-main"
-                title={t.kind === "table" ? `${t.schema}.${t.table}` : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
+                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
                 onClick={() => st.setActiveTab(t.id)}
               >
-                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : conn?.engine === "mongo" ? <Braces {...ico} /> : <Table2 {...ico} />}
+                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : conn?.engine === "mongo" || isSearch(conn?.engine) ? <Braces {...ico} /> : <Table2 {...ico} />}
                 <span className="name">{name}</span>
                 {unsaved && <span className="dirty" role="img" aria-label={t.kind === "diagram" ? "Unsaved layout" : "Unsaved changes"} />}
               </button>

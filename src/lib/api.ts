@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, HistoryEntry, KeyInfo, KeyPage, OpenInfo, RunOutcome, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo } from "../types";
+import type { Approval, Ask, CollInfo, ColumnBrief, Conn, EsTree, HistoryEntry, KeyInfo, KeyPage, OpenInfo, RunOutcome, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo } from "../types";
 
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
@@ -42,6 +42,15 @@ export const api = {
   redisKey: (req: { runId: string; connId: string; key: string; cursor?: string; offset?: number; after?: string; pattern?: string; ascending?: boolean }) => invoke<KeyPage>("redis_key", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
   redisKeyInfo: (id: string, key: string) => invoke<KeyInfo>("redis_key_info", { id, key }),
+  /** Elasticsearch: indices (_cat/indices, hidden ones marked), data streams, aliases and the cluster's health */
+  esTree: (id: string) => invoke<EsTree>("es_tree", { id }),
+  /** Elasticsearch's index tab: one page of hits, from and size; query, sort and source are JSON text, read in Rust first */
+  esSearch: (req: { id: string; index: string; query?: string; sort?: string; source?: string; size: number; from: number; after?: unknown[]; label?: string }) =>
+    invoke<{ hits: unknown[]; took: number | null; ms: number }>("es_search", { req }),
+  /** Elasticsearch: one _count with the query, only when asked */
+  esCount: (id: string, index: string, query?: string) => invoke<number>("es_count", { id, index, query }),
+  /** Elasticsearch: an index's mapping or settings, as the server sent them */
+  esIndexInfo: (id: string, index: string, what: "mapping" | "settings") => invoke<unknown>("es_index_info", { id, index, what }),
   /** one transaction; every statement must change exactly one row. table: the console history's label */
   /** ddl: a table's structure (the Columns editor): one transaction, no row counts, the schema tree is stale after */
   applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string }) =>

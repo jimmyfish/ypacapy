@@ -1,7 +1,7 @@
 // Console history: the bar at the foot of the work area. Closed it is one line (the count and the last statement);
 // ⌘J or the chevron opens the log. Newest at the bottom, like a terminal; a row opens to its whole statement.
 const ch = $("#ch"), body = $("#ch-body"), tools = $("#ch-tools"), peek = $("#ch-peek");
-const lists = { pg: $("#ch-pg"), mongo: $("#ch-mongo"), redis: $("#ch-redis") };
+const lists = { pg: $("#ch-pg"), mongo: $("#ch-mongo"), redis: $("#ch-redis"), elastic: $("#ch-es") };
 const filt = { who: "all", pings: false, errs: false, q: "" };
 let engine = "pg", cleared = false;
 const list = () => lists[engine];
@@ -60,11 +60,11 @@ body.addEventListener("click", (e) => {
   });
 }
 
-const CONN = { pg: ["shop_prod", "Nothing sent to shop_prod yet"], mongo: ["shop_docs", ""], redis: ["cache", ""] };
+const CONN = { pg: ["shop_prod", "Nothing sent to shop_prod yet"], mongo: ["shop_docs", ""], redis: ["cache", ""], elastic: ["logs_prod", ""] };
 window.pvShow = (k) => {
   Object.assign(filt, { who: "all", pings: false, errs: false, q: "" });
   cleared = k === "none";
-  engine = k === "mongo" ? "mongo" : k === "redis" ? "redis" : "pg";
+  engine = ["mongo", "redis", "elastic"].includes(k) ? k : "pg";
   $("#ch-conn strong").textContent = CONN[engine][0];
   if (k === "you" || k === "app") filt.who = k;
   if (k === "pings") filt.pings = true;

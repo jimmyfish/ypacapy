@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, MongoDB and Redis, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, MongoDB, Redis, Elasticsearch and OpenSearch, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -24,6 +24,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, MongoDB and Redis, on a small Rust core.
 [![SQLite](https://img.shields.io/badge/SQLite-supported-003b57?style=flat-square&logo=sqlite&logoColor=white)](#what-it-does)
 [![MongoDB](https://img.shields.io/badge/MongoDB-supported-47a248?style=flat-square&logo=mongodb&logoColor=white)](#mongodb)
 [![Redis](https://img.shields.io/badge/Redis-supported-dc382d?style=flat-square&logo=redis&logoColor=white)](#redis)
+[![Elasticsearch](https://img.shields.io/badge/Elasticsearch%20%2F%20OpenSearch-supported-e67e22?style=flat-square&logo=elasticsearch&logoColor=white)](#elasticsearch-and-opensearch)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
 [![Capybara](https://img.shields.io/badge/capybara-unbothered-9b59b6?style=flat-square)](#why-another-database-client)
@@ -67,7 +68,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 ### <img src="docs/assets/icons/folder-tree.svg" width="20" height="20" align="top" alt="" /> Connections and the schema tree
 
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
-- **MongoDB and Redis** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb) and [Redis](#redis) below.
+- **MongoDB, Redis, Elasticsearch and OpenSearch** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis) and [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
 - **Per connection:** SSL mode (`disable` through `verify-full`, with a CA file), connect timeout, PostgreSQL `application_name`, and its own row limit, statement timeout, warnings, history and heartbeat. Test checks it before you save. Open Settings from a connection's tab and that connection's own Security and Queries come first, above the app-wide ones under Global.
 - **Schema tree:** databases, schemas, tables, views, materialized views, foreign tables and functions. Each schema loads when you expand it and stays cached until Refresh. Pick the database and schema from the context picker.
@@ -111,6 +112,13 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Edit in the key tab.** Change a string's value (`SET … KEEPTTL`, so the expiry stays) or a hash's values and fields (`HSET`, `HDEL`). Click the expiry to set it or take it off (`EXPIRE`, `PERSIST`). Each write goes through the write guard.
 - **redis-cli console:** one command per line, quoted as redis-cli quotes. Replies show as a table or as redis-cli prints them. A `WRONGTYPE` error offers the command that reads the key's real type.
 
+### <img src="docs/assets/icons/code-xml.svg" width="20" height="20" align="top" alt="" /> Elasticsearch and OpenSearch
+
+- **Connect** with a host and port, an Elastic Cloud ID, or by pasting an `http://` or `https://` URL. Sign in with a user and password, an API key, or nothing. TLS with a CA file or a client certificate, and a path prefix for a cluster behind a proxy. Test says which one answered, and offers to switch when an Elasticsearch connection reaches OpenSearch (or the other way round).
+- **Indices in the sidebar,** with data streams and aliases, from one `_cat/indices`, `_data_stream` and `_alias` when the connection opens. Daily indices fold into one row (`logs-2026.12.*`). Health shows only when it isn't green. Hidden and system indices stay out until Show hidden. Counts are the index's own `docs.count`, never counted.
+- **Index tabs open on a Query DSL box,** with sort, `_source` and size under Options. Each box is read before anything is sent. Documents show as JSON cards or a table, and the pager reads `1 – 20 of ~N`; with a query, click count for one `_count`. Past 10,000 documents, add a sort and ypacapy pages on with `search_after`. Mapping lists every field the index has, and Settings its shards, aliases and settings.
+- **Dev Tools console:** requests as Kibana Dev Tools writes them (`GET orders/_search`, then the JSON body; `#` comments, `"""` strings, `_bulk` NDJSON). `⌘↵` sends the request at the cursor, `⇧⌘↵` all of them in order. Hits show as JSON, a table, or the whole response; an aggregation shows its buckets; `_cat` shows as a table or as text. When the server says "did you mean", the error offers the fix.
+
 ### <img src="docs/assets/icons/network.svg" width="20" height="20" align="top" alt="" /> ER diagrams
 
 - **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, MySQL/MariaDB and SQLite.
@@ -145,6 +153,7 @@ Every connection has a **security level**. Set it in the connection's Options or
 **What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks.
 
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
+- **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
 - **Redis:** commands grouped by what they write to (strings, hashes, lists, sets, sorted sets, streams, keys, expiry, flush, scripts, server), plus `KEYS`, which holds the server while it reads every key; its ask offers Use SCAN instead. A command ypacapy doesn't know asks too.
 - When what runs deletes or overwrites data, the ask says it cannot be undone, in red, with the shredder on the button.
 
@@ -176,7 +185,7 @@ Hands off the mouse.
 | `⌘↵` | Run the selection, or the statement at the cursor (in a table tab: re-read the rows) |
 | `⇧⌘↵` | Run the whole editor |
 | `⌘S` | Save the query, write the grid's pending edits, or save a diagram's layout |
-| `⌘/` | Comment or uncomment the selected lines (`--` in SQL, `//` in MongoDB, `#` in Redis) |
+| `⌘/` | Comment or uncomment the selected lines (`--` in SQL, `//` in MongoDB, `#` in Redis and Elasticsearch) |
 | `⌘\` | Show or hide the sidebar |
 | `⌘F` | Find a connection on Home |
 | `⌘,` | Settings |
@@ -233,8 +242,10 @@ src-tauri/src/db/run_log.rs   console history entries for a SQL run, from what e
 src-tauri/src/db/pg_types.rs  names PostgreSQL enum, domain and extension types with one pg_type lookup
 src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collStats Info
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
+src-tauri/src/db/elastic.rs  Elasticsearch and OpenSearch: HTTP client, index tree, index tabs, console runs
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
 src-tauri/src/redis_cli.rs    redis-cli line splitting and command kinds for the guard
+src-tauri/src/es_req.rs       Dev Tools requests parsed into method, path and body, and their kinds for the guard
 src-tauri/src/console.rs   console history: each statement sent, told to the window as it happens
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
 src-tauri/src/conns.rs     connections.toml, security level changes, groups

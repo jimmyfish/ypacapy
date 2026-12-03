@@ -9,6 +9,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | SQLite 3.37+ | `sqlite.sql` | tables in the file you pick (`shop_`, `lab_` prefixes stand in for schemas) |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
+| Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
 
 ## Load it
 
@@ -29,6 +30,10 @@ mongosh "mongodb://localhost:27017" dev/seed/mongo.js
 # Redis (any redis-cli flags pass through)
 bash dev/seed/redis.sh
 bash dev/seed/redis.sh -h 127.0.0.1 -p 6380 -a secret
+
+# Elasticsearch / OpenSearch (the base URL, then any curl flags)
+bash dev/seed/elastic.sh
+bash dev/seed/elastic.sh https://localhost:9200 -u elastic:secret -k
 ```
 
 No local server? Pipe the file into a container instead:
@@ -158,3 +163,20 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | `WRONGTYPE` offers the right command | `GET capy:capybara:1` |
 | Write guard, `KEYS` ask | `DEL capy:scratch:1`, `KEYS capy:*` |
 | Database number | db 1 has `capy:db1:*` |
+
+### Elasticsearch and OpenSearch
+
+| Feature | Use |
+| --- | --- |
+| Tree: indices, data streams, aliases | `capy_*`; `capy-metrics` (data stream); `capy_current` (one index), `capy_logs` (3 indices) |
+| Daily indices fold into one row | `capy-logs-2026.12.01` … `03` show as `capy-logs-2026.12.*` |
+| Health chip (only when not green), closed | `capy_feedings` (yellow on one node: its replica has nowhere to go), `capy_closed` |
+| Show hidden | `.capy-hidden` |
+| Pager `1 – 20 of ~N`, count with a query | `capy_feedings` (5,000) with `{ "term": { "food": "orange" } }` |
+| Past 10,000 without a sort, then with one (search_after) | `capy_events` (12,000): size 1000, Next ten times; then sort `[{ "seq": "asc" }]` |
+| Mapping: object, nested, multi-field, scaled_float, date format, not indexed | `capy_capybaras` |
+| Query box errors: not JSON, 400 from the server | `{ "term": { "mood" "calm" } }`; `{ "range": { "weight_kg": { "gte": "lots" } } }` on `capy_capybaras` |
+| Console: hits, aggregation buckets, `_cat` as a table and as text | `GET capy_capybaras/_search`; `GET capy_feedings/_search` with `"size": 0, "aggs": { "by_food": { "terms": { "field": "food" } } }`; `GET _cat/indices/capy*?v` |
+| "did you mean" fix | `GET capy_capybaras/_search` with `{ "query": { "match_phrse": { "name": "capy 1" } } }` |
+| Write guard | `POST capy_scratch/_delete_by_query` with `{ "query": { "range": { "n": { "lt": 50 } } } }`; `DELETE capy_scratch`; `POST _bulk` |
+

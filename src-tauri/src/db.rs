@@ -30,6 +30,8 @@ use crate::store::{HistoryEntry, LocalStore};
 pub mod mongo;
 /// Redis: the tree's SCAN, key tabs, Info and the console's runs
 pub mod redis;
+/// Elasticsearch and OpenSearch
+pub mod elastic;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
 mod pg_types;
@@ -74,6 +76,8 @@ pub struct DbState {
     mongo: tokio::sync::Mutex<HashMap<String, Arc<mongo::MOpen>>>,
     /// Redis: one entry per connection, on its own database
     redis: tokio::sync::Mutex<HashMap<String, Arc<redis::ROpen>>>,
+    /// Elasticsearch and OpenSearch: one HTTP client per connection
+    elastic: tokio::sync::Mutex<HashMap<String, Arc<elastic::EOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -238,6 +242,9 @@ pub struct ResultSet {
     /// Redis: the reply as redis-cli prints it, for the Raw view
     #[serde(skip_serializing_if = "Option::is_none")]
     raw: Option<String>,
+    /// Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets, _cat without ?v)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 impl ResultSet {
@@ -356,7 +363,7 @@ async fn connect(conn: &Conn, database: &str, password: Option<String>, read_onl
         }
         // MongoDB goes through mongo.rs, never a SQL pool
         // MongoDB and Redis go through their own modules, never a SQL pool
-        Engine::Mongo | Engine::Redis => return Err(sqlx::Error::Configuration("MongoDB and Redis have no SQL pool".into())),
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err(sqlx::Error::Configuration("MongoDB and Redis have no SQL pool".into())),
     })
 }
 
@@ -417,6 +424,7 @@ async fn server_version(pool: &Pool, engine: Engine) -> Result<String, sqlx::Err
         Engine::Sqlite => format!("SQLite {}", first(&raw_rows(pool, "select sqlite_version()").await?)),
         Engine::Mongo => "MongoDB".into(),
         Engine::Redis => "Redis".into(),
+        e => e.label().into(),
     })
 }
 
@@ -424,7 +432,7 @@ async fn server_version(pool: &Pool, engine: Engine) -> Result<String, sqlx::Err
 fn pinned(conn: &Conn) -> Option<&str> {
     match conn.engine {
         // SQLite has no databases; a MongoDB connection's Database is where it starts, not a limit
-        Engine::Sqlite | Engine::Mongo | Engine::Redis => None,
+        Engine::Sqlite | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
         _ => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
     }
 }
@@ -475,6 +483,7 @@ impl DbState {
         match conn.engine {
             Engine::Mongo => self.mongo(conn).await.map(|_| ()),
             Engine::Redis => self.redis(conn).await.map(|_| ()),
+            Engine::Elasticsearch | Engine::Opensearch => self.elastic(conn).await.map(|_| ()),
             Engine::Sqlite => Ok(()),
             _ => self.get(conn, "").await.map(|_| ()).map_err(|e| err_text(&e)),
         }
@@ -499,6 +508,7 @@ impl DbState {
         }
         self.drop_mongo(id).await;
         self.drop_redis(id).await;
+        self.drop_elastic(id).await;
     }
 }
 
@@ -537,6 +547,9 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         }
         if conn.engine == Engine::Redis {
             return redis::test(&conn, password).await;
+        }
+        if conn.engine.is_search() {
+            return elastic::test(&conn, password).await;
         }
         let t = Instant::now();
         let pool = connect(&conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
@@ -584,6 +597,9 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
     if conn.engine == Engine::Redis {
         return redis::open_info(state, &conn).await;
     }
+    if conn.engine.is_search() {
+        return elastic::open_info(state, &conn).await;
+    }
     let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
     let pool = &open.pool;
     let r = async {
@@ -624,7 +640,7 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
                 OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur }
             }
             Engine::Sqlite => OpenInfo { server: open.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() },
-            Engine::Mongo | Engine::Redis => unreachable!("MongoDB and Redis returned above"),
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => unreachable!("MongoDB and Redis returned above"),
         })
     }
     .await;
@@ -705,7 +721,7 @@ async fn schema_objects(pool: &Pool, engine: Engine, s: &str) -> Result<SchemaOb
             .await,
             catalog(pool, "select cast(ROUTINE_NAME as char) from information_schema.ROUTINES where ROUTINE_SCHEMA = ? order by ROUTINE_NAME", &[s]).await,
         ),
-        Engine::Mongo | Engine::Redis => return Err("MongoDB and Redis list their own trees".into()),
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err("MongoDB and Redis list their own trees".into()),
         Engine::Sqlite => (
             catalog(
                 pool,
@@ -840,7 +856,7 @@ pub async fn table_columns(
 ) -> Result<Vec<ColumnBrief>, String> {
     let conn = conns::find(&id)?;
     // MongoDB: no autocomplete of fields (documents have no declared columns)
-    if matches!(conn.engine, Engine::Mongo | Engine::Redis) {
+    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch) {
         return Ok(vec![]);
     }
     check_schema(&conn, &schema)?;
@@ -872,7 +888,7 @@ async fn table_columns_in(conn: &Conn, database: Option<String>, schema: &str, t
             .await
         }
         Engine::Sqlite => catalog(&open.pool, "select name, lower(type), cast(pk > 0 as text) from pragma_table_info(?, ?) order by cid", &[t, s]).await,
-        Engine::Mongo | Engine::Redis => Ok(vec![]),
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Ok(vec![]),
     }
     .map_err(|e| err_text(&e))?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
@@ -1018,7 +1034,7 @@ async fn table_catalog(pool: &Pool, engine: Engine, s: &str, t: &str, mariadb: b
                 }
                 (cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), col(r, 2) == "0", r.get(3).cloned().flatten(), None)).collect(), idx, fks)
             }
-            Engine::Mongo | Engine::Redis => return Err(sqlx::Error::Configuration("MongoDB indexes are read in mongo.rs".into())),
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => return Err(sqlx::Error::Configuration("MongoDB indexes are read in mongo.rs".into())),
         })
     }
     .await;
@@ -1130,7 +1146,7 @@ async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token
         Engine::Mysql => Some("select cast(connection_id() as char)".to_string()),
         // TODO: SQLite has no server to ask; a cancelled run stops at the worker's next row step
         // (sqlite3_interrupt through the raw handle would stop a long single step too).
-        Engine::Sqlite | Engine::Mongo | Engine::Redis => None,
+        Engine::Sqlite | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
     };
     // each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
     // finished; res: whether the timeout (true) or Cancel stopped it
@@ -1284,7 +1300,7 @@ fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn: &Conn, ms: u64) -
         }),
         Engine::Mysql => db.try_downcast_ref::<MySqlDatabaseError>().map(|my| format!("ERROR {} ({}): {}", my.number(), my.code().unwrap_or("HY000"), my.message())),
         Engine::Sqlite => Some(format!("Error: {}", db.message())),
-        Engine::Mongo | Engine::Redis => None,
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => None,
     };
     RunOutcome::Error { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, lost: false, ms, fix: None }
 }
@@ -1317,6 +1333,10 @@ async fn run_query_in(
     // Redis: redis-cli text, its own guard kinds and runner
     if conn.engine == Engine::Redis {
         return redis::run(req, conn, &state, &settings, &guard_state, &store).await;
+    }
+    // Elasticsearch and OpenSearch: Dev Tools text, its own guard kinds and runner
+    if conn.engine.is_search() {
+        return elastic::run(req, conn, &state, &settings, &guard_state, &store).await;
     }
     let c = guard::classify(&req.sql, conn.engine);
     let row_limit = conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize;
@@ -1745,6 +1765,7 @@ pub fn start_heartbeat(app: AppHandle) {
             }
             mongo::heartbeat(&state, global, &mut beat).await;
             redis::heartbeat(&state, global, &mut beat).await;
+            elastic::heartbeat(&state, global, &mut beat).await;
         }
     });
 }
@@ -1818,6 +1839,9 @@ mod tests {
             server_check: None,
             key_sep: None,
             scan_count: None,
+            cloud_id: None,
+            auth: None,
+            path_prefix: None,
             last_opened: None,
             created_at: None,
         }

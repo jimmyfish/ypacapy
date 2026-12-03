@@ -120,7 +120,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -415,7 +415,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -477,7 +477,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -485,6 +485,10 @@ const ENGINE_GLYPH = {
   sqlite: `<path d="M2 3.5C2 2.67 2.67 2 3.5 2H10.2L7.6 14H3.5C2.67 14 2 13.33 2 12.5V3.5Z" style="fill:${ld("#0f80cc", "#3d8fd1")}"/><path d="M14.2 1.4C11.3 2.4 9.3 5.4 8.6 9.3L8 14H8.9L9.5 9.7C12.6 8.6 14.5 5.4 14.2 1.4Z" style="fill:${ld("#0b4f82", "#9ccbf0")}"/><path d="M13.4 2.9C11.7 4.6 10.4 6.9 9.5 9.6" style="stroke:${ld("#bfe0f7", "#1e3a52")}" stroke-width="0.7" stroke-linecap="round"/>`,
   // Redis: three stacked layers in Redis red; ypacapy's own drawing, not the Redis logo
   redis: `<path d="M8 1.8L14.2 4.4L8 7L1.8 4.4Z" style="fill:${ld("#d82c20", "#ff5a4e")}"/><path d="M1.8 7.4L8 10L14.2 7.4V8.8L8 11.4L1.8 8.8Z" style="fill:${ld("#a41e11", "#e8443a")}"/><path d="M1.8 10.6L8 13.2L14.2 10.6V12L8 14.6L1.8 12Z" style="fill:${ld("#a41e11", "#e8443a")}"/>`,
+  // Elasticsearch: three index bars in Elastic's yellow, teal and pink; ypacapy's own drawing, not the Elastic logo
+  elasticsearch: `<rect x="1.8" y="2.2" width="12.4" height="3.2" rx="1.6" style="fill:${ld("#f0b400", "#fec514")}"/><rect x="1.8" y="6.4" width="8.6" height="3.2" rx="1.6" style="fill:${ld("#00a69b", "#24d0c4")}"/><rect x="1.8" y="10.6" width="10.8" height="3.2" rx="1.6" style="fill:${ld("#d6337f", "#f76aab")}"/>`,
+  // OpenSearch: an arc and a dot in OpenSearch blue; ypacapy's own drawing, not the OpenSearch logo
+  opensearch: `<path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style="stroke:${ld("#005eb8", "#5aa2ec")}" stroke-width="2.2" stroke-linecap="round"/><circle cx="11.6" cy="11.6" r="2.4" style="fill:${ld("#0089c7", "#3ec0f2")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
 const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${ENGINE_GLYPH[engine]}</svg>`;
@@ -494,7 +498,7 @@ const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" h
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -559,6 +563,7 @@ const C = {
   cms: card(CONNS[2], ["10.0.4.12", ":3306 / cms"], "Opened yesterday at 16:40", { id: "cms", group: "Production" }),
   events: card(["events_prod", "server", 2, "mongo"], ["events-prod.x1y2z.mongodb.net", " / events"], "Opened today at 09:58", { id: "events", group: "Production" }),
   cache: card(["cache_prod", "server", 3, "redis"], ["cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com", ":6379 / db0"], "Opened today at 10:02", { id: "cache", group: "Production" }),
+  logs: card(["logs_prod", "server", 7, "elasticsearch"], ["logs-prod.es.ap-southeast-1.aws.found.io", ":9243"], "Opened today at 10:04", { id: "logs", group: "Production" }),
   staging: card(["billing_staging", "server", 4, "postgres"], ["billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "staging", group: "Staging" }),
   analytics: card(CONNS[1], ["~/data/", "analytics.sqlite"], "Opened today at 08:30", { id: "analytics" }),
   backup: card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/data/backup/", "production.sqlite"], "Opened today at 08:55", { id: "backup" }),
@@ -573,6 +578,7 @@ const MANY = [
     ["legacy_cms", "mysql", 3, "10.0.4.12", ":3306 / cms", "Opened yesterday at 16:40"],
     ["events_prod", "mongo", 2, "events-prod.x1y2z.mongodb.net", " / events", "Opened today at 09:58"],
     ["cache_prod", "redis", 3, "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com", ":6379 / db0", "Opened today at 10:02"],
+    ["logs_prod", "elasticsearch", 7, "logs-prod.es.ap-southeast-1.aws.found.io", ":9243", "Opened today at 10:04"],
     ["auth_prod", "postgres", 7, RDS("auth-prod"), ":5432 / auth", "Opened 3 days ago"],
     ["search_prod", "mysql", 6, "10.0.4.31", ":3306 / search", "Opened 4 days ago"],
     ["notifications_prod", "postgres", 8, RDS("notifications-prod"), ":5432 / notify", "Opened last week"],
@@ -606,6 +612,7 @@ const MANY = [
     ["cms_dev", "mysql", 3, "localhost", ":3306 / cms", "Opened 2 days ago"],
     ["events_dev", "mongo", 2, "localhost", ":27017 / events", "Opened 3 days ago"],
     ["redis_dev", "redis", 3, "localhost", ":6379 / db0", "Opened 3 days ago"],
+    ["audit_local", "opensearch", 1, "localhost", ":9200", "Opened 4 days ago"],
     ["fixtures.sqlite", "sqlite", 2, "~/code/shop/test/", "fixtures.sqlite", "Opened 4 days ago"],
     ["docker_pg16", "postgres", 4, "127.0.0.1", ":55432 / postgres", "Opened last week"],
   ]],
@@ -656,7 +663,7 @@ pages["home.html"] = page({
       </div>
       <p class="sr-only" id="home-q-h">Enter opens the first match. Escape clears the search.</p>
       <div class="empty home-empty" id="home-empty" hidden><strong>No connection matches <span id="home-empty-q"></span></strong><span>Searches names, hosts, users, databases, files, engines and groups.</span><button type="button" class="link" id="home-clear">Clear the search</button></div>
-      <div class="conn-groups" data-when="grouped">${pinnedSection("pinned")}${groupSection("prod", "Production", [C.shop, C.shopCopy, C.events, C.cache, C.cms], { open: 2 })}${groupSection("staging", "Staging", [C.staging])}
+      <div class="conn-groups" data-when="grouped">${pinnedSection("pinned")}${groupSection("prod", "Production", [C.shop, C.shopCopy, C.events, C.cache, C.logs, C.cms], { open: 2 })}${groupSection("staging", "Staging", [C.staging])}
       <section class="conn-group" data-group-id="none">
         <div class="group-head"><h2>Ungrouped</h2><span class="group-count">2</span><span class="drop-note">Drop to remove from its group</span></div>
         <div class="projects">${C.analytics}${C.backup}${newCard("")}
@@ -1076,6 +1083,11 @@ const MONGO_OPS = [[["insertOne", "insertMany"]], [["updateOne", "updateMany", "
 const REDIS_OPS = [[["SET", "MSET", "APPEND", "INCR", "DECR"], "Strings"], [["HSET", "HDEL", "HINCRBY"], "Hashes"], [["LPUSH", "RPUSH", "LPOP", "RPOP", "LREM", "LTRIM"], "Lists"],
   [["SADD", "SREM", "SMOVE"], "Sets"], [["ZADD", "ZREM", "ZINCRBY", "ZREMRANGEBYSCORE"], "Sorted sets"], [["XADD", "XDEL", "XTRIM"], "Streams"], [["DEL", "UNLINK", "RENAME"]], [["EXPIRE", "PERSIST"]],
   [["FLUSHDB", "FLUSHALL"]], [["EVAL", "EVALSHA", "FCALL"], "Scripts can write"], [["CONFIG SET", "SCRIPT FLUSH", "SHUTDOWN"]], [["KEYS"], "A read that blocks the server"]];
+// Elasticsearch and OpenSearch: requests are classified by method and endpoint. A POST, PUT or DELETE the list doesn't
+// know asks too (the last row), so a new endpoint is never let through as a read.
+const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update_by_query"], "Update"], [["DELETE _doc", "_delete_by_query"], "Delete documents"], [["_bulk"]], [["_reindex"]],
+  [["DELETE &lt;index&gt;", "DELETE _data_stream"], "Drop"], [["PUT &lt;index&gt;", "_index_template", "_ingest/pipeline"], "Create"], [["_mapping", "_settings", "_aliases", "_close", "_open"], "Index settings"],
+  [["_security", "_plugins/_security"], "Users, roles, API keys"], [["_snapshot"]], [["Any other POST, PUT or DELETE"], "Not on this list"]];
 const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
@@ -1337,8 +1349,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, MongoDB or Redis connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, MongoDB, Redis, Elasticsearch or OpenSearch connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1365,12 +1377,17 @@ pages["connect.html"] = page({
 
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
-          ${lab("c-engine", "Engine")}<span class="cx-full cx-driver">${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB"], ["redis", "Redis"]], "postgres")}</span>
-          <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button></span></span>
+          ${lab("c-engine", "Engine")}<span class="cx-full cx-driver">${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
+          <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
+          <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
+          <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
+          <span data-for="el-fields" class="cx-sub" hidden><span class="cx-label" id="c-auth-l">Sign in with</span><span class="cx-full"><span class="seg seg--lg" role="group" aria-labelledby="c-auth-l"><button type="button" aria-pressed="true" data-auth="basic">Password</button><button type="button" aria-pressed="false" data-auth="key">API key</button><button type="button" aria-pressed="false" data-auth="none">Nothing</button></span></span></span>
+          <span data-for="el-key" class="cx-sub" hidden>${lab("c-apikey", "API key")}<input class="field mono cx-full" id="c-apikey" name="apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="c-apikey-h">
+          <span class="help cx-full cx-under" id="c-apikey-h">The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.</span></span>
           <span data-for="fields" class="cx-sub">${lab("c-host", "Host")}<input class="field mono" id="c-host" name="host" value="localhost" autocomplete="off" spellcheck="false">${lab("c-port", "Port")}<input class="field mono cx-port" id="c-port" name="port" value="5432" inputmode="numeric" autocomplete="off">
           ${lab("c-user", "User")}<input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
-          <span data-for="server" class="cx-sub">${lab("c-pass", "Password")}<input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
-          <span data-for="fields" class="cx-sub">${lab("c-db", "Database")}<input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
+          <span data-for="server" class="cx-sub" id="c-pass-row">${lab("c-pass", "Password")}<input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
+          <span data-for="db-fields" class="cx-sub">${lab("c-db", "Database")}<input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
           <span data-for="redis-fields" class="cx-sub" hidden><span class="help cx-full cx-under">A number, 0 to 15. Empty uses 0. ypacapy shows this database only.</span></span>
           <span data-for="mongo-fields" class="cx-sub" hidden>${lab("c-authdb", "Auth database")}<input class="field mono cx-full" id="c-authdb" name="authSource" placeholder="admin" autocomplete="off" spellcheck="false" aria-describedby="c-authdb-h">
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
@@ -1388,15 +1405,15 @@ pages["connect.html"] = page({
         </div>
         <div data-when-guarded hidden>
         <div class="protect-head cx-protect-head">
-          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span> <span class="cx-h-note">For this connection</span></h3>
+          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span><span data-for="el" hidden>Requests to ask about</span> <span class="cx-h-note">For this connection</span></h3>
           <button type="button" class="btn btn--quiet" id="protect-toggle" data-when-strict hidden>${ic("lock")}<span>Unlock</span></button>
         </div>
-        <div class="set-list stmts" id="protect">${STMTS.map(([k, tag], i) => setItem(`<code class="stmt">${k}</code>${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-${i}`).replace('class="set-item"', 'class="set-item" data-for="sql"')).join("")}${MONGO_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-m${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-m${i}`).replace('class="set-item"', 'class="set-item" data-for="mongo" hidden')).join("")}${REDIS_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-r${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-r${i}`).replace('class="set-item"', 'class="set-item" data-for="redis" hidden')).join("")}
+        <div class="set-list stmts" id="protect">${STMTS.map(([k, tag], i) => setItem(`<code class="stmt">${k}</code>${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-${i}`).replace('class="set-item"', 'class="set-item" data-for="sql"')).join("")}${MONGO_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-m${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-m${i}`).replace('class="set-item"', 'class="set-item" data-for="mongo" hidden')).join("")}${REDIS_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-r${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-r${i}`).replace('class="set-item"', 'class="set-item" data-for="redis" hidden')).join("")}${EL_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-e${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-e${i}`).replace('class="set-item"', 'class="set-item" data-for="el" hidden')).join("")}
         </div>
         </div>
         ${warnRows("c", "Settings", "h3", ' data-for="sql"')}
         <h3 class="cx-h">Queries <span class="cx-h-note">Empty uses Global</span></h3>
-        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span>', '<span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
+        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
         </div>
       </div>
 
@@ -1420,6 +1437,14 @@ pages["connect.html"] = page({
           ${lab("c-rtlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-rtlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-rtlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           <span class="help cx-full cx-under" id="c-rtlscert-h">A file with the certificate and its key. Needed only when the server asks for one.</span>
         </div>
+        <div class="cx-grid" data-for="el" hidden>
+          ${lab("c-etls", "TLS")}<span class="cx-full">${csel("c-etls", [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
+          <span class="help cx-full cx-under">On uses https. Elastic Cloud requires it, and so does a cluster with security on.</span>
+          ${lab("c-etlsca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-etlsca" placeholder="~/certs/http_ca.crt" autocomplete="off" spellcheck="false" aria-describedby="c-etlsca-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          <span class="help cx-full cx-under" id="c-etlsca-h">A self-managed Elasticsearch 8 makes its own CA: config/certs/http_ca.crt.</span>
+          ${lab("c-etlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-etlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-etlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          <span class="help cx-full cx-under" id="c-etlscert-h">For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.</span>
+        </div>
         <p class="cx-none" data-for="sqlite" hidden>SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
 
@@ -1437,6 +1462,10 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-sep-h">The tree groups keys into folders on it: user:3107 goes in user. Empty shows every key flat.</span>
           ${lab("c-scan", "Keys per scan")}<span class="unit-field cx-full"><input class="field" id="c-scan" inputmode="numeric" placeholder="1000" aria-describedby="c-scan-h"><span class="unit">keys</span></span>
           <span class="help cx-full cx-under" id="c-scan-h">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span></span>
+        </div>
+        <div class="cx-grid" data-for="el" hidden>
+          ${lab("c-prefix", "Path prefix")}<input class="field mono cx-full" id="c-prefix" placeholder="/" autocomplete="off" spellcheck="false" aria-describedby="c-prefix-h">
+          <span class="help cx-full cx-under" id="c-prefix-h">For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.</span>
         </div>
         <p class="cx-none" data-for="sqlite" hidden>Nothing to set for an SQLite file.</p>
       </div>
@@ -2463,6 +2492,330 @@ const NEXT = {
   "g-redis-keys": aGuard({ conn: RCONN, icon: "timer", sub: `It reads every key in the database, and ${RCONN} answers no one else until it's done.`, kinds: ["KEYS"], alt: ["search", "Use SCAN instead"], label: "Run KEYS" }),
 };
 
+// ---------- Elasticsearch and OpenSearch: the Dev Tools console and an index tab ----------
+// One engine family over plain HTTP: Elasticsearch 7 to 9 and OpenSearch 1 to 3. The shell is the same; what changes:
+// the tree is indices, data streams and aliases (hidden and system indices behind a toggle); the editor takes Kibana
+// Dev Tools requests (a method line, then a JSON body); a search's hits are documents, shown as JSON or a table, and
+// any response can be read whole. Nothing heavy runs on its own: each tree section is one catalog call when it opens
+// (_cat/indices, _data_stream, _cat/aliases), counts are _cat's docs.count, marked "~" (it counts nested documents
+// and trails writes until a refresh), an index opens with size 20, no sort and track_total_hits off, and Mapping and
+// Settings are GET _mapping and GET _settings.
+const ELCONN = "logs_prod";
+const ELCONNS = [CONNS[0], [ELCONN, "server", 7, "elasticsearch"]];
+const EL_EST = "docs.count from _cat/indices. It counts nested documents too, and trails writes until a refresh";
+
+// orders, as the index holds them: _id is the order's own key, dates are strings, items are nested
+const ELDOCS = Array.from({ length: 20 }, (_, i) => {
+  const [email, name, , country] = PEOPLE[i % 12], day = 1 + Math.floor(i * 0.7), h = (2 + i * 7) % 24, m = (11 + i * 13) % 60;
+  return {
+    _id: `ord-${10482 - i}`,
+    order_id: 10482 - i,
+    status: ST[i % 10],
+    total: [4820, 129.9, 642.75, 88, 1499, 35.5, 210, 979, 64.2, 312.4][i % 10],
+    currency: i % 4 === 3 ? "SGD" : "USD",
+    customer: { email, name, country },
+    items: [{ sku: ["TEE-M-BLK", "MUG-12", "CAP-OS", "SOCK-3P"][i % 4], qty: 1 + (i % 3) }, ...(i % 3 === 0 ? [{ sku: "GIFT-WRAP", qty: 1 }] : [])],
+    tags: i % 3 === 0 ? ["gift"] : i % 3 === 1 ? [] : ["fall10", "app"],
+    created_at: `2026-11-${p2(day)}T${p2(h)}:${p2(m)}:00Z`,
+  };
+});
+// Query 1: orders of 500 or more, biggest first
+const ELBIG = ELDOCS.filter((d) => d.total >= 500).sort((a, b) => b.total - a.total);
+// Query 2: revenue per day, a date_histogram with a sum in each bucket
+const ELBUCKETS = Array.from({ length: 10 }, (_, i) => ({ key_as_string: `2026-11-${p2(7 + i)}`, doc_count: [412, 388, 455, 501, 362, 298, 610, 574, 433, 397][i], revenue: [48210.5, 44102.25, 52990, 61204.75, 40388.1, 33120.4, 75402, 69871.35, 50110.8, 46002.6][i] }));
+// the JSON cards and the table read source as-is; strings print as JSON prints them, in double quotes
+const eljdocs = (label, docs) => jdocs(label, docs).replace(/(<span class="j-str">)'(<span class="jv-ed">[^<]*<\/span>)'(<\/span>)/g, '$1"$2"$3')
+  .replace(/<span class="jv-peek">[^<]*<\/span>/g, (m) => m.replace(/'([^']*)'/g, '"$1"'));
+
+// Dev Tools in the editor, coloured: # and // comments, the method in its HTTP colour, the path, its query string,
+// then the JSON body: keys, strings, numbers, true, false, null
+const EL_METHOD = /^(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)(.*)$/;
+const hlEl = (line) => {
+  if (/^\s*(#|\/\/)/.test(line)) return `<span class="q-c">${esc(line)}</span>`;
+  const mm = line.match(EL_METHOD);
+  if (mm) {
+    const [path, qs = ""] = mm[3].split(/(?=\?)/);
+    return `<span class="el-m el-m-${mm[1].toLowerCase()}">${mm[1]}</span>${mm[2]}<span class="q-tb">${esc(path)}</span>${qs ? `<span class="q-f">${esc(qs)}</span>` : ""}${esc(mm[4])}`;
+  }
+  const ind = line.match(/^ */)[0], body = line.slice(ind.length);
+  let out = "", at = 0;
+  for (const m of body.matchAll(/("(?:[^"\\]|\\.)*")(\s*:)?|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?\b)/g)) {
+    out += esc(body.slice(at, m.index)); at = m.index + m[0].length;
+    out += m[1] ? (m[2] ? `<span class="j-key">${esc(m[1])}</span>${m[2]}` : `<span class="q-s">${esc(m[1])}</span>`) : m[3] ? `<span class="q-k">${m[3]}</span>` : `<span class="q-n">${m[4]}</span>`;
+  }
+  return (ind ? `<span class="ind">${ind}</span>` : "") + out + esc(body.slice(at));
+};
+const elLines = (src, cur = -1) => { const lines = src.split("\n"); return lines.map((l, i) => `<span class="l${i === (cur < 0 ? lines.length - 1 : cur) ? " cur" : ""}">${hlEl(l)}</span>`).join(""); };
+const elq = (id, n, src, cur = -1, hidden = true, extra = "") => `<pre class="code" id="code-${id}" tabindex="0" aria-label="Request editor, Query ${n}"${hidden ? " hidden" : ""}${extra}>${elLines(src, cur)}</pre>`;
+const ELQ1 = `# Orders of 500 or more, biggest first
+GET orders/_search
+{
+  "query": { "range": { "total": { "gte": 500 } } },
+  "sort": [{ "total": "desc" }],
+  "size": 20
+}`;
+const ELQ2 = `# Revenue per day, last ten days
+GET orders/_search
+{
+  "size": 0,
+  "query": { "range": { "created_at": { "gte": "now-10d/d" } } },
+  "aggs": {
+    "by_day": {
+      "date_histogram": { "field": "created_at", "calendar_interval": "day" },
+      "aggs": { "revenue": { "sum": { "field": "total" } } }
+    }
+  }
+}`;
+const ELQ3 = `GET customers/_search
+{
+  "query": {
+    "match_phrse": { "customer.name": "mei tanaka" }
+  }
+}`;
+const ELQ4 = `# Orders from before 2025 moved to cold storage
+POST orders/_delete_by_query
+{
+  "query": { "range": { "created_at": { "lt": "2025-01-01" } } }
+}`;
+const ELQ5 = `GET _cat/indices?v&h=health,index,pri,rep,docs.count,store.size&s=store.size:desc`;
+
+// the tree: Indices, Data streams and Aliases, each read when it opens. logs-2026.12.* folds daily indices into one row.
+// Hidden and system indices (a leading dot) stay out until Show hidden; health shows only when it isn't green.
+const ELIDX = [["orders", "48k", "48,213", "34.2mb", "green"], ["customers", "3.2k", "3,207", "2.1mb", "yellow"], ["products", "640", "640", "412kb", "green"]];
+const ELLOGS = [["logs-2026.12.01", "1.9M", "1,904,118", "1.1gb"], ["logs-2026.12.02", "2.0M", "1,987,402", "1.2gb"], ["logs-2026.12.03", "1.1M", "1,120,377", "688mb"]];
+const ELHIDDEN = [[".kibana_8.15.1", "1.3k"], [".security-7", "212"], [".tasks", "18"], [".ds-logs-app-default-2026.12.03-000014", "406k"]];
+const elHealth = (h) => (h === "green" ? "" : `<span class="el-health" data-h="${h}" title="${h === "yellow" ? "1 replica shard isn't assigned. Every primary is, so reads and writes work" : "A primary shard isn't assigned"}">${h}</span>`);
+const elItem = (key, icon, name, est, current, href, indent, extra = "") => `        <div class="row" style="--indent:${indent}px" data-path="${key}"${current ? ' aria-current="page"' : ""}><button type="button" class="row-main"${href ? ` data-href="${href}"` : ""}>${ic(icon, "kind")}<span class="name">${name}</span>${extra}${est ? `<span class="count est" title="${EL_EST}">~${est}</span>` : ""}</button>${more(name)}</div>`;
+const elSide = (current) => `
+    <aside class="sidebar" data-side="schema">
+      <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
+      <div class="side-head"><h2>Indices</h2></div>
+      <div class="side-tools">
+        <div class="search">${ic("search")}<input class="field" id="tree-filter" placeholder="Filter indices" aria-label="Filter indices, data streams and aliases" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--outline el-hidden" id="el-hidden" aria-pressed="false" title="Show hidden and system indices" aria-label="Show hidden and system indices">${ic("eye-off")}</button>
+        <button type="button" class="icon-btn icon-btn--outline" title="Read the tree again" aria-label="Refresh indices">${ic("refresh-cw")}</button>
+      </div>
+      <div class="tree" id="tree">
+${group("idx", "Indices", ELIDX.length + 1, 0, true, false)}
+${ELIDX.map(([n, e, , , h]) => elItem(`idx/${n}`, "braces", n, e, current === n, n === "orders" ? "./esindex.html" : "", 24, elHealth(h))).join("\n")}
+${group("idx/logs", "logs-2026.12.*", ELLOGS.length, 16, false)}
+${ELLOGS.map(([n, e]) => elItem(`idx/logs/${n}`, "braces", n, e, false, "", 40).replace('class="row"', 'class="row" hidden')).join("\n")}
+${ELHIDDEN.map(([n, e]) => elItem(`idx/${n}`, "braces", n, e, false, "", 24).replace('class="row"', 'class="row" data-hidden-index hidden')).join("\n")}
+${group("ds", "Data streams", 2, 0, true, false)}
+${elItem("ds/logs-app-default", "activity", "logs-app-default", "5.0M", false, "", 24)}
+${elItem("ds/metrics-system-default", "activity", "metrics-system-default", "812k", false, "", 24)}
+${group("alias", "Aliases", 2, 0, true, false)}
+${elItem("alias/orders_current", "link", "orders_current", "", false, "./esindex.html", 24, '<span class="el-alias-to" title="orders_current points to orders">orders</span>')}
+${elItem("alias/logs_recent", "link", "logs_recent", "", false, "", 24, '<span class="el-alias-to" title="logs_recent points to 3 indices">3 indices</span>')}
+        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div class="menu row-menu" id="row-menu" role="menu" aria-label="Index actions" hidden>
+          <button type="button" role="menuitem">${ic("braces")}Open documents</button>
+          <button type="button" role="menuitem">${ic("square-code")}New request on this index</button>
+          <button type="button" role="menuitem" data-href="./esindex.html?show=mapping">${ic("list-tree")}Mapping</button>
+          <button type="button" role="menuitem" data-href="./esindex.html?show=settings">${ic("settings-2")}Settings</button>
+          <button type="button" role="menuitem">${ic("copy")}Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">${ic("shredder")}Delete index…</button>
+        </div>
+      </div>
+      <div class="side-foot"><div class="scan-more el-cluster" title="From _cluster/health, read when ypacapy connected at 10:02"><span>Cluster logs-prod is green, 3 nodes</span></div></div>
+    </aside>`;
+const elhrow = (src, time, status, cls) => `        <div class="row"><button type="button" class="row-main" title="${ELCONN}&#10;${esc(src)}"><span class="name hq">${esc(src)}</span><span class="htime">${time}</span><span class="hstatus ${cls}">${status}</span></button></div>`;
+const elHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${ELCONN} history" aria-label="Search ${ELCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${elhrow('GET orders/_search { "query": { "range": { "total": { "gte": 500 } } } }', "10:04", "8", "rows")}
+${elhrow('GET customers/_search { "query": { "match_phrse": … } }', "09:59", "400", "fail")}
+${elhrow("GET _cat/indices?v&s=store.size:desc", "09:41", "200", "rows")}
+        <div class="day">Yesterday</div>
+${elhrow('POST orders/_update_by_query { "script": … }', "17:20", "1,204", "rows")}
+${elhrow("GET _cluster/health", "16:02", "200", "rows")}
+      </div>
+    </aside>`;
+
+const ELTABS = [["orders", "braces", "orders", "./esindex.html"], ["q1", "square-code", "Query 1", "./elastic.html"], ["q2", "square-code", "Query 2", "./elastic.html?show=aggs"], ["q3", "square-code", "Query 3", "./elastic.html?show=error"], ["q4", "square-code", "Query 4", "./elastic.html?show=guard-confirm"], ["q5", "square-code", "Query 5", "./elastic.html?show=cat"]];
+const eltabs = (active, local) => tabsbar(active, local, { tabs: ELTABS, pinned: ["orders"], conn: ELCONN }).replace(/Every statement runs/g, "Every request runs").replace(/the picked statements/g, "the picked requests");
+const ELFORMATS = ["JSON", "NDJSON for _bulk", "CSV", "Markdown table"];
+const elresActions = (id) => resActions(id).replace(/<p class="menu-note">(Copy|Export) as<\/p>.*?<\/div>/g, (m, k) => `<p class="menu-note">${k} as</p>${ELFORMATS.map((x) => `<button type="button" role="menuitem">${x}</button>`).join("")}</div>`);
+// JSON (the hits as documents) first, then Table; Response is the whole body as the server sent it
+const elasSeg = `<span class="seg seg--lead" role="group" aria-label="Show the response as"><button type="button" aria-pressed="true" data-as="json">${ic("braces")}JSON</button><button type="button" aria-pressed="false" data-as="table">${ic("table-2")}Table</button><button type="button" aria-pressed="false" data-as="raw">${ic("file-code")}Response</button></span>`;
+// the write guard in Ask.tsx's shape (GuardAsk), as the Modals page draws it: the kind and the exact request in one
+// card, the shredder line, the passphrase well and Touch ID at Strict. Here with ids, so the page can open and close them.
+const EL_DBQ = `POST orders/_delete_by_query\n{\n  "query": {\n    "range": {\n      "created_at": { "lt": "2025-01-01" }\n    }\n  }\n}`;
+const elAsk = (id, o) => aGuard({ conn: ELCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const EL_ASK = { sub: "It deletes documents in orders.", kinds: ["_delete_by_query"], cmd: EL_DBQ, label: "Delete", final: true };
+const elguardDialogs = elAsk("guard-confirm-dlg", { tone: "danger", icon: "shredder", ...EL_ASK }) + elAsk("guard-pass-dlg", { verify: true, touch: true, ...EL_ASK });
+// on the Modals page with the other engines' asks: Ask.tsx's shape in NEXT, the plain record in MODAL_GROUPS
+Object.assign(NEXT, {
+  "g-es-delete": aGuard({ conn: ELCONN, tone: "danger", icon: "shredder", ...EL_ASK }),
+  "g-es-drop": aGuard({ conn: ELCONN, tone: "danger", icon: "shredder", sub: "It deletes the index customers and every document in it.", kinds: ["DELETE &lt;index&gt;"], cmd: "DELETE customers", label: "Delete index", final: true }),
+  "g-es-other": aGuard({ conn: ELCONN, icon: "circle-alert", sub: "Capy doesn't know this endpoint, so it asks before a POST, PUT or DELETE it can't read.", kinds: ["Any other POST, PUT or DELETE"], cmd: "POST _transform/orders_daily/_reset" }),
+});
+const elHit = (d, sort) => { const { _id, ...src } = d; return { _index: "orders", _id, _score: null, _source: src, sort: [sort] }; };
+const ELRAW1 = { took: 12, timed_out: false, _shards: { total: 3, successful: 3, skipped: 0, failed: 0 }, hits: { total: { value: ELBIG.length, relation: "eq" }, max_score: null, hits: ELBIG.map((d) => elHit(d, d.total)) } };
+const ELRAW2 = { took: 31, timed_out: false, _shards: { total: 3, successful: 3, skipped: 0, failed: 0 }, hits: { total: { value: 4430, relation: "eq" }, max_score: null, hits: [] }, aggregations: { by_day: { buckets: ELBUCKETS.map((b) => ({ key_as_string: `${b.key_as_string}T00:00:00.000Z`, key: Date.parse(b.key_as_string), doc_count: b.doc_count, revenue: { value: b.revenue } })) } } };
+const ELCAT = [["green", "logs-2026.12.02", "1", "1", "1987402", "1.2gb"], ["green", "logs-2026.12.01", "1", "1", "1904118", "1.1gb"], ["green", "logs-2026.12.03", "1", "1", "1120377", "688mb"], ["green", "orders", "3", "1", "48213", "34.2mb"], ["yellow", "customers", "1", "1", "3207", "2.1mb"], ["green", "products", "1", "1", "640", "412kb"]];
+const ELCATH = ["health", "index", "pri", "rep", "docs.count", "store.size"];
+const elCatText = () => { const rows = [ELCATH, ...ELCAT], w = ELCATH.map((_, j) => Math.max(...rows.map((r) => r[j].length))); return rows.map((r) => r.map((x, j) => x.padEnd(w[j])).join(" ").trimEnd()); };
+const elRawPre = (label, o) => `<pre class="code docs" tabindex="0" aria-label="${label}">${jsonPretty(o)}</pre>`;
+const BUCKET_COLS = [["key_as_string", "date"], ["doc_count", "long", true], ["revenue", "sum of total", true]];
+const elWork = `${eltabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-elasticsearch">ES</span><strong>${ELCONN}</strong><span class="sep">/</span><span class="ctx-db" title="The cluster's name, from GET /">logs-prod</span></div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Big orders</button><span class="path" id="q-path">Saved queries / Reports</span></div>
+          <div class="section">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${elq("q1", 1, ELQ1, 1, false)}
+${elq("q2", 2, ELQ2, 1)}
+${elq("q3", 3, ELQ3, 3, true, ` data-fixed="${esc(elLines(ELQ3.replace("match_phrse", "match_phrase"), 3))}" data-orig="${esc(elLines(ELQ3, 3))}"`)}
+${elq("q4", 4, ELQ4, 1)}
+${elq("q5", 5, ELQ5, 0)}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">${ELBIG.length}</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"></span>
+            <div class="res-tools sub-tools">${elasSeg}${elresActions("q")}</div>
+          </nav>
+          <div class="state" data-when="full" data-for="q1" data-as="json">${eljdocs("Hits of Query 1", ELBIG)}
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-as="table" hidden>${mgrid("q1", "Hits of Query 1", ELBIG, 0)}
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-as="raw" hidden>${elRawPre("Response to Query 1", ELRAW1)}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="json" hidden><p class="el-from">Buckets of aggregations.by_day. The search asked for no hits (size 0).</p>${eljdocs("Buckets of Query 2", ELBUCKETS)}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="table" hidden><p class="el-from">Buckets of aggregations.by_day. The search asked for no hits (size 0).</p>${rgrid("Buckets of Query 2", BUCKET_COLS, ELBUCKETS.map((b) => [c.text(b.key_as_string), c.num(b.doc_count), c.num(b.revenue, true)]), 0)}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="raw" hidden>${elRawPre("Response to Query 2", ELRAW2)}
+          </div>
+          <div class="state" data-when="full" data-for="q5" data-as="table" hidden>${rgrid("Reply to Query 5", ELCATH.map((h) => [h, h === "docs.count" || h === "pri" || h === "rep" ? "number" : "text", h === "docs.count" || h === "pri" || h === "rep"]), ELCAT.map((r) => r.map((x, j) => ([2, 3, 4].includes(j) ? c.num(Number(x)) : c.text(x)))), 0)}
+          </div>
+          <div class="state" data-when="full" data-for="q5" data-as="raw" hidden><pre class="code docs raw" tabindex="0" aria-label="Response to Query 5, as text">${elCatText().map((l) => `<span class="l">${esc(l)}</span>`).join("")}</pre>
+          </div>
+          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>_delete_by_query deletes documents on ${ELCONN}, so Run asks first.</span></div></div>
+          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Deleted 3,120 documents from orders</strong><pre class="db-says" id="w-raw">{ "took": 842, "deleted": 3120, "batches": 4, "version_conflicts": 0, "failures": [] }</pre></div></div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${ELCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button><span class="muted">Cancel closes the request, and a search stops with it. _delete_by_query and _update_by_query go on as a task.</span></div></div>
+          <div class="state" data-when="empty" hidden><div class="empty"><strong>No hits</strong><span>The search ran and matched no document.</span></div></div>
+          <div class="state" data-when="error" hidden><div class="error-box">
+            <strong>Elasticsearch doesn't know the query match_phrse</strong>
+            <span class="hint-line">It turned the request down before reading anything, and suggests match_phrase.</span>
+<pre class="db-says"><span class="bad">400 parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?</span>
+line 4, col 20</pre>
+            <div class="actions"><button type="button" class="btn" id="q3-fix">Use match_phrase and run</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>${ELCONN} didn't answer</strong>
+            <span class="msg">error sending request for url (https://logs-prod.es.ap-southeast-1.aws.found.io:9243/orders/_search): operation timed out</span>
+            <span class="hint-line">Elastic Cloud may be restarting a node. A read is safe to send again; ypacapy doesn't resend a write on its own.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" aria-label="Messages"><span class="l" id="msg-1">200 OK, ${ELBIG.length} hits in 12 ms, from ${ELCONN} (Elasticsearch 8.15.1, cluster logs-prod)</span><span class="l" id="msg-2">The request set its own size, so ypacapy sent it as written.</span></pre></div>
+        </section>
+      </div>`;
+pages["elastic.html"] = page({
+  title: "ypacapy preview, Elasticsearch",
+  desc: "Design preview of an Elasticsearch or OpenSearch connection in ypacapy: Dev Tools requests, hits as documents or a table, the whole response, the index tree, and the write guard on requests that change data.",
+  barHtml: bar("elastic", [["results", "Search hits"], ["table", "Hits as a table"], ["raw", "Whole response"], ["aggs", "Aggregation"], ["cat", "_cat as a table"], ["cat-raw", "_cat as text"], ["messages", "Messages"], ["running", "Running"], ["empty", "No hits"], ["error", "400 from the server"], ["lost", "No answer"], ["guard-confirm", "Low: _delete_by_query"], ["guard-pass", "Strict: passphrase"], ["written", "Write result"], ["hidden", "Hidden indices shown"], ["logs-open", "Daily indices opened"], ["row-menu", "Index menu"], ["tree-empty", "Filter, no match"], ["history", "History"]]),
+  body: app({ current: ELCONN, conns: ELCONNS, side: elSide("") + elHistory + savedSide, work: elWork, overlay: elguardDialogs }),
+  script: js("page-elastic-tree.js") + js("page-elastic.js"),
+});
+
+// Index tab: the documents under a query bar, the mapping, the settings. The query box takes the Query DSL's query
+// object; empty is match_all. Sort, _source and size sit under Options. Paging is from and size, as far as
+// index.max_result_window (10,000) allows; past it the tab says a sort is needed.
+const ELMAP = [
+  ["order_id", "long", ""], ["status", "keyword", ""], ["total", "scaled_float", "scaling_factor 100"], ["currency", "keyword", ""],
+  ["customer", "object", ""], ["customer.email", "keyword", ""], ["customer.name", "text", "standard analyzer, plus customer.name.keyword"], ["customer.country", "keyword", ""],
+  ["items", "nested", "each item is a hidden document, counted in docs.count"], ["items.sku", "keyword", ""], ["items.qty", "integer", ""],
+  ["tags", "keyword", ""], ["created_at", "date", "strict_date_optional_time||epoch_millis"],
+];
+const elmqField = (id, label, ph, value, cls = "", extra = "") => mqField(id, label, ph, value, cls, extra);
+const elSet = (rows) => `<div class="grid-wrap"><table class="grid"><tbody>${rows.map(([k, v, note]) => `<tr><th scope="row">${k}</th><td${/^[\d.,~]+|^[a-z_.]+$/.test(v) ? ' class="mono"' : ""}>${v}${note ? ` <span class="muted">${note}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+const elStructure = `
+          <div class="structure" data-view-of="mapping" hidden>
+            <h3>Mapping</h3>
+            <p class="fields-note">From GET orders/_mapping: every field the index has, whether or not this page shows it.</p>
+            <div class="grid-wrap"><table class="grid"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col">Details</th></tr></thead><tbody>
+${ELMAP.map(([p, t, d]) => `              <tr><td class="fpath">${fieldPath(p)}</td><td class="mono">${t}</td><td>${d}</td></tr>`).join("\n")}
+            </tbody></table></div>
+          </div>
+          <div class="structure" data-view-of="settings" hidden>
+            <h3>Index</h3>
+            ${elSet([["Health", "green"], ["Status", "open"], ["Documents", "~48,213", "with nested items, from _cat/indices"], ["Deleted", "1,204", "until a merge clears them"], ["Size", "34.2 MB", "17.1 MB of it on the primaries"], ["Created", "2025-03-11 08:21"]])}
+            <h3>Shards</h3>
+            ${elSet([["Primaries", "3"], ["Replicas", "1", "per primary"]])}
+            <h3>Aliases</h3>
+            ${elSet([["orders_current", "the alias the app writes to"]])}
+            <h3>Settings</h3>
+            ${elSet([["refresh_interval", "1s"], ["max_result_window", "10000", "how far from and size can page"], ["codec", "best_compression"], ["uuid", "Q2v7cK1tTge3mPz0aW4n8w"], ["version.created", "8.15.1"]])}
+            <p class="fields-note">Read with GET orders/_settings and _cat/indices at 10:02. <button type="button" class="link" id="set-refresh">Read again</button></p>
+          </div>`;
+pages["esindex.html"] = page({
+  title: "ypacapy preview, Elasticsearch index",
+  desc: "Design preview of an Elasticsearch index in ypacapy: its documents under a Query DSL box, its mapping and its settings.",
+  barHtml: bar("esindex", [["docs", "Documents"], ["table", "Table view"], ["query", "Query, counted"], ["options", "Options open"], ["no-match", "Query matches nothing"], ["bad-query", "Query not valid JSON"], ["server-error", "400 from the server"], ["deep", "Past 10,000"], ["loading", "Loading"], ["mapping", "Mapping"], ["settings", "Settings"]]),
+  body: app({ current: ELCONN, conns: ELCONNS, side: elSide("orders") + elHistory + savedSide, work: `${eltabs("orders", ["orders"])}
+      <div class="work-body">
+        <div class="mq-bar" role="group" aria-label="Query for orders">
+          <div class="mq-row">
+            ${elmqField("where", "query", '{ "match_all": {} }', "", "mq-filter", ' aria-describedby="where-err"').replace('<span class="mq-k">query</span>', `<span class="mq-k" title="Query">${ic("funnel", "mq-k-ico")}<span class="mq-k-t">query</span></span>`)}
+          </div>
+          <div class="mq-actions"><button type="button" class="btn btn--quiet mq-more mq-ico-btn" id="mq-more" aria-expanded="false" aria-controls="mq-opts mq-paging" title="Sort, _source and size" aria-label="Options">${ic("chevron-right", "mq-more-ico")}${ic("sliders-horizontal", "mq-narrow-ico")}<span class="btn-label">Options</span><span class="mq-set" id="mq-set" title="Options set" hidden></span></button><button type="button" class="btn btn--quiet mq-ico-btn" id="mq-reset" title="Back to match_all" aria-label="Reset">${ic("rotate-ccw", "mq-narrow-ico")}<span class="btn-label">Reset</span></button><button type="button" class="btn btn--quiet mq-ico-btn" data-href="./elastic.html" title="Open this search as GET orders/_search in a new query tab" aria-label="Open as a query">${ic("square-code")}<span class="btn-label">Open as a query</span></button>${refreshBtn("t-refresh", "Read this page again")}${runGroup}</div>
+          <div class="mq-row mq-opts" id="mq-opts" hidden>
+            ${elmqField("sort", "sort", '[{ "created_at": "desc" }]', "")}
+            ${elmqField("proj", "_source", '["status", "total"]', "")}
+          </div>
+          <div class="mq-paging" id="mq-paging" hidden>
+            <label class="mq-field mq-num"><span class="mq-k">size</span><input class="mq-in" id="limit" inputmode="numeric" value="20" spellcheck="false" autocomplete="off"></label>
+          </div>
+        </div>
+        <div class="req-title"><span class="name name--static">orders</span><span class="path">${ELCONN} / orders</span></div>
+        <section class="response" aria-label="orders">
+          <nav class="subtabs" aria-label="Index">
+            <button type="button" class="subtab" data-view="docs" aria-pressed="true">Documents<span class="n" id="t-n" title="${EL_EST}">~48k</span></button>
+            <button type="button" class="subtab" data-view="mapping" aria-pressed="false">Mapping<span class="n">${ELMAP.length}</span></button>
+            <button type="button" class="subtab" data-view="settings" aria-pressed="false">Settings</button>
+            <span class="push meta"><span class="dim" id="t-ms">9&nbsp;ms</span></span>
+          </nav>
+          <div class="state" data-when="full" data-view-of="docs">
+            <div class="res-tools">${asSeg}${elresActions("t")}<div class="pager" role="group" aria-label="Pages">${rowPick(20, "Documents")}<span class="pager-n" id="t-pager" aria-live="polite"></span><button type="button" class="icon-btn" id="t-prev" aria-label="Previous page" title="Previous page" disabled>${ic("chevron-left")}</button><button type="button" class="icon-btn" id="t-next" aria-label="Next page" title="Next page">${ic("chevron-right")}</button></div></div>
+            <div class="as-pane" data-as="json">${eljdocs("Documents of orders", ELDOCS)}</div>
+            <div class="as-pane" data-as="table" hidden>${mgrid("t", "Documents of orders", ELDOCS, 0)}</div>
+          </div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>${ELCONN}, GET orders/_search, size 20</span></div></div>
+          <div class="state" data-when="empty" hidden><div class="empty"><strong>No document in orders matches this query</strong><span>The search ran and found nothing. status is a keyword, so the term has to match it exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the query</button></div></div>
+          <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
+            <strong>The query is not valid JSON</strong>
+            <span class="hint-line">ypacapy reads it before sending, so nothing was sent to ${ELCONN}.</span>
+<pre class="db-says"><span class="bad">Expected , or } after "status" at line 1, column 21</span>
+{ "term": { "status" "paid" } }
+                    ^</pre>
+          </div></div>
+          <div class="state" data-when="server" hidden><div class="error-box">
+            <strong>Elasticsearch can't read "lots" as a number</strong>
+            <span class="hint-line">total is a scaled_float in the mapping, so a range on it takes numbers.</span>
+<pre class="db-says"><span class="bad">400 search_phase_execution_exception: all shards failed</span>
+caused by: query_shard_exception: failed to create query: For input string: "lots"</pre>
+          </div></div>
+          <div class="state" data-when="deep" hidden><div class="empty"><strong>Elasticsearch pages with from and size up to 10,000 documents</strong><span>That's index.max_result_window for orders. Add a sort and ypacapy pages on past it with search_after.</span><button type="button" class="btn" id="t-add-sort">Add a sort</button></div></div>${elStructure}
+        </section>
+      </div>` }),
+  script: js("page-esindex.js") + js("page-jv.js"),
+});
+
 // AuthDialog.tsx, from the Settings page's markup; Lower to Low with Touch ID and the wrong passphrase are the same dialog
 const authAll = authDialogs(), passAll = passDialogs();
 const lower = grab(authAll, 'data-auth="lower"');
@@ -2524,6 +2877,9 @@ const MODAL_GROUPS = [
     ["g-mongo-insert", "MongoDB · insert a document", "Collection › Duplicate › Insert", "guard · write · safe", mGuard({ conn: MCONN, help: "It adds 1 document to orders:", kinds: ["insertOne"], cmd: `db.orders.insertOne({\n  customer_id: 3107,\n  status: "paid",\n  total: 129.9\n})`, label: "Insert", safe: true })],
     ["g-redis-del", "Redis · DEL", "Redis › Run", "guard · final", mGuard({ conn: RCONN, help: CHANGES(RCONN), kinds: ["DEL"], final: true })],
     ["g-redis-keys", "Redis · KEYS", "Redis › Run KEYS", "guard · alt", mGuard({ conn: RCONN, help: `It reads every key in the database, and ${RCONN} answers no one else until it is done:`, kinds: ["KEYS"], alt: "Use SCAN instead", label: "Run KEYS" })],
+    ["g-es-delete", "Elasticsearch · _delete_by_query", "Elasticsearch › Run", "guard · final", mGuard({ conn: ELCONN, help: "It deletes documents in orders:", kinds: ["_delete_by_query"], cmd: EL_DBQ, label: "Delete", final: true })],
+    ["g-es-drop", "Elasticsearch · delete an index", "Sidebar › index ⋯ › Delete index", "guard · final", mGuard({ conn: ELCONN, help: "It deletes the index customers and every document in it:", kinds: ["DELETE &lt;index&gt;"], cmd: "DELETE customers", label: "Delete index", final: true })],
+    ["g-es-other", "Elasticsearch · an endpoint it doesn't know", "Elasticsearch › Run", "guard · unreadable", mGuard({ conn: ELCONN, help: "Capy doesn't know this endpoint, so it asks before a POST, PUT or DELETE it can't read:", kinds: ["Any other POST, PUT or DELETE"], cmd: "POST _transform/orders_daily/_reset" })],
   ]],
   ["pass", "Passphrase", "AuthDialog.tsx: a badge, what changes, the passphrase well, Abort and the action in equal halves.", [
     ["lower-none", "Lower from Strict to None", "Connection › Security level", "lower", lower],
@@ -2660,7 +3016,7 @@ const NKEYS = {
   mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
   redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
 };
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mongo", "redis"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -2872,24 +3228,45 @@ const CH_REDIS = [
   ["10:13:09.117", "app", "user:1042 · Info", "TTL user:1042", "-1", "0 ms"],
   ["10:14:40.552", "you", "Console 1", "GET cart:9f2c", "nil", "0 ms"],
 ];
-const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i) => `
+const CH_ES = [
+  ["10:20:04.118", "app", "Connect", "GET /", "8.15.1", "64 ms"],
+  ["10:20:04.183", "app", "Connect", "GET _cluster/health", "green", "5 ms"],
+  ["10:20:04.190", "app", "Index tree", "GET _cat/indices?format=json&h=index,health,status,docs.count,store.size&expand_wildcards=open", "6 indices", "7 ms"],
+  ["10:20:04.198", "app", "Index tree", "GET _data_stream", "2 streams", "3 ms"],
+  ["10:20:04.201", "app", "Index tree", "GET _alias", "2 aliases", "3 ms"],
+  ["10:20:34.201", "app", "Heartbeat", "HEAD /", "200", "2 ms", "ping"],
+  ["10:20:51.507", "app", "orders · Documents", "POST orders/_search\n{ \"size\": 20, \"track_total_hits\": false, \"query\": { \"match_all\": {} } }", "20 hits", "9 ms"],
+  ["10:20:51.512", "app", "orders · Mapping", "GET orders/_mapping", "13 fields", "3 ms"],
+  ["10:21:30.044", "you", "Query 1", ELQ1.split("\n").slice(1).join("\n"), "8 hits", "12 ms"],
+  ["10:22:12.380", "you", "Query 2", ELQ2.split("\n").slice(1).join("\n"), "10 buckets", "31 ms"],
+  ["10:22:34.201", "app", "Heartbeat", "HEAD /", "200", "2 ms", "ping"],
+  ["10:23:05.617", "you", "Query 3", ELQ3, "400", "2 ms", "err", "parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?"],
+  ["10:24:40.902", "you", "Query 4", ELQ4.split("\n").slice(1).join("\n"), "3,120 deleted", "842 ms", "write"],
+  ["10:25:02.330", "you", "Query 5", ELQ5, "6 indices", "4 ms"],
+];
+// Elasticsearch requests read as Dev Tools: the method line, then the body. Collapsed, the body follows on the same line.
+const chHlEl = (t) => t.split("\n").map((line) => {
+  const mm = line.match(EL_METHOD);
+  return mm && mm[4] ? hlEl(mm[1] + mm[2] + mm[3]) + hlEl(mm[4]) : hlEl(line);
+}).join("\n");
+const chRow = ([t, who, what, sqlText, res, ms, flag = "", msg = ""], i, hl = chHl) => `
             <li class="ch-row" data-who="${who}"${flag ? ` data-flag="${flag}"` : ""}>
               <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-${i}">
                 <span class="ch-time">${t}</span>
                 <span class="ch-who" title="${who === "you" ? "You typed it" : "ypacapy wrote it"}">${who === "you" ? "you" : "app"}</span>
                 <span class="ch-what">${what}</span>
-                <code class="ch-sql">${chHl(sqlText.replace(/\s*\n\s*/g, " "))}</code>
+                <code class="ch-sql">${hl(sqlText.replace(/\s*\n\s*/g, " "))}</code>
                 ${flag === "write" ? '<span class="ch-tag">write</span>' : ""}<span class="ch-res">${res}</span>
                 <span class="ch-ms">${ms}</span>
               </button>
               <div class="ch-x" id="ch-x-${i}" hidden>
-                <pre class="ch-full">${chHl(sqlText)}</pre>${msg ? `
+                <pre class="ch-full">${hl(sqlText)}</pre>${msg ? `
                 <p class="ch-err">${ic("circle-alert")}<span>${esc(msg)}</span></p>` : ""}
                 <div class="ch-x-acts"><button type="button" class="btn btn--quiet">${ic("copy")}Copy</button><button type="button" class="btn btn--quiet">${ic("square-code")}Open in a console</button></div>
               </div>
             </li>`;
-const chList = (id, rows, hidden = false) => `
-          <ol class="ch-list" id="${id}"${hidden ? " hidden" : ""}>${rows.map((r, i) => chRow(r, `${id}-${i}`)).join("")}
+const chList = (id, rows, hidden = false, hl = chHl) => `
+          <ol class="ch-list" id="${id}"${hidden ? " hidden" : ""}>${rows.map((r, i) => chRow(r, `${id}-${i}`, hl)).join("")}
           </ol>`;
 const CH_LAST = CH_PG[CH_PG.length - 1];
 const CONSOLE_BAR = `
@@ -2914,7 +3291,7 @@ const CONSOLE_BAR = `
           </div>
           <button type="button" class="icon-btn ch-chev" id="ch-chev" aria-label="Open console history" title="⌘J">${ic("chevron-up")}</button>
         </header>
-        <div class="ch-body" id="ch-body" hidden>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true)}${chList("ch-redis", CH_REDIS, true)}
+        <div class="ch-body" id="ch-body" hidden>${chList("ch-pg", CH_PG)}${chList("ch-mongo", CH_MONGO, true)}${chList("ch-redis", CH_REDIS, true)}${chList("ch-es", CH_ES, true, chHlEl)}
           <div class="ch-none" id="ch-none" hidden>${es({ size: "sm", icon: "square-terminal", title: "Nothing sent to shop_prod yet", line: "Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits." })}</div>
           <div class="ch-none" id="ch-nomatch" hidden><p class="muted">Nothing matches this filter.</p></div>
         </div>
@@ -2922,7 +3299,7 @@ const CONSOLE_BAR = `
 pages["console.html"] = page({
   title: "ypacapy preview, console history",
   desc: "Design preview of ypacapy's console history: a bar under every tab that logs each statement sent to the connection, typed by you or written by ypacapy.",
-  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["mongo", "MongoDB"], ["redis", "Redis"]]),
+  barHtml: bar("console", [["closed", "Closed"], ["open", "Open"], ["you", "Only you"], ["app", "Only ypacapy"], ["pings", "With pings"], ["expand", "Row opened: error"], ["filter", "Filtered"], ["nomatch", "No match"], ["none", "Nothing yet"], ["tall", "Dragged taller"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elastic", "Elasticsearch"]]),
   body: app({ current: "shop_prod", conns: CONNS, side: schemaSide("") + historySide + savedSide, work: queryWork + CONSOLE_BAR }),
   script: js("page-console.js"),
 });

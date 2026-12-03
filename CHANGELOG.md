@@ -4,6 +4,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Elasticsearch and OpenSearch.** Connect with a host and port, an Elastic Cloud ID or a URL, signed in with a password, an API key or nothing. The sidebar lists indices, data streams and aliases (daily indices fold into one row, hidden ones wait for Show hidden, health shows only when it isn't green). An index tab has a Query DSL box with sort, `_source` and size, documents as JSON or a table, its mapping and its settings; past 10,000 documents a sorted search pages on with `search_after`. The console takes requests as Kibana Dev Tools writes them, and shows hits, aggregation buckets, `_cat` tables or the whole response. Writes go through the write guard by endpoint. `dev/seed/elastic.sh` seeds a test cluster.
+
 ### Changed
 
 - **Dev builds wear a DEV badge.** `bun tauri dev` puts a yellow DEV badge on the Dock and `⌘Tab` icon, so a dev build and the installed app are easy to tell apart. Release builds keep the normal icon.

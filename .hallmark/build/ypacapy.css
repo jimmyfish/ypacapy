@@ -1627,3 +1627,20 @@ body.cards-dragging .group-drop-new { display: flex; }
 .request-line .btn-refresh, .mq-actions .btn-refresh { width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; align-self: center; flex-shrink: 0; }
 .btn-refresh .ico { width: 15px; height: 15px; }
 .btn-refresh[hidden] { display: none; }
+
+/* Elasticsearch and OpenSearch: engine colours, the Dev Tools method in its HTTP colour, index health in the tree
+   (only when it isn't green), where an alias points, the Show hidden toggle, the note above aggregation buckets */
+.e-elasticsearch { color: var(--e-elasticsearch, var(--tag-carrot)); }
+.e-opensearch { color: var(--e-opensearch, var(--tag-river)); }
+.el-m { font-weight: 700; }
+.el-m-get { color: var(--m-get); } .el-m-post { color: var(--m-post); } .el-m-put { color: var(--m-put); }
+.el-m-delete { color: var(--m-delete); } .el-m-head { color: var(--m-head); }
+.el-health { flex-shrink: 0; margin-left: var(--space-2xs); padding: 0 var(--space-3xs); border-radius: 4px; font-size: var(--text-xs); line-height: 1.5; }
+.el-health[data-h="yellow"] { color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); }
+.el-health[data-h="red"] { color: var(--color-error); background: color-mix(in srgb, var(--color-error) 10%, var(--color-paper)); }
+.el-alias-to { flex-shrink: 0; margin-left: auto; padding-left: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
+.tree .row[data-hidden-index] .row-main .name { color: var(--color-muted); }
+.el-hidden[aria-pressed="true"] { color: var(--color-link); border-color: var(--color-link); background: var(--color-paper-2); }
+.el-from { margin: 0; padding: var(--space-md) var(--space-md) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+.test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
+.test-line .link { margin-left: auto; }

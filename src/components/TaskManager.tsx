@@ -39,8 +39,11 @@ const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\
 const SQL_WRITE = /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|copy|vacuum|reindex|cluster|load)\b/i;
 const MONGO_WRITE = /\.(insert\w*|update\w*|replace\w*|delete\w*|findOneAnd\w+|bulkWrite|drop\w*|create\w*|renameCollection)\s*\(|\$(out|merge)\b/;
 const REDIS_WRITE = /^(set\w*|mset\w*|del|unlink|expire\w*|persist|incr\w*|decr\w*|append|hset\w*|hdel|hincr\w*|[lr]push\w*|[lr]pop|lrem|ltrim|lset|sadd|srem|smove|zadd|zrem\w*|zincrby|xadd|xdel|xtrim|rename\w*|flushdb|flushall|copy|move|restore)\b/i;
+// Elasticsearch: any PUT or DELETE, or a POST to an endpoint that writes (a POST to _search only reads)
+const ES_WRITE = /^(PUT|DELETE)\s|^POST\s+\S*(_doc|_create|_update|_bulk|_delete_by_query|_update_by_query|_reindex|_rollover|_shrink|_split|_clone|_forcemerge|_close|_open)\b/i;
 function isWrite(engine: Engine, text: string): boolean {
   const t = stripLead(text);
+  if (engine === "elasticsearch" || engine === "opensearch") return ES_WRITE.test(t);
   if (engine === "mongo") return MONGO_WRITE.test(t);
   if (engine === "redis") return REDIS_WRITE.test(t);
   return SQL_WRITE.test(t);

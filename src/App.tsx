@@ -9,6 +9,7 @@ import { TablePane } from "./components/TablePane";
 import { DiagramPane } from "./components/DiagramPane";
 import { CollectionPane } from "./components/CollectionPane";
 import { KeyPane } from "./components/KeyPane";
+import { IndexPane } from "./components/IndexPane";
 import { Modals } from "./components/Modals";
 import { Home } from "./components/Home";
 import { ConnTile } from "./components/ConnTile";
@@ -21,7 +22,7 @@ import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
 import { listenConsole } from "./lib/consoleLog";
-import type { Link } from "./types";
+import { isSearch, type Link } from "./types";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
 
@@ -175,7 +176,7 @@ function ConnWork() {
         <EmptyState
           capy
           title="No tab open"
-          line={conn?.engine === "mongo" ? "Open a collection from the databases, or start a query." : "Open a table from the schema, or start a query."}
+          line={conn?.engine === "mongo" ? "Open a collection from the databases, or start a query." : isSearch(conn?.engine) ? "Open an index from the tree, or start a request." : "Open a table from the schema, or start a query."}
           actions={
             <>
               <button type="button" className="btn btn--primary" onClick={() => st.newQueryTab()}>
@@ -196,7 +197,10 @@ function ConnWork() {
   // an ER diagram of picked tables (SQL engines)
   if (tab.kind === "diagram") return <DiagramPane key={tab.id} tab={tab} />;
   // MongoDB: a collection gets the query bar, not a where clause
-  return conn?.engine === "mongo" ? <CollectionPane key={tab.id} tab={tab} /> : <TablePane key={tab.id} tab={tab} />;
+  if (conn?.engine === "mongo") return <CollectionPane key={tab.id} tab={tab} />;
+  // Elasticsearch and OpenSearch: an index gets a Query DSL box, its mapping and its settings
+  if (isSearch(conn?.engine)) return <IndexPane key={tab.id} tab={tab} />;
+  return <TablePane key={tab.id} tab={tab} />;
 }
 
 export default function App() {

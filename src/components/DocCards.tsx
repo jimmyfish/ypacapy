@@ -55,11 +55,11 @@ const EMPTY: Partial<Record<Field["type"], () => string>> = {
 const live = (fs: Field[] | undefined) => (fs ?? []).filter((k) => !k.removed);
 
 /** a closed object: Object and its field names; a closed array: Array (n) and its first values */
-function Peek({ f }: { f: Field }) {
+function Peek({ f, json }: { f: Field; json?: boolean }) {
   const kids = live(f.kids);
   const peek =
     f.type === "array"
-      ? kids.map((k) => (isContainer(k) ? (k.type === "array" ? `[…]` : `{ ${live(k.kids).map((x) => x.key).join(", ")} }`) : scalarText(k))).join(", ")
+      ? kids.map((k) => (isContainer(k) ? (k.type === "array" ? `[…]` : `{ ${live(k.kids).map((x) => x.key).join(", ")} }`) : scalarText(k, json))).join(", ")
       : kids.map((k) => k.key).join(", ");
   return (
     <>
@@ -69,9 +69,10 @@ function Peek({ f }: { f: Field }) {
   );
 }
 
-/** a scalar in mongosh's words, from the draft (what is shown when not editing) */
-function scalarText(f: Field): string {
+/** a scalar in mongosh's words, from the draft (what is shown when not editing); json: as JSON writes it (Elasticsearch) */
+function scalarText(f: Field, json?: boolean): string {
   if (f.locked !== undefined) return f.locked;
+  if (json) return f.type === "string" ? JSON.stringify(f.text) : f.type === "null" ? "null" : f.text;
   if (f.orig && f.orig.type === f.type && f.orig.text === f.text && typeOf(f.orig.value) === f.type) return shellInline(f.orig.value);
   switch (f.type) {
     case "string":
@@ -98,7 +99,8 @@ const WRAP: Partial<Record<Field["type"], [string, string]>> = { string: ["'", "
  * addKey: set (non-zero) to open an empty new document at the top; onAdded says it was taken. onDrafting: whether a
  * new document is open, so the page can keep this list up for it even when the page has no documents.
  */
-export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void }) {
+/** json: plain JSON documents (Elasticsearch), shown and copied as JSON writes them, not as mongosh does */
+export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void; json?: boolean }) {
   const st = useStore.getState();
   const drafts = useMemo(() => docs.map(toDraft), [docs]);
   // open objects and arrays, by document and field path; a new page closes them all
@@ -205,7 +207,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
 
     let value: ReactNode;
     if (fixedId && mode?.kind === "new" && editing) value = <span className="jv-newid">new ObjectId, made on insert</span>;
-    else if (isContainer(f)) value = kids.length ? <Peek f={f} /> : <span className="jp">{f.type === "array" ? "[]" : "{}"}</span>;
+    else if (isContainer(f)) value = kids.length ? <Peek f={f} json={json} /> : <span className="jp">{f.type === "array" ? "[]" : "{}"}</span>;
     else if (canEdit && f.type !== "null") {
       const [pre, post] = WRAP[f.type] ?? ["", ""];
       value = (
@@ -225,7 +227,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
           {post && <span className={f.type === "string" ? "js" : "jf"}>{post}</span>}
         </>
       );
-    } else value = <ShellText s={scalarText(f)} />;
+    } else value = <ShellText s={scalarText(f, json)} />;
 
     return (
       <div key={f.id} className={`jv-node${f.removed ? " jv-del" : ""}`}>
@@ -430,7 +432,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
               title={copied === at ? "Copied" : "Copy document"}
               aria-label="Copy document"
               onClick={() =>
-                void navigator.clipboard?.writeText(shellPretty(docs[at])).then(() => {
+                void navigator.clipboard?.writeText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at])).then(() => {
                   setCopied(at);
                   setTimeout(() => setCopied((c) => (c === at ? null : c)), 1200);
                 })

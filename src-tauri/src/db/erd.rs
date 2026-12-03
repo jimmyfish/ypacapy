@@ -53,7 +53,7 @@ pub struct SchemaDiagram {
 
 async fn open_sql(id: &str, database: Option<String>, schema: &str, state: &DbState) -> Result<(Conn, Arc<Open>), String> {
     let conn = conns::find(id)?;
-    if matches!(conn.engine, Engine::Mongo | Engine::Redis) {
+    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch) {
         return Err("Diagrams draw foreign keys, and MongoDB and Redis declare none.".into());
     }
     check_schema(&conn, schema)?;
@@ -172,7 +172,7 @@ pub(super) async fn diagram(pool: &Pool, engine: Engine, s: &str, picked: Option
         Engine::Postgres => postgres(pool, s, picked).await,
         Engine::Mysql => mysql(pool, s, picked, cross).await,
         Engine::Sqlite => sqlite(pool, s, picked).await,
-        Engine::Mongo | Engine::Redis => Err(sqlx::Error::Configuration("MongoDB and Redis have no foreign keys".into())),
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Err(sqlx::Error::Configuration("MongoDB and Redis have no foreign keys".into())),
     }
 }
 
@@ -204,7 +204,7 @@ pub(super) async fn links(pool: &Pool, engine: Engine, s: &str) -> Result<Vec<[S
                 .filter_map(|r| names.iter().find(|n| n.eq_ignore_ascii_case(&col(&r, 1))).map(|n| vec![r[0].clone(), Some(n.clone())]))
                 .collect()
         }
-        Engine::Mongo | Engine::Redis => vec![],
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => vec![],
     };
     Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
 }

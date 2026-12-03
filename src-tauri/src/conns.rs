@@ -16,6 +16,8 @@ pub enum Engine {
     Sqlite,
     Mongo,
     Redis,
+    Elasticsearch,
+    Opensearch,
 }
 
 impl Engine {
@@ -26,8 +28,24 @@ impl Engine {
             Engine::Sqlite => "SQLite",
             Engine::Mongo => "MongoDB",
             Engine::Redis => "Redis",
+            Engine::Elasticsearch => "Elasticsearch",
+            Engine::Opensearch => "OpenSearch",
         }
     }
+    /// Elasticsearch or OpenSearch: one REST API, read the same way
+    pub fn is_search(self) -> bool {
+        matches!(self, Engine::Elasticsearch | Engine::Opensearch)
+    }
+}
+
+/// Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic (a user and password), or none without a user.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum SearchAuth {
+    Basic,
+    /// an API key, as Elasticsearch gives it encoded (base64 of id:key); kept in the keychain like a password
+    Key,
+    None,
 }
 
 /// MongoDB TLS. Missing = on for an SRV record (Atlas requires it), off for a host and port.
@@ -180,6 +198,15 @@ pub struct Conn {
     /// Redis: about this many keys per SCAN call when the tree reads keys; missing = 1000
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scan_count: Option<u32>,
+    /// Elasticsearch: an Elastic Cloud deployment's Cloud ID, in place of the host and port
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cloud_id: Option<String>,
+    /// Elasticsearch and OpenSearch: how to sign in
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auth: Option<SearchAuth>,
+    /// Elasticsearch and OpenSearch behind a proxy on a sub-path: every request goes under it (/es)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path_prefix: Option<String>,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<i64>,
@@ -199,6 +226,7 @@ impl Conn {
         let all: &[&'static str] = match self.engine {
             Engine::Mongo => &crate::guard::MONGO_KINDS,
             Engine::Redis => &crate::redis_cli::KINDS,
+            Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             _ => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()

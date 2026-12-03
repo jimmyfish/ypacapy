@@ -5,6 +5,7 @@ import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
 import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
+import { isSearch } from "../types";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, CircleAlert, Copy, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 
@@ -30,8 +31,23 @@ const keep = (k: string, v: string) => {
   }
 };
 
-/** SQL in the scheme's colours; MongoDB and Redis as sent */
-function Stmt({ text, sql }: { text: string; sql: boolean }) {
+/** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent */
+function Stmt({ text, sql }: { text: string; sql: boolean | "es" }) {
+  if (sql === "es") {
+    const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)([\s\S]*)$/i.exec(text);
+    if (!m) return <>{text}</>;
+    const [path, qs = ""] = m[4].split(/(?=\?)/);
+    return (
+      <>
+        {m[1]}
+        <span className={`el-m el-m-${m[2].toLowerCase()}`}>{m[2]}</span>
+        {m[3]}
+        <span className="q-tb">{path}</span>
+        {qs && <span className="q-f">{qs}</span>}
+        {m[5]}
+      </>
+    );
+  }
   if (!sql) return <>{text}</>;
   return (
     <>
@@ -65,7 +81,7 @@ export function ConsoleHistory() {
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const list = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
-  const sql = !!conn && conn.engine !== "mongo" && conn.engine !== "redis";
+  const sql = !conn ? false : isSearch(conn.engine) ? ("es" as const) : conn.engine !== "mongo" && conn.engine !== "redis";
 
   const toggle = () => setOpen((v) => !v);
   useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);

@@ -4,17 +4,18 @@ import { isDirty, useCurrent, useStore } from "../store";
 import { ENGINE_LABEL, ENGINE_NAME, formatSql, highlightSql, statementAt } from "../lib/sql";
 import { highlightMongo, mongoStatementAt } from "../lib/mongosh";
 import { highlightRedis, redisCommandAt } from "../lib/rediscli";
+import { esRequestAt, esWriteTitle, formatEs, highlightEs, hitDoc } from "../lib/esreq";
 import { docsToSet, shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
 import { applyEdit } from "../lib/textEdit";
-import type { QueryTab, ResultSet, RunOutcome, RunState } from "../types";
-import { ResultGrid, type GridEdit } from "./ResultGrid";
+import { isSearch, type QueryTab, type ResultSet, type RunOutcome, type RunState } from "../types";
+import { DocsActions, ResultGrid, ShellText, type GridEdit } from "./ResultGrid";
 import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { useDismiss } from "./useDismiss";
-import { Braces, ChevronDown, CircleCheck, CircleSlash, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
+import { Braces, ChevronDown, CircleCheck, CircleSlash, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { LinkNote } from "./ConnStatus";
@@ -62,7 +63,16 @@ export function QueryContext() {
           </span>
         </>
       )}
-      {conn.engine !== "sqlite" && conn.engine !== "redis" && info && (
+      {/* Elasticsearch: the cluster's name, from GET / */}
+      {isSearch(conn.engine) && info && (
+        <>
+          <span className="sep">/</span>
+          <span className="ctx-db" title="The cluster's name, from GET /">
+            {session.database}
+          </span>
+        </>
+      )}
+      {conn.engine !== "sqlite" && conn.engine !== "redis" && !isSearch(conn.engine) && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label="Database" value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
@@ -192,11 +202,12 @@ export function ErrorState({ o, onReconnect, onFix }: { o: Extract<RunOutcome, {
           <span className="bad">{first}</span>
           {rest.length ? "\n" + rest.join("\n") : ""}
         </pre>
-        {/* Redis: the command that reads the key's real type */}
+        {/* Redis: the command that reads the key's real type; Elasticsearch: the request with the word it suggests */}
         {o.fix && onFix && (
           <div className="actions">
             <button type="button" className="btn" onClick={() => onFix(o.fix!)}>
-              Use {o.fix.split(" ")[0]} and run
+              {/* Elasticsearch: the word the server suggests ("did you mean [match_phrase]?") */}
+              Use {/did you mean (?:any of )?\[([^\],]+)/.exec(o.says ?? "")?.[1] ?? o.fix.split(" ")[0]} and run
             </button>
           </div>
         )}
@@ -255,14 +266,20 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   const o = run.outcome;
   const mongo = conn?.engine === "mongo";
   const redis = conn?.engine === "redis";
+  const search = isSearch(conn?.engine);
   // MongoDB: documents become columns and rows here (lib/bson.ts); shown as a table or as mongosh prints them.
   // Redis: a reply as a table, or as redis-cli prints it (raw)
   // MongoDB opens on JSON (documents); Redis and SQL on the table
-  const [as, setAs] = useState<"table" | "json" | "raw">(mongo ? "json" : "table");
+  // Elasticsearch opens on JSON too (hits are documents), with the whole response a click away
+  const [asPick, setAs] = useState<"table" | "json" | "raw">(mongo || search ? "json" : "table");
   const raw = o?.kind === "done" ? o.sets : [];
-  const sets = useMemo(() => raw.map((x) => (x.docs ? docsToSet(x.docs, x.truncated) : x)), [raw]);
+  // Elasticsearch: Rust flattened the hits into columns and rows already; its docs are the hits, for JSON
+  const sets = useMemo(() => raw.map((x) => (search ? { ...x, docs: undefined } : x.docs ? docsToSet(x.docs, x.truncated) : x)), [raw, search]);
   const shownIdx = Math.min(setIdx ?? sets.length - 1, sets.length - 1);
   const shown = sets.length ? sets[shownIdx] : undefined;
+  const esDocs = useMemo(() => (search ? raw[shownIdx]?.docs?.map(hitDoc) : undefined), [search, raw, shownIdx]);
+  // a reply with no documents (_cat's text) has no JSON view
+  const as = search && asPick === "json" && !esDocs ? "table" : asPick;
   // a save replaces a set in place (same run): the picked set stays
   useEffect(() => setSetIdx(null), [run.runId]);
   // Paging, only on a run ypacapy added the row limit to (o.limit): Next is that run again with an offset.
@@ -292,10 +309,27 @@ function QueryResults({ tab }: { tab: QueryTab }) {
         onNext={pageRows === 0 ? undefined : () => void st.page(tab.id, offset + limit)}
       />
     ) : undefined;
-  const target = useEditTarget(tab, mongo || redis ? undefined : shown, shownIdx);
+  const target = useEditTarget(tab, mongo || redis || search ? undefined : shown, shownIdx);
   // no grid editing on MongoDB documents or Redis replies yet
-  const edit: GridEdit | undefined = conn && session && shown && !mongo && !redis ? { target, connId: conn.id, connName: conn.name, database: session.database, key: `${tab.id}:${shownIdx}`, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
-  const asSeg = redis ? (
+  const edit: GridEdit | undefined = conn && session && shown && !mongo && !redis && !search ? { target, connId: conn.id, connName: conn.name, database: session.database, key: `${tab.id}:${shownIdx}`, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
+  const asSeg = search ? (
+    <span className="seg seg--lead" role="group" aria-label="Show the response as">
+      {esDocs && (
+        <button type="button" aria-pressed={as === "json"} onClick={() => setAs("json")}>
+          <Braces {...ico} />
+          JSON
+        </button>
+      )}
+      <button type="button" aria-pressed={as === "table"} onClick={() => setAs("table")}>
+        <Table2 {...ico} />
+        Table
+      </button>
+      <button type="button" aria-pressed={as === "raw"} onClick={() => setAs("raw")}>
+        <FileCode {...ico} />
+        Response
+      </button>
+    </span>
+  ) : redis ? (
     <span className="seg" role="group" aria-label="Show the reply as">
       <button type="button" aria-pressed={as === "table"} onClick={() => setAs("table")}>
         Table
@@ -359,9 +393,14 @@ function QueryResults({ tab }: { tab: QueryTab }) {
       <div className="state">
         <EmptyState
           icon={Play}
-          title="Run a query to see its rows here"
+          title={search ? "Send a request to see its response here" : "Run a query to see its rows here"}
           keys={
-            redis
+            search
+              ? [
+                  ["⌘↵", "the request at the cursor"],
+                  ["⇧⌘↵", "every request, in order"],
+                ]
+              : redis
               ? [
                   ["⌘↵", "the command on the cursor's line"],
                   ["⇧⌘↵", "every line, in order"],
@@ -381,10 +420,11 @@ function QueryResults({ tab }: { tab: QueryTab }) {
       <ErrorState
         o={o}
         onReconnect={() => conn && void st.reconnect(conn.id).then(() => st.run(tab.id))}
-        // Redis WRONGTYPE: the line that failed becomes the command that reads the key's type, and runs
+        // Redis WRONGTYPE: the line that failed becomes the command that reads the key's type, and runs.
+        // Elasticsearch "did you mean": the request that failed, with the server's word in place of the typo.
         onFix={(cmd) => {
           const failed = (run.sql ?? "").trim();
-          const next = failed && tab.sql.includes(failed) ? tab.sql.replace(failed, cmd) : tab.sql;
+          const next = failed && tab.sql.includes(failed) ? tab.sql.replace(failed, cmd.trim()) : tab.sql;
           st.updateTab(tab.id, { sql: next });
           void st.run(tab.id, { sql: cmd });
         }}
@@ -396,13 +436,72 @@ function QueryResults({ tab }: { tab: QueryTab }) {
         <div className="empty">
           <strong>{o.timeout ? "Stopped by the statement timeout" : "Cancelled"}</strong>
           <span>
-            {redis
+            {search
+              ? "Capy closed the request, and a search stops with it. _delete_by_query and _update_by_query go on as a task."
+              : redis
               ? "Redis can't stop a command once it starts. Capy gave up waiting and grabs a fresh connection for the next one."
               : o.timeout
                 ? "Settings › Queries sets how long a statement may run."
                 : "Capy asked the database to stop the statement."}
           </span>
         </div>
+      </div>
+    );
+  // Elasticsearch: a write says what it did, with the server's reply under it
+  else if (o.kind === "done" && search && !o.lastIsQuery)
+    body = (
+      <div className="state">
+        <div className="empty write-res">
+          <CircleCheck {...icoC("ok-ico")} />
+          <strong>{esWriteTitle(raw[raw.length - 1]?.raw)}</strong>
+          {raw[raw.length - 1]?.raw && <pre className="db-says">{raw[raw.length - 1].raw}</pre>}
+        </div>
+      </div>
+    );
+  else if (o.kind === "done" && shown && search && as === "raw")
+    body = (
+      <div className="state">
+        <Toolbar>
+          {sets.length > 1 ? (
+            <div className="seg" role="group" aria-label="Request">
+              {sets.map((_, i) => (
+                <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => setSetIdx(i)}>
+                  Request {i + 1}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="muted">As the server sent it</span>
+          )}
+          {asSeg}
+        </Toolbar>
+        <pre className="code docs raw" tabIndex={0} aria-label={`Response to ${tab.title}`}>
+          {(raw[shownIdx]?.raw ?? "").split("\n").map((l, i) => (
+            <span key={i} className="l">
+              {shown.columns.length && !esDocs ? l : <ShellText s={l} />}
+            </span>
+          ))}
+        </pre>
+      </div>
+    );
+  else if (o.kind === "done" && shown && search && as === "json" && esDocs)
+    body = (
+      <div className="state">
+        <Toolbar>
+          {asSeg}
+          {sets.length > 1 && (
+            <div className="seg" role="group" aria-label="Request">
+              {sets.map((_, i) => (
+                <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => setSetIdx(i)}>
+                  Request {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+          <DocsActions set={{ ...shown, docs: esDocs }} exportName={tab.title} es />
+        </Toolbar>
+        {shown.note && <p className="el-from">{shown.note}</p>}
+        <DocCards docs={esDocs} label={`Hits of ${tab.title}`} json />
       </div>
     );
   // Redis: a write says what it did, with the reply as redis-cli prints it
@@ -477,6 +576,7 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   else if (o.kind === "done" && gridSet)
     body = (
       <div className="state">
+        {search && shown?.note && <p className="el-from">{shown.note}</p>}
         <ResultGrid
           set={gridSet}
           edit={edit}
@@ -486,11 +586,11 @@ function QueryResults({ tab }: { tab: QueryTab }) {
           lead={
             sets.length > 1 ? (
               <>
-                {mongo && asSeg}
+                {(mongo || search) && asSeg}
                 <div className="seg" role="group" aria-label="Result set">
                   {sets.map((_, i) => (
                     <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => setSetIdx(i)}>
-                      {redis ? "Reply" : "Result"} {i + 1}
+                      {redis ? "Reply" : search ? "Request" : "Result"} {i + 1}
                     </button>
                   ))}
                 </div>
@@ -512,7 +612,11 @@ function QueryResults({ tab }: { tab: QueryTab }) {
   else if (o.kind === "done" && o.lastIsQuery)
     body = (
       <div className="state">
-        <EmptyState tone="empty" icon={Inbox} title={mongo ? "The query returned no documents" : "The query returned no rows"} />
+        {search ? (
+          <EmptyState tone="empty" icon={Inbox} title="No hits" line="The search ran and matched no document." />
+        ) : (
+          <EmptyState tone="empty" icon={Inbox} title={mongo ? "The query returned no documents" : "The query returned no rows"} />
+        )}
       </div>
     );
   else if (o.kind === "done")
@@ -548,6 +652,7 @@ const SYNTAX = {
   sql: { highlight: highlightSql, comment: "--" },
   mongo: { highlight: highlightMongo, comment: "//" },
   redis: { highlight: highlightRedis, comment: "#" },
+  es: { highlight: highlightEs, comment: "#" },
 };
 
 export function QueryPane({ tab }: { tab: QueryTab }) {
@@ -555,11 +660,11 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const editor = useRef<HTMLTextAreaElement>(null);
   // autocomplete reads the schema tree and the column cache; it changes only when those do, not per keystroke
   const engine = conn?.engine;
-  const syntax = engine === "mongo" || engine === "redis" ? SYNTAX[engine] : SYNTAX.sql;
+  const syntax = engine === "mongo" || engine === "redis" ? SYNTAX[engine] : isSearch(engine) ? SYNTAX.es : SYNTAX.sql;
   const { status, schema, info, tree, columns } = session ?? {};
   const complete = useMemo<Completer | undefined>(() => {
     // MongoDB and Redis: no autocomplete (documents and keys declare no columns)
-    if (!engine || engine === "mongo" || engine === "redis" || status !== "open" || !schema || !tree || !columns) return undefined;
+    if (!engine || engine === "mongo" || engine === "redis" || isSearch(engine) || status !== "open" || !schema || !tree || !columns) return undefined;
     return {
       engine,
       schema,
@@ -575,7 +680,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     if (!conn || !tab.sql.trim()) return;
     let next: string;
     try {
-      next = formatSql(tab.sql, conn.engine);
+      next = isSearch(conn.engine) ? formatEs(tab.sql) : formatSql(tab.sql, conn.engine);
     } catch (e) {
       st.showToast(`Could not format: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`);
       return;
@@ -596,7 +701,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   // the selection when there is one, else the statement the cursor is in
   const runSel = () => {
     const at = editor.current?.selectionStart ?? tab.sql.length;
-    const s = selection().trim() ? selection() : conn?.engine === "mongo" ? mongoStatementAt(tab.sql, at) : conn?.engine === "redis" ? redisCommandAt(tab.sql, at) : statementAt(tab.sql, at);
+    const s = selection().trim() ? selection() : conn?.engine === "mongo" ? mongoStatementAt(tab.sql, at) : conn?.engine === "redis" ? redisCommandAt(tab.sql, at) : isSearch(conn?.engine) ? esRequestAt(tab.sql, at) : statementAt(tab.sql, at);
     if (s.trim()) void st.run(tab.id, { sql: s });
   };
 
@@ -685,12 +790,17 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             ref={editor}
             value={tab.sql}
             onChange={(sql) => st.updateTab(tab.id, { sql })}
-            label={`${conn?.engine === "mongo" ? "Query" : conn?.engine === "redis" ? "Command" : "SQL"} editor, ${tab.title}`}
+            label={`${conn?.engine === "mongo" ? "Query" : conn?.engine === "redis" ? "Command" : isSearch(conn?.engine) ? "Request" : "SQL"} editor, ${tab.title}`}
             complete={complete}
             highlight={syntax.highlight}
             comment={syntax.comment}
             empty={
-              conn?.engine === "redis" ? (
+              conn && isSearch(conn.engine) ? (
+                <>
+                  <strong>Write a request for {conn.engine === "opensearch" ? "OpenSearch" : "Elasticsearch"}</strong>
+                  <span>As in Kibana Dev Tools: GET orders/_search, then its JSON body. # starts a comment; ⌘↵ sends the request at the cursor.</span>
+                </>
+              ) : conn?.engine === "redis" ? (
                 <>
                   <strong>Write a command for Redis</strong>
                   <span>As in redis-cli: HGETALL user:3107. One command per line; # starts a comment.</span>

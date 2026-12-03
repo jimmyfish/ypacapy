@@ -138,6 +138,8 @@
     <a class="btn btn--quiet" href="./collection.html" style="min-height:var(--control)">Collection</a>
     <a class="btn btn--quiet" href="./redis.html" style="min-height:var(--control)">Redis</a>
     <a class="btn btn--quiet" href="./key.html" style="min-height:var(--control)">Key</a>
+    <a class="btn btn--quiet" href="./elastic.html" style="min-height:var(--control)">Elasticsearch</a>
+    <a class="btn btn--quiet" href="./esindex.html" style="min-height:var(--control)">Index</a>
     <a class="btn btn--quiet" href="./settings.html" style="min-height:var(--control)">Settings</a>
     <a class="btn btn--quiet" href="./connect.html" style="min-height:var(--control)">New connection</a>
     <a class="btn btn--quiet" href="./updates.html" style="min-height:var(--control)">Updates</a>
@@ -160,6 +162,7 @@
     <button type="button" data-show="tall" aria-pressed="false">Dragged taller</button>
     <button type="button" data-show="mongo" aria-pressed="false">MongoDB</button>
     <button type="button" data-show="redis" aria-pressed="false">Redis</button>
+    <button type="button" data-show="elastic" aria-pressed="false">Elasticsearch</button>
   </div>
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
@@ -940,6 +943,229 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
               </div>
             </li>
           </ol>
+          <ol class="ch-list" id="ch-es" hidden>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-0">
+                <span class="ch-time">10:20:04.118</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Connect</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">/</span></code>
+                <span class="ch-res">8.15.1</span>
+                <span class="ch-ms">64 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-0" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">/</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-1">
+                <span class="ch-time">10:20:04.183</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Connect</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cluster/health</span></code>
+                <span class="ch-res">green</span>
+                <span class="ch-ms">5 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-1" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cluster/health</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-2">
+                <span class="ch-time">10:20:04.190</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Index tree</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?format=json&amp;h=index,health,status,docs.count,store.size&amp;expand_wildcards=open</span></code>
+                <span class="ch-res">6 indices</span>
+                <span class="ch-ms">7 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-2" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?format=json&amp;h=index,health,status,docs.count,store.size&amp;expand_wildcards=open</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-3">
+                <span class="ch-time">10:20:04.198</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Index tree</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">_data_stream</span></code>
+                <span class="ch-res">2 streams</span>
+                <span class="ch-ms">3 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-3" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">_data_stream</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-4">
+                <span class="ch-time">10:20:04.201</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Index tree</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">_alias</span></code>
+                <span class="ch-res">2 aliases</span>
+                <span class="ch-ms">3 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-4" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">_alias</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app" data-flag="ping">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-5">
+                <span class="ch-time">10:20:34.201</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Heartbeat</span>
+                <code class="ch-sql"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></code>
+                <span class="ch-res">200</span>
+                <span class="ch-ms">2 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-5" hidden>
+                <pre class="ch-full"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-6">
+                <span class="ch-time">10:20:51.507</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">orders · Documents</span>
+                <code class="ch-sql"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_search</span><span class="ind"> </span>{ <span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span>, <span class="j-key">&quot;track_total_hits&quot;</span>: <span class="q-k">false</span>, <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;match_all&quot;</span>: {} } }</code>
+                <span class="ch-res">20 hits</span>
+                <span class="ch-ms">9 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-6" hidden>
+                <pre class="ch-full"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_search</span>
+{ <span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span>, <span class="j-key">&quot;track_total_hits&quot;</span>: <span class="q-k">false</span>, <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;match_all&quot;</span>: {} } }</pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-7">
+                <span class="ch-time">10:20:51.512</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">orders · Mapping</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_mapping</span></code>
+                <span class="ch-res">13 fields</span>
+                <span class="ch-ms">3 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-7" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_mapping</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="you">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-8">
+                <span class="ch-time">10:21:30.044</span>
+                <span class="ch-who" title="You typed it">you</span>
+                <span class="ch-what">Query 1</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span><span class="ind"> </span>{ <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;total&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-n">500</span> } } }, <span class="j-key">&quot;sort&quot;</span>: [{ <span class="j-key">&quot;total&quot;</span>: <span class="q-s">&quot;desc&quot;</span> }], <span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span> }</code>
+                <span class="ch-res">8 hits</span>
+                <span class="ch-ms">12 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-8" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span>
+{
+<span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;total&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-n">500</span> } } },
+<span class="ind">  </span><span class="j-key">&quot;sort&quot;</span>: [{ <span class="j-key">&quot;total&quot;</span>: <span class="q-s">&quot;desc&quot;</span> }],
+<span class="ind">  </span><span class="j-key">&quot;size&quot;</span>: <span class="q-n">20</span>
+}</pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="you">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-9">
+                <span class="ch-time">10:22:12.380</span>
+                <span class="ch-who" title="You typed it">you</span>
+                <span class="ch-what">Query 2</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span><span class="ind"> </span>{ <span class="j-key">&quot;size&quot;</span>: <span class="q-n">0</span>, <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-s">&quot;now-10d/d&quot;</span> } } }, <span class="j-key">&quot;aggs&quot;</span>: { <span class="j-key">&quot;by_day&quot;</span>: { <span class="j-key">&quot;date_histogram&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;created_at&quot;</span>, <span class="j-key">&quot;calendar_interval&quot;</span>: <span class="q-s">&quot;day&quot;</span> }, <span class="j-key">&quot;aggs&quot;</span>: { <span class="j-key">&quot;revenue&quot;</span>: { <span class="j-key">&quot;sum&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;total&quot;</span> } } } } } }</code>
+                <span class="ch-res">10 buckets</span>
+                <span class="ch-ms">31 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-9" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">orders/_search</span>
+{
+<span class="ind">  </span><span class="j-key">&quot;size&quot;</span>: <span class="q-n">0</span>,
+<span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;gte&quot;</span>: <span class="q-s">&quot;now-10d/d&quot;</span> } } },
+<span class="ind">  </span><span class="j-key">&quot;aggs&quot;</span>: {
+<span class="ind">    </span><span class="j-key">&quot;by_day&quot;</span>: {
+<span class="ind">      </span><span class="j-key">&quot;date_histogram&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;created_at&quot;</span>, <span class="j-key">&quot;calendar_interval&quot;</span>: <span class="q-s">&quot;day&quot;</span> },
+<span class="ind">      </span><span class="j-key">&quot;aggs&quot;</span>: { <span class="j-key">&quot;revenue&quot;</span>: { <span class="j-key">&quot;sum&quot;</span>: { <span class="j-key">&quot;field&quot;</span>: <span class="q-s">&quot;total&quot;</span> } } }
+<span class="ind">    </span>}
+<span class="ind">  </span>}
+}</pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="app" data-flag="ping">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-10">
+                <span class="ch-time">10:22:34.201</span>
+                <span class="ch-who" title="ypacapy wrote it">app</span>
+                <span class="ch-what">Heartbeat</span>
+                <code class="ch-sql"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></code>
+                <span class="ch-res">200</span>
+                <span class="ch-ms">2 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-10" hidden>
+                <pre class="ch-full"><span class="el-m el-m-head">HEAD</span> <span class="q-tb">/</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="you" data-flag="err">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-11">
+                <span class="ch-time">10:23:05.617</span>
+                <span class="ch-who" title="You typed it">you</span>
+                <span class="ch-what">Query 3</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">customers/_search</span><span class="ind"> </span>{ <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;match_phrse&quot;</span>: { <span class="j-key">&quot;customer.name&quot;</span>: <span class="q-s">&quot;mei tanaka&quot;</span> } } }</code>
+                <span class="ch-res">400</span>
+                <span class="ch-ms">2 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-11" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">customers/_search</span>
+{
+<span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: {
+<span class="ind">    </span><span class="j-key">&quot;match_phrse&quot;</span>: { <span class="j-key">&quot;customer.name&quot;</span>: <span class="q-s">&quot;mei tanaka&quot;</span> }
+<span class="ind">  </span>}
+}</pre>
+                <p class="ch-err"><svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg><span>parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?</span></p>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="you" data-flag="write">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-12">
+                <span class="ch-time">10:24:40.902</span>
+                <span class="ch-who" title="You typed it">you</span>
+                <span class="ch-what">Query 4</span>
+                <code class="ch-sql"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_delete_by_query</span><span class="ind"> </span>{ <span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;lt&quot;</span>: <span class="q-s">&quot;2025-01-01&quot;</span> } } } }</code>
+                <span class="ch-tag">write</span><span class="ch-res">3,120 deleted</span>
+                <span class="ch-ms">842 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-12" hidden>
+                <pre class="ch-full"><span class="el-m el-m-post">POST</span> <span class="q-tb">orders/_delete_by_query</span>
+{
+<span class="ind">  </span><span class="j-key">&quot;query&quot;</span>: { <span class="j-key">&quot;range&quot;</span>: { <span class="j-key">&quot;created_at&quot;</span>: { <span class="j-key">&quot;lt&quot;</span>: <span class="q-s">&quot;2025-01-01&quot;</span> } } }
+}</pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+            <li class="ch-row" data-who="you">
+              <button type="button" class="ch-line" aria-expanded="false" aria-controls="ch-x-ch-es-13">
+                <span class="ch-time">10:25:02.330</span>
+                <span class="ch-who" title="You typed it">you</span>
+                <span class="ch-what">Query 5</span>
+                <code class="ch-sql"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?v&amp;h=health,index,pri,rep,docs.count,store.size&amp;s=store.size:desc</span></code>
+                <span class="ch-res">6 indices</span>
+                <span class="ch-ms">4 ms</span>
+              </button>
+              <div class="ch-x" id="ch-x-ch-es-13" hidden>
+                <pre class="ch-full"><span class="el-m el-m-get">GET</span> <span class="q-tb">_cat/indices</span><span class="q-f">?v&amp;h=health,index,pri,rep,docs.count,store.size&amp;s=store.size:desc</span></pre>
+                <div class="ch-x-acts"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy</button><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button></div>
+              </div>
+            </li>
+          </ol>
           <div class="ch-none" id="ch-none" hidden><div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-square-terminal"/></svg></span><strong class="es-title">Nothing sent to shop_prod yet</strong><p class="es-line">Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits.</p></div></div>
           <div class="ch-none" id="ch-nomatch" hidden><p class="muted">Nothing matches this filter.</p></div>
         </div>
@@ -1357,7 +1583,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
 // Console history: the bar at the foot of the work area. Closed it is one line (the count and the last statement);
 // ⌘J or the chevron opens the log. Newest at the bottom, like a terminal; a row opens to its whole statement.
 const ch = $("#ch"), body = $("#ch-body"), tools = $("#ch-tools"), peek = $("#ch-peek");
-const lists = { pg: $("#ch-pg"), mongo: $("#ch-mongo"), redis: $("#ch-redis") };
+const lists = { pg: $("#ch-pg"), mongo: $("#ch-mongo"), redis: $("#ch-redis"), elastic: $("#ch-es") };
 const filt = { who: "all", pings: false, errs: false, q: "" };
 let engine = "pg", cleared = false;
 const list = () => lists[engine];
@@ -1416,11 +1642,11 @@ body.addEventListener("click", (e) => {
   });
 }
 
-const CONN = { pg: ["shop_prod", "Nothing sent to shop_prod yet"], mongo: ["shop_docs", ""], redis: ["cache", ""] };
+const CONN = { pg: ["shop_prod", "Nothing sent to shop_prod yet"], mongo: ["shop_docs", ""], redis: ["cache", ""], elastic: ["logs_prod", ""] };
 window.pvShow = (k) => {
   Object.assign(filt, { who: "all", pings: false, errs: false, q: "" });
   cleared = k === "none";
-  engine = k === "mongo" ? "mongo" : k === "redis" ? "redis" : "pg";
+  engine = ["mongo", "redis", "elastic"].includes(k) ? k : "pg";
   $("#ch-conn strong").textContent = CONN[engine][0];
   if (k === "you" || k === "app") filt.who = k;
   if (k === "pings") filt.pings = true;

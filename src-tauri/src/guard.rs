@@ -74,7 +74,7 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         Engine::Mysql => Box::new(MySqlDialect {}),
         Engine::Sqlite => Box::new(SQLiteDialect {}),
         // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
-        Engine::Mongo | Engine::Redis => Box::new(sqlparser::dialect::GenericDialect {}),
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch => Box::new(sqlparser::dialect::GenericDialect {}),
     }
 }
 
@@ -497,6 +497,7 @@ pub async fn check_sql(c: &Classified, conn: &Conn, settings: &crate::settings::
 fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -> bool {
     match engine {
         Engine::Redis => ops.is_some_and(|o| crate::redis_cli::is_final(o)),
+        Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
         _ => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
     }

@@ -20,6 +20,20 @@ This repo has a graphify knowledge graph in `graphify-out/`. Read it before you 
 5. If `graphify-out/graph.json` is missing, run `/graphify .` to build it before relying on the graph.
 
 
+## Previews and proposals: always through /hallmark
+
+Run the `/hallmark` skill (the Skill tool, `hallmark`) before you start work on any of these:
+
+- a change to the preview in `.hallmark/` (a new page, a new state, or an edit to an existing one)
+- a proposal for a feature that has UI, such as a new engine, screen, pane or dialog
+- a design proposal of any size
+
+This file names Hallmark, which counts as the owner naming it, so the skill's verbs apply here too (`redesign`, `audit`).
+
+- A proposal is a Hallmark preview, not a markdown plan or a written spec. Data-layer notes (Rust, guard rules, drivers) can go alongside it, but the preview is the proposal.
+- The preview is built from `.hallmark/build/`: `build.mjs` and the `page-*.js` and `ypacapy.css` files there. Regenerate it with `node .hallmark/build/build.mjs`. Never edit `.hallmark/preview/` by hand.
+- `src/` components and CSS change only after the owner approves the preview. Work that doesn't depend on the design (Rust commands, store actions, types) can go ahead.
+
 ## Styles: one CSS file per component
 
 - A component's own rules live next to it: `src/components/Foo.css` for `Foo.tsx`, `src/App.css` for `App.tsx`. `src/styles.css` holds only tokens, base and the shared kit (`.btn`, `.field`, `.menu`, `.dialog`, `.ico`, grid, tabs: classes used by more than one component).
@@ -28,3 +42,18 @@ This repo has a graphify knowledge graph in `graphify-out/`. Read it before you 
 - When two rules have equal specificity, the later one in the bundle wins. Never depend on one file's rule overriding another file's rule at equal specificity. Raise the specificity (`.foo .btn`, not `.btn`) or keep both rules in the same file.
 - A few component rules stay in `styles.css` on purpose: they have to load before a later shared rule they interact with. Don't move one out without checking which shared rule it overrides or yields to.
 - New rules ported from the Hallmark preview (`.hallmark/build/ypacapy.css`) go into the matching component's CSS file, not at the end of `styles.css`.
+
+
+
+
+
+
+
+
+
+Lets improve our console history.
+1. For the fail one, should have some red background, to make it more noticeable, not just left-border red and code.
+2. if i click open, redesign those item inside it, right now, it looking stupidly ugly.
+
+Lets improve some UI
+1. can you make interface font color more darker, right now it's like fading away.

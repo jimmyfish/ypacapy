@@ -8,11 +8,11 @@ import { api, errText } from "../lib/api";
 import { highlightInline } from "../lib/sql";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
-import { DEFAULT_LEVEL, LEVELS, MONGO_KINDS, REDIS_KINDS, STATEMENTS, type Approval, type Conn, type Engine, type MongoTls, type ReadPref, type SecurityLevel, type Settings, type SslMode } from "../types";
+import { DEFAULT_LEVEL, ES_KINDS, LEVELS, MONGO_KINDS, REDIS_KINDS, STATEMENTS, isSearch, type SearchAuth, type Approval, type Conn, type Engine, type MongoTls, type ReadPref, type SecurityLevel, type Settings, type SslMode } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { GroupSelect } from "./GroupPicker";
-import { ColorPicker, EnginePicker } from "./Picker";
+import { ColorPicker, ENGINE_LABELS, EnginePicker } from "./Picker";
 import { ago, ttlLeft, when } from "../lib/time";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { useUpdates } from "../updates";
@@ -310,14 +310,23 @@ function Shell({ title, onClose, children, wide, style }: { title: string; onClo
 
 // ---------- New connection ----------
 
-const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379 };
+const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200 };
 const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]];
 const ALL_KINDS = STATEMENTS.map(([k]) => k);
 /** MongoDB asks about kinds of write method, not statements */
 const MONGO_ALL = MONGO_KINDS.map(([k]) => k);
 /** Redis asks about kinds of command */
 const REDIS_ALL = REDIS_KINDS.map(([k]) => k);
-const kindsOf = (e: Engine) => (e === "mongo" ? MONGO_ALL : e === "redis" ? REDIS_ALL : ALL_KINDS);
+/** Elasticsearch and OpenSearch ask about kinds of request */
+const ES_ALL = ES_KINDS.map(([k]) => k);
+const kindsOf = (e: Engine) => (e === "mongo" ? MONGO_ALL : e === "redis" ? REDIS_ALL : isSearch(e) ? ES_ALL : ALL_KINDS);
+/** the Queries settings, in each engine's words: [row limit, its line, timeout, its line, the heartbeat's line] */
+function queryWords(e: Engine): [string, string, string, string, string] {
+  if (e === "redis") return ["Page size", "How many fields, items or members a key tab reads at a time", "Command timeout", "Capy gives up waiting; Redis can't stop a command once it starts", "Keeps idle connections open with PING"];
+  if (isSearch(e)) return ["Hits per page", "The size an index tab asks for. A request you type goes as you wrote it", "Request timeout", "Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks", "Keeps idle connections open with HEAD /"];
+  if (e === "mongo") return ["Row limit", "Added to a find or aggregate that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with a ping command"];
+  return ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with select 1"];
+}
 /** a What to protect list as stored: missing when it holds every kind */
 const storedList = (l: string[], e: Engine) => (l.length === kindsOf(e).length ? undefined : l);
 const MONGO_TLS: [MongoTls, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
@@ -344,8 +353,10 @@ interface UrlParts {
   authSource: string;
   replicaSet: string;
   readPref: ReadPref;
-  /** Redis: rediss:// */
+  /** Redis: rediss://. Elasticsearch and OpenSearch: https:// */
   tls: boolean;
+  /** Elasticsearch and OpenSearch: the path prefix */
+  prefix?: string;
 }
 
 // MySQL spells the modes its own way in a URL (ssl-mode=VERIFY_IDENTITY)
@@ -359,6 +370,11 @@ const SSL_ALIASES: Record<string, SslMode> = {
 function connUrl(p: UrlParts): string {
   if (p.engine === "sqlite") return `sqlite:${p.file}`;
   const enc = encodeURIComponent;
+  // Elasticsearch and OpenSearch: http:// or https:// (TLS on), the path prefix after the port
+  if (isSearch(p.engine)) {
+    const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
+    return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
+  }
   // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
   if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + p.database : ""}`;
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
@@ -401,6 +417,18 @@ function parseUrl(v: string): (Partial<UrlParts> & { password?: string }) | null
       replicaSet: q.get("replicaSet") ?? "",
       readPref: READ_PREFS.some(([v]) => v === rp) ? (rp as ReadPref) : "primary",
     };
+  }
+  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays); the path is the prefix
+  const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
+  if (hs) {
+    const dec = (x?: string) => {
+      try {
+        return decodeURIComponent(x ?? "");
+      } catch {
+        return x ?? "";
+      }
+    };
+    return { tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || "9200", prefix: hs[6] ?? "" };
   }
   const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
   if (rd) {
@@ -505,7 +533,13 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
   // Redis
   const [keySep, setKeySep] = useState(conn?.keySep ?? ":");
   const [scanCount, setScanCount] = useState(conn?.scanCount ? String(conn.scanCount) : "");
-  const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped"; text: string } | null>(null);
+  // Elasticsearch and OpenSearch
+  const [cloud, setCloud] = useState(!!conn?.cloudId);
+  const [cloudId, setCloudId] = useState(conn?.cloudId ?? "");
+  const [auth, setAuth] = useState<SearchAuth>(conn?.auth ?? (conn && isSearch(conn.engine) && !conn.user ? "none" : "basic"));
+  const [pathPrefix, setPathPrefix] = useState(conn?.pathPrefix ?? "");
+  // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch
+  const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine } | null>(null);
   // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
   const testId = useRef<string | null>(null);
   useEffect(
@@ -520,9 +554,14 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
   const lite = engine === "sqlite";
   const mongo = engine === "mongo";
   const redis = engine === "redis";
-  // TLS as it will be. MongoDB: an SRV record turns it on unless it was set. Redis: off until it is set (redis://)
-  const tlsNow: MongoTls = tls || (!redis && (srv || sslCa || tlsCert) ? "on" : "off");
-  const url = urlDraft ?? connUrl({ engine, host, port, user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off" });
+  const search = isSearch(engine);
+  // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
+  const cloudOn = cloud && engine === "elasticsearch";
+  // TLS as it will be. MongoDB: an SRV record turns it on unless it was set. Redis: off until it is set (redis://).
+  // Elasticsearch and OpenSearch: on for a new connection (security on, as Elasticsearch 8 starts); a saved one without it is off
+  const tlsNow: MongoTls = tls || (search ? (conn && isSearch(conn.engine) ? "off" : "on") : !redis && (srv || sslCa || tlsCert) ? "on" : "off");
+  const url = urlDraft ?? connUrl({ engine, host, port, user: search && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix });
+  const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(engine);
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
@@ -546,6 +585,13 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
     }
     // Redis: rediss:// is TLS on; a TLS mode picked before stays when the scheme agrees
     if (p.engine === "redis") setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
+    // http(s)://: Elasticsearch or OpenSearch's address; on another engine it is not one
+    if (p.prefix !== undefined) {
+      if (!search) return;
+      setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
+      setPathPrefix(p.prefix);
+      setCloud(false);
+    }
     setUser(p.user ?? "");
     setHost(p.host ?? "");
     setPort(p.port ?? "");
@@ -573,11 +619,25 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
     statementTimeout: optNum(stmtTimeout),
     heartbeat: lite || heartbeat === "app" ? undefined : heartbeat === "on",
     keepHistory: fromTri(keepHistory),
-    warnBigLimit: mongo || redis ? undefined : fromTri(warn.limit),
-    warnUpdateAll: mongo || redis ? undefined : fromTri(warn.update),
+    warnBigLimit: mongo || redis || search ? undefined : fromTri(warn.limit),
+    warnUpdateAll: mongo || redis || search ? undefined : fromTri(warn.update),
     ...(lite
       ? { file: file.trim() }
-      : {
+      : search
+        ? {
+            host: host.trim() || "localhost",
+            port: Number(port) || PORTS[engine],
+            user: auth === "basic" ? user.trim() || undefined : undefined,
+            auth: auth === "basic" ? undefined : auth,
+            // the Cloud ID's address is https; a cluster's own is what TLS says (written even when off: missing reads as off)
+            tls: tlsNow,
+            sslCa: optStr(sslCa),
+            tlsCert: optStr(tlsCert),
+            cloudId: cloudOn ? optStr(cloudId) : undefined,
+            pathPrefix: optStr(pathPrefix.replace(/^\/+|\/+$/g, "")),
+            connectTimeout: optNum(connectTimeout),
+          }
+        : {
           host: host.trim() || "localhost",
           port: mongo && srv ? undefined : Number(port) || PORTS[engine],
           database: database.trim() || undefined,
@@ -605,7 +665,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   scanCount: optNum(scanCount),
                 }
               : {}),
-        }),
+          }),
   });
 
   const choose = async (title: string, set: (f: string) => void) => {
@@ -638,10 +698,13 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
     if (action === "test") {
       const id = uid();
       testId.current = id;
-      setLine({ kind: "testing", text: lite ? `Opening ${file}` : mongo && (srv || c.host?.includes(",")) ? `Connecting to ${c.host}` : `Connecting to ${c.host}:${c.port}` });
+      setLine({ kind: "testing", text: lite ? `Opening ${file}` : cloudOn ? "Connecting to Elastic Cloud" : mongo && (srv || c.host?.includes(",")) ? `Connecting to ${c.host}` : `Connecting to ${c.host}:${c.port}` });
       try {
         const r = await api.testConnection(c, password || null, id);
-        if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms` });
+        // Elasticsearch picked and OpenSearch answered (or the other way round): it works, but the type is wrong
+        const other: Engine | null = engine === "elasticsearch" && r.server.startsWith("OpenSearch") ? "opensearch" : engine === "opensearch" && r.server.startsWith("Elasticsearch") ? "elasticsearch" : null;
+        if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_LABELS[engine]}.`, swap: other });
+        else if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms` });
       } catch (err) {
         if (testId.current === id) setLine({ kind: "fail", text: errText(err) });
       }
@@ -723,7 +786,7 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                 onClick={() => setTab(k)}
                 onKeyDown={(e) => tabKey(e, i)}
               >
-                {k === "ssl" && (mongo || redis) ? "TLS" : label}
+                {k === "ssl" && (mongo || redis || search) ? "TLS" : label}
               </button>
             ))}
           </div>
@@ -752,15 +815,49 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   </span>
                   <span className="cx-full">
                     <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
-                      <button type="button" aria-pressed={!urlOnly} onClick={() => setUrlOnly(false)}>
+                      <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => (setUrlOnly(false), setCloud(false))}>
                         Default
                       </button>
-                      <button type="button" aria-pressed={urlOnly} onClick={() => setUrlOnly(true)}>
+                      <button type="button" aria-pressed={urlOnly && !cloudOn} onClick={() => (setUrlOnly(true), setCloud(false))}>
                         URL only
                       </button>
+                      {engine === "elasticsearch" && (
+                        <button type="button" aria-pressed={cloudOn} onClick={() => (setCloud(true), setUrlOnly(false))}>
+                          Cloud ID
+                        </button>
+                      )}
                     </span>
                   </span>
-                  {!urlOnly && (
+                  {cloudOn && (
+                    <>
+                      <label htmlFor="c-cloud">Cloud ID</label>
+                      <input className="field mono cx-full" id="c-cloud" autoComplete="off" spellCheck={false} aria-describedby="c-cloud-h" value={cloudId} onChange={(e) => setCloudId(e.target.value)} />
+                      <span className="help cx-full cx-under" id="c-cloud-h">
+                        Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.
+                      </span>
+                    </>
+                  )}
+                  {search && (
+                    <>
+                      <span className="cx-label" id="c-auth-l">
+                        Sign in with
+                      </span>
+                      <span className="cx-full">
+                        <span className="seg seg--lg" role="group" aria-labelledby="c-auth-l">
+                          <button type="button" aria-pressed={auth === "basic"} onClick={() => (setAuth("basic"), setUrlDraft(null))}>
+                            Password
+                          </button>
+                          <button type="button" aria-pressed={auth === "key"} onClick={() => (setAuth("key"), setUrlDraft(null))}>
+                            API key
+                          </button>
+                          <button type="button" aria-pressed={auth === "none"} onClick={() => (setAuth("none"), setUrlDraft(null))}>
+                            Nothing
+                          </button>
+                        </span>
+                      </span>
+                    </>
+                  )}
+                  {!urlOnly && !cloudOn && (
                     <>
                       <label htmlFor="c-host">Host</label>
                       <input className={`field mono${mongo && srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={host} onChange={(e) => (setHost(e.target.value), setUrlDraft(null))} />
@@ -770,13 +867,30 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                           <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null))} />
                         </>
                       )}
+                    </>
+                  )}
+                  {!urlOnly && (!search || auth === "basic") && (
+                    <>
                       <label htmlFor="c-user">User</label>
                       <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} value={user} onChange={(e) => (setUser(e.target.value), setUrlDraft(null))} />
                     </>
                   )}
-                  <label htmlFor="c-pass">Password</label>
-                  <input className="field cx-full" id="c-pass" type="password" autoComplete="current-password" aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
-                  {!urlOnly && (
+                  {(!search || auth === "basic") && (
+                    <>
+                      <label htmlFor="c-pass">Password</label>
+                      <input className="field cx-full" id="c-pass" type="password" autoComplete="current-password" aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                    </>
+                  )}
+                  {search && auth === "key" && (
+                    <>
+                      <label htmlFor="c-apikey">API key</label>
+                      <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                      <span className="help cx-full cx-under" id="c-apikey-h">
+                        The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.
+                      </span>
+                    </>
+                  )}
+                  {!urlOnly && !search && (
                     <>
                       <label htmlFor="c-db">Database</label>
                       <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
@@ -799,15 +913,19 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                   )}
                 </>
               )}
-              <label htmlFor="c-url">URL</label>
-              <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
-              <span className="help cx-full cx-under" id="c-url-h">
-                {urlOnly ? "Paste the whole URL. A password in it moves to the field above." : "Editing the URL fills in the settings above."}
-              </span>
-              {!lite && (
+              {!cloudOn && (
+                <>
+                  <label htmlFor="c-url">URL</label>
+                  <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
+                  <span className="help cx-full cx-under" id="c-url-h">
+                    {urlOnly ? "Paste the whole URL. A password in it moves to the field above." : "Editing the URL fills in the settings above."}
+                  </span>
+                </>
+              )}
+              {!lite && !(search && auth === "none") && (
                 <span className="help cx-full cx-under" id="c-pass-h">
                   <KeyRound {...ico} />
-                  Passwords stay in the macOS login keychain on this Mac
+                  {search && auth === "key" ? "The API key stays in the macOS login keychain on this Mac" : "Passwords stay in the macOS login keychain on this Mac"}
                 </span>
               )}
             </div>
@@ -823,29 +941,22 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
               lockable={conn?.level === "strict" && passSet}
               mongo={mongo}
               redis={redis}
-              warn={mongo || redis ? undefined : warn}
+              search={search}
+              warn={mongo || redis || search ? undefined : warn}
               onWarn={setWarn}
             />
             <h3 className="cx-h">
               Queries <span className="cx-h-note">Empty uses Global</span>
             </h3>
             <div className="set-list">
-              <SetItem
-                label={redis ? "Page size" : "Row limit"}
-                desc={redis ? "How many fields, items or members a key tab reads at a time" : mongo ? "Added to a find or aggregate that has no limit of its own" : "Added to a select that has no limit of its own"}
-                htmlFor="c-limit"
-              >
-                <OptUnit id="c-limit" unit="rows" placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
+              <SetItem label={qLimit} desc={qLimitDesc} htmlFor="c-limit">
+                <OptUnit id="c-limit" unit={search ? "hits" : "rows"} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
               </SetItem>
-              <SetItem
-                label={redis ? "Command timeout" : "Statement timeout"}
-                desc={redis ? "Capy gives up waiting; Redis can't stop a command once it starts" : "0 lets a statement run as long as it takes"}
-                htmlFor="c-timeout"
-              >
+              <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor="c-timeout">
                 <OptUnit id="c-timeout" unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={setStmtTimeout} />
               </SetItem>
               {!lite && (
-                <SetItem label="Connection heartbeat" desc={redis ? "Keeps idle connections open with PING" : mongo ? "Keeps idle connections open with a ping command" : "Keeps idle connections open with select 1"} htmlFor="c-beat">
+                <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="c-beat">
                   <Select id="c-beat" className="field set-choice" value={heartbeat} onChange={(e) => setHeartbeat(e.target.value as "app" | "on" | "off")}>
                     <option value="app">Use Global ({heartbeatOn(settings) ? "on" : "off"})</option>
                     <option value="on">On</option>
@@ -866,6 +977,42 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
           <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
             {lite ? (
               none("SQLite opens a file on this Mac. There is no network to secure.")
+            ) : search ? (
+              <div className="cx-grid">
+                <label htmlFor="c-tls">TLS</label>
+                <span className="cx-full">
+                  <Select id="c-tls" className="field" value={cloudOn ? "on" : tlsNow} disabled={cloudOn} onChange={(e) => (setTls(e.target.value as MongoTls), setUrlDraft(null))}>
+                    {MONGO_TLS.map(([v, t]) => (
+                      <option key={v} value={v}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </span>
+                <span className="help cx-full cx-under">On uses https. Elastic Cloud requires it, and so does a cluster with security on.</span>
+                <label htmlFor="c-tlsca">CA file</label>
+                <span className="with-btn cx-full">
+                  <input className="field mono" id="c-tlsca" placeholder="~/certs/http_ca.crt" aria-describedby="c-tlsca-h" autoComplete="off" spellCheck={false} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
+                  <button type="button" className="btn" onClick={() => void choose("Choose a CA certificate", setSslCa)}>
+                    <FolderOpen {...ico} />
+                    Choose
+                  </button>
+                </span>
+                <span className="help cx-full cx-under" id="c-tlsca-h">
+                  A self-managed Elasticsearch 8 makes its own CA: config/certs/http_ca.crt.
+                </span>
+                <label htmlFor="c-tlscert">Client certificate</label>
+                <span className="with-btn cx-full">
+                  <input className="field mono" id="c-tlscert" placeholder="~/certs/client.pem" aria-describedby="c-tlscert-h" autoComplete="off" spellCheck={false} value={tlsCert} onChange={(e) => setTlsCert(e.target.value)} />
+                  <button type="button" className="btn" onClick={() => void choose("Choose a client certificate", setTlsCert)}>
+                    <FolderOpen {...ico} />
+                    Choose
+                  </button>
+                </span>
+                <span className="help cx-full cx-under" id="c-tlscert-h">
+                  For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.
+                </span>
+              </div>
             ) : redis ? (
               <div className="cx-grid">
                 <label htmlFor="c-tls">TLS</label>
@@ -974,6 +1121,15 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
                 <span className="cx-full">
                   <OptUnit id="c-ctimeout" unit="s" placeholder="15" value={connectTimeout} onChange={setConnectTimeout} />
                 </span>
+                {search && (
+                  <>
+                    <label htmlFor="c-prefix">Path prefix</label>
+                    <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={pathPrefix} onChange={(e) => (setPathPrefix(e.target.value), setUrlDraft(null))} />
+                    <span className="help cx-full cx-under" id="c-prefix-h">
+                      For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.
+                    </span>
+                  </>
+                )}
                 {mongo && (
                   <>
                     <label htmlFor="c-rs">Replica set</label>
@@ -1020,9 +1176,14 @@ function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; gro
           </div>
 
           {line && (
-            <p className={`test-line${line.kind === "ok" ? " ok" : line.kind === "fail" ? " fail" : ""}`} role="status">
-              {line.kind === "testing" ? <span className="spinner" /> : line.kind === "ok" ? <CircleCheck {...ico} /> : line.kind === "fail" ? <CircleAlert {...ico} /> : null}
+            <p className={`test-line${line.kind === "ok" ? " ok" : line.kind === "fail" ? " fail" : line.kind === "mismatch" ? " warn" : ""}`} role="status">
+              {line.kind === "testing" ? <span className="spinner" /> : line.kind === "ok" ? <CircleCheck {...ico} /> : line.kind === "fail" ? <CircleAlert {...ico} /> : line.kind === "mismatch" ? <TriangleAlert {...ico} /> : null}
               {line.text}
+              {line.swap && (
+                <button type="button" className="link" onClick={() => (pickEngine(line.swap!), setLine({ kind: "ok", text: `Switched to ${ENGINE_LABELS[line.swap!]}. Test again to be sure.` }))}>
+                  Switch to {ENGINE_LABELS[line.swap]}
+                </button>
+              )}
             </p>
           )}
           <footer className="cx-foot">
@@ -1144,6 +1305,7 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
   const [save, err] = useConnSave(conn.id);
   const mongo = conn.engine === "mongo";
   const redis = conn.engine === "redis";
+  const search = isSearch(conn.engine);
   const [level, setLevel] = useState(conn.level);
   const [protection, setProtection] = useState<Protection>({ touchId: !!conn.touchId, window: conn.unlockWindow ?? 0, list: conn.protect ?? kindsOf(conn.engine) });
   const [warn, setWarn] = useState<Warn>({ limit: tri(conn.warnBigLimit), update: tri(conn.warnUpdateAll) });
@@ -1181,8 +1343,9 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
         lockable={conn.level === "strict" && passSet}
         mongo={mongo}
         redis={redis}
+        search={search}
         follow="Global"
-        warn={mongo || redis ? undefined : warn}
+        warn={mongo || redis || search ? undefined : warn}
         onWarn={(w) => {
           setWarn(w);
           save({ warnBigLimit: fromTri(w.limit), warnUpdateAll: fromTri(w.update) }, { failed: revert });
@@ -1202,8 +1365,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
   const settings = useStore((s) => s.settings);
   const [save, err] = useConnSave(conn.id);
   const lite = conn.engine === "sqlite";
-  const mongo = conn.engine === "mongo";
-  const redis = conn.engine === "redis";
+  const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(conn.engine);
   const [rowLimit, setRowLimit] = useState(conn.rowLimit ? String(conn.rowLimit) : "");
   const [stmtTimeout, setStmtTimeout] = useState(conn.statementTimeout ? String(conn.statementTimeout) : "");
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn.keepHistory));
@@ -1230,14 +1392,10 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
         Queries <span className="cx-h-note">{conn.name} only · empty uses Global</span>
       </h3>
       <div className="set-list">
-        <SetItem
-          label={redis ? "Page size" : "Row limit"}
-          desc={redis ? "How many fields, items or members a key tab reads at a time" : mongo ? "Added to a find or aggregate that has no limit of its own" : "Added to a select that has no limit of its own"}
-          htmlFor="cn-limit"
-        >
-          <OptUnit id="cn-limit" unit="rows" placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
+        <SetItem label={qLimit} desc={qLimitDesc} htmlFor="cn-limit">
+          <OptUnit id="cn-limit" unit={isSearch(conn.engine) ? "hits" : "rows"} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
         </SetItem>
-        <SetItem label={redis ? "Command timeout" : "Statement timeout"} desc={redis ? "Capy gives up waiting; Redis can't stop a command once it starts" : "0 lets a statement run as long as it takes"} htmlFor="cn-timeout">
+        <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor="cn-timeout">
           <OptUnit id="cn-timeout" unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={setStmtTimeout} />
         </SetItem>
         <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="cn-hist">
@@ -1257,7 +1415,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
           </Select>
         </SetItem>
         {!lite && (
-          <SetItem label="Connection heartbeat" desc={redis ? "Keeps idle connections open with PING" : mongo ? "Keeps idle connections open with a ping command" : "Keeps idle connections open with select 1"} htmlFor="cn-beat">
+          <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="cn-beat">
             <Select
               id="cn-beat"
               className="field set-choice"
@@ -1648,6 +1806,7 @@ function SecuritySection({
   lockable,
   mongo = false,
   redis = false,
+  search = false,
   warn,
   onWarn,
   follow = "Global",
@@ -1664,6 +1823,8 @@ function SecuritySection({
   mongo?: boolean;
   /** Redis: commands, grouped by the type they write to */
   redis?: boolean;
+  /** Elasticsearch and OpenSearch: requests, grouped by what they do */
+  search?: boolean;
   /** SQL only: the warnings, shown when given */
   warn?: Warn;
   onWarn?: (w: Warn) => void;
@@ -1671,10 +1832,10 @@ function SecuritySection({
   follow?: string;
 }) {
   const settings = useStore((st) => st.settings);
-  const kinds = mongo ? MONGO_ALL : redis ? REDIS_ALL : ALL_KINDS;
+  const kinds = mongo ? MONGO_ALL : redis ? REDIS_ALL : search ? ES_ALL : ALL_KINDS;
   const rows: [string, ReactNode, string?][] =
-    mongo || redis
-      ? (mongo ? MONGO_KINDS : REDIS_KINDS).map(([k, methods, tag]) => [k, methods.map((m) => <code key={m} className="stmt">{m}</code>), tag])
+    mongo || redis || search
+      ? (mongo ? MONGO_KINDS : redis ? REDIS_KINDS : ES_KINDS).map(([k, methods, tag]) => [k, methods.map((m) => <code key={m} className="stmt">{m}</code>), tag])
       : STATEMENTS.map(([k, tag]) => [k, <code className="stmt">{k}</code>, tag]);
   const pass = useStore((st) => st.pass);
   // Touch ID opens it for changes only when the connection, as saved, allows Touch ID
@@ -1691,7 +1852,7 @@ function SecuritySection({
     setUnlocked(true);
   };
   const put = (p: Partial<Protection>) => onChange({ ...value, ...p });
-  const desc = LEVELS.find(([l]) => l === level)?.[2]?.replace("statement", redis ? "command" : "statement");
+  const desc = LEVELS.find(([l]) => l === level)?.[2]?.replace("statement", redis ? "command" : search ? "request" : "statement");
 
   return (
     <>
@@ -1700,7 +1861,7 @@ function SecuritySection({
         <SetItem label="Security level" desc={locked ? "Locked. Lowering asks for the passphrase" : desc} htmlFor="c-level">
           <LevelSelect
             id="c-level"
-            commands={redis}
+            commands={redis || (search && "request")}
             value={level}
             off={(v) => v === "strict" && !pass.set && level !== "strict" && "Set a passphrase in Settings first"}
             onChange={(v) => (locked && v !== "strict" ? setLowering(v) : onLevel(v))}
@@ -1727,7 +1888,7 @@ function SecuritySection({
         <>
           <div className="protect-head cx-protect-head">
             <h3 className="cx-h">
-              {mongo ? "Writes to ask about" : redis ? "Commands to ask about" : "Statements to ask about"} <span className="cx-h-note">For this connection</span>
+              {mongo ? "Writes to ask about" : redis ? "Commands to ask about" : search ? "Requests to ask about" : "Statements to ask about"} <span className="cx-h-note">For this connection</span>
             </h3>
             {lockable && level === "strict" && (
               <button
@@ -1799,7 +1960,7 @@ function SecuritySection({
           <AuthDialog
             kind="lower"
             connName={connName}
-            engine={mongo ? "mongo" : redis ? "redis" : undefined}
+            engine={mongo ? "mongo" : redis ? "redis" : search ? "elasticsearch" : undefined}
             to={lowering}
             touch={savedTouch && pass.touchIdAvailable}
             submit={async (a) => {
@@ -1816,7 +1977,7 @@ function SecuritySection({
           <AuthDialog
             kind="unlock"
             connName={connName}
-            engine={mongo ? "mongo" : redis ? "redis" : undefined}
+            engine={mongo ? "mongo" : redis ? "redis" : search ? "elasticsearch" : undefined}
             touch={savedTouch && pass.touchIdAvailable}
             submit={unlock}
             onClose={() => setUnlocking(false)}

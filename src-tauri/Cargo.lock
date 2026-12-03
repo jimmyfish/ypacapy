@@ -6985,6 +6985,7 @@ dependencies = [
 name = "ypacapy"
 version = "0.1.4"
 dependencies = [
+ "base64 0.22.1",
  "block2",
  "fontdb",
  "futures-util",
@@ -6996,6 +6997,8 @@ dependencies = [
  "objc2-local-authentication",
  "pbkdf2 0.12.2",
  "redis",
+ "reqwest",
+ "rustls",
  "security-framework",
  "serde",
  "serde_json",

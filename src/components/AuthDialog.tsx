@@ -1,7 +1,7 @@
 import "./AuthDialog.css";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { api, errText } from "../lib/api";
-import { LEVELS, type Approval, type Engine, type SecurityLevel } from "../types";
+import { LEVELS, isSearch, type Approval, type Engine, type SecurityLevel } from "../types";
 import { LEVEL_ICON } from "./LevelPicker";
 import {
   ArrowRight,
@@ -174,7 +174,7 @@ export function AuthDialog({
   useEscape(onClose);
   const lower = kind === "lower";
   // Redis has commands, MongoDB writes; the level names say statements
-  const word = (s: string) => (engine === "redis" ? s.replace("statement", "command") : engine === "mongo" ? s.replace("statement", "write") : s);
+  const word = (s: string) => (engine === "redis" ? s.replace("statement", "command") : engine === "mongo" ? s.replace("statement", "write") : isSearch(engine) ? s.replace("statement", "request") : s);
   const level = (l: SecurityLevel) => LEVELS.find(([k]) => k === l)!;
 
   const run = async (a: Approval) => {
@@ -255,7 +255,7 @@ export function AuthDialog({
             <ul className="auth-scope">
               <li>
                 <ListChecks {...ico} />
-                <span>{engine === "redis" ? "Commands to ask about" : engine === "mongo" ? "Writes to ask about" : "Statements to ask about"}</span>
+                <span>{engine === "redis" ? "Commands to ask about" : engine === "mongo" ? "Writes to ask about" : isSearch(engine) ? "Requests to ask about" : "Statements to ask about"}</span>
               </li>
               <li>
                 <Fingerprint {...ico} />

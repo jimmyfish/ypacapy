@@ -37,3 +37,13 @@
 .rttl .ico { width: 13px; height: 13px; }
 .ttl-only[aria-pressed="true"] { color: var(--color-warn); border-color: var(--color-warn); background: var(--color-paper-2); }
 .rk-id .rtype { margin-right: var(--space-3xs); }
+
+/* Elasticsearch and OpenSearch tree: index health (only when it isn't green), where an alias points, hidden and
+   system indices dimmed, the Show hidden toggle */
+.el-health { flex-shrink: 0; margin-left: var(--space-2xs); padding: 0 var(--space-3xs); border-radius: 4px; font-size: var(--text-xs); line-height: 1.5; }
+.el-health[data-h="yellow"] { color: var(--color-warn); background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); }
+.el-health[data-h="red"] { color: var(--color-error); background: color-mix(in srgb, var(--color-error) 10%, var(--color-paper)); }
+.el-health[data-h="closed"] { color: var(--color-muted); background: var(--color-paper-2); }
+.el-alias-to { flex-shrink: 0; margin-left: auto; padding-left: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
+.tree .row.el-dim .row-main .name { color: var(--color-muted); }
+.side-tools .el-hidden[aria-pressed="true"] { color: var(--color-link); border-color: var(--color-link); background: var(--color-paper-2); }

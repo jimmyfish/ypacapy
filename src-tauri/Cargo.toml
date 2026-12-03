@@ -34,6 +34,13 @@ mongodb = "3.10"
 # Redis: redis-rs on tokio, TLS through rustls (the macOS roots, or the CA file the connection names). Only raw
 # commands: the console's text is split as redis-cli splits it (redis_cli.rs), and the guard classifies by command name.
 redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-insecure"] }
+# Elasticsearch and OpenSearch: their REST API over the same reqwest the updater brings (rustls, with the ring
+# provider sqlx already enables). The console's Dev Tools text is parsed in es_req.rs; each request goes as written.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+# the rustls sqlx already builds, named here only to install its ring provider for reqwest (no new code)
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Elastic Cloud's Cloud ID is base64
+base64 = "0.22"
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

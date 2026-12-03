@@ -1,4 +1,8 @@
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis";
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch";
+/** Elasticsearch and OpenSearch: one REST API, the same tree, console and index tab */
+export const isSearch = (e: Engine | undefined): e is "elasticsearch" | "opensearch" => e === "elasticsearch" || e === "opensearch";
+/** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user */
+export type SearchAuth = "basic" | "key" | "none";
 /**
  * A connection's security level, for the statements it asks about (Conn.protect): None runs them, Low asks to
  * confirm, Strict asks for the passphrase (needs one set, in Settings › Security). Other statements run.
@@ -80,6 +84,12 @@ export interface Conn {
   keySep?: string;
   /** Redis: about this many keys per SCAN call; missing = 1000 */
   scanCount?: number;
+  /** Elasticsearch: an Elastic Cloud deployment's Cloud ID, in place of the host and port */
+  cloudId?: string;
+  /** Elasticsearch and OpenSearch: how to sign in; the API key is kept in the keychain like a password */
+  auth?: SearchAuth;
+  /** Elasticsearch and OpenSearch behind a proxy on a sub-path: every request goes under it (/es) */
+  pathPrefix?: string;
   lastOpened?: number;
   /** ms since the epoch; missing on connections saved before it was recorded */
   createdAt?: number;
@@ -156,6 +166,58 @@ export const REDIS_KINDS: [string, string[], string?][] = [
   ["server", ["CONFIG SET", "SCRIPT FLUSH", "SHUTDOWN"]],
   ["KEYS", ["KEYS"], "A read that blocks the server"],
 ];
+/**
+ * Elasticsearch and OpenSearch's guard kinds (es_req::KINDS in Rust), each with the endpoints it shows and a tag.
+ * GET and HEAD never ask, nor does a POST to a search endpoint (_search, _count, _msearch…).
+ */
+export const ES_KINDS: [string, string[], string?][] = [
+  ["index", ["_doc", "_create"], "Index a document"],
+  ["update", ["_update", "_update_by_query"], "Update"],
+  ["delete", ["DELETE _doc", "_delete_by_query"], "Delete documents"],
+  ["_bulk", ["_bulk"]],
+  ["_reindex", ["_reindex"]],
+  ["drop", ["DELETE <index>", "DELETE _data_stream"], "Drop"],
+  ["create", ["PUT <index>", "_index_template", "_ingest/pipeline"], "Create"],
+  ["settings", ["_mapping", "_settings", "_aliases", "_close", "_open"], "Index settings"],
+  ["security", ["_security", "_plugins/_security"], "Users, roles, API keys"],
+  ["_snapshot", ["_snapshot"]],
+  ["other", ["Any other POST, PUT or DELETE"], "Not on this list"],
+];
+
+/** Elasticsearch: one index from _cat/indices */
+export interface EsIndex {
+  name: string;
+  /** green, yellow, red; none for a closed index */
+  health: string | null;
+  /** open, close */
+  status: string;
+  /** docs.count: the index's own number, not counted */
+  docs: number | null;
+  size: string | null;
+  /** a leading dot: system and hidden indices, data streams' backing indices */
+  hidden: boolean;
+}
+export interface EsStream {
+  name: string;
+  indices: string[];
+  docs: number | null;
+  hidden: boolean;
+}
+export interface EsAlias {
+  name: string;
+  indices: string[];
+  hidden: boolean;
+}
+/** Elasticsearch: the tree, read when the connection opens and on Refresh */
+export interface EsTree {
+  indices: EsIndex[];
+  streams: EsStream[];
+  aliases: EsAlias[];
+  health: string | null;
+  nodes: number | null;
+  cluster: string;
+}
+
 /** Redis: one key the tree's SCAN returned, with its TYPE and PTTL from the same read */
 export interface ScanKey {
   key: string;
@@ -298,8 +360,10 @@ export interface ResultSet {
   docs?: unknown[];
   /** MongoDB: a cell whose document has no such field, by row then column (not null: absent) */
   missing?: boolean[][];
-  /** Redis: the reply as redis-cli prints it */
+  /** Redis: the reply as redis-cli prints it. Elasticsearch: the response body as the server sent it */
   raw?: string;
+  /** Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets, _cat without ?v) */
+  note?: string;
 }
 
 /** MongoDB Info: one $collStats, read when the dialog opens */
@@ -352,7 +416,7 @@ export type RunOutcome =
     }
   | Ask
   /** fix: Redis, a command that does what was meant (HGETALL for a hash read with LRANGE) */
-  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string }
+  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** Elasticsearch: a page past max_result_window that from and size can't reach; nothing was sent */ deep?: boolean }
   | { kind: "cancelled"; ms: number; timeout: boolean };
 
 export type Approval = { kind: "confirm" } | { kind: "passphrase"; passphrase: string } | { kind: "touchId" };
@@ -438,6 +502,8 @@ export interface TableTab {
   run: RunState;
   info?: TableInfo;
   infoError?: string;
+  /** Elasticsearch: the index's mapping (columns) and settings (indexes), as the server sent them */
+  esInfo?: { mapping?: unknown; settings?: unknown; error?: string };
 }
 
 /** Redis: one key, read a page at a time */
@@ -541,6 +607,8 @@ export interface Session {
   expanded: Record<string, boolean>;
   /** Redis: the keys the tree read with SCAN */
   keys?: RedisKeys;
+  /** Elasticsearch: indices, data streams and aliases; hidden: Show hidden is on */
+  es?: { state: "loading" | "loaded" | "error"; data?: EsTree; error?: string; hidden?: boolean };
   tabs: Tab[];
   activeTabId: string | null;
   /** saved diagrams, by diagramKey (database, schema, origin); kept with the workspace */

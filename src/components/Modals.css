@@ -45,6 +45,9 @@
 .dialog .test-line + footer { margin-top: var(--space-md); }
 .test-line.ok { color: var(--color-ok); }
 .test-line.fail { color: var(--color-error); }
+/* Elasticsearch: connected, but to OpenSearch (or the other way round); the line offers to switch */
+.test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
+.test-line .link { margin-left: auto; }
 /* Settings > Data on this Mac */
 .set-path { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
 /* ---- from voidHTTP src/styles.css line 1306: a setting that only exists while its switch is on ---- */

@@ -43,17 +43,3 @@ This file names Hallmark, which counts as the owner naming it, so the skill's ve
 - A few component rules stay in `styles.css` on purpose: they have to load before a later shared rule they interact with. Don't move one out without checking which shared rule it overrides or yields to.
 - New rules ported from the Hallmark preview (`.hallmark/build/ypacapy.css`) go into the matching component's CSS file, not at the end of `styles.css`.
 
-
-
-
-
-
-
-
-
-Lets improve our console history.
-1. For the fail one, should have some red background, to make it more noticeable, not just left-border red and code.
-2. if i click open, redesign those item inside it, right now, it looking stupidly ugly.
-
-Lets improve some UI
-1. can you make interface font color more darker, right now it's like fading away.

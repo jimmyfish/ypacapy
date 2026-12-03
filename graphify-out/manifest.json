@@ -1,8 +1,8 @@
 {
   ".hallmark/log.json": {
-    "mtime": 1796277046.9689982,
-    "seen": 1796277048.311556,
-    "ast_hash": "ed1a853d75693fee5afc64cb3469906a",
+    "mtime": 1796278074.0577536,
+    "seen": 1796278074.952062,
+    "ast_hash": "96dbaed0cdc9ef697c2161185e73ade3",
     "semantic_hash": ""
   },
   ".hallmark/preview/themes.js": {
@@ -858,9 +858,9 @@
     "semantic_hash": ""
   },
   "site/index.html": {
-    "mtime": 1796277023.0951624,
-    "seen": 1796277048.31298,
-    "ast_hash": "b64a9586460d1e07168bd5de36d8b39f",
+    "mtime": 1796278010.150279,
+    "seen": 1796278074.953585,
+    "ast_hash": "90e78b41331b84bfbc522c6eb607a722",
     "semantic_hash": ""
   },
   "site/img/console.webp": {
@@ -879,24 +879,6 @@
     "mtime": 1796276376.3385582,
     "seen": 1796277048.313329,
     "ast_hash": "84d74a661932d635f5450d3e45d3dcfe",
-    "semantic_hash": ""
-  },
-  "site/img/guard-keys.webp": {
-    "mtime": 1796276903.6664815,
-    "seen": 1796277048.31333,
-    "ast_hash": "49e5481c2eb910505132828561779d27",
-    "semantic_hash": ""
-  },
-  "site/img/guard-mongo.webp": {
-    "mtime": 1796276903.725919,
-    "seen": 1796277048.31333,
-    "ast_hash": "448a78089d289cf6ebcc8179b7280600",
-    "semantic_hash": ""
-  },
-  "site/img/guard-strict.webp": {
-    "mtime": 1796276903.8194327,
-    "seen": 1796277048.313331,
-    "ast_hash": "9e50d72bdf53d81946b622899382daa4",
     "semantic_hash": ""
   },
   "site/img/history-phone.webp": {
@@ -963,6 +945,18 @@
     "mtime": 1796276375.766471,
     "seen": 1796277048.313337,
     "ast_hash": "f23532403cc7196cb8cdfb2ad54f3d2d",
+    "semantic_hash": ""
+  },
+  "site/img/d-low.webp": {
+    "mtime": 1796277991.7301164,
+    "seen": 1796278074.954006,
+    "ast_hash": "84d0940251899dabca42a8277e70c9e4",
+    "semantic_hash": ""
+  },
+  "site/img/d-strict.webp": {
+    "mtime": 1796277991.6697083,
+    "seen": 1796278074.9540071,
+    "ast_hash": "660a748dab9ad3010723ab8a91fd158e",
     "semantic_hash": ""
   }
 }

@@ -116,7 +116,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 - **Connect** with a host and port, an Elastic Cloud ID, or by pasting an `http://` or `https://` URL. Sign in with a user and password, an API key, or nothing. TLS with a CA file or a client certificate, and a path prefix for a cluster behind a proxy. Test says which one answered, and offers to switch when an Elasticsearch connection reaches OpenSearch (or the other way round).
 - **Indices in the sidebar,** with data streams and aliases, from one `_cat/indices`, `_data_stream` and `_alias` when the connection opens. Daily indices fold into one row (`logs-2026.12.*`). Health shows only when it isn't green. Hidden and system indices stay out until Show hidden. Counts are the index's own `docs.count`, never counted.
-- **Index tabs open on a Query DSL box,** with sort, `_source` and size under Options. Each box is read before anything is sent. Documents show as JSON cards or a table, and the pager reads `1 – 20 of ~N`; with a query, click count for one `_count`. Past 10,000 documents, add a sort and ypacapy pages on with `search_after`. Mapping lists every field the index has, and Settings its shards, aliases and settings.
+- **Index tabs open on a Query DSL box,** with sort, `_source` and size under Options. Each box is read before anything is sent. Documents show as JSON cards or a table, and the pager reads `1 – 20 of ~N`; with a query, click count for one `_count`. Past 10,000 documents, add a sort that ends on a field unique to each document, and ypacapy pages on with `search_after`. Mapping lists every field the index has, and Settings its shards, aliases and settings.
 - **Dev Tools console:** requests as Kibana Dev Tools writes them (`GET orders/_search`, then the JSON body; `#` comments, `"""` strings, `_bulk` NDJSON). `⌘↵` sends the request at the cursor, `⇧⌘↵` all of them in order. Hits show as JSON, a table, or the whole response; an aggregation shows its buckets; `_cat` shows as a table or as text. When the server says "did you mean", the error offers the fix.
 
 ### <img src="docs/assets/icons/network.svg" width="20" height="20" align="top" alt="" /> ER diagrams
@@ -138,7 +138,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus the Ayu, Atom One and Xcode families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
-- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL and MySQL connections, a `ping` on MongoDB and a `PING` on Redis, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
+- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL and MySQL connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> The write guard
 

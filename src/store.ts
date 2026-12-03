@@ -234,7 +234,7 @@ interface State {
  * ypacapy.db and come back when it is opened again, also after a restart. An unpinned table tab is not kept.
  * A table entry has `kind: "table"` and no `sql`, so a build that knows only query tabs skips it.
  */
-type KeptQuery = { kind?: "query"; id: string; title: string; sql: string; savedId?: string; savedFolder?: string; savedSql?: string; pinned?: boolean };
+type KeptQuery = { kind?: "query"; id: string; title: string; sql: string; savedId?: string; savedFolder?: string; savedSql?: string; pinned?: boolean; fold?: QueryTab["fold"] };
 type KeptTable = { kind: "table"; id: string; schema: string; table: string; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"] };
 /** Redis: a pinned key tab */
 type KeptKey = { kind: "key"; id: string; key: string; pattern?: string; ascending?: boolean; as?: KeyTab["as"]; pinned?: boolean };
@@ -275,7 +275,7 @@ function workspaceOf(s: Session): string {
     active,
     tabs: kept.map((t): KeptQuery | KeptTable | KeptKey | null =>
       t.kind === "query"
-        ? { id: t.id, title: t.title, sql: t.sql, savedId: t.savedId, savedFolder: t.savedFolder, savedSql: t.savedSql, pinned: t.pinned || undefined }
+        ? { id: t.id, title: t.title, sql: t.sql, savedId: t.savedId, savedFolder: t.savedFolder, savedSql: t.savedSql, pinned: t.pinned || undefined, fold: t.fold }
         : t.kind === "key"
           ? { kind: "key", id: t.id, key: t.key, pattern: t.pattern || undefined, ascending: t.ascending || undefined, as: t.as, pinned: true }
           : t.kind === "table"
@@ -355,6 +355,7 @@ async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: string 
           title: t.title || "Query",
           sql: t.sql,
           ...(t.savedId ? { savedId: t.savedId, savedFolder: t.savedFolder, savedSql: t.savedSql } : {}),
+          ...(t.fold === "editor" || t.fold === "results" ? { fold: t.fold } : {}),
           ...pinned,
           run: { status: "idle" },
         });

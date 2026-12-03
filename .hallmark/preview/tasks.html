@@ -410,8 +410,8 @@
             <button type="button" class="btn btn--save" id="save" title="Save  ⌘S"><svg aria-hidden="true" class="ico save-ico"><use href="#i-circle-check"/></svg><span class="save-label">Save</span></button><button type="button" class="btn btn-refresh" id="q-refresh" aria-label="Refresh" title="Run this page again" hidden><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg></button>
           <button type="button" class="btn btn--primary btn--run" id="run" title="Run  ⌘↵"><svg aria-hidden="true" class="ico run-ico"><use href="#i-play"/></svg><svg aria-hidden="true" class="ico run-spin"><use href="#i-loader-circle"/></svg><span class="btn-label">Run</span><span class="run-kbd" aria-hidden="true">⌘↵</span></button>
           </div>
-          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span></div>
-          <div class="section">
+          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span><button type="button" class="icon-btn fold-btn" data-fold-btn="editor" aria-expanded="true" aria-controls="q-editor" title="Hide editor" aria-label="Hide editor"><svg aria-hidden="true" class="ico"><use href="#i-chevron-up"/></svg></button></div>
+          <div class="section" id="q-editor">
             <div class="editor">
               <div class="editor-bar"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-wand-sparkles"/></svg>Format</button></div>
 <pre class="code" id="code-q1" tabindex="0" aria-label="SQL editor, Query 1"><span class="l"><span class="q-c">-- Refunds in the last 30 days, by customer</span></span><span class="l"><span class="q-k">select</span> c.email, c.is_vip,</span><span class="l"><span class="ind">       </span><span class="q-f">count</span>(*) <span class="q-k">as</span> refunds,</span><span class="l"><span class="ind">       </span><span class="q-f">sum</span>(o.total) <span class="q-k">as</span> refunded,</span><span class="l"><span class="ind">       </span><span class="q-f">max</span>(o.created_at) <span class="q-k">as</span> last_refund</span><span class="l"><span class="q-k">from</span> <span class="q-tb">orders</span> o</span><span class="l"><span class="q-k">join</span> <span class="q-tb">customers</span> c <span class="q-k">on</span> c.id = o.customer_id</span><span class="l"><span class="q-k">where</span> o.status = <span class="q-s">'refunded'</span></span><span class="l"><span class="ind">  </span><span class="q-k">and</span> o.created_at &gt; <span class="q-f">now</span>() - <span class="q-k">interval</span> <span class="q-s">'30 days'</span></span><span class="l cur"><span class="q-k">group by</span> c.email, c.is_vip <span class="q-k">order by</span> refunded <span class="q-k">desc</span></span><span class="l"><span class="q-k">limit</span> <span class="q-n">500</span>;</span></pre>
@@ -428,7 +428,7 @@
             <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">14</span></button>
             <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
             <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">38&nbsp;ms</span></span>
-            <div class="res-tools sub-tools"><div class="pager q-pager" id="q-pager" role="group" aria-label="Pages" hidden><span class="pager-hint" id="q-hint" hidden></span><span class="pager-n" id="q-range"></span><button type="button" class="icon-btn" id="q-prev" aria-label="Previous page" title="Previous page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button><button type="button" class="icon-btn" id="q-next" aria-label="Next page" title="Next page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button></div><div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="q-cols"><svg aria-hidden="true" class="ico"><use href="#i-columns-3"/></svg></button><div class="menu cols-menu" id="q-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Copy" aria-label="Copy rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button><div class="menu" id="q-copy" role="menu" aria-label="Copy as" hidden><p class="menu-note">Copy as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Export" aria-label="Export rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-export"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg></button><div class="menu" id="q-export" role="menu" aria-label="Export as" hidden><p class="menu-note">Export as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div></div></div>
+            <div class="res-tools sub-tools"><div class="pager q-pager" id="q-pager" role="group" aria-label="Pages" hidden><span class="pager-hint" id="q-hint" hidden></span><span class="pager-n" id="q-range"></span><button type="button" class="icon-btn" id="q-prev" aria-label="Previous page" title="Previous page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button><button type="button" class="icon-btn" id="q-next" aria-label="Next page" title="Next page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button></div><div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="q-cols"><svg aria-hidden="true" class="ico"><use href="#i-columns-3"/></svg></button><div class="menu cols-menu" id="q-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Copy" aria-label="Copy rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button><div class="menu" id="q-copy" role="menu" aria-label="Copy as" hidden><p class="menu-note">Copy as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Export" aria-label="Export rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-export"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg></button><div class="menu" id="q-export" role="menu" aria-label="Export as" hidden><p class="menu-note">Export as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div></div></div><button type="button" class="icon-btn fold-btn" data-fold-btn="results" aria-expanded="true" title="Hide results" aria-label="Hide results"><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
           </nav>
           <div class="state" data-when="full" data-for="q1">
             <div class="grid-wrap" tabindex="0" aria-label="Results of Query 1">
@@ -929,13 +929,59 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       let ratio = 1;
       const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
       d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
         d.setPointerCapture(e.pointerId);
-        const body = d.parentElement.getBoundingClientRect();
-        const move = (ev) => { const y = ev.clientY - body.top; setR((y / (body.height - y)) * 1.1); };
-        const up = () => { d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); };
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
         d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
       });
-      d.addEventListener("keydown", (e) => { if (e.key === "ArrowUp") setR(ratio * 0.9); if (e.key === "ArrowDown") setR(ratio * 1.1); });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
     }
   }
 

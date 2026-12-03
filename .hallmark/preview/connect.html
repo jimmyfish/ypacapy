@@ -984,13 +984,59 @@
       let ratio = 1;
       const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
       d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
         d.setPointerCapture(e.pointerId);
-        const body = d.parentElement.getBoundingClientRect();
-        const move = (ev) => { const y = ev.clientY - body.top; setR((y / (body.height - y)) * 1.1); };
-        const up = () => { d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); };
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
         d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
       });
-      d.addEventListener("keydown", (e) => { if (e.key === "ArrowUp") setR(ratio * 0.9); if (e.key === "ArrowDown") setR(ratio * 1.1); });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
     }
   }
 

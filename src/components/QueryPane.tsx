@@ -15,7 +15,7 @@ import { DocsActions, ResultGrid, ShellText, type GridEdit } from "./ResultGrid"
 import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { useDismiss } from "./useDismiss";
-import { Braces, ChevronDown, CircleCheck, CircleSlash, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
+import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { LinkNote } from "./ConnStatus";
@@ -255,7 +255,22 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined, index: numbe
   }, [typeof src === "string" ? src : lookup, cols, shown, conn?.engine]);
 }
 
-function QueryResults({ tab }: { tab: QueryTab }) {
+type Fold = NonNullable<QueryTab["fold"]>;
+
+/** The chevron that folds the editor (on its title line) or the results (on their tab strip) away, and opens it again */
+function FoldBtn({ which, fold, onFold }: { which: Fold; fold: QueryTab["fold"]; onFold: (which: Fold) => void }) {
+  const shut = fold === which;
+  const label = `${shut ? "Show" : "Hide"} ${which}`;
+  // the editor folds up and the results fold down; folded, each chevron points the way its pane comes back
+  const Icon = (which === "editor") === shut ? ChevronDown : ChevronUp;
+  return (
+    <button type="button" className="icon-btn fold-btn" data-fold-btn={which} aria-expanded={!shut} title={label} aria-label={label} onClick={() => onFold(which)}>
+      <Icon {...ico} />
+    </button>
+  );
+}
+
+function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) => void }) {
   const { conn, session } = useCurrent();
   const [sub, setSub] = useState<"results" | "messages">("results");
   const [setIdx, setSetIdx] = useState<number | null>(null);
@@ -629,18 +644,24 @@ function QueryResults({ tab }: { tab: QueryTab }) {
       </div>
     );
 
+  // picking Results or Messages on a folded strip opens the results again
+  const pick = (next: "results" | "messages") => {
+    setSub(next);
+    if (tab.fold === "results") onFold("results");
+  };
   const n = o?.kind === "done" && run.status !== "running" ? (shown ? shown.rows.length : o.lastIsQuery ? 0 : null) : null;
   return (
     <section className="response" aria-label="Results">
       <nav className="subtabs" aria-label="Results">
-        <button type="button" className="subtab" aria-pressed={sub === "results"} onClick={() => setSub("results")}>
+        <button type="button" className="subtab" aria-pressed={sub === "results"} onClick={() => pick("results")}>
           Results{n !== null && <span className="n">{n}</span>}
         </button>
-        <button type="button" className="subtab" aria-pressed={sub === "messages"} onClick={() => setSub("messages")}>
+        <button type="button" className="subtab" aria-pressed={sub === "messages"} onClick={() => pick("messages")}>
           Messages
         </button>
         <RunMeta run={run} />
         {sub === "results" && slot}
+        <FoldBtn which="results" fold={tab.fold} onFold={onFold} />
       </nav>
       <ToolbarSlot at={at}>{session && body}</ToolbarSlot>
     </section>
@@ -692,6 +713,14 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const [ratio, setRatio] = useState(1);
   const st = useStore.getState();
   const busy = tab.run.status === "running";
+  // Fold: one pane at a time, so folding the second opens the first; the drag ratio stays and comes back with it
+  const fold = tab.fold;
+  const toggleFold = (which: Fold) => st.updateTab(tab.id, { fold: fold === which ? undefined : which });
+  // a run never answers into a folded pane: the results open when one starts, whatever started it
+  useEffect(() => {
+    if (busy && fold === "results") st.updateTab(tab.id, { fold: undefined });
+    // only a run starting opens the results; folding them during a run keeps them folded
+  }, [busy]);
 
   const selection = () => {
     const el = editor.current;
@@ -719,20 +748,48 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = e.currentTarget;
+    // no text selection: left to the browser, a press here starts one that the drag stretches across the editor
+    e.preventDefault();
     d.setPointerCapture(e.pointerId);
-    const body = d.parentElement!.getBoundingClientRect();
+    const wb = d.parentElement!;
+    const body = wb.getBoundingClientRect();
     document.body.classList.add("row-resizing");
+    // Snap: dragged to within SNAP px of the editor's top (under Run and the title line) or of the results' strip, the
+    // pane dims; let go there and it folds. The ratio goes back to where the drag began, so it opens at its old size.
+    // From a folded pane, dragging out of its snap zone opens it; a nudge that stays in the zone leaves it folded.
+    const SNAP = 40;
+    const start = ratio;
+    // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+    const editorTop = (wb.querySelector(".req-pane > .req-title")?.getBoundingClientRect().bottom ?? body.top) - body.top;
+    const stripH = wb.querySelector(".response > .subtabs")?.getBoundingClientRect().height ?? 0;
+    let folded: Fold | null = fold ?? null;
+    let snap: Fold | null = null;
     const move = (ev: PointerEvent) => {
       const y = ev.clientY - body.top;
+      snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+      if (folded && snap === folded) return;
+      if (folded) {
+        st.updateTab(tab.id, { fold: undefined });
+        folded = null;
+      }
+      if (snap) wb.dataset.snap = snap;
+      else delete wb.dataset.snap;
       setRatio(Math.max(0.3, Math.min(3, (y / Math.max(1, body.height - y)) * 1.1)));
     };
-    const up = () => {
+    const up = (ev: PointerEvent) => {
       d.removeEventListener("pointermove", move);
       d.removeEventListener("pointerup", up);
+      d.removeEventListener("pointercancel", up);
       document.body.classList.remove("row-resizing");
+      delete wb.dataset.snap;
+      if (snap && snap !== folded && ev.type === "pointerup") {
+        setRatio(start);
+        st.updateTab(tab.id, { fold: snap });
+      }
     };
     d.addEventListener("pointermove", move);
     d.addEventListener("pointerup", up);
+    d.addEventListener("pointercancel", up);
   };
 
   const rename = () =>
@@ -756,8 +813,8 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const pagedRun = ro?.kind === "done" && conn?.engine !== "redis" && ro.limit !== null && ro.limit > 0;
   if (!session) return null;
   return (
-    <div className="work-body">
-      <div className="req-pane" style={{ flexGrow: ratio }}>
+    <div className="work-body" data-fold={fold}>
+      <div className="req-pane" style={fold ? undefined : { flexGrow: ratio }}>
         <div className="request-line">
           <div className="url-field">
             <QueryContext />
@@ -784,6 +841,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             {tab.title}
           </button>
           <span className="path">{tab.savedId ? `Saved queries${tab.savedFolder ? ` / ${tab.savedFolder}` : ""}` : "Not saved"}</span>
+          <FoldBtn which="editor" fold={fold} onFold={toggleFold} />
         </div>
         <div className="section">
           <CodeEditor
@@ -828,6 +886,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           />
         </div>
       </div>
+      {/* the divider stays while a pane is folded: drag it out, or press an arrow key, and the pane opens again */}
       <div
         className="divider"
         role="separator"
@@ -836,11 +895,19 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
         tabIndex={0}
         onPointerDown={startDrag}
         onKeyDown={(e) => {
-          if (e.key === "ArrowUp") setRatio((r) => Math.max(0.3, r * 0.9));
-          if (e.key === "ArrowDown") setRatio((r) => Math.min(3, r * 1.1));
+          if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+            e.preventDefault();
+            if (fold) st.updateTab(tab.id, { fold: undefined });
+            else setRatio((r) => (e.key === "ArrowUp" ? Math.max(0.3, r * 0.9) : Math.min(3, r * 1.1)));
+          }
+          // Home folds the editor, End the results (a splitter's min and max)
+          const which = e.key === "Home" ? "editor" : e.key === "End" ? "results" : null;
+          if (!which) return;
+          e.preventDefault();
+          st.updateTab(tab.id, { fold: which });
         }}
       />
-      <QueryResults tab={tab} />
+      <QueryResults tab={tab} onFold={toggleFold} />
     </div>
   );
 }

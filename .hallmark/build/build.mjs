@@ -267,6 +267,10 @@ ${tabs.map(([id, icon, label, href]) => `          <div class="tab" data-tab="${
         </div>
       </div>`;
 const FORMATS = ["Plain text", "JSON", "Markdown table", "CSV"];
+// Fold: the editor and the results each hide behind a chevron. The editor's sits at the end of its title line, the results'
+// at the end of their tab strip; folded, the title line and the strip stay (Run, the count and OK still read), the other pane
+// takes the room, and the divider goes (nothing to drag). One pane is always open: folding the second opens the first.
+const foldBtn = (which) => `<button type="button" class="icon-btn fold-btn" data-fold-btn="${which}" aria-expanded="true"${which === "editor" ? ' aria-controls="q-editor"' : ""} title="Hide ${which}" aria-label="Hide ${which}">${ic(which === "editor" ? "chevron-up" : "chevron-down")}</button>`;
 const resActions = (id) => `<div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="${id}-cols">${ic("columns-3")}</button><div class="menu cols-menu" id="${id}-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div>${[["copy", "Copy", "copy"], ["export", "Export", "download"]].map(([k, label, icon]) => `<div class="menu-anchor"><button type="button" class="icon-btn" title="${label}" aria-label="${label} rows" aria-haspopup="menu" aria-expanded="false" data-menu="${id}-${k}">${ic(icon)}</button><div class="menu" id="${id}-${k}" role="menu" aria-label="${label} as" hidden><p class="menu-note">${label} as</p>${FORMATS.map((x) => `<button type="button" role="menuitem">${x}</button>`).join("")}</div></div>`).join("")}</div>`;
 // Paging sits in the results toolbar, on the right before Copy and Export: the rows on screen as a range, as a
 // collection's "1 – 20" but with no "of N" (nothing is counted), then Previous and Next: out of the grid's height and clear of the
@@ -331,8 +335,8 @@ const queryWork = `${tabsbar("q1", ["q1", "q2", "q3", "q4", "q5"])}${hbBanner("s
             <div class="url-field"><div class="ctx"><span class="e e-postgres">PG</span><strong>shop_prod</strong><span class="sep">/</span>${sel("Database", ["shop", "shop_staging"])}<span class="sep">/</span>${sel("Schema", ["public", "audit"])}</div></div>
             <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${refreshBtn("q-refresh", "Run this page again", true)}${runGroup}
           </div>
-          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span></div>
-          <div class="section">
+          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
             <div class="editor">
               <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
 <pre class="code" id="code-q1" tabindex="0" aria-label="SQL editor, Query 1"><span class="l"><span class="q-c">-- Refunds in the last 30 days, by customer</span></span><span class="l"><span class="q-k">select</span> c.email, c.is_vip,</span><span class="l"><span class="ind">       </span><span class="q-f">count</span>(*) <span class="q-k">as</span> refunds,</span><span class="l"><span class="ind">       </span><span class="q-f">sum</span>(o.total) <span class="q-k">as</span> refunded,</span><span class="l"><span class="ind">       </span><span class="q-f">max</span>(o.created_at) <span class="q-k">as</span> last_refund</span><span class="l"><span class="q-k">from</span> <span class="q-tb">orders</span> o</span><span class="l"><span class="q-k">join</span> <span class="q-tb">customers</span> c <span class="q-k">on</span> c.id = o.customer_id</span><span class="l"><span class="q-k">where</span> o.status = <span class="q-s">'refunded'</span></span><span class="l"><span class="ind">  </span><span class="q-k">and</span> o.created_at &gt; <span class="q-f">now</span>() - <span class="q-k">interval</span> <span class="q-s">'30 days'</span></span><span class="l cur"><span class="q-k">group by</span> c.email, c.is_vip <span class="q-k">order by</span> refunded <span class="q-k">desc</span></span><span class="l"><span class="q-k">limit</span> <span class="q-n">500</span>;</span></pre>
@@ -349,7 +353,7 @@ const queryWork = `${tabsbar("q1", ["q1", "q2", "q3", "q4", "q5"])}${hbBanner("s
             <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">14</span></button>
             <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
             <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">38&nbsp;ms</span></span>
-            <div class="res-tools sub-tools">${qPager}${resActions("q")}</div>
+            <div class="res-tools sub-tools">${qPager}${resActions("q")}</div>${foldBtn("results")}
           </nav>
           <div class="state" data-when="full" data-for="q1">
             <div class="grid-wrap" tabindex="0" aria-label="Results of Query 1">
@@ -1918,8 +1922,8 @@ const mongoWork = `${mtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
             <div class="url-field"><div class="ctx"><span class="e e-mongo">MDB</span><strong>${MCONN}</strong><span class="sep">/</span>${sel("Database", ["events", "analytics"])}</div></div>
             <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${refreshBtn("q-refresh", "Run this page again", true)}${runGroup}
           </div>
-          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span></div>
-          <div class="section">
+          <div class="req-title"><button type="button" class="name" id="q-name">Refunds by customer</button><span class="path" id="q-path">Saved queries / Reports</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
             <div class="editor">
               <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
 ${mq("q1", 1, MQ1, -1, false)}
@@ -1936,7 +1940,7 @@ ${mq("q5", 5, MQ5)}
             <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">9</span></button>
             <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
             <span class="push meta" id="r-meta"></span>
-            <div class="res-tools sub-tools">${asSeg}${qPager}${mresActions("q")}</div>
+            <div class="res-tools sub-tools">${asSeg}${qPager}${mresActions("q")}</div>${foldBtn("results")}
           </nav>
           <div class="state" data-when="full" data-for="q1" data-as="table" hidden>${mgrid("q1", "Results of Query 1", QADOCS, 2)}
           </div>
@@ -2214,8 +2218,8 @@ const redisWork = `${rtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
             <div class="url-field"><div class="ctx"><span class="e e-redis">REDIS</span><strong>${RCONN}</strong><span class="sep">/</span><span class="ctx-db" title="The connection's database. Change it in Edit connection.">db0</span></div></div>
             <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
           </div>
-          <div class="req-title"><button type="button" class="name" id="q-name">Weekly top ten</button><span class="path" id="q-path">Saved queries / Growth</span></div>
-          <div class="section">
+          <div class="req-title"><button type="button" class="name" id="q-name">Weekly top ten</button><span class="path" id="q-path">Saved queries / Growth</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
             <div class="editor">
 ${rq("q1", 1, RQ1, false)}
 ${rq("q2", 2, RQ2)}
@@ -2231,7 +2235,7 @@ ${rq("q5", 5, RQ5, true, ` data-fixed="${esc(rqLines("SCAN 0 MATCH session:* COU
             <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">10</span></button>
             <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
             <span class="push meta" id="r-meta"></span>
-            <div class="res-tools sub-tools">${rasSeg}${rresActions("q")}</div>
+            <div class="res-tools sub-tools">${rasSeg}${rresActions("q")}</div>${foldBtn("results")}
           </nav>
           <div class="state" data-when="full" data-for="q1" data-as="table" hidden>${rgrid("Reply to Query 1", [["member", "string"], ["score", "double", true]], Q1ROWS, 0)}
           </div>
@@ -2705,8 +2709,8 @@ const elWork = `${eltabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
             <div class="url-field"><div class="ctx"><span class="e e-elasticsearch">ES</span><strong>${ELCONN}</strong><span class="sep">/</span><span class="ctx-db" title="The cluster's name, from GET /">logs-prod</span></div></div>
             <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
           </div>
-          <div class="req-title"><button type="button" class="name" id="q-name">Big orders</button><span class="path" id="q-path">Saved queries / Reports</span></div>
-          <div class="section">
+          <div class="req-title"><button type="button" class="name" id="q-name">Big orders</button><span class="path" id="q-path">Saved queries / Reports</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
             <div class="editor">
               <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
 ${elq("q1", 1, ELQ1, 1, false)}
@@ -2723,7 +2727,7 @@ ${elq("q5", 5, ELQ5, 0)}
             <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">${ELBIG.length}</span></button>
             <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
             <span class="push meta" id="r-meta"></span>
-            <div class="res-tools sub-tools">${elasSeg}${elresActions("q")}</div>
+            <div class="res-tools sub-tools">${elasSeg}${elresActions("q")}</div>${foldBtn("results")}
           </nav>
           <div class="state" data-when="full" data-for="q1" data-as="json">${eljdocs("Hits of Query 1", ELBIG)}
           </div>

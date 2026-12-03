@@ -475,6 +475,8 @@ export interface QueryTab {
   offset?: number;
   /** the columns of the last page that had rows, so an empty page still shows its header */
   pageCols?: ColMeta[];
+  /** the pane folded away: the editor or the results (unset: both open). One stays open; kept with the tab */
+  fold?: "editor" | "results";
   run: RunState;
 }
 

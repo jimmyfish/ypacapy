@@ -760,6 +760,24 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .work-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .req-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
 .response { flex-basis: 0; }
+/* focus: no box ring around the grip (WebKit's default); keyboard focus lights the rule, as hover does */
+.divider:focus { outline: none; }
+.divider:focus-visible { border-top-color: var(--color-accent); }
+/* Fold: the editor's chevron ends its title line, the results' ends their tab strip. Folded, the pane keeps its title
+   line or strip and the other pane takes the room; the divider stays, and dragging it out opens the pane. */
+.req-title .fold-btn { margin-left: auto; align-self: center; flex-shrink: 0; min-width: 28px; min-height: 28px; margin-block: -4px; }
+/* the title line's bottom padding is the gap to the editor; the section's own top padding would double it */
+.req-pane > .req-title + .section { padding-top: 0; }
+.subtabs .fold-btn { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: calc(var(--space-xs) - var(--space-lg)); }
+.work-body[data-fold="editor"] > .req-pane { flex: 0 0 auto; }
+.work-body[data-fold="editor"] > .req-pane > .section { display: none; }
+.work-body[data-fold="editor"] > .response { flex: 1 1 0; }
+.work-body[data-fold="results"] > .response { flex: 0 0 auto; }
+.work-body[data-fold="results"] > .response > :not(.subtabs) { display: none; }
+.work-body[data-fold="results"] > .response .subtabs .sub-tools { display: none; }
+/* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
+.work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
+.work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }
 .pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: var(--space-sm); }
 .pair--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .messages { margin: 0 var(--space-md) var(--space-md); }

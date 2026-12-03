@@ -5,6 +5,9 @@
 .divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }
 .divider::after { content: ""; width: 16px; height: 4px; background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x; }
 .divider:hover { border-top-color: var(--color-accent); }
+/* focus: no box ring around the grip (WebKit's default); keyboard focus lights the rule, as hover does */
+.divider:focus { outline: none; }
+.divider:focus-visible { border-top-color: var(--color-accent); }
 /* side by side: the divider stands up between request and response */
 .divider[aria-orientation="vertical"] { width: 12px; height: auto; cursor: col-resize; border-top: none; border-left: 3px solid var(--color-rule); }
 .divider[aria-orientation="vertical"]::after { width: 4px; height: 16px; background-size: 4px 6px; background-repeat: repeat-y; }
@@ -12,6 +15,22 @@
 .request-line .joined-tail { padding: 0; }
 .ctx-fixed { height: 28px; padding: 0 var(--space-2xs); color: var(--color-ink); }
 .req-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
+/* Fold: the editor's chevron ends its title line, the results' ends their tab strip. Folded, the pane keeps its title
+ * line or strip and the other pane takes the room; the divider stays, and dragging it out opens the pane. The folded
+ * results stay mounted (their toolbar portals into the strip), only hidden. */
+.req-title .fold-btn { margin-left: auto; align-self: center; flex-shrink: 0; min-width: 28px; min-height: 28px; margin-block: -4px; }
+/* the title line's bottom padding is the gap to the editor; the section's own top padding would double it */
+.req-pane > .req-title + .section { padding-top: 0; }
+.subtabs .fold-btn { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: calc(var(--space-xs) - var(--space-lg)); }
+.work-body[data-fold="editor"] > .req-pane { flex: 0 0 auto; }
+.work-body[data-fold="editor"] > .req-pane > .section { display: none; }
+.work-body[data-fold="editor"] > .response { flex: 1 1 0; }
+.work-body[data-fold="results"] > .response { flex: 0 0 auto; }
+.work-body[data-fold="results"] > .response > :not(.subtabs) { display: none; }
+.work-body[data-fold="results"] > .response .subtabs .sub-tools { display: none; }
+/* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
+.work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
+.work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }
 body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-select: none; -webkit-user-select: none; }
 /* Run: play icon, bold label, its shortcut inside the button. While a run is out the button is disabled
  * and a turning loader-circle takes the play icon's place. */

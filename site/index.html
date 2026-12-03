@@ -1,0 +1,260 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ypacapy, a database client that counts no rows on its own</title>
+<meta name="description" content="A calm, local Mac client for PostgreSQL, MySQL, SQLite, MongoDB and Redis, on a small Rust core.">
+<meta name="theme-color" content="#0c0a08">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<meta property="og:title" content="ypacapy">
+<meta property="og:description" content="A calm Mac client for PostgreSQL, MySQL, SQLite, MongoDB and Redis.">
+<meta property="og:image" content="https://jimmyfish.github.io/ypacapy/img/console.webp">
+<link rel="preconnect" href="https://api.fontshare.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://api.fontshare.com/v2/css?f[]=switzer@400,500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="site.css">
+<script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav">
+  <div class="container nav__bar">
+    <a class="nav__brand" href="./" aria-label="ypacapy, home">
+      <img src="img/icon.svg" width="32" height="32" alt="">
+      <span>ypacapy</span>
+    </a>
+    <nav class="nav__links" aria-label="On this page">
+      <a href="#engines">Engines</a>
+      <a href="#guard">Write guard</a>
+      <a href="#get">Get it</a>
+      <a class="btn btn--quiet btn--sm" href="https://github.com/jimmyfish/ypacapy">GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="container hero__inner">
+      <h1 id="hero-title">Opens one table.<br>Counts no rows.</h1>
+      <p class="lead hero__lead">A calm Mac client for PostgreSQL, MySQL, SQLite, MongoDB and Redis.</p>
+      <div class="actions">
+        <a class="btn btn--primary" href="https://github.com/jimmyfish/ypacapy">View on GitHub</a>
+        <a class="btn btn--quiet" href="https://github.com/jimmyfish/ypacapy/releases/latest">Download for Mac</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="screen" aria-label="The console history">
+    <div class="container">
+      <figure class="shot shot--strip" data-slot="history" data-kind="product" data-alt="The console history on shop_prod: each statement with its time, who sent it, rows and duration">
+        <picture>
+          <source media="(max-width: 40rem)" srcset="img/history-phone.webp" width="840" height="576">
+          <img src="img/history.webp" width="2184" height="576" fetchpriority="high"
+               alt="The console history on a PostgreSQL connection: ypacapy's own table reads, column lookup, autocomplete and a select 1 heartbeat, listed with your queries, each with its time, rows and duration">
+        </picture>
+      </figure>
+      <p class="caption">Console history (<kbd>⌘J</kbd>) lists every statement sent to the connection, yours and ypacapy’s own.</p>
+    </div>
+  </section>
+
+  <section class="quiet" aria-labelledby="quiet-title">
+    <div class="container quiet__grid">
+      <div class="quiet__head">
+        <h2 id="quiet-title">All it runs without asking</h2>
+        <p class="lead">Everything else is a query you typed.</p>
+      </div>
+      <dl class="rows">
+        <div class="row"><dt>Row counts</dt><dd>Planner estimates, never <code>count(*)</code></dd></div>
+        <div class="row"><dt>Redis keys</dt><dd><code>SCAN</code>, about 1,000 at a time, never <code>KEYS</code></dd></div>
+        <div class="row"><dt>Heartbeat</dt><dd><code>select 1</code> every 30&nbsp;s on an idle connection, or off</dd></div>
+        <div class="row"><dt>Autocomplete</dt><dd>A table’s columns, read once, when a statement first names it</dd></div>
+        <div class="row"><dt>MongoDB pager</dt><dd>The collection’s own estimate, never counted</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="engines" id="engines" aria-labelledby="engines-title">
+    <div class="container">
+      <div class="split-head">
+        <h2 id="engines-title">Each engine speaks its own console</h2>
+        <p class="lead">SQL for PostgreSQL, MySQL and SQLite, mongosh for MongoDB, redis-cli for Redis.</p>
+      </div>
+      <div class="switch" data-switch>
+        <div class="seg" role="tablist" aria-label="Engines">
+          <button type="button" role="tab" id="tab-sql" aria-controls="panel-sql" aria-selected="true">SQL</button>
+          <button type="button" role="tab" id="tab-mongo" aria-controls="panel-mongo" aria-selected="false" tabindex="-1">MongoDB</button>
+          <button type="button" role="tab" id="tab-redis" aria-controls="panel-redis" aria-selected="false" tabindex="-1">Redis</button>
+          <button type="button" role="tab" id="tab-erd" aria-controls="panel-erd" aria-selected="false" tabindex="-1">ERD</button>
+        </div>
+        <div class="panel" role="tabpanel" id="panel-sql" aria-labelledby="tab-sql">
+          <figure class="shot shot--pic" data-slot="sql" data-kind="product" data-alt="A SQL query and its typed result grid">
+            <picture>
+              <source media="(max-width: 40rem)" srcset="img/sql-phone.webp" width="700" height="800">
+              <img src="img/sql.webp" width="2880" height="1800" loading="lazy" alt="A SQL query tab: refunds by customer, with typed columns, True and False booleans and timestamps with their zone">
+            </picture>
+          </figure>
+          <p class="caption">Typed cells, edits in one transaction, and Cancel that stops the query on the server too.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="panel-mongo" aria-labelledby="tab-mongo">
+          <figure class="shot shot--pic" data-slot="mongodb" data-kind="product" data-alt="A MongoDB collection as JSON document cards">
+            <picture>
+              <source media="(max-width: 40rem)" srcset="img/mongodb-phone.webp" width="700" height="800">
+              <img src="img/mongodb.webp" width="2880" height="1800" loading="lazy" alt="A MongoDB collection open on its query bar, with documents as JSON cards and nested fields folded">
+            </picture>
+          </figure>
+          <p class="caption">mongosh filters, checked before they’re sent. The text is parsed, never run as JavaScript.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="panel-redis" aria-labelledby="tab-redis">
+          <figure class="shot shot--pic" data-slot="redis" data-kind="product" data-alt="A Redis hash key open in its key tab">
+            <picture>
+              <source media="(max-width: 40rem)" srcset="img/redis-phone.webp" width="700" height="800">
+              <img src="img/redis.webp" width="2880" height="1800" loading="lazy" alt="A Redis key tab showing a hash's fields, with the key tree in folders on the separator">
+            </picture>
+          </figure>
+          <p class="caption">Keys in folders on the separator, each with its type and a timer if it expires.</p>
+        </div>
+        <div class="panel" role="tabpanel" id="panel-erd" aria-labelledby="tab-erd">
+          <figure class="shot shot--pic" data-slot="diagram" data-kind="product" data-alt="An ER diagram of a schema with one table selected">
+            <picture>
+              <source media="(max-width: 40rem)" srcset="img/diagram-phone.webp" width="700" height="800">
+              <img src="img/diagram.webp" width="2880" height="1800" loading="lazy" alt="An ER diagram of the public schema, with the orders table selected and its links highlighted">
+            </picture>
+          </figure>
+          <p class="caption">Read from the catalog only. Export to PNG, Mermaid, DBML or draw.io.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="guard" id="guard" aria-labelledby="guard-title">
+    <div class="container">
+      <div class="guard__head">
+        <h2 id="guard-title">Hard to fat-finger</h2>
+        <p class="lead">Every connection has a level. None runs it, Low asks, Strict wants your passphrase.</p>
+      </div>
+      <div class="pin">
+        <div class="pin__stage ticks" aria-hidden="true">
+          <img src="img/guard-mongo.webp" width="892" height="498" alt="" data-for="low" class="is-on">
+          <img src="img/guard-strict.webp" width="1091" height="1321" alt="" data-for="strict">
+          <img src="img/guard-keys.webp" width="896" height="429" alt="" data-for="keys">
+        </div>
+        <ol class="pin__steps">
+          <li class="step" data-step="low">
+            <h3>Low asks first</h3>
+            <p><code>DELETE</code>, <code>DROP</code>, <code>deleteMany</code>, <code>FLUSHDB</code> and friends wait for a click. When it can’t be undone, the ask says so.</p>
+            <figure class="step__shot"><img src="img/guard-mongo.webp" width="892" height="498" loading="lazy" alt="A confirm before deleteMany on events_prod, saying it cannot be undone"></figure>
+          </li>
+          <li class="step" data-step="strict">
+            <h3>Strict wants the passphrase</h3>
+            <p>Or Touch ID. The passphrase you type for one connection never opens another.</p>
+            <figure class="step__shot"><img src="img/guard-strict.webp" width="1091" height="1321" loading="lazy" alt="An ALTER review on a Strict connection: the SQL to run, a warning that a column drop can't be undone, and a passphrase field"></figure>
+          </li>
+          <li class="step" data-step="keys">
+            <h3>KEYS gets a better idea</h3>
+            <p>It holds the server while it reads every key, so the ask offers <code>SCAN</code> instead.</p>
+            <figure class="step__shot"><img src="img/guard-keys.webp" width="896" height="429" loading="lazy" alt="An ask before KEYS on cache_prod, with a Use SCAN instead button"></figure>
+          </li>
+        </ol>
+      </div>
+    </div>
+  </section>
+
+  <section class="local" aria-labelledby="local-title">
+    <div class="container">
+      <h2 id="local-title" class="statement">Your passwords and half-written deletes never leave your Mac.</h2>
+      <dl class="facts">
+        <div><dt>Settings and connections</dt><dd><code>~/.config/ypacapy/</code></dd></div>
+        <div><dt>Passwords</dt><dd>The macOS Keychain, never synced</dd></div>
+        <div><dt>Accounts, telemetry, cloud sync</dt><dd>None, and none on the wishlist</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="groups" aria-labelledby="groups-title">
+    <div class="container">
+      <div class="split-head">
+        <h2 id="groups-title">Prod doesn’t sit next to scratch</h2>
+        <p class="lead">Group connections, fold a group, rename it, or pin one connection above them all.</p>
+      </div>
+      <figure class="shot shot--pic" data-slot="home" data-kind="product" data-alt="Home with connections grouped into Production, Staging and Ungrouped">
+        <picture>
+          <source media="(max-width: 40rem)" srcset="img/home-phone.webp" width="1220" height="980">
+          <img src="img/home.webp" width="2880" height="1800" loading="lazy" alt="Home: connections as coloured tiles in Production, Staging and Ungrouped groups, each group with its own New connection tile">
+        </picture>
+      </figure>
+      <p class="caption">Each connection keeps its colour on its tabs too, so prod doesn’t look like staging.</p>
+    </div>
+  </section>
+
+  <section class="get" id="get" aria-labelledby="get-title">
+    <div class="container get__grid">
+      <h2 id="get-title" class="get__head">One xattr, then it updates itself</h2>
+      <div class="get__text">
+        <p>A .dmg for Apple Silicon or Intel. It’s ad-hoc signed, so macOS side-eyes it on first launch. Calm it down once:</p>
+        <pre class="cmd"><code>xattr -cr /Applications/ypacapy.app</code></pre>
+        <div class="actions">
+          <a class="btn btn--primary" href="https://github.com/jimmyfish/ypacapy">View on GitHub</a>
+          <a class="btn btn--quiet" href="https://github.com/jimmyfish/ypacapy/releases/latest">Download the .dmg</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="container">
+    <p class="foot__mark" aria-hidden="true">ypacapy</p>
+    <div class="foot__row">
+      <p class="foot__line">Read it backwards. Still ypacapy. Still a capybara.</p>
+      <ul class="foot__links">
+        <li><a href="https://github.com/jimmyfish/ypacapy">Source</a></li>
+        <li><a href="https://github.com/jimmyfish/ypacapy/releases">Releases</a></li>
+        <li><a href="https://github.com/jimmyfish/ypacapy/blob/master/CHANGELOG.md">Changelog</a></li>
+        <li><a href="https://github.com/jimmyfish/ypacapy/issues">Report a bug</a></li>
+      </ul>
+    </div>
+  </div>
+</footer>
+
+<script>
+// Engines: tabs with arrow keys. Without script every panel shows, in order.
+document.querySelectorAll('[data-switch]').forEach((sw) => {
+  const tabs = [...sw.querySelectorAll('[role="tab"]')];
+  const pick = (t, focus) => {
+    tabs.forEach((x) => {
+      const on = x === t;
+      x.setAttribute('aria-selected', String(on));
+      x.tabIndex = on ? 0 : -1;
+      document.getElementById(x.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (focus) t.focus();
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => pick(t));
+    t.addEventListener('keydown', (e) => {
+      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+      if (d) { e.preventDefault(); pick(tabs[(i + d + tabs.length) % tabs.length], true); }
+    });
+  });
+  pick(tabs[0]);
+});
+
+// Write guard: the pinned frame shows the ask for the step in view.
+const stage = document.querySelector('.pin__stage');
+if (stage) {
+  const shots = stage.querySelectorAll('img');
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    shots.forEach((s) => s.classList.toggle('is-on', s.dataset.for === e.target.dataset.step));
+  }), { rootMargin: '-45% 0px -45% 0px' });
+  document.querySelectorAll('.step').forEach((s) => io.observe(s));
+}
+</script>
+<script>window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+document.querySelectorAll('[data-slot] img').forEach((i) => { if (i.complete && !i.naturalWidth) i.remove(); else i.addEventListener('error', () => i.remove(), { once: true }); });</script>
+</body>
+</html>

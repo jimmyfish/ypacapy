@@ -2,8 +2,8 @@ import "./Ask.css";
 import { useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useStore, type AskAlt, type AskEffect, type AskIcon, type AskSubject, type AskTone, type Modal } from "../store";
-import { isSearch, type Approval, type Warning } from "../types";
-import { esAskWords } from "../lib/esreq";
+import type { Approval, Warning } from "../types";
+import { family } from "../lib/engines";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { ConnTile } from "./ConnTile";
 import {
@@ -283,15 +283,13 @@ function warnText(w: Warning): ReactNode {
  * of run it is; the statements (or commands) and, for a write Capy built, the exact command share one card; warnings
  * are amber rows. Strict adds the passphrase well and Touch ID, as Lower from Strict does.
  */
+/** Run approves it through the store (approveGuard); any other way out is onClose, and openModal cancels it */
 export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>; onClose: () => void }) {
   const [pass, setPass] = useState("");
   const [caps, setCaps] = useState(false);
   const { ask, connName: conn, write } = m;
   const verify = ask.level === "strict";
-  const approve = (a: Approval) => {
-    onClose();
-    m.onApprove(a);
-  };
+  const approve = (a: Approval) => useStore.getState().approveGuard(a);
   // Redis KEYS is a read: the ask says why it asks, and offers SCAN
   const keysOnly = !!ask.ops?.length && ask.ops.every((o) => o === "KEYS");
   // the connection's warnings: they ask at any security level; alone, nothing the level asks about is in the run
@@ -299,7 +297,9 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
   const warnOnly = warns.length > 0 && !ask.kinds.length && !ask.unreadable;
   const readOnly = warnOnly && warns.every((w) => w.kind === "bigLimit");
   // Elasticsearch: one request asked about, said in words (the index it deletes, the documents a query changes)
-  const es = isSearch(m.engine) && ask.ops?.length === 1 && !ask.unreadable ? esAskWords(ask.ops[0]) : null;
+  // Qdrant: the same, by endpoint (the collection it deletes, a point delete)
+  const one = ask.ops?.length === 1 && !ask.unreadable ? ask.ops[0] : null;
+  const es = one === null ? null : (family(m.engine).rest?.ask(one) ?? null);
   const sub = write
     ? write.help
     : es

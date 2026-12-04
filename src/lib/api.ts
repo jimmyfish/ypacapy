@@ -1,5 +1,23 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, EsTree, HistoryEntry, KeyInfo, KeyPage, OpenInfo, RunOutcome, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo } from "../types";
+import type { Approval, Ask, CollInfo, ColumnBrief, Conn, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo } from "../types";
+
+/** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
+export type QdPointsReq = {
+  id: string;
+  collection: string;
+  mode: "browse" | "similar" | "vector";
+  filter?: string;
+  payload?: string;
+  order?: string;
+  point?: string;
+  vector?: string;
+  using?: string;
+  threshold?: number;
+  vectors: boolean;
+  limit: number;
+  offset: number;
+  cursor?: unknown;
+};
 
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
@@ -17,7 +35,7 @@ export const api = {
   touchConnection: (id: string) => invoke<void>("touch_connection", { id }),
   setLevel: (id: string, level: SecurityLevel, approval?: Approval) => invoke<void>("set_level", { id, level, approval }),
   /** with testId, cancelQuery(testId) stops the test */
-  testConnection: (conn: Conn, password: string | null, testId?: string) => invoke<{ server: string; ms: number }>("test_connection", { conn, password, testId }),
+  testConnection: (conn: Conn, password: string | null, testId?: string) => invoke<{ server: string; ms: number; note?: string }>("test_connection", { conn, password, testId }),
   openConnection: (id: string, database?: string) => invoke<OpenInfo>("open_connection", { id, database }),
   closeConnection: (id: string) => invoke<void>("close_connection", { id }),
   loadSchema: (id: string, database: string, schema: string) => invoke<SchemaObjects>("load_schema", { id, database, schema }),
@@ -51,6 +69,20 @@ export const api = {
   esCount: (id: string, index: string, query?: string) => invoke<number>("es_count", { id, index, query }),
   /** Elasticsearch: an index's mapping or settings, as the server sent them */
   esIndexInfo: (id: string, index: string, what: "mapping" | "settings") => invoke<unknown>("es_index_info", { id, index, what }),
+  /** Qdrant: collections by name, aliases and the server; a collection's own info is qdCollection, per row */
+  qdTree: (id: string) => invoke<QdTree>("qd_tree", { id }),
+  /** Qdrant: one collection's status, points_count and vectors (GET collections/<name>), as its row comes into view */
+  qdCollection: (id: string, collection: string) => invoke<QdCollection>("qd_collection", { id, collection }),
+  /** Qdrant's collection tab: one page, a scroll (browse) or a query (similar, vector); boxes are read in Rust first */
+  qdPoints: (req: QdPointsReq) => invoke<{ set: ResultSet; next: unknown | null; path: string; body: unknown; time: number | null; ms: number }>("qd_points", { req }),
+  /** Qdrant: the request a collection tab's page sends (path and body), read in Rust; nothing is sent */
+  qdPointsRequest: (req: QdPointsReq) => invoke<{ path: string; body: unknown }>("qd_points_request", { req }),
+  /** Qdrant: points/count with the filter, exact off, only when asked */
+  qdCount: (id: string, collection: string, filter?: string) => invoke<number>("qd_count", { id, collection, filter }),
+  /** Qdrant: one point with its vectors, for a card's Read vectors */
+  qdPoint: (id: string, collection: string, point: string) => invoke<QdPoint>("qd_point", { id, collection, point }),
+  /** Qdrant: a collection's info and the aliases that point to it */
+  qdInfo: (id: string, collection: string) => invoke<QdInfo>("qd_info", { id, collection }),
   /** one transaction; every statement must change exactly one row. table: the console history's label */
   /** ddl: a table's structure (the Columns editor): one transaction, no row counts, the schema tree is stale after */
   applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string }) =>
@@ -79,4 +111,5 @@ export const api = {
   writeBinaryFile: (path: string, base64: string) => invoke<void>("write_binary_file", { path, base64 }),
 };
 
-export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+/** An error in words: a string, an Error, or a typed one from Rust ({ kind, message }) */
+export const errText = (e: unknown) => (typeof e === "string" ? e : e && typeof e === "object" && "message" in e ? String(e.message) : String(e));

@@ -100,7 +100,19 @@ function Mssql() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql };
+/** Drawn for ypacapy, not Qdrant's logo: an arrow between two points, crimson and navy */
+function Qdrant() {
+  return (
+    <>
+      <path d="M3.2 12.8L11.6 4.4" style={stroke("#dc244c", "#ff5c7c")} strokeWidth="1.9" strokeLinecap="round" />
+      <path d="M7.4 3.9H12.1V8.6" style={stroke("#dc244c", "#ff5c7c")} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="4" cy="5" r="1.7" style={fill("#24386c", "#8fa6e0")} />
+      <circle cx="12.2" cy="12.4" r="1.7" style={fill("#24386c", "#8fa6e0")} />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

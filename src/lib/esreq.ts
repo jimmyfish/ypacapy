@@ -1,14 +1,14 @@
 /**
- * The Elasticsearch and OpenSearch console's text, as Kibana Dev Tools writes it: colouring for the editor, which
+ * The Elasticsearch, OpenSearch and Qdrant console's text, as Kibana Dev Tools writes it: colouring for the editor, which
  * request ⌘↵ sends, and Format. Parsing, the write guard and sending are Rust's (es_req.rs); nothing here decides
  * what a request does. A request is a method line (GET orders/_search), then its JSON body; # and // start comments.
  */
 
-import type { ResultSet } from "../types";
+import type { DocFormats, ResultSet } from "../types";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)(.*)$/i;
-const isMethod = (l: string) => /^\s*(GET|POST|PUT|DELETE|HEAD)(\s|$)/i.test(l);
+const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)(.*)$/i;
+const isMethod = (l: string) => /^\s*(GET|POST|PUT|DELETE|HEAD|PATCH)(\s|$)/i.test(l);
 const isComment = (l: string) => /^\s*(#|\/\/)/.test(l);
 
 /** A body line: keys, strings, numbers, true, false and null */
@@ -143,7 +143,7 @@ export function hitsToSet(hits: unknown[], raw?: string): ResultSet {
     columns: cols.map(([name, type]) => ({ name, type: type === "null" ? "string" : type })),
     rows: flat.map((r) => cols.map(([n]) => cell(r.find(([k]) => k === n)?.[1]))),
     truncated: false,
-    docs: hits.map(hitDoc),
+    docs: hits,
     ...(raw !== undefined ? { raw } : {}),
   };
 }
@@ -196,12 +196,19 @@ export function esWriteTitle(raw: string | undefined): string {
 
 // ---------- copy and export ----------
 
-export const ES_FORMATS = ["JSON", "NDJSON for _bulk", "CSV", "Markdown table"] as const;
-export type EsFormat = (typeof ES_FORMATS)[number];
-export const ES_EXT: Record<EsFormat, string> = { JSON: "json", "NDJSON for _bulk": "ndjson", CSV: "csv", "Markdown table": "md" };
+/** Elasticsearch's hits as documents (_id and _source): JSON and _bulk's NDJSON, then the table's CSV and Markdown */
+export const ES_DOCS: DocFormats = {
+  noun: "document",
+  list: [
+    { name: "JSON", ext: "json", docs: (d) => renderEsDocs("JSON", d.map(hitDoc)) },
+    { name: "NDJSON for _bulk", ext: "ndjson", docs: (d) => renderEsDocs("NDJSON for _bulk", d.map(hitDoc)) },
+    { name: "CSV", ext: "csv" },
+    { name: "Markdown table", ext: "md" },
+  ],
+};
 
 /** Documents (a hit's _id, then its _source) as a JSON array, or as _bulk's index lines: an action, then the source */
-export function renderEsDocs(format: "JSON" | "NDJSON for _bulk", docs: unknown[]): string {
+function renderEsDocs(format: "JSON" | "NDJSON for _bulk", docs: unknown[]): string {
   if (format === "JSON") return JSON.stringify(docs, null, 2) + "\n";
   return docs
     .map((d) => {

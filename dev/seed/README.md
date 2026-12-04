@@ -11,6 +11,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
 | Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
+| Qdrant 1.10+ | `qdrant.sh` | collections `capy_capybaras`, `capy_sounds`, `capy_empty`, alias `capy_live` |
 
 ## Load it
 
@@ -38,6 +39,10 @@ bash dev/seed/redis.sh -h 127.0.0.1 -p 6380 -a secret
 # Elasticsearch / OpenSearch (the base URL, then any curl flags)
 bash dev/seed/elastic.sh
 bash dev/seed/elastic.sh https://localhost:9200 -u elastic:secret -k
+
+# Qdrant (the base URL, then any curl flags)
+bash dev/seed/qdrant.sh
+bash dev/seed/qdrant.sh https://localhost:6333 -H 'api-key: <key>'
 ```
 
 No local server? Pipe the file into a container instead:
@@ -215,3 +220,16 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | "did you mean" fix | `GET capy_capybaras/_search` with `{ "query": { "match_phrse": { "name": "capy 1" } } }` |
 | Write guard | `POST capy_scratch/_delete_by_query` with `{ "query": { "range": { "n": { "lt": 50 } } } }`; `DELETE capy_scratch`; `POST _bulk` |
 
+### Qdrant
+
+| Feature | Use |
+| --- | --- |
+| Tree: collections, aliases | `capy_capybaras`, `capy_sounds`, `capy_empty`; `capy_live` points at `capy_capybaras` |
+| Named, sparse and on-disk vectors | `capy_capybaras`: `text` (8), `photo` (4, on disk), `tags` (sparse, IDF) |
+| Browse pages on `next_page_offset` | `capy_sounds` (1,500): limit 1000, Next |
+| Filter, count with a filter | `capy_live` with `{ "must": [{ "key": "habitat.name", "match": { "value": "river" } }] }` (4 points) |
+| Order by an indexed field, and one without an index | `age` on `capy_capybaras`; `weight_kg` offers Create an index |
+| Similar to, Vector, wrong length | Find similar on any card; paste `[1, 0, 0, 0, 0, 0]` on `capy_sounds`, then a 5-number list |
+| Info, Payload index | `capy_capybaras` (`habitat.name` keyword, `age` integer) |
+| Empty state | `capy_empty` |
+| Write guard | `POST collections/capy_sounds/points/delete` with `{ "points": [1] }`; `DELETE collections/capy_empty` |

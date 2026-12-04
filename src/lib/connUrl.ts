@@ -2,10 +2,10 @@
 // Server's connection string) and back for the connection dialog's URL field.
 
 import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
-import { isSearch } from "../types";
+import { family } from "./engines";
 
 /** Each engine's default port */
-export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433 };
+export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433, qdrant: 6333 };
 
 /** The port a connection reaches: its own, else its engine's default */
 export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
@@ -106,8 +106,8 @@ export function connUrl(p: UrlParts): string {
   if (p.engine === "sqlite") return `sqlite:${p.file}`;
   if (p.engine === "mssql") return adoString(p);
   const enc = encodeURIComponent;
-  // Elasticsearch and OpenSearch: http:// or https:// (TLS on), the path prefix after the port
-  if (isSearch(p.engine)) {
+  // Elasticsearch, OpenSearch and Qdrant: http:// or https:// (TLS on), the path prefix after the port
+  if (family(p.engine).rest) {
     const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
     return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
   }
@@ -149,10 +149,12 @@ export function parseUrl(v: string): (Partial<UrlParts> & { password?: string })
       readPref: READ_PREFS.some(([v]) => v === rp) ? (rp as ReadPref) : "primary",
     };
   }
-  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays); the path is the prefix
+  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays), or Qdrant on 6333 or Qdrant Cloud; the path is
+  // the prefix. Without a port, Qdrant's own (the dialog keeps it when Qdrant is picked)
   const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
   if (hs) {
-    return { tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || "9200", prefix: hs[6] ?? "" };
+    const qd = hs[5] === "6333" || /\.cloud\.qdrant\.io$/i.test(hs[4]);
+    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (qd ? "6333" : "9200"), prefix: hs[6] ?? "" };
   }
   const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
   if (rd) {

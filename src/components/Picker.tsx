@@ -241,6 +241,7 @@ export const ENGINE_LABELS: Record<Engine, string> = {
   elasticsearch: "Elasticsearch",
   opensearch: "OpenSearch",
   mssql: "SQL Server",
+  qdrant: "Qdrant",
 };
 
 /** The engines by family, in list order. A family heads its group in the engine list and stands beside the name in the field. */
@@ -249,6 +250,7 @@ const ENGINE_FAMILIES: readonly (readonly [string, readonly Engine[]])[] = [
   ["Document", ["mongo"]],
   ["Key-value", ["redis"]],
   ["Search", ["elasticsearch", "opensearch"]],
+  ["Vector", ["qdrant"]],
 ];
 /** other words the filter matches, besides the name and the family */
 const ENGINE_ALIASES: Record<Engine, string> = {
@@ -260,6 +262,7 @@ const ENGINE_ALIASES: Record<Engine, string> = {
   elasticsearch: "elastic es",
   opensearch: "os",
   mssql: "sql server mssql microsoft azure sql t-sql tsql",
+  qdrant: "vector embeddings similarity",
 };
 const familyOf = (e: Engine) => ENGINE_FAMILIES.find(([, list]) => list.includes(e))?.[0] ?? "";
 

@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch and OpenSearch, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -26,6 +26,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch and
 [![MongoDB](https://img.shields.io/badge/MongoDB-supported-47a248?style=flat-square&logo=mongodb&logoColor=white)](#mongodb)
 [![Redis](https://img.shields.io/badge/Redis-supported-dc382d?style=flat-square&logo=redis&logoColor=white)](#redis)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch%20%2F%20OpenSearch-supported-e67e22?style=flat-square&logo=elasticsearch&logoColor=white)](#elasticsearch-and-opensearch)
+[![Qdrant](https://img.shields.io/badge/Qdrant-supported-9b59b6?style=flat-square)](#qdrant)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
 [![Capybara](https://img.shields.io/badge/capybara-unbothered-9b59b6?style=flat-square)](#why-another-database-client)
@@ -70,7 +71,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
 - **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
-- **MongoDB, Redis, Elasticsearch and OpenSearch** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis) and [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) below.
+- **MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis), [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) and [Qdrant](#qdrant) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
 - **Per connection:** SSL mode (`disable` through `verify-full`, with a CA file), connect timeout, PostgreSQL `application_name`, and its own row limit, statement timeout, warnings, history and heartbeat. Test checks it before you save. Open Settings from a connection's tab and that connection's own Security and Queries come first, above the app-wide ones under Global.
 - **Schema tree:** databases, schemas, tables, views, materialized views, foreign tables and functions. Each schema loads when you expand it and stays cached until Refresh. Pick the database and schema from the context picker.
@@ -132,6 +133,13 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Index tabs open on a Query DSL box,** with sort, `_source` and size under Options. Each box is read before anything is sent. Documents show as JSON cards or a table, and the pager reads `1 – 20 of ~N`; with a query, click count for one `_count`. Past 10,000 documents, add a sort that ends on a field unique to each document, and ypacapy pages on with `search_after`. Mapping lists every field the index has, and Settings its shards, aliases and settings.
 - **Dev Tools console:** requests as Kibana Dev Tools writes them (`GET orders/_search`, then the JSON body; `#` comments, `"""` strings, `_bulk` NDJSON). `⌘↵` sends the request at the cursor, `⇧⌘↵` all of them in order. Hits show as JSON, a table, or the whole response; an aggregation shows its buckets; `_cat` shows as a table or as text. When the server says "did you mean", the error offers the fix.
 
+### <img src="docs/assets/icons/sparkles.svg" width="20" height="20" align="top" alt="" /> Qdrant
+
+- **Connect** with a host and port (6333), a Qdrant Cloud address or a pasted URL, with an API key or none. TLS with a CA file or a client certificate. Test reads the version and the cluster's peers, so a wrong key fails there and not on the first click.
+- **Collections in the sidebar,** with their status when it isn't green, `~points` from the collection's own count, and aliases with the collection each one points at. Create snapshot and Delete collection open a console with the request written out, never sent on a click.
+- **Collection tabs browse points** with a filter in Qdrant's own JSON, the payload fields to show, and an order by an indexed field. Similar to finds points near one point's vector, and Vector takes a pasted one (its length is checked against the collection before anything is sent). ypacapy can't turn text into a vector: bring the vector, or a point that has one. Points show as cards or a table; vectors stay off until you ask, and a card reads its own with Read vectors. Info lists each vector's size, distance and storage, and Payload index lists the indexed fields. Ordering by a field without an index offers to create one.
+- **Console:** requests as in Elasticsearch's Dev Tools (`POST collections/capy_capybaras/points/query`, then the JSON body), `PATCH` included. Points show as JSON cards or a table, anything else as the whole response.
+
 ### <img src="docs/assets/icons/network.svg" width="20" height="20" align="top" alt="" /> ER diagrams
 
 - **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, MySQL/MariaDB, SQLite and SQL Server.
@@ -151,7 +159,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus the Ayu, Atom One and Xcode families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
-- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
+- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> The write guard
 
@@ -167,6 +175,7 @@ Every connection has a **security level**. Set it in the connection's Options or
 
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
 - **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
+- **Qdrant:** kinds of request by endpoint (upsert points, write payload, delete points, delete a collection, create, settings and aliases, snapshots, cluster). Qdrant reads with `POST` too, so a query, scroll, count or search never asks; a `POST`, `PUT`, `PATCH` or `DELETE` ypacapy doesn't know asks too.
 - **Redis:** commands grouped by what they write to (strings, hashes, lists, sets, sorted sets, streams, keys, expiry, flush, scripts, server), plus `KEYS`, which holds the server while it reads every key; its ask offers Use SCAN instead. A command ypacapy doesn't know asks too.
 - When what runs deletes or overwrites data, the ask says it cannot be undone, in red, with the shredder on the button.
 
@@ -198,7 +207,7 @@ Hands off the mouse.
 | `⌘↵` | Run the selection, or the statement at the cursor (in a table tab: re-read the rows) |
 | `⇧⌘↵` | Run the whole editor |
 | `⌘S` | Save the query, write the grid's pending edits, or save a diagram's layout |
-| `⌘/` | Comment or uncomment the selected lines (`--` in SQL, `//` in MongoDB, `#` in Redis and Elasticsearch) |
+| `⌘/` | Comment or uncomment the selected lines (`--` in SQL, `//` in MongoDB, `#` in Redis, Elasticsearch and Qdrant) |
 | `⌘\` | Show or hide the sidebar |
 | `⌘F` | Find a connection on Home |
 | `⌘,` | Settings |
@@ -260,11 +269,13 @@ src-tauri/src/db/history.rs   a finished run's History row
 src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collStats Info
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/db/elastic.rs  Elasticsearch and OpenSearch: HTTP client, index tree, index tabs, console runs
+src-tauri/src/db/qdrant.rs  Qdrant: REST client, collection tree, points, Info, console runs
 src-tauri/src/db/mssql.rs  SQL Server: tiberius clients and pool, errors, heartbeat; mssql/ holds schema, run, edits
 src-tauri/vendor/tiberius  tiberius 0.13 with ypacapy's patches (PRINT and row-count notes, attention); see YPACAPY-PATCH.md
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
 src-tauri/src/redis_cli.rs    redis-cli line splitting and command kinds for the guard
 src-tauri/src/es_req.rs       Dev Tools requests parsed into method, path and body, and their kinds for the guard
+src-tauri/src/qd_req.rs       Qdrant requests' kinds for the guard, by endpoint
 src-tauri/src/console.rs   console history: each statement sent, told to the window as it happens
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
 src-tauri/src/guard/mssql.rs  the guard's SQL Server part: GO batches, EXEC, #temp tables, where top goes

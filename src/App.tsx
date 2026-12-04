@@ -10,6 +10,7 @@ import { DiagramPane } from "./components/DiagramPane";
 import { CollectionPane } from "./components/CollectionPane";
 import { KeyPane } from "./components/KeyPane";
 import { IndexPane } from "./components/IndexPane";
+import { QCollectionPane } from "./components/QCollectionPane";
 import { Modals } from "./components/Modals";
 import { Home } from "./components/Home";
 import { ConnTile } from "./components/ConnTile";
@@ -22,7 +23,8 @@ import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
 import { listenConsole, useConsoleLog } from "./lib/consoleLog";
-import { isSearch, type Link } from "./types";
+import type { Link, TableTab } from "./types";
+import { family, type Family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
 
@@ -142,6 +144,13 @@ function AppStrip() {
   );
 }
 
+/**
+ * A table tab's pane, by engine family. MongoDB: a collection under the query bar, not a where clause.
+ * Elasticsearch and OpenSearch: an index's Query DSL box, its mapping and its settings. Qdrant: a collection's
+ * points under a find bar (browse, similar to a point, a pasted vector), its info.
+ */
+const TABLE_PANES: Record<Family, (p: { tab: TableTab }) => React.JSX.Element | null> = { sql: TablePane, redis: TablePane, mongo: CollectionPane, es: IndexPane, qd: QCollectionPane };
+
 function ConnWork() {
   const { session, conn } = useCurrent();
   const tab = session?.tabs.find((t) => t.id === session.activeTabId);
@@ -176,7 +185,7 @@ function ConnWork() {
         <EmptyState
           capy
           title="No tab open"
-          line={conn?.engine === "mongo" ? "Open a collection from the databases, or start a query." : isSearch(conn?.engine) ? "Open an index from the tree, or start a request." : "Open a table from the schema, or start a query."}
+          line={family(conn?.engine).noTab}
           actions={
             <>
               <button type="button" className="btn btn--primary" onClick={() => st.newQueryTab()}>
@@ -196,11 +205,8 @@ function ConnWork() {
   if (tab.kind === "key") return <KeyPane key={tab.id} tab={tab} />;
   // an ER diagram of picked tables (SQL engines)
   if (tab.kind === "diagram") return <DiagramPane key={tab.id} tab={tab} />;
-  // MongoDB: a collection gets the query bar, not a where clause
-  if (conn?.engine === "mongo") return <CollectionPane key={tab.id} tab={tab} />;
-  // Elasticsearch and OpenSearch: an index gets a Query DSL box, its mapping and its settings
-  if (isSearch(conn?.engine)) return <IndexPane key={tab.id} tab={tab} />;
-  return <TablePane key={tab.id} tab={tab} />;
+  const Pane = TABLE_PANES[family(conn?.engine).family];
+  return <Pane key={tab.id} tab={tab} />;
 }
 
 export default function App() {

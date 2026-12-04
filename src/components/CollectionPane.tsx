@@ -1,46 +1,19 @@
 import "./CollectionPane.css";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { DEFAULT_ROW_LIMIT, uid, useCurrent, useStore } from "../store";
 import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
-import { docsToSet, fieldsOf } from "../lib/bson";
+import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
 import { duration } from "../lib/time";
 import type { ColMeta, TableTab } from "../types";
-import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
+import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick } from "./TablePane";
-import { DocsActions, ResultGrid } from "./ResultGrid";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
-import { Braces, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
+import { Box, DocResults, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Braces, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
-
-/** a query bar box that grows with its text, one line to eight, then scrolls */
-/** icon: stands in for the label when the bar is narrow (the filter's funnel) */
-export function Box({ id, label, icon, value, placeholder, invalid, onChange, className = "" }: { id: string; label: string; icon?: ReactNode; value: string; placeholder: string; invalid?: boolean; onChange: (v: string) => void; className?: string }) {
-  const rows = Math.min(8, Math.max(1, value.split("\n").length));
-  return (
-    <label className={`mq-field${className ? " " + className : ""}`} htmlFor={id}>
-      <span className="mq-k" title={icon ? label[0].toUpperCase() + label.slice(1) : undefined}>
-        {icon}
-        {icon ? <span className="mq-k-t">{label}</span> : label}
-      </span>
-      <textarea
-        id={id}
-        className="mq-in"
-        rows={rows}
-        placeholder={placeholder}
-        spellCheck={false}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        aria-invalid={invalid || undefined}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </label>
-  );
-}
 
 /**
  * A MongoDB collection: its documents under the query bar (find(filter, project).sort().skip().limit(), no sort
@@ -68,24 +41,22 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   // Add document: a key the JSON view takes to open an empty new document; drafting keeps the list up for it
   const [addKey, setAddKey] = useState(0);
   const [drafting, setDrafting] = useState(false);
-  // the pager's total with a filter: one countDocuments, run when asked, kept for that filter
-  const [count, setCount] = useState<{ filter: string; n?: number; busy?: boolean; err?: string } | null>(null);
-  // a read of the page (Run, a page turn, a write's re-read) may follow changed data: the count is asked for again
-  useEffect(() => setCount((c) => (c?.busy ? c : null)), [tab.run.runId]);
-
+  const read = (offset = tab.offset) => void st.readTable(tab.id, { offset });
   // ⌘↵ reads the documents again, from any box
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "Enter" || useStore.getState().modal) return;
-      e.preventDefault();
-      void st.readTable(tab.id, { offset: tab.offset });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useRunKey(() => read());
+  // The pager, as Compass has it: "1 – 20 of N". No filter: N is the estimate from collection metadata (~), never
+  // counted. A filter: N waits for "count", one countDocuments(filter) the user asks for, kept until the filter changes.
+  const filterText = tab.where.trim();
+  const pagerCount = usePagerCount(tab.run.runId);
 
   if (!conn || !session) return null;
-  const read = (offset = tab.offset) => void st.readTable(tab.id, { offset });
+  const countDocs = async () => {
+    const out = await api.runQuery({ runId: uid(), connId: conn.id, database: tab.schema, sql: `${mongoColl(tab.table)}.countDocuments(${filterText})`, addLimit: false, history: false });
+    const v = out.kind === "done" ? (out.sets[out.sets.length - 1]?.docs?.[0] as { count?: unknown } | undefined)?.count : undefined;
+    const num = typeof v === "number" ? v : v && typeof v === "object" ? Number(Object.values(v)[0]) : NaN;
+    if (!Number.isFinite(num)) throw new Error(out.kind === "error" ? out.title : "The count did not come back");
+    return num;
+  };
   const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
   // which box Rust could not read, from its title ("The sort is not valid")
   const bad = o?.kind === "error" && !o.lost ? /^The (filter|project|sort) is not valid/.exec(o.title)?.[1] : undefined;
@@ -110,58 +81,28 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   };
   const reset = () => {
     put({ where: "", project: "", sort: "", limit: "" });
-    setTimeout(() => void useStore.getState().readTable(tab.id, { offset: 0 }), 0);
+    void st.readTable(tab.id, { offset: 0 });
   };
 
   const optsSet = [tab.project?.trim(), tab.sort?.trim(), tab.offset > 0, tab.limit && Number(tab.limit) !== rowLimit].filter(Boolean).length;
-  const seg = (
-    <span className="seg seg--lead" role="group" aria-label="Show documents as">
-      <button type="button" aria-pressed={as === "json"} onClick={() => put({ as: "json" })}>
-        <Braces {...ico} />
-        JSON
-      </button>
-      <button type="button" aria-pressed={as === "table"} onClick={() => put({ as: "table" })}>
-        <Table2 {...ico} />
-        Table
-      </button>
-    </span>
-  );
-  // The pager, as Compass has it: "1 – 20 of N". No filter: N is the estimate from collection metadata (~), never
-  // counted. A filter: N waits for "count", one countDocuments(filter) the user asks for, kept until the filter changes.
-  const filterText = tab.where.trim();
-  const noFilter = !filterText || /^\{\s*\}$/.test(filterText);
-  const counted = count && count.filter === filterText ? count : null;
-  const runCount = async () => {
-    setCount({ filter: filterText, busy: true });
-    const out = await api
-      .runQuery({ runId: uid(), connId: conn.id, database: tab.schema, sql: `${mongoColl(tab.table)}.countDocuments(${filterText})`, addLimit: false, history: false })
-      .catch((e) => ({ kind: "error" as const, title: String(e), message: "" }));
-    const v = out.kind === "done" ? (out.sets[out.sets.length - 1]?.docs?.[0] as { count?: unknown } | undefined)?.count : undefined;
-    const num = typeof v === "number" ? v : v && typeof v === "object" ? Number(Object.values(v)[0]) : NaN;
-    setCount(Number.isFinite(num) ? { filter: filterText, n: num } : { filter: filterText, err: out.kind === "error" ? out.title : "The count did not come back" });
-  };
-  const total = noFilter ? (
-    est !== null && est !== undefined ? (
-      <span className="pager-est" title="Estimated from collection metadata, not counted">
-        ~{est.toLocaleString()}
-      </span>
-    ) : null
-  ) : counted?.busy ? (
-    <span className="spinner spinner--sm" aria-label="Counting" />
-  ) : counted?.n !== undefined ? (
-    counted.n.toLocaleString()
-  ) : (
-    <button type="button" className="link pager-count" title={counted?.err ?? `Count the documents this filter matches: one countDocuments on ${conn.name}`} onClick={() => void runCount()}>
-      {counted?.err ? "count failed, again?" : "count"}
-    </button>
-  );
+  const seg = <ShowAs as={as} onAs={(a) => put({ as: a })} />;
   const pager = (
     <Pager
       lead={<RowPick tab={tab} rowLimit={rowLimit} label="Documents" />}
       range={
         <>
           {n ? `${from} – ${to}` : "No documents"}
-          {n > 0 && total !== null && <> of {total}</>}
+          {n > 0 && (
+            <PagerTotal
+              state={pagerCount}
+              text={filterText}
+              narrowed={!!filterText && !/^\{\s*\}$/.test(filterText)}
+              est={est}
+              estTitle="Estimated from collection metadata, not counted"
+              countTitle={`Count the documents this filter matches: one countDocuments on ${conn.name}`}
+              count={countDocs}
+            />
+          )}
         </>
       }
       onPrev={tab.offset === 0 ? undefined : () => read(Math.max(0, tab.offset - limit))}
@@ -179,56 +120,36 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     </button>
   );
 
-  let docsBody;
-  if (busy)
-    docsBody = (
-      <div className="state">
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading {tab.table}</strong>
-          <span>
-            {conn.name}, {tab.schema}.{tab.table}
-          </span>
-        </div>
-      </div>
-    );
-  else if (o?.kind === "error") docsBody = <ErrorState o={o} onReconnect={() => void st.reconnect(conn.id).then(() => st.readTable(tab.id))} />;
-  else if (o?.kind === "cancelled")
-    docsBody = (
-      <div className="state">
-        <div className="empty">
-          <strong>{o.timeout ? "Stopped by the statement timeout" : "Cancelled"}</strong>
-        </div>
-      </div>
-    );
-  else if (set && (n > 0 || drafting || addKey > 0 || emptyPage))
-    docsBody =
-      as === "table" && (n > 0 || emptyPage) ? (
-        <div className="state">
-          <ResultGrid set={n > 0 ? set : { ...set, columns: lastCols.current?.id === tab.id ? lastCols.current.cols : [] }} label={`Documents of ${tab.table}`} exportName={tab.table} lead={<>{seg}{addBtn}</>} pager={pager} />
-        </div>
-      ) : (
-        <div className="state">
-          <div className="res-tools">
-            {seg}
-            {addBtn}
-            {pager}
-            <DocsActions set={set} exportName={tab.table} />
-          </div>
-          <DocCards
-            docs={docs}
-            label={`Documents of ${tab.table}`}
-            edit={{ tabId: tab.id, collection: tab.table, projected: !!tab.project?.trim() }}
-            addKey={addKey}
-            onAdded={() => setAddKey(0)}
-            onDrafting={setDrafting}
-          />
-        </div>
-      );
-  else if (o?.kind === "done")
-    docsBody = (
-      <div className="state">
-        {tab.where.trim() && tab.where.trim() !== "{}" ? (
+  const docsBody = (
+    <DocResults
+      tab={tab}
+      conn={conn}
+      reading={`${tab.schema}.${tab.table}`}
+      // an empty page keeps the last page's columns, so the table keeps its head
+      set={set && (n > 0 ? set : { ...set, columns: lastCols.current?.id === tab.id ? lastCols.current.cols : [] })}
+      shown={n > 0 || drafting || addKey > 0 || emptyPage}
+      table={as === "table" && (n > 0 || emptyPage)}
+      lead={
+        <>
+          {seg}
+          {addBtn}
+        </>
+      }
+      pager={pager}
+      label={`Documents of ${tab.table}`}
+      formats={MONGO_DOCS}
+      cards={
+        <DocCards
+          docs={docs}
+          label={`Documents of ${tab.table}`}
+          edit={{ tabId: tab.id, collection: tab.table, projected: !!tab.project?.trim() }}
+          addKey={addKey}
+          onAdded={() => setAddKey(0)}
+          onDrafting={setDrafting}
+        />
+      }
+      empty={
+        tab.where.trim() && tab.where.trim() !== "{}" ? (
           <EmptyState
             tone="match"
             icon={SearchX}
@@ -255,9 +176,10 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
               </button>
             }
           />
-        )}
-      </div>
-    );
+        )
+      }
+    />
+  );
 
   const info = tab.info;
   const structure =

@@ -1,7 +1,7 @@
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql";
-/** Elasticsearch and OpenSearch: one REST API, the same tree, console and index tab */
-export const isSearch = (e: Engine | undefined): e is "elasticsearch" | "opensearch" => e === "elasticsearch" || e === "opensearch";
-/** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user */
+import type { Format as TableFormat } from "./lib/cells";
+
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant";
+/** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
  * A connection's security level, for the statements it asks about (Conn.protect): None runs them, Low asks to
@@ -194,6 +194,116 @@ export const ES_KINDS: [string, string[], string?][] = [
   ["_snapshot", ["_snapshot"]],
   ["other", ["Any other POST, PUT or DELETE"], "Not on this list"],
 ];
+
+/**
+ * Qdrant's guard kinds (qd_req::KINDS in Rust), each with the endpoints it shows and a tag. Every GET, and a POST to a
+ * read endpoint (points/query, search, scroll, count, recommend, discover, facet), runs without asking.
+ */
+export const QD_KINDS: [string, string[], string?][] = [
+  ["upsert", ["PUT points", "points/batch"], "Upsert points"],
+  ["payload", ["points/payload", "points/vectors"], "Change payload or vectors"],
+  ["delete", ["points/delete", "points/payload/delete", "points/payload/clear", "points/vectors/delete"], "Delete points or parts of them"],
+  ["drop", ["DELETE collections/<name>"], "Drop"],
+  ["create", ["PUT collections/<name>", "PUT …/index"], "Create"],
+  ["settings", ["PATCH collections/<name>", "DELETE …/index", "collections/aliases"], "Collection settings"],
+  ["snapshots", ["snapshots"], "Create, recover or delete"],
+  ["cluster", ["cluster", "shards"], "Peers and shards"],
+  ["other", ["Any other POST, PUT, PATCH or DELETE"], "Not on this list"],
+];
+
+/** Qdrant: one of a collection's vectors, from its config. name "" is a collection's one unnamed vector */
+export interface QdVector {
+  name: string;
+  /** numbers in it; null for a sparse vector */
+  size: number | null;
+  /** Cosine, Dot, Euclid, Manhattan; Dot for a sparse vector */
+  distance: string | null;
+  sparse: boolean;
+  /** several vectors of this size per point */
+  multi: boolean;
+  /** what else its config says: on disk or in memory, quantization, a datatype; a sparse vector's modifier */
+  note: string;
+}
+export interface QdCollection {
+  name: string;
+  /** green; yellow optimizing; grey optimizations pending; red an error. null until its row reads its info, or
+   *  when that failed (error) */
+  status: string | null;
+  /** points_count: Qdrant's own number, approximate */
+  points: number | null;
+  vectors: QdVector[];
+  error: string | null;
+}
+/** A point as Qdrant sends it in a page (scroll, query) or alone (GET points/<id>) */
+export interface QdPoint {
+  id: string | number;
+  /** a search's */
+  score?: number;
+  payload?: Record<string, unknown> | null;
+  /** one unnamed vector, or vectors by name; only when asked for */
+  vector?: unknown;
+}
+
+export interface QdAlias {
+  name: string;
+  collection: string;
+}
+/** Qdrant: a collection's info, for Info and Payload index (GET collections/<name>, read in Rust) */
+export interface QdInfo {
+  /** green, yellow, grey, red */
+  status: string | null;
+  /** the optimizer's error; null while it's ok */
+  optimizer: string | null;
+  /** points_count: approximate */
+  points: number | null;
+  indexedVectors: number | null;
+  segments: number | null;
+  shards: number | null;
+  replication: number | null;
+  payloadOnDisk: boolean;
+  vectors: QdVector[];
+  payloadIndex: { field: string; kind: string; points: number | null }[];
+  hnswM: number | null;
+  hnswEfConstruct: number | null;
+  fullScanThreshold: number | null;
+  indexingThreshold: number | null;
+  /** the aliases that point to it */
+  aliases: string[];
+}
+
+/** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
+ *  rendered from the documents */
+export type DocFormat = { name: TableFormat; ext: string; docs?: undefined } | { name: string; ext: string; docs: (docs: unknown[]) => string };
+
+/** How a result's documents copy and export: what one is called, and each format. cell: how the grid reads a cell
+ *  from the documents (MongoDB's BSON); without it, cells are the rows' text. */
+export interface DocFormats {
+  noun: string;
+  list: DocFormat[];
+  cell?: (set: ResultSet, row: number, col: number) => string | null | undefined;
+}
+
+/** Why something a tab reads (a page of hits or points, a count, an index's info) didn't come: rest::PageErr in
+ *  Rust. box: a box Rust read and refused, nothing sent; rejected: the server refused a box's value */
+export type PageErr =
+  | { kind: "box" | "rejected"; field: string; title: string; message: string }
+  | { kind: "lost"; message: string }
+  | { kind: "needsIndex"; field: string; title: string; hint: string; message: string }
+  | { kind: "server"; message: string };
+
+/** What a table tab's failed page says beyond its words: box, a box (query, filter, vector…) whose text was refused;
+ *  deep, an Elasticsearch page past max_result_window that from and size can't reach (nothing was sent);
+ *  needsIndex, a field the server wants an index on first (Qdrant's order_by without a range index) */
+export type PageNote = { kind: "box"; field: string } | { kind: "deep" } | { kind: "needsIndex"; field: string };
+
+/** Qdrant: the tree, read when the connection opens and on Refresh */
+export interface QdTree {
+  collections: QdCollection[];
+  aliases: QdAlias[];
+  /** Qdrant 1.16.2 */
+  server: string;
+  peers: number;
+}
 
 /** Elasticsearch: one index from _cat/indices */
 export interface EsIndex {
@@ -434,7 +544,7 @@ export type RunOutcome =
     }
   | Ask
   /** fix: Redis, a command that does what was meant (HGETALL for a hash read with LRANGE) */
-  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** Elasticsearch: a page past max_result_window that from and size can't reach; nothing was sent */ deep?: boolean }
+  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }
   | { kind: "cancelled"; ms: number; timeout: boolean };
 
 export type Approval = { kind: "confirm" } | { kind: "passphrase"; passphrase: string } | { kind: "touchId" };
@@ -522,8 +632,35 @@ export interface TableTab {
   run: RunState;
   info?: TableInfo;
   infoError?: string;
-  /** Elasticsearch: the index's mapping (columns) and settings (indexes), as the server sent them */
-  esInfo?: { mapping?: unknown; settings?: unknown; error?: string };
+  /** Elasticsearch's index tab: the mapping (columns) and settings (indexes), as the server sent them */
+  es?: { mapping?: unknown; settings?: unknown; error?: string };
+  /** Qdrant's collection tab: its find bar, what its last page said, and its info */
+  qd?: QdTab;
+}
+
+/** Qdrant's collection tab. `where` is the filter, `project` with_payload, `sort` order_by; the rest is here. */
+export interface QdTab {
+  find: QdFind;
+  /** whether a page follows the one shown (next_page_offset, or a full page of a search) */
+  more?: boolean;
+  /** the last page's request as sent, for Open as a request */
+  sent?: { path: string; body: unknown };
+  /** GET collections/<name>'s result (Info, Payload index) and the aliases that point to it */
+  info?: QdInfo;
+  infoError?: string;
+}
+
+/** Qdrant's find bar: Browse scrolls in id order; Similar to searches by a point's own vector; Vector by a pasted one */
+export interface QdFind {
+  mode: "browse" | "similar" | "vector";
+  point?: string;
+  vector?: string;
+  /** the named vector to search by */
+  using?: string;
+  /** score_threshold, as typed */
+  threshold?: string;
+  /** every page carries the points' vectors */
+  vectors?: boolean;
 }
 
 /** Redis: one key, read a page at a time */
@@ -629,6 +766,9 @@ export interface Session {
   keys?: RedisKeys;
   /** Elasticsearch: indices, data streams and aliases; hidden: Show hidden is on */
   es?: { state: "loading" | "loaded" | "error"; data?: EsTree; error?: string; hidden?: boolean };
+  /** Qdrant: collections and aliases; rows: a collection's own info (status, points, vectors), read as its row
+   *  comes into view or its tab opens */
+  qd?: { state: "loading" | "loaded" | "error"; data?: QdTree; error?: string; rows?: Record<string, "loading" | "read"> };
   tabs: Tab[];
   activeTabId: string | null;
   /** saved diagrams, by diagramKey (database, schema, origin); kept with the workspace */

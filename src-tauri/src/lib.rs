@@ -7,6 +7,7 @@ mod keychain;
 mod migrate;
 mod mongo_shell;
 mod es_req;
+mod qd_req;
 mod redis_cli;
 mod paths;
 mod settings;
@@ -169,6 +170,13 @@ pub fn run() {
             db::elastic::es_search,
             db::elastic::es_count,
             db::elastic::es_index_info,
+            db::qdrant::qd_tree,
+            db::qdrant::qd_collection,
+            db::qdrant::qd_points,
+            db::qdrant::qd_points_request,
+            db::qdrant::qd_count,
+            db::qdrant::qd_point,
+            db::qdrant::qd_info,
             guard::passphrase_status,
             guard::set_passphrase,
             guard::disable_passphrase,

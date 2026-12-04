@@ -5,7 +5,7 @@ import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
 import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
-import { isSearch } from "../types";
+import { family } from "../lib/engines";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
@@ -116,6 +116,7 @@ const LANG: Record<Engine, [lang: string, says: string]> = {
   redis: ["Redis", "Redis"],
   elasticsearch: ["Query DSL", "Elasticsearch"],
   opensearch: ["Query DSL", "OpenSearch"],
+  qdrant: ["Request", "Qdrant"],
 };
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
@@ -247,7 +248,8 @@ export function ConsoleHistory() {
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const list = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
-  const sql = !conn ? false : isSearch(conn.engine) ? ("es" as const) : conn.engine !== "mongo" && conn.engine !== "redis";
+  const history = conn ? family(conn.engine).history : null;
+  const sql = history === "rest" ? ("es" as const) : history === "sql";
 
   const toggle = () => setOpen((v) => !v);
   useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);

@@ -248,7 +248,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let (client, server) = connect(conn, password).await?;
     let ms = t.elapsed().as_millis() as u64;
     client.shutdown().immediate(true).await;
-    Ok(TestResult { server, ms })
+    Ok(TestResult { server, ms, note: None })
 }
 
 /// The databases the user may see (listDatabases with authorizedDatabases), or only the connection's own

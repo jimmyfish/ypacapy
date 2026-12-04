@@ -4,6 +4,7 @@
 import fs from "node:fs";
 // esbuild (Vite's own) bundles src/lib/diagram.ts and diagramExport.ts, types stripped, for the diagram page
 import { buildSync } from "esbuild";
+import { QCONN, QHOST, QVEC, QPROD, quuid, QPOINTS, QSCROLL, qBy, QSEED, QSIM, QSIM_STOCK, QOUT, QTEES, qvals, QPASTE, QQ1, QQ2, QQ3, QQ4, QQ5, QCOLLS, QD_INDEX, qRaw, QINFO } from "./qdrant-data.mjs";
 const SP = new URL(".", import.meta.url).pathname;
 const OUT = new URL("../preview", import.meta.url).pathname;
 // icon nodes are read as text from ypacapy's own lucide-react (the version in package.json, as the app)
@@ -19,7 +20,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -120,7 +121,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -419,7 +420,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -481,7 +482,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -495,6 +496,8 @@ const ENGINE_GLYPH = {
   opensearch: `<path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style="stroke:${ld("#005eb8", "#5aa2ec")}" stroke-width="2.2" stroke-linecap="round"/><circle cx="11.6" cy="11.6" r="2.4" style="fill:${ld("#0089c7", "#3ec0f2")}"/>`,
   // SQL Server: a cylinder in SQL Server red with a light slash across it; ypacapy's own drawing, not the Microsoft logo
   mssql: `<path d="M2.6 3.8V12.2C2.6 13.4 5 14.4 8 14.4C11 14.4 13.4 13.4 13.4 12.2V3.8" style="fill:${ld("#b52e31", "#e5484d")}"/><ellipse cx="8" cy="3.8" rx="5.4" ry="2.2" style="fill:${ld("#d9474b", "#ff6b6f")}"/><path d="M5 12L11.2 6.4" style="stroke:${ld("#ffffff", "#2a1011")}" stroke-width="1.3" stroke-linecap="round"/>`,
+  // Qdrant (proposed): a vector, an arrow out of the origin, between two points; ypacapy's own drawing, not the Qdrant logo
+  qdrant: `<path d="M3.2 12.8L11.6 4.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 3.9H12.1V8.6" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="5" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.2" cy="12.4" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
 const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${ENGINE_GLYPH[engine]}</svg>`;
@@ -505,6 +508,7 @@ const ENGINE_FAMILIES = [
   ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
+  ["Vector", [["qdrant", "qdrant vector embeddings similarity"]]],
   ["Columnar", [["ClickHouse", "clickhouse"], ["DuckDB", "duckdb"]]],
   ["Graph", [["Neo4j", "neo4j cypher"]]],
 ];
@@ -548,7 +552,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -614,6 +618,7 @@ const C = {
   events: card(["events_prod", "server", 2, "mongo"], ["events-prod.x1y2z.mongodb.net", " / events"], "Opened today at 09:58", { id: "events", group: "Production" }),
   cache: card(["cache_prod", "server", 3, "redis"], ["cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com", ":6379 / db0"], "Opened today at 10:02", { id: "cache", group: "Production" }),
   logs: card(["logs_prod", "server", 7, "elasticsearch"], ["logs-prod.es.ap-southeast-1.aws.found.io", ":9243"], "Opened today at 10:04", { id: "logs", group: "Production" }),
+  vectors: card(["vectors_prod", "server", 5, "qdrant"], ["a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io", ":6333"], "Opened today at 10:12", { id: "vectors", group: "Production" }),
   staging: card(["billing_staging", "server", 4, "postgres"], ["billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com", ":5432 / postgres"], "Opened today at 09:12", { id: "staging", group: "Staging" }),
   analytics: card(CONNS[1], ["~/data/", "analytics.sqlite"], "Opened today at 08:30", { id: "analytics" }),
   backup: card(["production.sqlite", "hard-drive", 2, "sqlite"], ["~/data/backup/", "production.sqlite"], "Opened today at 08:55", { id: "backup" }),
@@ -629,6 +634,7 @@ const MANY = [
     ["events_prod", "mongo", 2, "events-prod.x1y2z.mongodb.net", " / events", "Opened today at 09:58"],
     ["cache_prod", "redis", 3, "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com", ":6379 / db0", "Opened today at 10:02"],
     ["logs_prod", "elasticsearch", 7, "logs-prod.es.ap-southeast-1.aws.found.io", ":9243", "Opened today at 10:04"],
+    ["vectors_prod", "qdrant", 5, "a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io", ":6333", "Opened today at 10:12"],
     ["auth_prod", "postgres", 7, RDS("auth-prod"), ":5432 / auth", "Opened 3 days ago"],
     ["search_prod", "mysql", 6, "10.0.4.31", ":3306 / search", "Opened 4 days ago"],
     ["notifications_prod", "postgres", 8, RDS("notifications-prod"), ":5432 / notify", "Opened last week"],
@@ -713,7 +719,7 @@ pages["home.html"] = page({
       </div>
       <p class="sr-only" id="home-q-h">Enter opens the first match. Escape clears the search.</p>
       <div class="empty home-empty" id="home-empty" hidden><strong>No connection matches <span id="home-empty-q"></span></strong><span>Searches names, hosts, users, databases, files, engines and groups.</span><button type="button" class="link" id="home-clear">Clear the search</button></div>
-      <div class="conn-groups" data-when="grouped">${pinnedSection("pinned")}${groupSection("prod", "Production", [C.shop, C.shopCopy, C.events, C.cache, C.logs, C.cms], { open: 2 })}${groupSection("staging", "Staging", [C.staging])}
+      <div class="conn-groups" data-when="grouped">${pinnedSection("pinned")}${groupSection("prod", "Production", [C.shop, C.shopCopy, C.events, C.cache, C.logs, C.vectors, C.cms], { open: 2 })}${groupSection("staging", "Staging", [C.staging])}
       <section class="conn-group" data-group-id="none">
         <div class="group-head"><h2>Ungrouped</h2><span class="group-count">2</span><span class="drop-note">Drop to remove from its group</span></div>
         <div class="projects">${C.analytics}${C.backup}${newCard("")}
@@ -1126,6 +1132,12 @@ const REDIS_OPS = [[["SET", "MSET", "APPEND", "INCR", "DECR"], "Strings"], [["HS
 const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update_by_query"], "Update"], [["DELETE _doc", "_delete_by_query"], "Delete documents"], [["_bulk"]], [["_reindex"]],
   [["DELETE &lt;index&gt;", "DELETE _data_stream"], "Drop"], [["PUT &lt;index&gt;", "_index_template", "_ingest/pipeline"], "Create"], [["_mapping", "_settings", "_aliases", "_close", "_open"], "Index settings"],
   [["_security", "_plugins/_security"], "Users, roles, API keys"], [["_snapshot"]], [["Any other POST, PUT or DELETE"], "Not on this list"]];
+// Qdrant (proposed): reads go as POST too (points/query, search, scroll, count, recommend, discover, facet), so the
+// guard reads the endpoint, not the method. Those and every GET run; the rest are below. A POST, PUT, PATCH or DELETE
+// the list doesn't know asks too, so a new endpoint is never let through as a read.
+const QD_OPS = [[["PUT points", "points/batch"], "Upsert points"], [["points/payload", "points/vectors"], "Change payload or vectors"], [["points/delete", "points/payload/delete", "points/payload/clear", "points/vectors/delete"], "Delete points or parts of them"],
+  [["DELETE collections/&lt;name&gt;"], "Drop"], [["PUT collections/&lt;name&gt;", "PUT …/index"], "Create"], [["PATCH collections/&lt;name&gt;", "DELETE …/index", "collections/aliases"], "Collection settings"],
+  [["snapshots"], "Create, recover or delete"], [["cluster", "shards"], "Peers and shards"], [["Any other POST, PUT, PATCH or DELETE"], "Not on this list"]];
 const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
@@ -1399,8 +1411,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, MongoDB, Redis, Elasticsearch or OpenSearch connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1428,7 +1440,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1462,15 +1474,15 @@ pages["connect.html"] = page({
         </div>
         <div data-when-guarded hidden>
         <div class="protect-head cx-protect-head">
-          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span><span data-for="el" hidden>Requests to ask about</span> <span class="cx-h-note">For this connection</span></h3>
+          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span><span data-for="el" hidden>Requests to ask about</span><span data-for="qd" hidden>Requests to ask about</span> <span class="cx-h-note">For this connection</span></h3>
           <button type="button" class="btn btn--quiet" id="protect-toggle" data-when-strict hidden>${ic("lock")}<span>Unlock</span></button>
         </div>
-        <div class="set-list stmts" id="protect">${STMTS.map(([k, tag], i) => setItem(`<code class="stmt">${k}</code>${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-${i}`).replace('class="set-item"', 'class="set-item" data-for="sql"')).join("")}${MONGO_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-m${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-m${i}`).replace('class="set-item"', 'class="set-item" data-for="mongo" hidden')).join("")}${REDIS_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-r${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-r${i}`).replace('class="set-item"', 'class="set-item" data-for="redis" hidden')).join("")}${EL_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-e${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-e${i}`).replace('class="set-item"', 'class="set-item" data-for="el" hidden')).join("")}
+        <div class="set-list stmts" id="protect">${STMTS.map(([k, tag], i) => setItem(`<code class="stmt">${k}</code>${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-${i}`).replace('class="set-item"', 'class="set-item" data-for="sql"')).join("")}${MONGO_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-m${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-m${i}`).replace('class="set-item"', 'class="set-item" data-for="mongo" hidden')).join("")}${REDIS_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-r${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-r${i}`).replace('class="set-item"', 'class="set-item" data-for="redis" hidden')).join("")}${EL_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-e${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-e${i}`).replace('class="set-item"', 'class="set-item" data-for="el" hidden')).join("")}${QD_OPS.map(([ks, tag], i) => setItem(`${ks.map((k) => `<code class="stmt">${k}</code>`).join(" ")}${tag ? ` <span class="tag">${tag}</span>` : ""}`, "", `<input id="prot-q${i}" class="switch" type="checkbox" role="switch" checked>`, `prot-q${i}`).replace('class="set-item"', 'class="set-item" data-for="qd" hidden')).join("")}
         </div>
         </div>
         ${warnRows("c", "Settings", "h3", ' data-for="sql"')}
         <h3 class="cx-h">Queries <span class="cx-h-note">Empty uses Global</span></h3>
-        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
+        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
         </div>
       </div>
 
@@ -1501,6 +1513,11 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-etlsca-h">A self-managed Elasticsearch 8 makes its own CA: config/certs/http_ca.crt.</span>
           ${lab("c-etlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-etlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-etlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           <span class="help cx-full cx-under" id="c-etlscert-h">For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.</span>
+        </div>
+        <div class="cx-grid" data-for="qd" hidden>
+          ${lab("c-qtls", "TLS")}<span class="cx-full">${csel("c-qtls", [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
+          <span class="help cx-full cx-under">On uses https. Qdrant Cloud needs it, and so does any server with an API key set.</span>
+          ${lab("c-qtlsca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-qtlsca" placeholder="~/certs/qdrant-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
         </div>
         <div class="cx-grid" data-for="ms" hidden>
           ${lab("c-mtls", "Encrypt")}<span class="cx-full">${csel("c-mtls", [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
@@ -2846,7 +2863,7 @@ pages["esindex.html"] = page({
             <span class="push meta"><span class="dim" id="t-ms">9&nbsp;ms</span></span>
           </nav>
           <div class="state" data-when="full" data-view-of="docs">
-            <div class="res-tools">${asSeg}${elresActions("t")}<div class="pager" role="group" aria-label="Pages">${rowPick(20, "Documents")}<span class="pager-n" id="t-pager" aria-live="polite"></span><button type="button" class="icon-btn" id="t-prev" aria-label="Previous page" title="Previous page" disabled>${ic("chevron-left")}</button><button type="button" class="icon-btn" id="t-next" aria-label="Next page" title="Next page">${ic("chevron-right")}</button></div></div>
+            <div class="res-tools">${asSeg}<div class="pager q-pager" role="group" aria-label="Pages">${rowPick(20, "Documents")}<span class="pager-n" id="t-pager" aria-live="polite"></span><button type="button" class="icon-btn" id="t-prev" aria-label="Previous page" title="Previous page" disabled>${ic("chevron-left")}</button><button type="button" class="icon-btn" id="t-next" aria-label="Next page" title="Next page">${ic("chevron-right")}</button></div>${elresActions("t")}</div>
             <div class="as-pane" data-as="json">${eljdocs("Documents of orders", ELDOCS)}</div>
             <div class="as-pane" data-as="table" hidden>${mgrid("t", "Documents of orders", ELDOCS, 0)}</div>
           </div>
@@ -2869,6 +2886,298 @@ caused by: query_shard_exception: failed to create query: For input string: "lot
         </section>
       </div>` }),
   script: js("page-esindex.js") + js("page-jv.js"),
+});
+
+// ---------- Qdrant (proposed): the request console and a collection tab ----------
+// Qdrant over its REST API (port 6333), with the same reqwest the Elasticsearch driver uses: no gRPC, no new crate.
+// The shell is Elasticsearch's; what changes: the tree is collections and aliases; the editor takes requests in the
+// same METHOD path + JSON body form (Qdrant's own web console uses it too); a search's results are points, shown as
+// cards or a table, and any response can be read whole. Nothing heavy runs on its own: the tree is GET collections and
+// GET aliases, then one GET collections/<name> per row as it comes into view (for the count and the status). Counts
+// are that call's points_count, marked "~": Qdrant calls it approximate. A collection opens with a scroll of 20,
+// payload on and vectors off; a point's vectors are read when asked, with one GET points/<id>.
+// ypacapy can't turn words into a vector, so search here is by a point (its stored vector) or by a pasted vector.
+const QCONNS = [CONNS[0], [QCONN, "server", 5, "qdrant"]];
+const QD_EST = "points_count from GET collections/<name>. Qdrant calls it approximate";
+
+// A point as a card: id, score when it's a search, the payload's fields, then one row per vector. A vector row says its
+// size and type until it's read; Read fetches the point's vectors (all of them, one call), then the row shows the first
+// values, Copy and Find similar. Cards are read-only for now: Delete point goes through the write guard; changing a
+// payload in place comes later (set_payload is already on the guard's list).
+const qvRow = (p, [name, dim, metric]) => {
+  const sparse = dim === "sparse", vals = qvals(p.id, name);
+  const unread = sparse ? "sparse" : `${dim} × f32`;
+  const read = sparse ? "sparse, 41 values" : `${dim} × f32`;
+  const peek = sparse ? `{ ${[102, 2210, 4471, 9035].map((k, j) => `${k}: ${Math.abs(vals[j]).toFixed(2)}`).join(", ")}, … }` : `[${vals.join(", ")}, …]`;
+  return `<div class="jv-node"><div class="jv-row jv-ro qd-vrow" style="--d:0" data-t="vector" title="${name}: ${sparse ? "sparse vector" : `${dim} numbers`}, ${metric}"><span class="jv-caret-sp"></span><span class="jv-k qd-vk">${ic("move-up-right")}${name}</span><span class="j-p">:</span><span class="jv-v"><span class="qd-unread"><span class="jv-kind">${unread}</span><span class="jv-peek">not read</span></span><span class="qd-busy"><span class="spinner spinner--sm" aria-hidden="true"></span>reading</span><span class="qd-read"><span class="jv-kind">${read}</span><span class="jv-peek qd-peek">${peek}</span></span></span><span class="qd-vacts"><button type="button" class="btn btn--quiet qd-vbtn qd-unread" data-qd="read" title="Read this point's vectors, all three: one GET points/${p.id}">Read vectors</button><button type="button" class="btn btn--quiet qd-vbtn qd-read" data-qd="copy-vec" title="Copy the whole vector as JSON">Copy</button><button type="button" class="btn btn--quiet qd-vbtn qd-read" data-qd="similar" data-using="${name}" title="Find points near this one by ${name}">Find similar</button></span></div></div>`;
+};
+const qPoint = (p, i, { vec = false, edit = false, read = false } = {}) => {
+  const fields = { id: p.id, ...(p.score !== undefined ? { score: p.score } : {}), ...p.payload };
+  return `
+              <article class="jv-doc qd-point" aria-label="Point ${i + 1}" data-id="${p.id}"${read ? ' data-vread="done"' : ""} data-copy="${esc(JSON.stringify({ id: p.id, payload: p.payload }))}">
+                <div class="jv-acts" role="toolbar" aria-label="Point ${i + 1}">
+                  <button type="button" class="icon-btn" data-jv="fold" title="Expand all" aria-label="Expand all">${ic("chevrons-up-down")}</button>${edit ? `
+                  <button type="button" class="icon-btn" data-qd="similar" data-using="text" title="Find points like this one, by text" aria-label="Find similar">${ic("scan-search")}</button>` : ""}
+                  <button type="button" class="icon-btn" data-jv="copy" title="Copy point" aria-label="Copy point">${ic("copy")}</button>${edit ? `
+                  <button type="button" class="icon-btn jv-danger" data-qd="delete" title="Delete point" aria-label="Delete point">${ic("shredder")}</button>` : ""}
+                </div>
+                <div class="jv-body">${Object.entries(fields).map(([k, v]) => jvNode(k, v, 0, false, true)).join("")}${vec ? QVEC.map((v) => qvRow(p, v)).join("") : ""}</div>
+              </article>`;
+};
+const qpoints = (label, pts, o = {}) => `
+            <div class="jv-list" tabindex="0" aria-label="${label}">${pts.map((p, i) => qPoint(p, i, { ...o, read: o.read && i === 0 })).join("")}
+            </div>`.replace(/(<span class="j-str">)'(<span class="jv-ed">[^<]*<\/span>)'(<\/span>)/g, '$1"$2"$3').replace(/<span class="jv-peek">[^<]*<\/span>/g, (m) => m.replace(/'([^']*)'/g, '"$1"'));
+// Table: id, score on a search, the payload's top-level fields in first-seen order, then a column per vector (unread)
+const qgrid = (label, pts, { vec = false } = {}) => {
+  const keys = []; pts.forEach((p) => Object.keys(p.payload).forEach((k) => { if (!keys.includes(k)) keys.push(k); }));
+  const scored = pts[0]?.score !== undefined;
+  const typeOf = (k) => { const t = [...new Set(pts.map((p) => bsonType(p.payload[k])))]; return t.map((x) => ({ int32: "integer", double: "float", bool: "bool", string: "string", array: "array" }[x] || x)).join(" · "); };
+  const cols = [th("id", "uuid", { key: "Point id" }).replace("#i-link", "#i-key-round"), ...(scored ? [th("score", "float", { num: true })] : []), ...keys.map((k) => th(k, typeOf(k), { num: ["price"].includes(k) })),
+    ...(vec ? QVEC.map(([n, d, m]) => th(n, d === "sparse" ? `sparse · ${m}` : `vector ${d} · ${m}`).replace(/#i-[a-z-]+"\/><\/svg><span class="col-name">/, `#i-move-up-right"/></svg><span class="col-name">`)) : [])];
+  const rows = pts.map((p, i) => tr(i + 1, [`<td class="mono">${p.id}</td>`, ...(scored ? [c.num(p.score, false).replace(/>[\d.,]+</, `>${p.score.toFixed(4)}<`)] : []), ...keys.map((k) => (k === "price" ? c.num(p.payload[k], true) : mcell(p.payload[k]))),
+    ...(vec ? QVEC.map(([, d]) => `<td class="qd-vcell" title="Not read. Open the point's card and Read, or turn on vectors under Options"><span class="qd-dim">${d === "sparse" ? "sparse" : `${d} × f32`}</span></td>`) : [])], i === 0)).join("\n");
+  return `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid"><thead><tr>${ROWHEAD}${cols.join("")}</tr></thead><tbody>
+${rows}
+              </tbody></table>
+            </div>${inspector("id", "uuid", 1, pts[0].id)}`;
+};
+
+
+// the tree: Collections and Aliases. Status shows only when it isn't green: yellow is optimizing (reads and writes
+// work, searches can be slower), grey is optimizations pending after a restart, red is an error.
+const QSTATUS = { yellow: "Optimizing. Reads and writes work; searches can be slower until it's done", grey: "Optimizations pending: Qdrant restarted and waits for the next write to start them", red: "Something failed in this collection. Info says what" };
+const qdStatus = (h) => (h === "green" ? "" : `<span class="el-health" data-h="${h}" title="${QSTATUS[h]}">${h === "yellow" ? "optimizing" : h === "grey" ? "pending" : "error"}</span>`);
+const qdItem = (key, icon, name, est, current, href, extra = "") => `        <div class="row" style="--indent:24px" data-path="${key}"${current ? ' aria-current="page"' : ""}><button type="button" class="row-main"${href ? ` data-href="${href}"` : ""}>${ic(icon, "kind")}<span class="name">${name}</span>${extra}${est ? `<span class="count est" title="${QD_EST}">~${est}</span>` : ""}</button>${more(name)}</div>`;
+const qdSide = (current) => `
+    <aside class="sidebar" data-side="schema">
+      <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
+      <div class="side-head"><h2>Collections</h2></div>
+      <div class="side-tools">
+        <div class="search">${ic("search")}<input class="field" id="tree-filter" placeholder="Filter collections" aria-label="Filter collections and aliases" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--outline" title="Read the tree again" aria-label="Refresh collections">${ic("refresh-cw")}</button>
+      </div>
+      <div class="tree" id="tree">
+${group("coll", "Collections", QCOLLS.length, 0, true, false)}
+${QCOLLS.map(([n, e, h]) => qdItem(`coll/${n}`, "layers", n, e, current === n, n === "products" ? "./qcollection.html" : "", qdStatus(h))).join("\n")}
+${group("alias", "Aliases", 2, 0, true, false)}
+${qdItem("alias/products_live", "link", "products_live", "", false, "./qcollection.html", '<span class="el-alias-to" title="products_live points to products">products</span>')}
+${qdItem("alias/kb_current", "link", "kb_current", "", false, "", '<span class="el-alias-to" title="kb_current points to support_kb">support_kb</span>')}
+        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the collections and aliases read so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div class="menu row-menu" id="row-menu" role="menu" aria-label="Collection actions" hidden>
+          <button type="button" role="menuitem" data-href="./qcollection.html">${ic("layers")}Open points</button>
+          <button type="button" role="menuitem">${ic("square-code")}New request on this collection</button>
+          <button type="button" role="menuitem" data-href="./qcollection.html?show=info">${ic("info")}Info</button>
+          <button type="button" role="menuitem" data-href="./qcollection.html?show=payload-index">${ic("list-tree")}Payload index</button>
+          <button type="button" role="menuitem">${ic("copy")}Copy name</button>
+          <hr>
+          <button type="button" role="menuitem">${ic("camera")}Create snapshot…</button>
+          <button type="button" role="menuitem" class="danger">${ic("shredder")}Delete collection…</button>
+        </div>
+      </div>
+      <div class="side-foot"><div class="scan-more el-cluster" title="From GET / and GET cluster, read when ypacapy connected at 10:12"><span>Qdrant 1.16.2 on 3 peers</span></div></div>
+    </aside>`;
+const qdhrow = (src, time, status, cls) => `        <div class="row"><button type="button" class="row-main" title="${QCONN}&#10;${esc(src)}"><span class="name hq">${esc(src)}</span><span class="htime">${time}</span><span class="hstatus ${cls}">${status}</span></button></div>`;
+const qdHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${QCONN} history" aria-label="Search ${QCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${qdhrow(`POST collections/products/points/query { "query": "${QSEED.id.slice(0, 8)}…", "using": "text" }`, "10:14", "10", "rows")}
+${qdhrow('POST collections/products/points/query { "query": [0.0213, …] }', "10:13", "400", "fail")}
+${qdhrow("GET collections/products", "10:12", "200", "rows")}
+        <div class="day">Yesterday</div>
+${qdhrow('POST collections/support_kb/points/payload { "payload": { "reviewed": true }, … }', "17:40", "200", "rows")}
+${qdhrow("POST collections/songs/points/count", "16:05", "200", "rows")}
+      </div>
+    </aside>`;
+
+const QDTABS = [["products", "layers", "products", "./qcollection.html"], ["q1", "square-code", "Query 1", "./qdrant.html"], ["q2", "square-code", "Query 2", "./qdrant.html?show=scroll"], ["q3", "square-code", "Query 3", "./qdrant.html?show=error"], ["q4", "square-code", "Query 4", "./qdrant.html?show=guard-confirm"], ["q5", "square-code", "Query 5", "./qdrant.html?show=info"]];
+const qdtabs = (active, local) => tabsbar(active, local, { tabs: QDTABS, pinned: ["products"], conn: QCONN }).replace(/Every statement runs/g, "Every request runs").replace(/the picked statements/g, "the picked requests");
+const QDFORMATS = ["JSON", "JSONL", "CSV", "Markdown table"];
+const qdresActions = (id) => resActions(id).replace(/<p class="menu-note">(Copy|Export) as<\/p>.*?<\/div>/g, (m, k) => `<p class="menu-note">${k} as</p>${QDFORMATS.map((x) => `<button type="button" role="menuitem">${x}</button>`).join("")}</div>`);
+const qdasSeg = `<span class="seg seg--lead" role="group" aria-label="Show the response as"><button type="button" aria-pressed="true" data-as="json">${ic("braces")}Points</button><button type="button" aria-pressed="false" data-as="table">${ic("table-2")}Table</button><button type="button" aria-pressed="false" data-as="raw">${ic("file-code")}Response</button></span>`;
+const qdptSeg = `<span class="seg seg--lead" role="group" aria-label="Show points as"><button type="button" aria-pressed="true" data-as="json">${ic("braces")}Points</button><button type="button" aria-pressed="false" data-as="table">${ic("table-2")}Table</button></span>`;
+// the write guard, in Ask.tsx's shape, as Elasticsearch's
+const QD_DEL = QQ4.split("\n").slice(1).join("\n");
+const QD_ASK = { sub: "It deletes points in products. Qdrant doesn't say how many.", kinds: ["points/delete"], cmd: QD_DEL, label: "Delete", final: true };
+const qdAsk = (id, o) => aGuard({ conn: QCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const qdguardDialogs = qdAsk("guard-confirm-dlg", { tone: "danger", icon: "shredder", ...QD_ASK }) + qdAsk("guard-pass-dlg", { verify: true, touch: true, ...QD_ASK });
+Object.assign(NEXT, {
+  "g-qd-delete": aGuard({ conn: QCONN, tone: "danger", icon: "shredder", ...QD_ASK }),
+  "g-qd-point": aGuard({ conn: QCONN, tone: "danger", icon: "shredder", sub: "It deletes 1 point from products.", kinds: ["points/delete"], cmd: `POST collections/products/points/delete?wait=true\n{\n  "points": ["${QSCROLL[0].id}"]\n}`, label: "Delete", final: true }),
+  "g-qd-drop": aGuard({ conn: QCONN, tone: "danger", icon: "shredder", sub: "It deletes the collection support_kb, every point in it and its payload indexes. Snapshots stay.", kinds: ["DELETE collections/&lt;name&gt;"], cmd: "DELETE collections/support_kb", label: "Delete collection", final: true }),
+  "g-qd-index": aGuard({ conn: QCONN, sub: "It adds a payload index to products. Qdrant builds it in the background.", kinds: ["PUT …/index"], cmd: QD_INDEX, label: "Create index", safe: true }),
+  "g-qd-other": aGuard({ conn: QCONN, icon: "circle-alert", sub: "Capy doesn't know this endpoint, so it asks before a POST, PUT, PATCH or DELETE it can't read.", kinds: ["Any other POST, PUT, PATCH or DELETE"], cmd: "POST collections/songs/points/migrate" }),
+});
+
+const qdWork = `${qdtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-qdrant">QD</span><strong>${QCONN}</strong><span class="sep">/</span><span class="ctx-db" title="The version, from GET /">Qdrant 1.16.2</span></div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Like the black tee</button><span class="path" id="q-path">Saved queries / Catalogue</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${elq("q1", 1, QQ1, 3, false)}
+${elq("q2", 2, QQ2, 1)}
+${elq("q3", 3, QQ3, 2)}
+${elq("q4", 4, QQ4, 1)}
+${elq("q5", 5, QQ5, 0)}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">${QSIM_STOCK.length}</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"></span>
+            <div class="res-tools sub-tools">${qdasSeg}${qdresActions("q")}</div>${foldBtn("results")}
+          </nav>
+          <div class="state" data-when="full" data-for="q1" data-as="json">${qpoints("Points of Query 1", QSIM_STOCK)}
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-as="table" hidden>${qgrid("Points of Query 1", QSIM_STOCK)}
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-as="raw" hidden>${elRawPre("Response to Query 1", qRaw(QSIM_STOCK))}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="json" hidden><p class="el-from">next_page_offset is null: that's every tee. With more, Next page would send the same scroll from that id.</p>${qpoints("Points of Query 2", QTEES.map((p) => ({ id: p.id, payload: { name: p.payload.name, price: p.payload.price, in_stock: p.payload.in_stock } })))}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="table" hidden><p class="el-from">next_page_offset is null: that's every tee. With more, Next page would send the same scroll from that id.</p>${qgrid("Points of Query 2", QTEES.map((p) => ({ id: p.id, payload: { name: p.payload.name, price: p.payload.price, in_stock: p.payload.in_stock } })))}
+          </div>
+          <div class="state" data-when="full" data-for="q2" data-as="raw" hidden>${elRawPre("Response to Query 2", qRaw(QTEES.map((p) => ({ id: p.id, payload: { name: p.payload.name, price: p.payload.price, in_stock: p.payload.in_stock } })), { next_page_offset: null }))}
+          </div>
+          <div class="state" data-when="full" data-for="q5" data-as="raw" hidden>${elRawPre("Response to Query 5", QINFO)}
+          </div>
+          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>points/delete deletes points on ${QCONN}, so Run asks first.</span></div></div>
+          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Qdrant took the delete on products</strong><span>It doesn't say how many points went. Count with the same filter to check.</span><pre class="db-says" id="w-raw">{ "result": { "operation_id": 48213, "status": "completed" }, "status": "ok", "time": 0.031 }</pre></div></div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${QCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button><span class="muted">Cancel closes the request. A search stops with it; a write Qdrant already took goes on.</span></div></div>
+          <div class="state" data-when="empty" hidden><div class="empty"><strong>No points</strong><span>The search ran and nothing passed the filter.</span></div></div>
+          <div class="state" data-when="error" hidden><div class="error-box">
+            <strong>The vector has 4 numbers. products' text vectors have 768</strong>
+            <span class="hint-line">ypacapy can't turn words into a vector. Paste a whole one, or search by a point's id: Qdrant then uses that point's own vector.</span>
+<pre class="db-says"><span class="bad">400 Bad Request: Wrong input: Vector dimension error: expected dim: 768, got 4</span></pre>
+            <div class="actions"><button type="button" class="btn" data-href="./qcollection.html?show=info">See products' vectors</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>${QCONN} didn't answer</strong>
+            <span class="msg">error sending request for url (https://${QHOST}:6333/collections/products/points/query): operation timed out</span>
+            <span class="hint-line">A read is safe to send again; ypacapy doesn't resend a write on its own.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" aria-label="Messages"><span class="l" id="msg-1"></span><span class="l" id="msg-2"></span></pre></div>
+        </section>
+      </div>`;
+pages["qdrant.html"] = page({
+  title: "ypacapy preview, Qdrant",
+  desc: "Design preview of a Qdrant connection in ypacapy: requests in the console, points as cards or a table, the whole response, the collection tree, and the write guard on requests that change data.",
+  barHtml: bar("qdrant", [["results", "Similar points"], ["table", "Points as a table"], ["raw", "Whole response"], ["scroll", "Scroll"], ["info", "Collection info"], ["messages", "Messages"], ["running", "Running"], ["error", "Vector the wrong size"], ["lost", "No answer"], ["guard-confirm", "Low: points/delete"], ["guard-pass", "Strict: passphrase"], ["written", "Write result"], ["row-menu", "Collection menu"], ["tree-empty", "Filter, no match"], ["history", "History"]]),
+  body: app({ current: QCONN, conns: QCONNS, side: qdSide("") + qdHistory + savedSide, work: qdWork, overlay: qdguardDialogs }),
+  script: js("page-qdrant.js") + js("page-jv.js"),
+});
+
+// Collection tab: points under a find bar, the collection's info, its payload indexes. The bar finds points three ways:
+// Browse (a scroll, in id order, with a filter), Similar to (a point's own vector, by id) and Vector (one pasted in).
+// The filter is Qdrant's filter object and applies to all three. Paging: Browse follows next_page_offset, a cursor,
+// so Previous steps back through the ids it already saw; Similar to and Vector page by offset, best first.
+const QSET = (rows) => elSet(rows);
+const qdInfo = `
+          <div class="structure" data-view-of="info" hidden>
+            <h3>Collection</h3>
+            ${QSET([["Status", "green"], ["Points", "~24,812", "Qdrant calls it approximate"], ["Indexed vectors", "74,350", "text, image and keywords together"], ["Segments", "6"], ["Shards", "2", "each on 2 peers"], ["Payload", "on disk"]])}
+            <h3>Vectors</h3>
+            <div class="grid-wrap"><table class="grid"><thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Distance</th><th scope="col">Details</th></tr></thead><tbody>
+              <tr><td class="mono">text</td><td class="num">768</td><td>Cosine</td><td>in memory, scalar int8 quantization</td></tr>
+              <tr><td class="mono">image</td><td class="num">512</td><td>Cosine</td><td>on disk</td></tr>
+              <tr><td class="mono">keywords</td><td>sparse</td><td>Dot</td><td>IDF modifier</td></tr>
+            </tbody></table></div>
+            <h3>Index</h3>
+            ${QSET([["hnsw m", "16"], ["hnsw ef_construct", "100"], ["full_scan_threshold", "10000", "below this many points, a search reads them all"], ["indexing_threshold", "20000", "the optimizer indexes a segment past this size"]])}
+            <h3>Aliases</h3>
+            ${QSET([["products_live", "the alias the shop reads"]])}
+            <p class="fields-note">Read with GET collections/products and GET collections/products/aliases at 10:12. <button type="button" class="link" id="set-refresh">Read again</button></p>
+          </div>
+          <div class="structure" data-view-of="payload-index" hidden>
+            <h3>Payload index</h3>
+            <p class="fields-note">From payload_schema in GET collections/products. A filter on any field works; an index makes it fast, and order_by needs a range index (integer, float or datetime).</p>
+            <div class="grid-wrap"><table class="grid"><thead><tr><th scope="col">Field</th><th scope="col">Type</th><th scope="col" class="num">Points</th></tr></thead><tbody>
+${[["category", "keyword", 24812], ["in_stock", "bool", 24812], ["tags", "keyword", 19204], ["name", "text", 24812]].map(([f, t, n]) => `              <tr><td class="fpath">${f}</td><td class="mono">${t}</td><td class="num">${n.toLocaleString("en-US")}</td></tr>`).join("\n")}
+            </tbody></table></div>
+            <p class="fields-note">price and sku have none.</p>
+          </div>`;
+const usingSel = `<label class="mq-field mq-using"><span class="mq-k">using</span><select class="mq-sel" id="using" aria-label="Vector to search by">${QVEC.map(([n, d, m]) => `<option value="${n}">${n} (${d === "sparse" ? "sparse" : d}, ${m})</option>`).join("")}</select>${ic("chevron-down", "mq-sel-chev")}</label>`;
+pages["qcollection.html"] = page({
+  title: "ypacapy preview, Qdrant collection",
+  desc: "Design preview of a Qdrant collection in ypacapy: its points under a find bar (browse with a filter, similar to a point, or a pasted vector), each point's vectors read on demand, the collection's info and its payload indexes.",
+  barHtml: bar("qcollection", [["points", "Points"], ["table", "Table view"], ["vec-read", "A point's vectors read"], ["filter", "Filter"], ["similar", "Similar to a point"], ["vector", "Pasted vector"], ["options", "Options open"], ["no-match", "Filter matches nothing"], ["bad-filter", "Filter not valid JSON"], ["bad-dim", "Vector the wrong size"], ["server-error", "order_by needs an index"], ["guard-index", "Create the index"], ["guard-point", "Delete a point"], ["loading", "Loading"], ["info", "Info"], ["payload-index", "Payload index"]]),
+  body: app({ current: QCONN, conns: QCONNS, side: qdSide("products") + qdHistory + savedSide, overlay: qdAsk("guard-index-dlg", { sub: "It adds a payload index to products. Qdrant builds it in the background.", kinds: ["PUT …/index"], cmd: QD_INDEX, label: "Create index", safe: true }) + qdAsk("guard-point-dlg", { tone: "danger", icon: "shredder", sub: "It deletes 1 point from products.", kinds: ["points/delete"], cmd: `POST collections/products/points/delete?wait=true\n{\n  "points": ["${QSCROLL[0].id}"]\n}`, label: "Delete", final: true }), work: `${qdtabs("products", ["products"])}
+      <div class="work-body">
+        <div class="mq-bar qd-bar" role="group" aria-label="Find points in products">
+          <div class="mq-row">
+            <span class="seg qd-mode" role="group" aria-label="Find points by"><button type="button" aria-pressed="true" data-mode="browse" title="Read the points in id order: a scroll">Browse</button><button type="button" aria-pressed="false" data-mode="similar" title="Points near a point, by its own stored vector">Similar to</button><button type="button" aria-pressed="false" data-mode="vector" title="Points near a vector you paste">Vector</button></span>
+            ${mqField("where", "filter", '{ "must": [ … ] }', "", "mq-filter", ' aria-describedby="where-err"').replace('<span class="mq-k">filter</span>', `<span class="mq-k" title="Filter">${ic("funnel", "mq-k-ico")}<span class="mq-k-t">filter</span></span>`)}
+          </div>
+          <div class="mq-actions"><button type="button" class="btn btn--quiet mq-more mq-ico-btn" id="mq-more" aria-expanded="false" aria-controls="mq-opts mq-paging" title="Payload, vectors, order and limit" aria-label="Options">${ic("chevron-right", "mq-more-ico")}${ic("sliders-horizontal", "mq-narrow-ico")}<span class="btn-label">Options</span><span class="mq-set" id="mq-set" title="Options set" hidden></span></button><button type="button" class="btn btn--quiet mq-ico-btn" id="mq-reset" title="Back to Browse with no filter" aria-label="Reset">${ic("rotate-ccw", "mq-narrow-ico")}<span class="btn-label">Reset</span></button><button type="button" class="btn btn--quiet mq-ico-btn" data-href="./qdrant.html" title="Open this as a request in a new query tab" aria-label="Open as a request">${ic("square-code")}<span class="btn-label">Open as a request</span></button>${refreshBtn("t-refresh", "Read this page again")}${runGroup}</div>
+          <div class="mq-row qd-target" id="qd-target" hidden>
+            <label class="mq-field qd-point-f" data-for-mode="similar"><span class="mq-k">point</span><input class="mq-in" id="qd-point" spellcheck="false" autocomplete="off" placeholder="a point's id, a number or a UUID" aria-describedby="where-err"></label>
+            ${mqField("qd-vec", "vector", "[0.0213, -0.0871, …]", "", "qd-vec-f", ' aria-describedby="where-err"').replace('class="mq-field qd-vec-f"', 'class="mq-field qd-vec-f" data-for-mode="vector"')}
+            ${usingSel}
+          </div>
+          <div class="mq-row mq-opts" id="mq-opts" hidden>
+            ${mqField("proj", "payload", '["name", "price"]', "")}
+            ${mqField("order", "order", '{ "key": "price", "direction": "asc" }', "", "qd-order")}
+            <label class="mq-field mq-num qd-thr" hidden><span class="mq-k">score ≥</span><input class="mq-in" id="thr" inputmode="decimal" placeholder="any" spellcheck="false" autocomplete="off"></label>
+          </div>
+          <div class="mq-paging" id="mq-paging" hidden>
+            <label class="mq-field mq-num qd-vswitch" title="Off: each point's vectors are read when you open them. On: every page carries them, about 5 KB a point here"><span class="mq-k">vectors</span><input type="checkbox" class="switch" id="with-vec"></label>
+            <label class="mq-field mq-num"><span class="mq-k">limit</span><input class="mq-in" id="limit" inputmode="numeric" value="20" spellcheck="false" autocomplete="off"></label>
+          </div>
+        </div>
+        <div class="req-title"><span class="name name--static">products</span><span class="path">${QCONN} / products</span></div>
+        <section class="response" aria-label="products">
+          <nav class="subtabs" aria-label="Collection">
+            <button type="button" class="subtab" data-view="points" aria-pressed="true">Points<span class="n" id="t-n" title="${QD_EST}">~24.8k</span></button>
+            <button type="button" class="subtab" data-view="info" aria-pressed="false">Info</button>
+            <button type="button" class="subtab" data-view="payload-index" aria-pressed="false">Payload index<span class="n">4</span></button>
+            <span class="push meta"><span class="dim" id="t-ms">11&nbsp;ms</span></span>
+          </nav>
+          <div class="state" data-when="full" data-view-of="points">
+            <div class="res-tools">${qdptSeg}<div class="pager q-pager" role="group" aria-label="Pages">${rowPick(20, "Points")}<span class="pager-n" id="t-pager" aria-live="polite"></span><button type="button" class="icon-btn" id="t-prev" aria-label="Previous page" title="Previous page" disabled>${ic("chevron-left")}</button><button type="button" class="icon-btn" id="t-next" aria-label="Next page" title="Next page: the scroll from next_page_offset">${ic("chevron-right")}</button></div>${qdresActions("t")}</div>
+            <div class="as-pane" data-as="json" data-set="browse">${qpoints("Points of products", QSCROLL, { vec: true, edit: true })}</div>
+            <div class="as-pane" data-as="table" data-set="browse" hidden>${qgrid("Points of products", QSCROLL, { vec: true })}</div>
+            <div class="as-pane" data-as="json" data-set="filter" hidden>${qpoints("Points of products that match the filter", QOUT, { vec: true, edit: true })}</div>
+            <div class="as-pane" data-as="table" data-set="filter" hidden>${qgrid("Points of products that match the filter", QOUT, { vec: true })}</div>
+            <div class="as-pane" data-as="json" data-set="similar" hidden>${qpoints("Points near the one asked for", QSIM, { vec: true, edit: true })}</div>
+            <div class="as-pane" data-as="table" data-set="similar" hidden>${qgrid("Points near the one asked for", QSIM, { vec: true })}</div>
+          </div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading products</strong><span id="t-reading">${QCONN}, POST collections/products/points/scroll, limit 20</span></div></div>
+          <div class="state" data-when="empty" hidden><div class="empty"><strong>No point in products matches this filter</strong><span>The scroll ran and found nothing. category is a keyword index, so the value has to match exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
+            <strong>The filter is not valid JSON</strong>
+            <span class="hint-line">ypacapy reads it before sending, so nothing was sent to ${QCONN}.</span>
+<pre class="db-says"><span class="bad">Expected , or } after "key" at line 1, column 18</span>
+{ "must": [{ "key" "category", "match": { "value": "tees" } }] }
+                 ^</pre>
+          </div></div>
+          <div class="state" data-when="dim" hidden><div class="error-box">
+            <strong>The vector has 4 numbers. text takes 768</strong>
+            <span class="hint-line">ypacapy counts before sending, so nothing was sent to ${QCONN}. Paste the whole vector, or pick another under using.</span>
+          </div></div>
+          <div class="state" data-when="server" hidden><div class="error-box">
+            <strong>Qdrant orders only by a field with a range index</strong>
+            <span class="hint-line">price has no payload index on products. Making one is a write, so ypacapy asks first.</span>
+<pre class="db-says"><span class="bad">400 Bad Request: No range index for \`order_by\` key: \`price\`. Please create one to use \`order_by\`.</span></pre>
+            <div class="actions"><button type="button" class="btn" id="t-make-index">Create a float index on price…</button></div>
+          </div></div>${qdInfo}
+        </section>
+      </div>` }),
+  script: `window.QPASTE = "${QPASTE}"; window.QSEED = "${QSEED.id}";
+` + js("page-qcollection.js") + js("page-jv.js"),
 });
 
 // AuthDialog.tsx, from the Settings page's markup; Lower to Low with Touch ID and the wrong passphrase are the same dialog
@@ -2936,6 +3245,11 @@ const MODAL_GROUPS = [
     ["g-es-delete", "Elasticsearch · _delete_by_query", "Elasticsearch › Run", "guard · final", mGuard({ conn: ELCONN, help: "It deletes documents in orders:", kinds: ["_delete_by_query"], cmd: EL_DBQ, label: "Delete", final: true })],
     ["g-es-drop", "Elasticsearch · delete an index", "Sidebar › index ⋯ › Delete index", "guard · final", mGuard({ conn: ELCONN, help: "It deletes the index customers and every document in it:", kinds: ["DELETE &lt;index&gt;"], cmd: "DELETE customers", label: "Delete index", final: true })],
     ["g-es-other", "Elasticsearch · an endpoint it doesn't know", "Elasticsearch › Run", "guard · unreadable", mGuard({ conn: ELCONN, help: "Capy doesn't know this endpoint, so it asks before a POST, PUT or DELETE it can't read:", kinds: ["Any other POST, PUT or DELETE"], cmd: "POST _transform/orders_daily/_reset" })],
+    ["g-qd-delete", "Qdrant · points/delete by filter", "Qdrant › Run", "guard · final", mGuard({ conn: QCONN, help: "It deletes points in products. Qdrant doesn't say how many:", kinds: ["points/delete"], cmd: QD_DEL, label: "Delete", final: true })],
+    ["g-qd-point", "Qdrant · delete a point", "Collection › point ⋯ › Delete", "guard · final", mGuard({ conn: QCONN, help: "It deletes 1 point from products:", kinds: ["points/delete"], cmd: `POST collections/products/points/delete?wait=true\n{\n  "points": ["${QSCROLL[0].id}"]\n}`, label: "Delete", final: true })],
+    ["g-qd-drop", "Qdrant · delete a collection", "Sidebar › collection ⋯ › Delete collection", "guard · final", mGuard({ conn: QCONN, help: "It deletes the collection support_kb, every point in it and its payload indexes. Snapshots stay:", kinds: ["DELETE collections/&lt;name&gt;"], cmd: "DELETE collections/support_kb", label: "Delete collection", final: true })],
+    ["g-qd-index", "Qdrant · create a payload index", "Collection › order_by error › Create index", "guard · write · safe", mGuard({ conn: QCONN, help: "It adds a payload index to products. Qdrant builds it in the background:", kinds: ["PUT …/index"], cmd: QD_INDEX, label: "Create index", safe: true })],
+    ["g-qd-other", "Qdrant · an endpoint it doesn't know", "Qdrant › Run", "guard · unreadable", mGuard({ conn: QCONN, help: "Capy doesn't know this endpoint, so it asks before a POST, PUT, PATCH or DELETE it can't read:", kinds: ["Any other POST, PUT, PATCH or DELETE"], cmd: "POST collections/songs/points/migrate" })],
   ]],
   ["pass", "Passphrase", "AuthDialog.tsx: a badge, what changes, the passphrase well, Abort and the action in equal halves.", [
     ["lower-none", "Lower from Strict to None", "Connection › Security level", "lower", lower],
@@ -3072,7 +3386,7 @@ const NKEYS = {
   mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
   redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
 };
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),

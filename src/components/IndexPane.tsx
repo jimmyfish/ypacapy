@@ -1,18 +1,18 @@
 import "./IndexPane.css";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
-import { api, errText } from "../lib/api";
+import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
-import { mappingFields, settingsRows } from "../lib/esreq";
+import { ES_DOCS, hitDoc, mappingFields, settingsRows } from "../lib/esreq";
 import { duration } from "../lib/time";
 import type { TableTab } from "../types";
-import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
+import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick } from "./TablePane";
-import { DocsActions, ResultGrid } from "./ResultGrid";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box } from "./CollectionPane";
-import { Braces, ChevronRight, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
+import { Box, DocResults, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { badBox } from "../lib/tabPages";
+import { Braces, ChevronRight, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
 /** the query box empty, or match_all: nothing to count, the index's own docs.count stands */
@@ -32,10 +32,8 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   const busy = tab.run.status === "running";
   const o = tab.run.outcome;
   const set = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
-  // the table view flattens _source (customer.email); its cells are the set's rows, not the documents
-  const flat = useMemo(() => (set ? { ...set, docs: undefined } : undefined), [set]);
-  const fields = useMemo(() => mappingFields(tab.esInfo?.mapping), [tab.esInfo?.mapping]);
-  const settings = useMemo(() => settingsRows(tab.esInfo?.settings), [tab.esInfo?.settings]);
+  const fields = useMemo(() => mappingFields(tab.es?.mapping), [tab.es?.mapping]);
+  const settings = useMemo(() => settingsRows(tab.es?.settings), [tab.es?.settings]);
   const data = session?.es?.data;
   const index = data?.indices.find((i) => i.name === tab.table);
   const stream = data?.streams.find((s) => s.name === tab.table);
@@ -44,32 +42,22 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   // JSON first: an index holds documents
   const as = tab.as ?? "json";
   const [optsOpen, setOptsOpen] = useState(false);
-  // the pager's total with a query: one _count, sent when asked, kept for that query
-  const [count, setCount] = useState<{ query: string; n?: number; busy?: boolean; err?: string } | null>(null);
-  useEffect(() => setCount((c) => (c?.busy ? c : null)), [tab.run.runId]);
-
-  // ⌘↵ reads the first page again, from any box
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "Enter" || useStore.getState().modal) return;
-      e.preventDefault();
-      if (tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
-      void st.readTable(tab.id, { offset: 0 });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
-  if (!conn || !session) return null;
   // a read shows the documents, from any subtab
   const read = (offset = tab.offset) => {
     if (tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
     void st.readTable(tab.id, { offset });
   };
+  useRunKey(() => read(0));
+  // "1 – 20 of N": with no query N is _cat's docs.count (~), never counted; with one, N waits for "count", one _count
+  const queryText = tab.where.trim();
+  const pagerCount = usePagerCount(tab.run.runId);
+
+  if (!conn || !session) return null;
   const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
-  const bad = o?.kind === "error" && !o.lost ? /^The (query|sort|_source) isn't JSON/.exec(o.title)?.[1] : undefined;
+  const bad = badBox(o);
   const showOpts = optsOpen || bad === "sort" || bad === "_source";
-  const docs = set?.docs ?? [];
+  // the hits as the server sent them; a card shows one as _id and _source
+  const docs = (set?.docs ?? []).map(hitDoc);
   const n = set?.rows.length ?? 0;
   const view = tab.view;
   const setView = (v: TableTab["view"]) => put({ view: v });
@@ -90,9 +78,10 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     body.size = limit;
     st.newQueryTab(`GET ${tab.table}/_search\n${JSON.stringify(body, null, 2)}\n`, tab.table);
   };
+  // updateTab is synchronous: the read that follows sees the cleared boxes
   const reset = () => {
     put({ where: "", project: "", sort: "", limit: "" });
-    setTimeout(() => void useStore.getState().readTable(tab.id, { offset: 0 }), 0);
+    void st.readTable(tab.id, { offset: 0 });
   };
   const addSort = () => {
     // the newest first, on the mapping's first date field; else an empty box to fill
@@ -103,51 +92,24 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   };
 
   const optsSet = [tab.project?.trim(), tab.sort?.trim(), tab.limit && Number(tab.limit) !== rowLimit].filter(Boolean).length;
-  const seg = (
-    <span className="seg seg--lead" role="group" aria-label="Show documents as">
-      <button type="button" aria-pressed={as === "json"} onClick={() => put({ as: "json" })}>
-        <Braces {...ico} />
-        JSON
-      </button>
-      <button type="button" aria-pressed={as === "table"} onClick={() => put({ as: "table" })}>
-        <Table2 {...ico} />
-        Table
-      </button>
-    </span>
-  );
-  // "1 – 20 of N": with no query N is _cat's docs.count (~), never counted; with one, N waits for "count", one _count
-  const queryText = tab.where.trim();
-  const counted = count && count.query === queryText ? count : null;
-  const runCount = async () => {
-    setCount({ query: queryText, busy: true });
-    try {
-      setCount({ query: queryText, n: await api.esCount(conn.id, tab.table, queryText || undefined) });
-    } catch (e) {
-      setCount({ query: queryText, err: errText(e) });
-    }
-  };
-  const total = noQuery(queryText) ? (
-    est !== null ? (
-      <span className="pager-est" title="docs.count from _cat/indices, not counted">
-        ~{est.toLocaleString()}
-      </span>
-    ) : null
-  ) : counted?.busy ? (
-    <span className="spinner spinner--sm" aria-label="Counting" />
-  ) : counted?.n !== undefined ? (
-    counted.n.toLocaleString()
-  ) : (
-    <button type="button" className="link pager-count" title={counted?.err ?? `Count the documents this query matches: one _count on ${conn.name}`} onClick={() => void runCount()}>
-      {counted?.err ? "count failed, again?" : "count"}
-    </button>
-  );
+  const seg = <ShowAs as={as} onAs={(a) => put({ as: a })} />;
   const pager = (
     <Pager
       lead={<RowPick tab={tab} rowLimit={rowLimit} label="Documents" />}
       range={
         <>
           {n ? `${tab.offset + 1} – ${tab.offset + n}` : "No documents"}
-          {n > 0 && total !== null && <> of {total}</>}
+          {n > 0 && (
+            <PagerTotal
+              state={pagerCount}
+              text={queryText}
+              narrowed={!noQuery(queryText)}
+              est={est}
+              estTitle="docs.count from _cat/indices, not counted"
+              countTitle={`Count the documents this query matches: one _count on ${conn.name}`}
+              count={() => st.tabRead(conn.id, api.esCount(conn.id, tab.table, queryText || undefined))}
+            />
+          )}
         </>
       }
       onPrev={tab.offset === 0 ? undefined : () => read(Math.max(0, tab.offset - limit))}
@@ -155,66 +117,43 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     />
   );
 
-  let docsBody;
-  if (busy)
-    docsBody = (
-      <div className="state">
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading {tab.table}</strong>
-          <span>
-            {conn.name}, GET {tab.table}/_search, size {limit}
-          </span>
-        </div>
-      </div>
-    );
-  else if (o?.kind === "error" && o.deep)
-    docsBody = (
-      <div className="state">
-        <div className="empty">
-          <strong>{o.title}</strong>
-          <span>{o.message}</span>
-          {tab.sort?.trim() ? (
-            <button type="button" className="btn" onClick={() => read(0)}>
-              Back to the first page
-            </button>
-          ) : (
-            <button type="button" className="btn" onClick={addSort}>
-              Add a sort
-            </button>
-          )}
-        </div>
-      </div>
-    );
-  else if (o?.kind === "error") docsBody = <ErrorState o={o} onReconnect={() => void st.reconnect(conn.id).then(() => st.readTable(tab.id))} />;
-  else if (o?.kind === "cancelled")
-    docsBody = (
-      <div className="state">
-        <div className="empty">
-          <strong>{o.timeout ? "Stopped by the request timeout" : "Cancelled"}</strong>
-        </div>
-      </div>
-    );
-  else if (set && flat && n > 0)
-    docsBody =
-      as === "table" ? (
-        <div className="state">
-          <ResultGrid set={flat} label={`Documents of ${tab.table}`} exportName={tab.table} lead={seg} pager={pager} />
-        </div>
-      ) : (
-        <div className="state">
-          <div className="res-tools">
-            {seg}
-            {pager}
-            <DocsActions set={set} exportName={tab.table} es />
+  const docsBody = (
+    <DocResults
+      tab={tab}
+      conn={conn}
+      reading={`GET ${tab.table}/_search, size ${limit}`}
+      set={set}
+      shown={n > 0}
+      table={as === "table"}
+      lead={seg}
+      pager={pager}
+      label={`Documents of ${tab.table}`}
+      formats={ES_DOCS}
+      cards={<DocCards docs={docs} label={`Documents of ${tab.table}`} json />}
+      // a page past max_result_window: nothing was sent; a sort pages on with search_after
+      error={(o, shown) =>
+        o.page?.kind === "deep" ? (
+          <div className="state">
+            <div className="empty">
+              <strong>{o.title}</strong>
+              <span>{o.message}</span>
+              {tab.sort?.trim() ? (
+                <button type="button" className="btn" onClick={() => read(0)}>
+                  Back to the first page
+                </button>
+              ) : (
+                <button type="button" className="btn" onClick={addSort}>
+                  Add a sort
+                </button>
+              )}
+            </div>
           </div>
-          <DocCards docs={docs} label={`Documents of ${tab.table}`} json />
-        </div>
-      );
-  else if (o?.kind === "done")
-    docsBody = (
-      <div className="state">
-        {tab.offset > 0 ? (
+        ) : (
+          shown()
+        )
+      }
+      empty={
+        tab.offset > 0 ? (
           <EmptyState tone="empty" icon={Braces} title="No more documents" line="The page before this one was the last." actions={<button type="button" className="btn" onClick={() => read(0)}>Back to the first page</button>} />
         ) : !noQuery(queryText) ? (
           <EmptyState
@@ -243,26 +182,12 @@ export function IndexPane({ tab }: { tab: TableTab }) {
             }
             line="A document shows here once something writes to it, and the index refreshes (every second, by default)."
           />
-        )}
-      </div>
-    );
-
-  const info = tab.esInfo;
-  const loadingInfo = (what: string) => (
-    <div className="state">
-      {info?.error ? (
-        <div className="error-box">
-          <strong>Could not read the {what}</strong>
-          <span className="msg">{info.error}</span>
-        </div>
-      ) : (
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading the {what}</strong>
-        </div>
-      )}
-    </div>
+        )
+      }
+    />
   );
+
+  const info = tab.es;
   const fpath = (p: string) => {
     const parts = p.split(".");
     return (
@@ -276,29 +201,12 @@ export function IndexPane({ tab }: { tab: TableTab }) {
       </>
     );
   };
-  const kv = (rows: [string, string, string?][]) => (
-    <div className="grid-wrap">
-      <table className="grid el-kv">
-        <tbody>
-          {rows.map(([k, v, note]) => (
-            <tr key={k}>
-              <th scope="row">{k}</th>
-              <td className={/^[\d.,~]+$|^[a-z_.]+$/.test(v) ? "mono" : undefined}>
-                {v}
-                {note && <span className="muted"> {note}</span>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
   const setting = (k: string) => settings.find(([key]) => key === k)?.[1];
   const created = setting("index.creation_date");
   const shardKeys = new Set(["index.number_of_shards", "index.number_of_replicas", "index.creation_date", "index.provided_name"]);
   const mapping =
     !info?.mapping ? (
-      loadingInfo("mapping")
+      <InfoState what="mapping" error={info?.error} />
     ) : (
       <div className="structure">
         <h3>Mapping</h3>
@@ -331,34 +239,34 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     );
   const settingsView =
     !info?.settings ? (
-      loadingInfo("settings")
+      <InfoState what="settings" error={info?.error} />
     ) : (
       <div className="structure">
         {index && (
           <>
             <h3>Index</h3>
-            {kv([
+            <KvTable rows={[
               ["Health", index.health ?? "unknown"],
               ["Status", index.status ?? "unknown"],
               ...(index.docs !== null ? [["Documents", `~${index.docs.toLocaleString()}`, "from _cat/indices, nested documents included"] as [string, string, string]] : []),
               ...(index.size ? [["Size", index.size] as [string, string]] : []),
               ...(created ? [["Created", new Date(Number(created)).toLocaleString()] as [string, string]] : []),
-            ])}
+            ]} />
           </>
         )}
         <h3>Shards</h3>
-        {kv([
+        <KvTable rows={[
           ["Primaries", setting("index.number_of_shards") ?? "unknown"],
           ["Replicas", setting("index.number_of_replicas") ?? "unknown", "per primary"],
-        ])}
+        ]} />
         {aliases.length > 0 && (
           <>
             <h3>Aliases</h3>
-            {kv(aliases.map((a) => [a.name, a.indices.length === 1 ? "this index only" : `${a.indices.length} indices`]))}
+            <KvTable rows={aliases.map((a) => [a.name, a.indices.length === 1 ? "this index only" : `${a.indices.length} indices`])} />
           </>
         )}
         <h3>Settings</h3>
-        {kv(settings.filter(([k]) => !shardKeys.has(k)).map(([k, v]) => [k.replace(/^index\./, ""), v]))}
+        <KvTable rows={settings.filter(([k]) => !shardKeys.has(k)).map(([k, v]) => [k.replace(/^index\./, ""), v])} />
         <p className="fields-note">
           Read with GET {tab.table}/_settings.{" "}
           <button type="button" className="link" onClick={() => void st.loadTableInfo(tab.id)}>

@@ -1,15 +1,13 @@
 import "./ResultGrid.css";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { save } from "@tauri-apps/plugin-dialog";
-import { FORMATS, FORMAT_EXT, boolOf, kindOf, render, tsParts, type Format, type Kind } from "../lib/cells";
-import { MONGO_EXT, MONGO_FORMATS, cellValue, renderDocs, shellTokens, type MongoFormat } from "../lib/bson";
-import { ES_EXT, ES_FORMATS, renderEsDocs, type EsFormat } from "../lib/esreq";
+import { kindOf, type Kind } from "../lib/cells";
 import { api, errText } from "../lib/api";
 import { NO_EDITS, applied, editCount, editPlan, type CellDone, type EditTarget, type Edits } from "../lib/edit";
 import { useStore } from "../store";
-import type { Approval, ColMeta, ResultSet, RunOutcome } from "../types";
-import { useDismiss } from "./useDismiss";
+import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet, RunOutcome } from "../types";
+import { CellEditor, GridRow } from "./ResultCells";
+import { CellMenu, MenuButton, TABLE_DOCS, renderFormat, type MenuItem } from "./ResultExport";
 import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
@@ -26,292 +24,6 @@ const MAX_PINNED = 4;
 const MIN_PIN_W = 80;
 
 const TYPE_ICON: Record<Kind, typeof Hash> = { num: Hash, ts: CalendarClock, bool: ToggleLeft, json: Braces, bytes: Type, text: Type, oid: IdCard, doc: Braces, arr: Brackets };
-
-/** MongoDB: a value in mongosh's words, coloured like the JSON cells */
-export function ShellText({ s }: { s: string }) {
-  return (
-    <>
-      {shellTokens(s).map((t, i) => (t.c ? <span key={i} className={{ k: "jk", s: "js", n: "jnum", b: "jn", f: "jf", p: "jp" }[t.c]}>{t.t}</span> : t.t))}
-    </>
-  );
-}
-
-type AnyFormat = Format | MongoFormat;
-
-/** JSON on one line, keys, strings and literals coloured (the cell); the inspector shows the text as is. */
-function jsonHtml(v: unknown): ReactNode {
-  if (v === null) return <span className="jn">null</span>;
-  if (typeof v === "string") return <span className="js">{JSON.stringify(v)}</span>;
-  if (typeof v !== "object") return <span className="jn">{String(v)}</span>;
-  if (Array.isArray(v))
-    return (
-      <>
-        [
-        {v.map((x, i) => (
-          <span key={i}>
-            {i > 0 && ", "}
-            {jsonHtml(x)}
-          </span>
-        ))}
-        ]
-      </>
-    );
-  const entries = Object.entries(v as Record<string, unknown>);
-  return (
-    <>
-      {"{ "}
-      {entries.map(([k, x], i) => (
-        <span key={k}>
-          {i > 0 && ", "}
-          <span className="jk">{JSON.stringify(k)}</span>: {jsonHtml(x)}
-        </span>
-      ))}
-      {entries.length ? " }" : "}"}
-    </>
-  );
-}
-
-function Cell({ v, kind, sel, ci, edited, editor, pin, missing }: { v: string | null; kind: Kind; sel: boolean; ci: number; edited: boolean; editor?: ReactNode; pin?: string; missing?: boolean }) {
-  const s = (sel ? " cell-sel" : "") + (edited ? " cell-edit" : "") + (pin ? ` ${pin}` : "");
-  // MongoDB: the document has no such field. Not null: no pill, a faint hatch, and the inspector says so.
-  if (missing)
-    return (
-      <td className={`missing${s}`} data-c={ci}>
-        <span className="visually-hidden">missing</span>
-      </td>
-    );
-  if (editor)
-    return (
-      <td className={`cell-editing${kind === "num" ? " num" : ""}${pin ? ` ${pin}` : ""}`} data-c={ci}>
-        {editor}
-      </td>
-    );
-  if (v === null)
-    return (
-      <td className={`null${kind === "num" ? " num" : ""}${s}`} data-c={ci}>
-        <span className="null-pill">null</span>
-      </td>
-    );
-  if (kind === "num")
-    return (
-      <td className={`num${s}`} data-c={ci}>
-        {v}
-      </td>
-    );
-  if (kind === "oid")
-    return (
-      <td className={`oid${s}`} data-c={ci}>
-        {v}
-      </td>
-    );
-  if (kind === "doc" || kind === "arr")
-    return (
-      <td className={`json${s}`} data-c={ci}>
-        <ShellText s={v} />
-      </td>
-    );
-  if (kind === "bool") {
-    const b = boolOf(v);
-    if (b !== null)
-      return (
-        <td className={`bool${s}`} data-c={ci}>
-          {/* both as words: an icon for one and a word for the other read as two kinds of value */}
-          <span className={b ? "yes" : "no"}>{b ? "True" : "False"}</span>
-        </td>
-      );
-  }
-  if (kind === "ts") {
-    const p = tsParts(v);
-    if (p)
-      return (
-        <td className={`ts${s}`} data-c={ci}>
-          {p.d && <span className="d">{p.d}</span>}
-          {p.d && p.t ? " " : ""}
-          {p.t && <span className="t">{p.t}</span>}
-          {p.tz && <span className="tz">{p.tz}</span>}
-        </td>
-      );
-  }
-  if (kind === "json") {
-    try {
-      return (
-        <td className={`json${s}`} data-c={ci}>
-          {jsonHtml(JSON.parse(v))}
-        </td>
-      );
-    } catch {
-      /* not JSON after all: plain text */
-    }
-  }
-  const nl = v.indexOf("\n");
-  if (nl >= 0) {
-    const more = v.split("\n").length - 1;
-    return (
-      <td className={`long${s}`} data-c={ci}>
-        <span className="first">{v.slice(0, nl)}</span>
-        <span className="more">
-          +{more} line{more > 1 ? "s" : ""}
-        </span>
-      </td>
-    );
-  }
-  return (
-    <td className={s.trim() || undefined} data-c={ci}>
-      {v}
-    </td>
-  );
-}
-
-const GridRow = memo(function GridRow({
-  row,
-  n,
-  kinds,
-  selCol,
-  changed,
-  deleted,
-  editCol,
-  editor,
-  view,
-  pins,
-  missing,
-  failed,
-}: {
-  row: (string | null)[];
-  /** MongoDB: the cells whose document has no such field */
-  missing?: boolean[];
-  n: number;
-  kinds: Kind[];
-  /** the columns in the order they are drawn: indexes into row */
-  view: number[];
-  /** the frozen columns' classes, by column */
-  pins: Record<number, string>;
-  selCol: number;
-  /** values edited and not yet saved, by column */
-  changed?: Record<number, string | null>;
-  deleted?: boolean;
-  editCol: number;
-  editor?: ReactNode;
-  /** the last save stopped at this row's statement */
-  failed?: boolean;
-}) {
-  const cls = [deleted ? "row-del" : changed ? "row-edit" : "", failed ? "row-fail" : ""].join(" ").trim();
-  return (
-    <tr aria-selected={selCol >= 0 ? true : undefined} data-n={n} className={cls || undefined}>
-      {view.map((i) => {
-        const ed = !!changed && i in changed;
-        return <Cell key={i} v={ed ? changed![i] : row[i]} kind={kinds[i]} sel={i === selCol} ci={i} edited={ed} editor={i === editCol ? editor : undefined} pin={pins[i]} missing={missing?.[i]} />;
-      })}
-    </tr>
-  );
-});
-
-/** The textbox over a cell being edited. Enter or leaving it keeps the text, Tab moves on, Esc puts the value back. */
-function CellEditor({ value, onChange, onDone }: { value: string; onChange: (v: string) => void; onDone: (d: CellDone) => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const t = ref.current;
-    if (!t) return;
-    t.focus();
-    t.setSelectionRange(t.value.length, t.value.length);
-  }, []);
-  return (
-    <textarea
-      ref={ref}
-      className="cell-input"
-      rows={1}
-      spellCheck={false}
-      autoComplete="off"
-      aria-label="Cell value"
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      onKeyDown={(e) => {
-        if (e.metaKey && e.key === "s") return;
-        e.stopPropagation();
-        if (e.key === "Escape") {
-          e.preventDefault();
-          onDone({ keep: false });
-        } else if (e.key === "Enter" && !e.shiftKey && !e.altKey) {
-          e.preventDefault();
-          onDone({ keep: true });
-        } else if (e.key === "Tab") {
-          e.preventDefault();
-          onDone({ keep: true, move: e.shiftKey ? -1 : 1 });
-        }
-      }}
-      onBlur={() => onDone({ keep: true, blurred: true })}
-      onClick={(e) => e.stopPropagation()}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.stopPropagation()}
-    />
-  );
-}
-
-export interface MenuItem {
-  label: string;
-  kbd?: string;
-  disabled?: boolean;
-  run: () => void;
-}
-
-/** A small menu next to the results: columns to jump to, copy and export formats. */
-function MenuButton({ label, title, icon, children }: { label: string; title: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
-  return (
-    <div className="menu-anchor" ref={ref}>
-      <button type="button" className="icon-btn" title={title} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </button>
-      {open && children(() => setOpen(false))}
-    </div>
-  );
-}
-
-/** A result cell's right-click menu: copy its value, or its row in the Copy button's formats. Opens at the pointer. */
-function CellMenu({ x, y, isNull, items, formats, onValue, onRow, onClose }: { x: number; y: number; isNull: boolean; items: MenuItem[]; formats: readonly AnyFormat[]; onValue: () => void; onRow: (f: AnyFormat) => void; onClose: () => void }) {
-  const ref = useDismiss(true, onClose);
-  const [pos, setPos] = useState({ left: x, top: y });
-  // kept inside the window: flips up or left near an edge
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const r = m.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y });
-    m.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y, ref]);
-  // a scroll or resize moves the cell away from the menu
-  useEffect(() => {
-    const close = () => onClose();
-    window.addEventListener("resize", close);
-    document.addEventListener("scroll", close, true);
-    return () => {
-      window.removeEventListener("resize", close);
-      document.removeEventListener("scroll", close, true);
-    };
-  }, [onClose]);
-  return createPortal(
-    <div className="menu ctx-menu" role="menu" aria-label="Cell" ref={ref} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it) => (
-        <button key={it.label} type="button" role="menuitem" disabled={it.disabled} onClick={it.run}>
-          {it.label}
-          {it.kbd && <kbd>{it.kbd}</kbd>}
-        </button>
-      ))}
-      {items.length > 0 && <hr />}
-      <button type="button" role="menuitem" disabled={isNull} onClick={onValue}>
-        Copy value<kbd>⌘C</kbd>
-      </button>
-      <hr />
-      <p className="menu-note">Copy row as</p>
-      {formats.map((f) => (
-        <button key={f} type="button" role="menuitem" onClick={() => onRow(f)}>
-          {f}
-        </button>
-      ))}
-    </div>,
-    document.body,
-  );
-}
 
 /** Where the grid's edits go, and what to do once they are saved. */
 export interface GridEdit {
@@ -338,7 +50,6 @@ export interface GridEdit {
   noNull?: boolean;
 }
 
-
 /**
  * The result grid: values read by their column type, a cell is the unit (click or arrow keys), the inspector
  * under the grid holds the selected cell's full value. A head sorts the rows already on screen (no new query),
@@ -349,67 +60,11 @@ export interface GridEdit {
  * until Save (⌘S) writes them in one transaction, or Revert drops them.
  */
 /**
- * Copy and Export for MongoDB documents shown without the grid (the JSON view): the grid's two menus, in MongoDB's
- * formats, for every document on the page.
- */
-/** es: Elasticsearch's documents (_id and _source): JSON and _bulk's NDJSON in place of mongosh and Extended JSON */
-export function DocsActions({ set, exportName, es }: { set: ResultSet; exportName: string; es?: boolean }) {
-  const showToast = useStore((s) => s.showToast);
-  const text = (f: MongoFormat | EsFormat) =>
-    (f === "mongosh" || f === "Extended JSON") && set.docs
-      ? renderDocs(f, set.docs)
-      : (f === "JSON" || f === "NDJSON for _bulk") && set.docs
-        ? renderEsDocs(f, set.docs)
-        : render(f as Format, set.columns, set.rows);
-  const n = `${set.rows.length} document${set.rows.length === 1 ? "" : "s"}`;
-  const run = async (what: "Copy" | "Export", f: MongoFormat | EsFormat) => {
-    if (what === "Copy")
-      return navigator.clipboard?.writeText(text(f)).then(
-        () => showToast(`Copied ${n} as ${f}`),
-        (e) => showToast(errText(e)),
-      );
-    const path = await save({ defaultPath: `${exportName}.${f in ES_EXT ? ES_EXT[f as EsFormat] : MONGO_EXT[f as MongoFormat]}`, title: `Export documents as ${f}` }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, text(f));
-      showToast(`Exported ${n}`);
-    } catch (e) {
-      showToast(errText(e));
-    }
-  };
-  return (
-    <div className="res-actions">
-      {(["Copy", "Export"] as const).map((what) => (
-        <MenuButton key={what} label={`${what} documents`} title={what} icon={what === "Copy" ? <Copy {...ico} /> : <Download {...ico} />}>
-          {(close) => (
-            <div className="menu" role="menu" aria-label={`${what} as`}>
-              <p className="menu-note">{what} as</p>
-              {(es ? ES_FORMATS : MONGO_FORMATS).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close();
-                    void run(what, f);
-                  }}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          )}
-        </MenuButton>
-      ))}
-    </div>
-  );
-}
-
-/**
  * pager: before Columns, Copy and Export (paging | actions). trail: after them, at the toolbar's right end. The
  * toolbar goes on the pane's subtabs line when the pane has one (ResultTools' ToolbarSlot).
  */
-export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy }: { set: ResultSet; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
+/** formats: the results' own (MongoDB's, whose cells read from its documents); else the table's, from the rows */
+export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
   const target = edit && edit.target && typeof edit.target === "object" ? edit.target : null;
 
@@ -494,16 +149,15 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     const e = edits.cells[r];
     if (e && c in e) return e[c];
     // MongoDB: the value itself, in mongosh across lines; a missing field has none
-    if (set.docs) return cellValue(set, r, c);
+    if (own?.cell && set.docs) return own.cell(set, r, c);
     return set.rows[r]?.[c];
   };
   const value = sel ? cur(order[sel.r], sel.c) : undefined;
   const missingAt = (r: number, c: number) => !!set.missing?.[r]?.[c];
   const selMissing = sel ? missingAt(order[sel.r], sel.c) : false;
-  const formats: readonly AnyFormat[] = set.docs ? MONGO_FORMATS : FORMATS;
-  /** rows (indexes into set.rows) in a copy or export format; MongoDB's own two come from the documents */
-  const renderAny = (f: AnyFormat, idx: number[]) =>
-    (f === "mongosh" || f === "Extended JSON") && set.docs ? renderDocs(f, idx.map((i) => set.docs![i])) : render(f as Format, set.columns, idx.map((i) => set.rows[i]));
+  const formats = (own ?? TABLE_DOCS).list;
+  /** rows (indexes into set.rows) in a copy or export format; an engine's own come from the documents */
+  const renderAny = (f: DocFormat, idx: number[]) => renderFormat(f, set, idx);
   const copyText = (text: string, what: string) =>
     navigator.clipboard?.writeText(text).then(
       () => showToast(`Copied ${what}`),
@@ -711,9 +365,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       return s.dir === 1 ? { col: i, dir: -1 } : null;
     });
 
-  const exportAs = async (f: AnyFormat) => {
-    const ext = f in FORMAT_EXT ? FORMAT_EXT[f as Format] : MONGO_EXT[f as MongoFormat];
-    const path = await save({ defaultPath: `${exportName}.${ext}`, title: `Export rows as ${f}` }).catch(() => null);
+  const exportAs = async (f: DocFormat) => {
+    const path = await save({ defaultPath: `${exportName}.${f.ext}`, title: `Export rows as ${f.name}` }).catch(() => null);
     if (!path) return;
     try {
       await api.writeTextFile(path, renderAny(f, order));
@@ -869,16 +522,16 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                 <p className="menu-note">{what} as</p>
                 {formats.map((f) => (
                   <button
-                    key={f}
+                    key={f.name}
                     type="button"
                     role="menuitem"
                     onClick={() => {
                       close();
-                      if (what === "Copy") void copyText(renderAny(f, order), `${set.rows.length} rows as ${f}`);
+                      if (what === "Copy") void copyText(renderAny(f, order), `${set.rows.length} rows as ${f.name}`);
                       else void exportAs(f);
                     }}
                   >
-                    {f}
+                    {f.name}
                   </button>
                 ))}
               </div>
@@ -984,7 +637,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
             const ri = order[ctx.r];
             setCtx(null);
             wrap.current?.focus();
-            if (set.rows[ri]) void copyText(renderAny(f, [ri]), `the row as ${f}`);
+            if (set.rows[ri]) void copyText(renderAny(f, [ri]), `the row as ${f.name}`);
           }}
         />
       )}

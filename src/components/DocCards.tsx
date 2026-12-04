@@ -20,7 +20,7 @@ import {
   updateOf,
   type Field,
 } from "../lib/docEdit";
-import { ShellText } from "./ResultGrid";
+import { ShellText } from "./ResultCells";
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePlus, Copy, CopyPlus, Lock, Pencil, Shredder, Undo2, WandSparkles, ico } from "./Icon";
 
 /**
@@ -100,7 +100,16 @@ const WRAP: Partial<Record<Field["type"], [string, string]>> = { string: ["'", "
  * new document is open, so the page can keep this list up for it even when the page has no documents.
  */
 /** json: plain JSON documents (Elasticsearch), shown and copied as JSON writes them, not as mongosh does */
-export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void; json?: boolean }) {
+/** extra: more on each card (Qdrant: Find similar and Delete point in the toolbar, a row per vector under the
+ *  fields); noun: what a card is called (point) */
+export interface CardExtra {
+  acts?: (at: number) => ReactNode;
+  /** after Copy: a delete */
+  last?: (at: number) => ReactNode;
+  rows?: (at: number) => ReactNode;
+  noun?: string;
+}
+export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json, extra }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void; json?: boolean; extra?: CardExtra }) {
   const st = useStore.getState();
   const drafts = useMemo(() => docs.map(toDraft), [docs]);
   // open objects and arrays, by document and field path; a new page closes them all
@@ -153,6 +162,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json 
     setMode({ kind, at, focus, draft: kind === "new" ? asNew(d) : d.map((f) => ({ ...f })) });
   };
   const doc = (i: number) => docs[i] as Record<string, unknown>;
+  const noun = extra?.noun ?? "document";
   const idOf = (i: number) => doc(i)?._id;
 
   async function send() {
@@ -403,9 +413,9 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json 
     const hasId = idOf(at) !== undefined;
     const noId = "The projection leaves _id out, so this document can't be picked out to change";
     return (
-      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `Document ${at + 1}`} onKeyDown={onKey}>
+      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`} onKeyDown={onKey}>
         {!mine && (
-          <div className="jv-acts" role="toolbar" aria-label={`Document ${at + 1}`}>
+          <div className="jv-acts" role="toolbar" aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`}>
             <button
               type="button"
               className="icon-btn"
@@ -426,11 +436,12 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json 
                 </button>
               </>
             )}
+            {extra?.acts?.(at)}
             <button
               type="button"
               className="icon-btn"
-              title={copied === at ? "Copied" : "Copy document"}
-              aria-label="Copy document"
+              title={copied === at ? "Copied" : `Copy ${noun}`}
+              aria-label={`Copy ${noun}`}
               onClick={() =>
                 void navigator.clipboard?.writeText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at])).then(() => {
                   setCopied(at);
@@ -440,6 +451,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json 
             >
               {copied === at ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
+            {extra?.last?.(at)}
             {edit && (
               <button type="button" className="icon-btn jv-danger" title={hasId ? "Delete document" : noId} aria-label="Delete document" disabled={!hasId || !!mode} onClick={() => setMode({ kind: "del", at, draft: drafts[at] })}>
                 <Shredder {...ico} />
@@ -449,6 +461,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json 
         )}
         <div className="jv-body">
           {fields.map((f) => line(f, 0, `.${f.orig?.key ?? f.id}`, at, editing, false, fresh))}
+          {!fresh && extra?.rows?.(at)}
         </div>
         {editing && (
           <button

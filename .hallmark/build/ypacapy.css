@@ -1947,3 +1947,30 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* the panel and the engine list still scroll, with no visible bar */
 .cxn .cx-panel, .cxn-eng-list { scrollbar-width: none; }
 .cxn .cx-panel::-webkit-scrollbar, .cxn-eng-list::-webkit-scrollbar { display: none; }
+
+/* Qdrant (proposed): its badge and PATCH in the console; collection status in the tree (only when it isn't green);
+   the find bar's mode, its using pick and its vectors switch; a point's vectors in its card (unread: the size and
+   type; reading; read: the first values, Copy and Find similar), and the vector column in Table */
+.e-qdrant { color: var(--e-qdrant, var(--tag-amethyst)); }
+.el-m-patch { color: var(--m-patch); }
+.el-health[data-h="grey"] { color: var(--color-muted); background: var(--color-paper-2); }
+.qd-mode { flex-shrink: 0; align-self: flex-start; }
+.qd-mode button { min-height: 32px; }
+.mq-using { flex: 0 1 auto; align-items: center; position: relative; }
+.mq-sel { appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 calc(var(--space-sm) + 16px) 0 0; border: 0; background: transparent; color: var(--color-ink); font: var(--text-code)/30px var(--font-mono); cursor: pointer; outline: none; }
+.mq-sel-chev { position: absolute; right: var(--space-xs); width: 14px; height: 14px; color: var(--color-muted); pointer-events: none; }
+.qd-vec-f .mq-in { white-space: pre-wrap; word-break: break-all; }
+.qd-vswitch { align-items: center; padding-right: var(--space-xs); }
+.qd-vswitch .switch { margin: 0; }
+.qd-vk { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.qd-vk .ico { width: 12px; height: 12px; color: var(--color-muted); }
+.qd-vrow .qd-read, .qd-vrow .qd-busy, .qd-point[data-vread] .qd-vrow .qd-unread { display: none; }
+.qd-point[data-vread="busy"] .qd-vrow .qd-busy { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); font: var(--text-xs) var(--font-ui); }
+.qd-point[data-vread="done"] .qd-vrow .qd-read { display: inline; }
+.qd-point[data-vread="done"] .qd-vacts .qd-read { display: inline-flex; }
+.qd-vacts { display: inline-flex; flex-shrink: 0; gap: 2px; margin-left: auto; padding-left: var(--space-sm); }
+.qd-vbtn { min-height: 22px; padding: 0 var(--space-2xs); font: var(--text-xs) var(--font-ui); }
+.qd-peek { font-variant-numeric: tabular-nums; }
+.qd-dim { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+/* one Read per point: it reads every vector at once, so only the first vector row carries it */
+.jv-node:has(.qd-vrow) ~ .jv-node .qd-vacts .qd-unread { visibility: hidden; }

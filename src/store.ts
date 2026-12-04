@@ -4,10 +4,10 @@ import { tableKey, tableSelect } from "./lib/sql";
 import { editCount, type Edits } from "./lib/edit";
 import { changeCount, type ColDraft } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
-import { hitsToSet } from "./lib/esreq";
+import { forgetPages, isLost, type InfoSource, type RestSpec, type TabUpdate } from "./lib/tabPages";
+import { family } from "./lib/engines";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
-import { isSearch } from "./types";
 import type { Approval, Ask, ColumnsEntry, Conn, DiagramTab, Engine, HistoryEntry, KeyTab, Link, SavedDiagram, SecurityLevel, QueryTab, ResultSet, RunOutcome, Saved, Session, Settings, Tab, TableOrder, TableTab } from "./types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
@@ -78,9 +78,11 @@ export type Modal =
       kind: "guard";
       ask: Ask;
       connName: string;
-      /** Elasticsearch: the ask names the index or the kind of write in words (esAskWords) */
+      /** a REST engine: the ask names the index, the collection or the kind of write in words (its spec's rest.ask) */
       engine?: Engine;
       onApprove: (a: Approval) => void;
+      /** closed or replaced without Run, whichever way (Cancel, Escape, ⌘W, another dialog): openModal calls it */
+      onCancel?: () => void;
       alt?: AskAlt;
       /** a write ypacapy built (a document edited in the JSON view): what it does, the command itself, the button's word */
       write?: { help: string; cmd: string; label: string; safe?: boolean };
@@ -112,6 +114,9 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 
 export const DEFAULT_ROW_LIMIT = 100;
 
+/** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
+export type WriteWhat = { help: string; label: string; safe?: boolean };
+
 interface State {
   loaded: boolean;
   settings: Settings;
@@ -138,7 +143,10 @@ interface State {
   init(): Promise<void>;
   /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */
   setSettings(patch: Partial<Settings>, approval?: Approval): Promise<void>;
+  /** opens a dialog, or closes it with null. A guard's ask it replaces or closes was not approved: its onCancel runs */
   openModal(m: Modal | null): void;
+  /** the guard's ask approved: it closes without its onCancel, then onApprove runs */
+  approveGuard(a: Approval): void;
   showToast(msg: string): void;
   setSide(v: SideView): void;
 
@@ -171,10 +179,17 @@ interface State {
   scanKeys(opts?: { more?: boolean; pattern?: string; connId?: string }): Promise<void>;
   /** Redis: a key in its own tab */
   openKey(key: string): void;
-  /** Elasticsearch: the tree (indices, data streams, aliases), read again */
-  loadEsTree(connId?: string): Promise<void>;
   /** Elasticsearch: Show hidden, for hidden and system indices */
   setEsHidden(on: boolean): void;
+  /** A REST engine's request ypacapy makes for you (Qdrant: a payload index, a point's delete), through the write
+   *  guard; one that changed the tree reads the tree again. null: done; a string: why not; undefined: the ask was
+   *  cancelled */
+  restWrite(connId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
+  /** a REST tree's row that reads its own details as it comes into view (Qdrant: a collection's status,
+   *  points_count and vectors, GET collections/<name>), once per tree read */
+  readTreeRow(connId: string, name: string): Promise<void>;
+  /** a tree group (Elasticsearch's, Qdrant's) folded or open, on the current connection */
+  setExpanded(path: string, open: boolean): void;
   /** Redis: a page of the key tab's key; page indexes the starts read so far, one past the last for the next */
   readKey(tabId: string, opts?: { page?: number; discard?: boolean }): Promise<void>;
 
@@ -210,7 +225,7 @@ interface State {
    * run as the console runs mongosh, so the write guard asks first. On success the page is read again. Resolves to
    * the error to show on the document, or null when it was written; undefined when the ask was cancelled.
    */
-  writeDoc(tabId: string, cmd: string, what: { help: string; label: string; safe?: boolean }, approval?: Approval): Promise<string | null | undefined>;
+  writeDoc(tabId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
   /**
    * Redis, the sidebar's Delete key (asked first): runs cmd (DEL on the key) on the current connection, behind the
    * write guard. On success the key leaves the keys read and its tab closes; an error shows as a toast.
@@ -221,8 +236,11 @@ interface State {
    * console runs it, so the write guard asks first. On success the page is read again and the sidebar's TTL for the
    * key follows. Resolves to the error to show, null when it was written, undefined when the ask was cancelled.
    */
-  writeKey(tabId: string, cmd: string, what: { help: string; label: string; safe?: boolean }, approval?: Approval): Promise<string | null | undefined>;
+  writeKey(tabId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
   loadTableInfo(tabId: string): Promise<void>;
+  /** a read a table tab makes on its own (a count, a point's vectors): a lost connection marks the session lost, as
+   *  a page's read does; the error still goes back to the tab */
+  tabRead<T>(connId: string, read: Promise<T>): Promise<T>;
   saveTab(tabId: string, name?: string, folder?: string): Promise<void>;
 
   loadHistory(search?: string): Promise<void>;
@@ -253,19 +271,6 @@ const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Redis: the latest SCAN read per connection; an answer to an older one is dropped */
 const scanTokens = new Map<string, string>();
 const lastWritten = new Map<string, string>();
-/** Elasticsearch's from + size limit, index.max_result_window's default */
-const ES_WINDOW = 10_000;
-/** an index tab's pages read so far: the offset after each one, and its last hit's sort values (search_after) */
-const esAfter = new Map<string, { key: string; pages: Map<number, unknown[]> }>();
-/** the tab's pages, kept while the query, sort and page size stay as they were */
-function esPages(tabId: string, tab: TableTab, limit: number): Map<number, unknown[]> {
-  const key = JSON.stringify([tab.where.trim(), tab.sort?.trim() ?? "", tab.project?.trim() ?? "", limit]);
-  const had = esAfter.get(tabId);
-  if (had?.key === key) return had.pages;
-  const pages = new Map<number, unknown[]>();
-  esAfter.set(tabId, { key, pages });
-  return pages;
-}
 
 function workspaceOf(s: Session): string {
   const kept = s.tabs.filter((t) => t.pinned || (t.kind === "query" && (!!t.savedId || t.sql.trim() !== "")));
@@ -424,6 +429,58 @@ export const useStore = create<State>()((set, get) => {
     return true;
   };
   const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, lost: false, ms: 0 });
+  /**
+   * A write ypacapy makes for you (a document's or a key's save, a point's delete, a payload index), through the
+   * write guard: when it asks, the ask opens and the write runs again with the approval. The run's outcome when it
+   * ran; a string saying why not; undefined when the ask was cancelled (what was being edited stays open).
+   */
+  const guardedWrite = async (connId: string, req: { sql: string; label: string; database?: string; schema?: string }, what: WriteWhat, approval?: Approval): Promise<Extract<RunOutcome, { kind: "done" }> | string | undefined> => {
+    const conn = get().conns.find((c) => c.id === connId);
+    if (!conn) return "The connection is gone";
+    const out = await api.runQuery({ runId: uid(), connId, addLimit: false, approval, history: true, ...req }).catch(failed);
+    if (out.kind === "ask")
+      return new Promise((resolve) =>
+        get().openModal({
+          kind: "guard",
+          ask: out,
+          connName: conn.name,
+          write: { ...what, cmd: req.sql },
+          onApprove: (a) => void guardedWrite(connId, req, what, a).then(resolve),
+          onCancel: () => resolve(undefined),
+        }),
+      );
+    if (out.kind === "error") {
+      if (out.lost) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
+      return [out.title, out.message].filter(Boolean).join(". ");
+    }
+    if (out.kind === "cancelled") return out.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled";
+    if (get().side === "history") void get().loadHistory();
+    return out;
+  };
+  const engineOf = (connId: string) => get().conns.find((c) => c.id === connId)?.engine;
+  /** a REST engine's tree, read again into its slot */
+  const loadRestTree = (id: string, rest: RestSpec) => {
+    if (get().sessions[id]) void rest.tree.load(id, (f) => patchSession(id, f));
+  };
+  /** a read's update, made from the tab as it is when the read lands (each spec keeps what changed meanwhile) */
+  const landOnTab = (tabId: string, update: TabUpdate) => {
+    const t = sessionOfTab(tabId)?.[2];
+    if (t?.kind === "table") patchTab(tabId, update(t));
+  };
+
+  /** A table tab's Info, for SQL and MongoDB: the table's columns, keys and indexes (a collection's the same way) */
+  const COLUMNS_INFO: InfoSource = {
+    read: async (connId, s, tab) => {
+      const info = await api.tableInfo(connId, s.database, tab.schema, tab.table);
+      return { tab: () => ({ info, infoError: undefined }) };
+    },
+    failed: (infoError) => () => ({ infoError }),
+  };
+
+  /** a tab's own read failed: a lost connection marks the session lost */
+  const markLost = (connId: string, e: unknown) => {
+    if (isLost(e)) patchSession(connId, (x) => lostLink(x));
+  };
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   return {
@@ -500,7 +557,16 @@ export const useStore = create<State>()((set, get) => {
     },
 
     openModal(m) {
+      const prev = get().modal;
       set({ modal: m });
+      if (prev !== m && prev?.kind === "guard") prev.onCancel?.();
+    },
+
+    approveGuard(a) {
+      const m = get().modal;
+      if (m?.kind !== "guard") return;
+      set({ modal: null });
+      m.onApprove(a);
     },
 
     showToast(msg) {
@@ -605,8 +671,9 @@ export const useStore = create<State>()((set, get) => {
             return { tabs: [t], activeTabId: t.id };
           })()),
         }));
-        // Elasticsearch: indices, data streams and aliases; the cluster's name stands in for a schema and has no tree
-        if (isSearch(engine)) void get().loadEsTree(id);
+        // Elasticsearch and Qdrant read their own tree; their server stands in for a schema and has none
+        const rest = family(engine).rest;
+        if (rest) loadRestTree(id, rest);
         else if (schema) void get().loadSchema(schema);
         // Redis: the tree's first SCAN
         if (engine === "redis") void get().scanKeys({ connId: id });
@@ -629,6 +696,7 @@ export const useStore = create<State>()((set, get) => {
       await flushWorkspace(id);
       restored.delete(id);
       await api.closeConnection(id).catch(() => {});
+      forgetPages(get().sessions[id]?.tabs.map((t) => t.id) ?? []);
       set((st) => {
         const openIds = st.openIds.filter((x) => x !== id);
         const sessions = { ...st.sessions };
@@ -654,9 +722,11 @@ export const useStore = create<State>()((set, get) => {
       if (!s || s.status !== "open" || s.link === link) return;
       patchSession(id, (x) => ({ link, downAt: link === "connected" ? undefined : x.downAt ?? Date.now() }));
       // back after a run lost it: the tree that run cleared reads again
-      const search = isSearch(get().conns.find((c) => c.id === id)?.engine);
-      if (link === "connected" && search && s.es?.state !== "loaded") void get().loadEsTree(id);
-      else if (link === "connected" && !search && s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema);
+      if (link !== "connected") return;
+      const rest = family(engineOf(id)).rest;
+      if (rest) {
+        if (!rest.tree.loaded(s)) loadRestTree(id, rest);
+      } else if (s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema);
     },
 
     async setDatabase(db) {
@@ -704,6 +774,11 @@ export const useStore = create<State>()((set, get) => {
       } catch (e) {
         get().showToast(errText(e));
       }
+    },
+
+    setExpanded(path, open) {
+      const id = get().currentId;
+      if (id) patchSession(id, (x) => ({ expanded: { ...x.expanded, [path]: open } }));
     },
 
     toggle(path) {
@@ -756,9 +831,10 @@ export const useStore = create<State>()((set, get) => {
       if (!s) return;
       const open = Object.keys(s.tree);
       patchSession(id, () => ({ tree: {}, columns: {} }));
-      // Elasticsearch: one _cat/indices, _data_stream and _alias again
-      if (isSearch(get().conns.find((c) => c.id === id)?.engine)) {
-        void get().loadEsTree(id);
+      // Elasticsearch (_cat/indices, _data_stream, _alias) and Qdrant (collections, aliases): read again
+      const rest = family(engineOf(id)).rest;
+      if (rest) {
+        loadRestTree(id, rest);
         return;
       }
       // Redis: the keys are read again from the start, with the same pattern
@@ -775,16 +851,18 @@ export const useStore = create<State>()((set, get) => {
       if (id === get().currentId) for (const schema of open) void get().loadSchema(schema);
     },
 
-    async loadEsTree(connId) {
-      const id = connId ?? get().currentId;
-      if (!id || !get().sessions[id]) return;
-      patchSession(id, (s) => ({ es: { ...s.es, state: "loading", error: undefined } }));
-      try {
-        const data = await api.esTree(id);
-        patchSession(id, (s) => ({ es: { ...s.es, state: "loaded", data } }));
-      } catch (e) {
-        patchSession(id, (s) => ({ es: { ...s.es, state: "error", error: errText(e) } }));
-      }
+    async restWrite(connId, cmd, what) {
+      const out = await guardedWrite(connId, { sql: cmd, label: what.label }, what);
+      if (typeof out !== "object") return out;
+      const rest = family(engineOf(connId)).rest;
+      if (out.ddl && rest) loadRestTree(connId, rest);
+      return null;
+    },
+
+    async readTreeRow(connId, name) {
+      const s = get().sessions[connId];
+      const readRow = family(engineOf(connId)).rest?.tree.readRow;
+      if (s && readRow) await readRow(connId, name, s, (f) => patchSession(connId, f)).catch((e) => markLost(connId, e));
     },
 
     setEsHidden(on) {
@@ -1042,6 +1120,7 @@ export const useStore = create<State>()((set, get) => {
       dropEdits(tabId);
       get().setColEdits(tabId, null);
       if (tab.run.status === "running" && tab.run.runId) void api.cancelQuery(tab.run.runId);
+      forgetPages([tabId]);
       patchSession(id, (s) => {
         const i = s.tabs.findIndex((t) => t.id === tabId);
         const tabs = s.tabs.filter((t) => t.id !== tabId);
@@ -1193,40 +1272,22 @@ export const useStore = create<State>()((set, get) => {
       // the tab's rows per page (MongoDB: also the query bar's Limit), when set, is the page size
       const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
       const mongo = conn.engine === "mongo";
-      // Elasticsearch: one page of hits, from and size; the boxes are JSON, read in Rust before anything is sent
-      if (isSearch(conn.engine)) {
+      // Elasticsearch, OpenSearch and Qdrant: one page of hits or points (lib/tabPages.ts); the boxes are read in Rust
+      // before anything is sent
+      const rest = family(conn.engine).rest;
+      if (rest) {
+        const page = rest.page(tabId, conn, tab, limit, offset, s);
         const runId = uid();
-        const prev = tab.run;
-        // past max_result_window (10,000), from and size can't page: with a sort, the next page asks for what comes
-        // after the last hit read (search_after), so only Next goes further. Without one, the tab says to add a sort.
-        const pages = esPages(tabId, tab, limit);
-        const after = offset + limit > ES_WINDOW ? pages.get(offset) : undefined;
-        if (offset + limit > ES_WINDOW && !after) {
-          const label = conn.engine === "opensearch" ? "OpenSearch" : "Elasticsearch";
-          const message = tab.sort?.trim() ? "Page there with Next from the pages before it, so each one knows where the last ended." : `That's index.max_result_window. Add a sort that ends on a field unique to each document, and Capy pages on past it with search_after.`;
-          patchTab(tabId, { offset, run: { status: "done", runId, sql: "", outcome: { kind: "error", title: `${label} pages with from and size up to 10,000 documents`, says: null, message, hint: null, lost: false, ms: 0, deep: true } } });
+        if ("early" in page) {
+          patchTab(tabId, { offset: page.offset, run: { status: "done", runId, sql: "", outcome: page.early } });
           return;
         }
-        patchTab(tabId, { offset, run: { status: "running", runId, startedAt: Date.now(), outcome: prev.outcome, text: `POST ${tab.table}/_search` } });
-        const t0 = Date.now();
-        const out: RunOutcome = await api
-          .esSearch({ id: connId, index: tab.table, query: tab.where, sort: tab.sort, source: tab.project, size: limit, from: offset, after })
-          .then((r): RunOutcome => {
-            const last = r.hits[r.hits.length - 1] as { sort?: unknown[] } | undefined;
-            if (Array.isArray(last?.sort)) pages.set(offset + r.hits.length, last.sort);
-            return { kind: "done", sets: [hitsToSet(r.hits)], messages: r.took !== null ? [{ kind: "info", text: `took ${r.took} ms` }] : [], ms: r.ms, limit, affected: null, ddl: false, lastIsQuery: true, server: "" };
-          })
-          .catch((e): RunOutcome => {
-            const msg = errText(e);
-            // a box that isn't JSON says which ("The query isn't JSON: …"); the server's own error starts with its status
-            const bad = /^The (query|sort|_source) isn't JSON/.test(msg);
-            const lost = /^(Could not connect|No answer in time)/.test(msg);
-            return { kind: "error", title: bad ? msg.split(":")[0] : lost ? `Lost the connection to ${conn.name}` : "The search did not run", says: bad ? null : msg, message: msg, hint: bad ? `Capy reads it before sending, so nothing was sent to ${conn.name}.` : null, lost, ms: Date.now() - t0 };
-          });
+        patchTab(tabId, { offset: page.offset, run: { status: "running", runId, startedAt: Date.now(), outcome: tab.run.outcome, text: page.text } });
+        const { outcome, update } = await page.read();
         const now = sessionOfTab(tabId)?.[2];
         if (!now || now.run.runId !== runId) return;
-        if (out.kind === "error" && out.lost) patchSession(connId, (x) => lostLink(x));
-        patchTab(tabId, { run: { status: "done", runId, outcome: out, sql: `POST ${tab.table}/_search` } });
+        if (outcome.kind === "error" && outcome.lost) patchSession(connId, (x) => lostLink(x));
+        landOnTab(tabId, (t) => ({ ...update?.(t), run: { status: "done", runId, outcome, sql: page.text } }));
         return;
       }
       // an order kept from before on a column the table no longer has (dropped, renamed) is dropped, not sent
@@ -1262,40 +1323,13 @@ export const useStore = create<State>()((set, get) => {
       patchTab(tabId, { run: { status: "done", runId, outcome: out, sql } });
     },
 
-    async writeDoc(tabId, cmd, what, approval) {
+    async writeDoc(tabId, cmd, what) {
       const hit = sessionOfTab(tabId);
       if (!hit) return "The tab is gone";
       const [connId, , tab] = hit;
       if (tab.kind !== "table") return "Not a collection";
-      const conn = get().conns.find((c) => c.id === connId);
-      if (!conn) return "The connection is gone";
-      const out = await api.runQuery({ runId: uid(), connId, database: tab.schema, sql: cmd, addLimit: false, approval, history: true, label: `${tab.table} · Save` }).catch(failed);
-      if (out.kind === "ask")
-        return new Promise((resolve) => {
-          let approved = false;
-          get().openModal({
-            kind: "guard",
-            ask: out,
-            connName: conn.name,
-            write: { ...what, cmd },
-            onApprove: (a) => {
-              approved = true;
-              void get().writeDoc(tabId, cmd, what, a).then(resolve);
-            },
-          });
-          // the ask closes before onApprove runs; closed and not approved is a Cancel: the document stays in edit
-          const off = useStore.subscribe((st) => {
-            if (st.modal?.kind === "guard") return;
-            off();
-            setTimeout(() => !approved && resolve(undefined), 0);
-          });
-        });
-      if (out.kind === "error") {
-        if (out.lost) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
-        return [out.title, out.message].filter(Boolean).join(". ");
-      }
-      if (out.kind === "cancelled") return out.timeout ? "Stopped by the statement timeout" : "Cancelled";
-      if (get().side === "history") void get().loadHistory();
+      const out = await guardedWrite(connId, { sql: cmd, database: tab.schema, label: `${tab.table} · Save` }, what);
+      if (typeof out !== "object") return out;
       // an insert lands where the server puts it, often not on this page: say it happened
       if (/\.insertOne\(/.test(cmd)) get().showToast(out.messages[0]?.text ?? "Inserted 1 document");
       const now = sessionOfTab(tabId)?.[2];
@@ -1331,40 +1365,13 @@ export const useStore = create<State>()((set, get) => {
       get().showToast(`Deleted ${key}`);
     },
 
-    async writeKey(tabId, cmd, what, approval) {
+    async writeKey(tabId, cmd, what) {
       const hit = sessionOfTab(tabId);
       if (!hit) return "The tab is gone";
       const [connId, s, tab] = hit;
       if (tab.kind !== "key") return "Not a key";
-      const conn = get().conns.find((c) => c.id === connId);
-      if (!conn) return "The connection is gone";
-      const out = await api.runQuery({ runId: uid(), connId, database: s.database, schema: s.schema, sql: cmd, addLimit: false, approval, history: true, label: `${tab.key} · Save` }).catch(failed);
-      if (out.kind === "ask")
-        return new Promise((resolve) => {
-          let approved = false;
-          get().openModal({
-            kind: "guard",
-            ask: out,
-            connName: conn.name,
-            write: { ...what, cmd },
-            onApprove: (a) => {
-              approved = true;
-              void get().writeKey(tabId, cmd, what, a).then(resolve);
-            },
-          });
-          // the ask closes before onApprove runs; closed and not approved is a Cancel: the edit stays open
-          const off = useStore.subscribe((st) => {
-            if (st.modal?.kind === "guard") return;
-            off();
-            setTimeout(() => !approved && resolve(undefined), 0);
-          });
-        });
-      if (out.kind === "error") {
-        if (out.lost) patchSession(connId, (x) => ({ tree: {}, columns: {}, ...lostLink(x) }));
-        return [out.title, out.message].filter(Boolean).join(". ");
-      }
-      if (out.kind === "cancelled") return out.timeout ? "Stopped by the statement timeout" : "Cancelled";
-      if (get().side === "history") void get().loadHistory();
+      const out = await guardedWrite(connId, { sql: cmd, database: s.database, schema: s.schema, label: `${tab.key} · Save` }, what);
+      if (typeof out !== "object") return out;
       await get().readKey(tabId, { page: tab.page, discard: true });
       // the sidebar's timer follows the new TTL
       const now = sessionOfTab(tabId)?.[2];
@@ -1377,21 +1384,23 @@ export const useStore = create<State>()((set, get) => {
       const hit = sessionOfTab(tabId);
       if (!hit || hit[2].kind !== "table") return;
       const [connId, s, tab] = hit as [string, Session, TableTab];
-      // Elasticsearch: the mapping and the settings, one read each
-      if (isSearch(get().conns.find((c) => c.id === connId)?.engine)) {
-        try {
-          const [mapping, settings] = await Promise.all([api.esIndexInfo(connId, tab.table, "mapping"), api.esIndexInfo(connId, tab.table, "settings")]);
-          patchTab(tabId, { esInfo: { mapping, settings } });
-        } catch (e) {
-          patchTab(tabId, { esInfo: { error: errText(e) } });
-        }
-        return;
-      }
+      const info = family(engineOf(connId)).rest?.info ?? COLUMNS_INFO;
       try {
-        const info = await api.tableInfo(connId, s.database, tab.schema, tab.table);
-        patchTab(tabId, { info, infoError: undefined });
+        const got = await info.read(connId, s, tab);
+        if (got.session) patchSession(connId, got.session);
+        landOnTab(tabId, got.tab);
       } catch (e) {
-        patchTab(tabId, { infoError: errText(e) });
+        markLost(connId, e);
+        landOnTab(tabId, info.failed(errText(e)));
+      }
+    },
+
+    async tabRead(connId, read) {
+      try {
+        return await read;
+      } catch (e) {
+        markLost(connId, e);
+        throw e;
       }
     },
 

@@ -3,12 +3,20 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isDirty, useCurrent, useStore } from "../store";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
-import { LEVELS, isSearch } from "../types";
+import { LEVELS } from "../types";
+import { family, type Family } from "../lib/engines";
 import { useDismiss } from "./useDismiss";
 import { LEVEL_ICON, LevelItems } from "./LevelPicker";
-import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
+import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
 /** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase (store.setLevel). */
+/** a table tab's icon, by what its engine's tables hold: documents, points, or rows */
+const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
+function TabIcon({ family }: { family: Family }) {
+  const I = TAB_ICONS[family];
+  return <I {...ico} />;
+}
+
 function GuardPicker() {
   const { conn } = useCurrent();
   const passSet = useStore((s) => s.pass.set);
@@ -38,7 +46,7 @@ function GuardPicker() {
         <div className="menu guard-menu" role="menu" aria-label={`Security level for ${conn.name}`}>
           <p className="menu-note">Security level for {conn.name}</p>
           <LevelItems
-            commands={conn.engine === "redis" || (isSearch(conn.engine) && "request")}
+            unit={family(conn.engine).unit}
             value={level}
             off={(l) => l === "strict" && !passSet && level !== "strict" && "Set a passphrase in Settings first"}
             onPick={(l) => {
@@ -270,7 +278,7 @@ export function TabsBar() {
                 title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
                 onClick={() => st.setActiveTab(t.id)}
               >
-                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : conn?.engine === "mongo" || isSearch(conn?.engine) ? <Braces {...ico} /> : <Table2 {...ico} />}
+                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
                 <span className="name">{name}</span>
                 {unsaved && <span className="dirty" role="img" aria-label={t.kind === "diagram" ? "Unsaved layout" : "Unsaved changes"} />}
               </button>

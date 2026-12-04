@@ -19,6 +19,7 @@ pub enum Engine {
     Elasticsearch,
     Opensearch,
     Mssql,
+    Qdrant,
 }
 
 impl Engine {
@@ -32,11 +33,8 @@ impl Engine {
             Engine::Elasticsearch => "Elasticsearch",
             Engine::Opensearch => "OpenSearch",
             Engine::Mssql => "SQL Server",
+            Engine::Qdrant => "Qdrant",
         }
-    }
-    /// Elasticsearch or OpenSearch: one REST API, read the same way
-    pub fn is_search(self) -> bool {
-        matches!(self, Engine::Elasticsearch | Engine::Opensearch)
     }
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
     pub fn sqlx(self) -> Option<Sqlx> {
@@ -44,7 +42,7 @@ impl Engine {
             Engine::Postgres => Some(Sqlx::Postgres),
             Engine::Mysql => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant => None,
         }
     }
 }
@@ -68,6 +66,7 @@ impl From<Sqlx> for Engine {
 }
 
 /// Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic (a user and password), or none without a user.
+/// Qdrant: key (sent as api-key) or none; missing = key when one is in the keychain.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum SearchAuth {
@@ -232,10 +231,10 @@ pub struct Conn {
     /// Elasticsearch: an Elastic Cloud deployment's Cloud ID, in place of the host and port
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloud_id: Option<String>,
-    /// Elasticsearch and OpenSearch: how to sign in
+    /// Elasticsearch, OpenSearch and Qdrant: how to sign in
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth: Option<SearchAuth>,
-    /// Elasticsearch and OpenSearch behind a proxy on a sub-path: every request goes under it (/es)
+    /// Elasticsearch, OpenSearch and Qdrant behind a proxy on a sub-path: every request goes under it (/es)
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path_prefix: Option<String>,
     /// SQL Server: a named instance (SQLEXPRESS); without a port, SQL Server Browser (UDP 1434) gives its port
@@ -264,6 +263,7 @@ impl Conn {
             Engine::Mongo => &crate::guard::MONGO_KINDS,
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
+            Engine::Qdrant => &crate::qd_req::KINDS,
             _ => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()

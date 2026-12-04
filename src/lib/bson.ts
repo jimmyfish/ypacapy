@@ -3,7 +3,7 @@
  * { $numberInt } …) turned into what the app draws: the grid's columns and rows, mongosh's way of printing a
  * value, the Fields seen on a page, and the copy and export formats. Nothing here reads the database.
  */
-import type { ResultSet } from "../types";
+import type { DocFormats, ResultSet } from "../types";
 
 export type BsonType =
   | "objectId"
@@ -246,15 +246,25 @@ export function fieldsOf(docs: unknown[]): { path: string; types: string; count:
 
 // ---------- copy and export ----------
 
-export const MONGO_FORMATS = ["mongosh", "Extended JSON", "CSV", "Markdown table"] as const;
-export type MongoFormat = (typeof MONGO_FORMATS)[number];
-export const MONGO_EXT: Record<MongoFormat, string> = { mongosh: "js", "Extended JSON": "json", CSV: "csv", "Markdown table": "md" };
 
 /** mongosh's array of documents, or relaxed Extended JSON; CSV and Markdown come from the grid's rows */
 export function renderDocs(format: "mongosh" | "Extended JSON", docs: unknown[]): string {
   if (format === "mongosh") return (docs.length ? `[\n${docs.map((d) => "  " + shellPretty(d, "  ")).join(",\n")}\n]` : "[]") + "\n";
   return JSON.stringify(docs.map(relaxed), null, 2) + "\n";
 }
+
+/** MongoDB's documents: mongosh and relaxed Extended JSON, then the table's CSV and Markdown. The grid reads a cell
+ *  from its document, as mongosh prints the value. */
+export const MONGO_DOCS: DocFormats = {
+  noun: "document",
+  list: [
+    { name: "mongosh", ext: "js", docs: (d) => renderDocs("mongosh", d) },
+    { name: "Extended JSON", ext: "json", docs: (d) => renderDocs("Extended JSON", d) },
+    { name: "CSV", ext: "csv" },
+    { name: "Markdown table", ext: "md" },
+  ],
+  cell: cellValue,
+};
 
 // ---------- colouring ----------
 

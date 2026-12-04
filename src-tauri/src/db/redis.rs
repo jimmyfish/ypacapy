@@ -508,7 +508,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
         Some(n) => format!("{}. db{} holds {} key{}", open.server, open.db, console::thousands(n), if n == 1 { "" } else { "s" }),
         None => open.server.clone(),
     };
-    Ok(TestResult { server, ms })
+    Ok(TestResult { server, ms, note: None })
 }
 
 /// The connection's database is the only one: no list of the others is read

@@ -9,7 +9,7 @@
 /// One request of the console text
 #[derive(Debug, Clone, PartialEq)]
 pub struct Req {
-    /// GET, POST, PUT, DELETE, HEAD
+    /// GET, POST, PUT, DELETE, HEAD, PATCH
     pub method: String,
     /// without the leading slash, query string included: orders/_search?size=5
     pub path: String,
@@ -44,7 +44,8 @@ pub struct ParseError {
     pub line: usize,
 }
 
-const METHODS: [&str; 5] = ["GET", "POST", "PUT", "DELETE", "HEAD"];
+/// PATCH for Qdrant (PATCH collections/<name>), which reads its console text the same way
+const METHODS: [&str; 6] = ["GET", "POST", "PUT", "DELETE", "HEAD", "PATCH"];
 
 /// A method line: the method (any case), spaces, the path, nothing after it but spaces
 fn method_line(line: &str) -> Option<(String, String)> {

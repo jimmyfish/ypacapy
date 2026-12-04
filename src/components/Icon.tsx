@@ -111,6 +111,10 @@ export {
   ZoomOut,
   // Info dialogs (Modals.tsx): a collection's kind, the read time
   Layers,
+  // Qdrant: a vector (a point's vector rows), Find similar, Create snapshot
+  MoveUpRight,
+  ScanSearch,
+  Camera,
   Clock,
   // empty states (EmptyState.tsx)
   ChevronsLeft,

@@ -6,10 +6,12 @@ import { estimate } from "../lib/cells";
 import { quoteIdent } from "../lib/sql";
 import { clockOf, dayLabel, startOfDay } from "../lib/time";
 import { ttlLeft } from "../lib/time";
-import { isSearch, type EsIndex, type Saved, type ScanKey } from "../types";
-import { useDismiss } from "./useDismiss";
+import type { Saved, ScanKey } from "../types";
+import { family, type Family } from "../lib/engines";
+import { Row, type MenuItem } from "./SideRow";
+import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
-import { Activity, Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Ellipsis, Eye, EyeOff, Folder, Link, ListTree, Settings2, HistoryIcon, Info, Key, KeyRound, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
+import { Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 /** MongoDB's own databases: listed, but folded under one group at the end */
@@ -39,93 +41,18 @@ export function RedisType({ type }: { type: string }) {
   );
 }
 
+/** each engine family's tree: Redis's keys, Elasticsearch's indices, Qdrant's collections, else the schema */
+const SIDES: Record<Family, () => React.JSX.Element | null> = { sql: SchemaSide, mongo: SchemaSide, redis: RedisSide, es: EsSide, qd: QdSide };
+
 export function Sidebar({ view, onResizeStart }: { view: SideView; onResizeStart: (e: React.MouseEvent) => void }) {
   const { conn } = useCurrent();
+  const Side = SIDES[family(conn?.engine).family];
   return (
     <aside className="sidebar">
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide" onMouseDown={onResizeStart} />
-      {view === "schema" ? conn?.engine === "redis" ? <RedisSide /> : isSearch(conn?.engine) ? <EsSide /> : <SchemaSide /> : view === "history" ? <HistorySide /> : <SavedSide />}
+      {view === "schema" ? <Side /> : view === "history" ? <HistorySide /> : <SavedSide />}
       <SideLink />
     </aside>
-  );
-}
-
-export interface MenuItem {
-  label: string;
-  icon?: ReactNode;
-  danger?: boolean;
-  sep?: boolean;
-  run: () => void;
-}
-
-/** A tree row's "…" menu, inside the row (voidHTTP's row menu). */
-function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem[]; open: boolean; setOpen: (open: boolean) => void }) {
-  const ref = useDismiss(open, () => setOpen(false));
-  return (
-    // display: contents keeps the button and menu where the row's CSS expects them; the span only scopes outside clicks
-    <span ref={ref} style={{ display: "contents" }}>
-      <button
-        type="button"
-        className="icon-btn row-more"
-        aria-label={`More actions for ${name}`}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="More actions"
-        onClick={(e) => {
-          e.stopPropagation();
-          setOpen(!open);
-        }}
-      >
-        <Ellipsis {...ico} />
-      </button>
-      {open && (
-        <div className="menu row-menu" role="menu" aria-label={`Actions for ${name}`}>
-          {items.map((it) =>
-            it.sep ? (
-              <hr key={it.label} />
-            ) : (
-              <button
-                key={it.label}
-                type="button"
-                role="menuitem"
-                className={it.danger ? "danger" : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  it.run();
-                }}
-              >
-                {it.icon}
-                {it.label}
-              </button>
-            ),
-          )}
-        </div>
-      )}
-    </span>
-  );
-}
-
-/** One tree row; its "…" menu (name + items) marks the row while open. A right-click opens the same menu. */
-function Row({ indent, current, className = "", children, name, items }: { indent?: number; current?: boolean; className?: string; children: ReactNode; name?: string; items?: MenuItem[] }) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const hasMenu = !!(name && items);
-  return (
-    <div
-      className={`row ${className}${menuOpen ? " menu-open" : ""}`.trim()}
-      style={indent ? ({ "--indent": `${indent}px` } as React.CSSProperties) : undefined}
-      aria-current={current ? "page" : undefined}
-      onContextMenu={
-        hasMenu
-          ? (e) => {
-              e.preventDefault();
-              setMenuOpen(true);
-            }
-          : undefined
-      }
-    >
-      {children}
-      {hasMenu && <RowMore name={name!} items={items!} open={menuOpen} setOpen={setMenuOpen} />}
-    </div>
   );
 }
 
@@ -324,224 +251,6 @@ function SchemaSide() {
           />
         )}
       </div>
-    </>
-  );
-}
-
-/** Elasticsearch: daily (or monthly) indices that share a stem fold into one row: logs-2026.12.* */
-function foldDaily(list: EsIndex[]): (EsIndex | { stem: string; items: EsIndex[] })[] {
-  const stemOf = (n: string) => /^(.*?[-_.])\d{4}[-.]\d{2}([-.]\d{2})?$/.exec(n)?.[1];
-  const byStem = new Map<string, EsIndex[]>();
-  for (const i of list) {
-    const s = stemOf(i.name);
-    if (s) byStem.set(s, [...(byStem.get(s) ?? []), i]);
-  }
-  const out: (EsIndex | { stem: string; items: EsIndex[] })[] = [];
-  const done = new Set<string>();
-  for (const i of list) {
-    const s = stemOf(i.name);
-    const group = s ? byStem.get(s) : undefined;
-    if (!s || !group || group.length < 2) out.push(i);
-    else if (!done.has(s)) {
-      done.add(s);
-      // logs-2026.12.01 and logs-2026.12.02 fold as logs-2026.12.*; across months, logs-*
-      const common = group.map((g) => g.name).reduce((a, b) => {
-        let k = 0;
-        while (k < a.length && a[k] === b[k]) k++;
-        return a.slice(0, k);
-      });
-      out.push({ stem: common.replace(/[^-_.]*$/, ""), items: group });
-    }
-  }
-  return out;
-}
-
-/**
- * Elasticsearch and OpenSearch: indices, data streams and aliases from one _cat/indices, _data_stream and _alias,
- * read when the connection opens and on Refresh. Counts are docs.count, the index's own number: nothing is counted.
- * Hidden and system indices (a leading dot) stay out until Show hidden. Health shows only when it isn't green.
- */
-function EsSide() {
-  const { id, conn, session } = useCurrent();
-  const [filter, setFilter] = useState("");
-  const st = useStore.getState();
-  if (!id || !conn || !session) return null;
-  const es = session.es;
-  const data = es?.data;
-  const hidden = !!es?.hidden;
-  const q = filter.trim().toLowerCase();
-  const hits = (name: string) => !q || name.toLowerCase().includes(q);
-  const shown = <T extends { name: string; hidden: boolean }>(xs: T[]) => xs.filter((x) => (hidden || !x.hidden) && hits(x.name));
-  const activeTab = session.tabs.find((t) => t.id === session.activeTabId);
-  const current = (name: string) => activeTab?.kind === "table" && activeTab.table === name;
-  const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`));
-  const est = "docs.count from _cat/indices, the index's own number. Nothing is counted";
-  const openInfo = (name: string, view: "columns" | "indexes") => {
-    st.openTable("", name);
-    const t = useStore.getState().sessions[id]?.tabs.find((x) => x.kind === "table" && x.table === name);
-    if (t) st.updateTab(t.id, { view });
-  };
-  const menu = (name: string, kind: "index" | "stream" | "alias"): MenuItem[] => [
-    { label: "Open documents", icon: <Braces {...ico} />, run: () => st.openTable("", name) },
-    { label: `New request on this ${kind === "stream" ? "data stream" : kind}`, icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`GET ${name}/_search\n{\n  "query": { "match_all": {} }\n}\n`, name) },
-    { label: "Mapping", icon: <ListTree {...ico} />, run: () => openInfo(name, "columns") },
-    { label: "Settings", icon: <Settings2 {...ico} />, run: () => openInfo(name, "indexes") },
-    { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
-    // never sent from here: the request opens in a query tab, behind the write guard
-    ...(kind === "alias"
-      ? []
-      : [
-          { label: "sep", sep: true, run: () => {} },
-          { label: kind === "stream" ? "Delete data stream…" : "Delete index…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE ${kind === "stream" ? "_data_stream/" : ""}${name}\n`, "Delete " + name) },
-        ]),
-  ];
-  const leaf = (key: string, name: string, icon: ReactNode, indent: number, kind: "index" | "stream" | "alias", extra?: ReactNode, docs?: number | null, dim?: boolean) => (
-    <Row key={key} indent={indent} current={current(name)} name={name} items={menu(name, kind)} className={dim ? "el-dim" : undefined}>
-      <button type="button" className="row-main" title={`Open the documents of ${name}`} onClick={() => st.openTable("", name)}>
-        {icon}
-        <span className="name">{name}</span>
-        {extra}
-        {docs !== null && docs !== undefined && (
-          <span className="count est" title={est}>
-            {estimate(docs)}
-          </span>
-        )}
-      </button>
-    </Row>
-  );
-  const health = (i: EsIndex) =>
-    i.status === "close" ? (
-      <span className="el-health" data-h="closed" title="Closed: it keeps its data and takes no reads or writes">
-        closed
-      </span>
-    ) : i.health && i.health !== "green" ? (
-      <span className="el-health" data-h={i.health} title={i.health === "yellow" ? "A replica shard isn't assigned. Every primary is, so reads and writes work" : "A primary shard isn't assigned"}>
-        {i.health}
-      </span>
-    ) : null;
-  const indexRow = (i: EsIndex, indent: number) => leaf(`idx/${i.name}`, i.name, <Braces {...icoC("kind")} />, indent, "index", health(i), i.docs, i.hidden);
-  const group = (path: string, label: string, n: number, icon: ReactNode, indent = 0) => {
-    // groups start open; a folded one remembers it
-    const open = !!q || session.expanded[path] !== false;
-    return [
-      open,
-      <Row key={path} indent={indent || undefined} className={indent ? undefined : "collection"}>
-        <button type="button" className="row-main" aria-expanded={open} onClick={() => useStore.setState((s) => ({ sessions: { ...s.sessions, [id]: { ...s.sessions[id], expanded: { ...s.sessions[id].expanded, [path]: !open } } } }))}>
-          {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-          {icon}
-          <span className="name">{label}</span>
-          <span className="count">({n})</span>
-        </button>
-      </Row>,
-    ] as const;
-  };
-  // a folded group of daily indices starts closed
-  const fold = (path: string, label: string, n: number) => {
-    const open = !!q || !!session.expanded[path];
-    return [
-      open,
-      <Row key={path} indent={16}>
-        <button type="button" className="row-main" aria-expanded={open} onClick={() => st.toggle(path)}>
-          {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-          <Folder {...icoC("folder")} />
-          <span className="name">{label}</span>
-          <span className="count">({n})</span>
-        </button>
-      </Row>,
-    ] as const;
-  };
-
-  const indices = data ? shown(data.indices) : [];
-  const streams = data ? shown(data.streams) : [];
-  const aliases = data ? shown(data.aliases) : [];
-  const folded = foldDaily(indices);
-  const [iOpen, iHead] = group("es/indices", "Indices", indices.length, null);
-  const [sOpen, sHead] = group("es/streams", "Data streams", streams.length, null);
-  const [aOpen, aHead] = group("es/aliases", "Aliases", aliases.length, null);
-  const nothing = !!data && q !== "" && !indices.length && !streams.length && !aliases.length;
-  const toggleHidden = () => st.setEsHidden(!hidden);
-
-  return (
-    <>
-      <div className="side-head">
-        <h2>Indices</h2>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input className="field" placeholder="Filter indices" aria-label="Filter indices, data streams and aliases" autoComplete="off" spellCheck={false} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
-        <button type="button" className="icon-btn icon-btn--outline el-hidden" aria-pressed={hidden} title={hidden ? "Hide hidden and system indices" : "Show hidden and system indices"} aria-label={hidden ? "Hide hidden and system indices" : "Show hidden and system indices"} onClick={toggleHidden}>
-          {hidden ? <Eye {...ico} /> : <EyeOff {...ico} />}
-        </button>
-        <button type="button" className="icon-btn icon-btn--outline" title="Read the tree again" aria-label="Refresh indices" onClick={() => st.refreshTree()}>
-          <RefreshCw {...ico} />
-        </button>
-      </div>
-      <div className="tree">
-        {session.status === "opening" && <div className="tree-note">Connecting…</div>}
-        {es?.state === "loading" && !data && <div className="tree-note">Reading indices…</div>}
-        {es?.state === "error" && <div className="tree-note err">{es.error}</div>}
-        {data && !nothing && (
-          <>
-            {(!q || indices.length > 0) && iHead}
-            {iOpen &&
-              folded.map((f) => {
-                if (!("stem" in f)) return indexRow(f, 24);
-                const path = `es/fold/${f.stem}`;
-                const [open, head] = fold(path, `${f.stem}*`, f.items.length);
-                return (
-                  <div key={path}>
-                    {head}
-                    {open && f.items.map((i) => indexRow(i, 40))}
-                  </div>
-                );
-              })}
-            {streams.length > 0 && sHead}
-            {sOpen && streams.map((s) => leaf(`ds/${s.name}`, s.name, <Activity {...icoC("kind")} />, 24, "stream", undefined, s.docs, s.hidden))}
-            {aliases.length > 0 && aHead}
-            {aOpen &&
-              aliases.map((a) =>
-                leaf(
-                  `al/${a.name}`,
-                  a.name,
-                  <Link {...icoC("kind")} />,
-                  24,
-                  "alias",
-                  <span className="el-alias-to" title={`${a.name} points to ${a.indices.length === 1 ? a.indices[0] : `${a.indices.length} indices`}`}>
-                    {a.indices.length === 1 ? a.indices[0] : `${a.indices.length} indices`}
-                  </span>,
-                  undefined,
-                  a.hidden,
-                ),
-              )}
-          </>
-        )}
-        {data && !q && !data.indices.length && !data.streams.length && <EmptyState size="sm" icon={Braces} title="No indices yet" line="An index shows here once something writes to it." />}
-        {nothing && (
-          <EmptyState
-            size="sm"
-            tone="match"
-            icon={SearchX}
-            title={
-              <>
-                Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
-              </>
-            }
-            line={hidden ? "Searches the indices, data streams and aliases read so far, hidden ones too." : "Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on."}
-          />
-        )}
-      </div>
-      {data?.health && (
-        <div className="side-foot">
-          <div className="scan-more" title="From _cluster/health, read with the tree">
-            <span>
-              Cluster {data.cluster} is {data.health}
-              {data.nodes !== null ? `, ${data.nodes} node${data.nodes === 1 ? "" : "s"}` : ""}
-            </span>
-          </div>
-        </div>
-      )}
     </>
   );
 }

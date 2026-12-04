@@ -18,6 +18,7 @@ const TYPES: Record<Engine, string[]> = {
   redis: [],
   elasticsearch: [],
   opensearch: [],
+  qdrant: [],
 };
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;

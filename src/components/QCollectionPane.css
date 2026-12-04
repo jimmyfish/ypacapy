@@ -1,0 +1,21 @@
+/* QCollectionPane: a Qdrant collection tab. The find bar, pager and Info tables are CollectionPane's and IndexPane's;
+   these are its own: the mode switch, the using pick, the vectors switch, and a point's vector rows in its card. */
+
+.qd-mode { flex-shrink: 0; align-self: flex-start; }
+.qd-mode button { min-height: 32px; }
+.mq-using { flex: 0 1 auto; align-items: center; position: relative; }
+.mq-sel { appearance: none; min-width: 0; height: 30px; margin: 0; padding: 0 calc(var(--space-sm) + 16px) 0 0; border: 0; background: transparent; color: var(--color-ink); font: var(--text-code)/30px var(--font-mono); cursor: pointer; outline: none; }
+.mq-sel:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.mq-sel-chev { position: absolute; right: var(--space-xs); width: 14px; height: 14px; color: var(--color-muted); pointer-events: none; }
+.qd-vec-f .mq-in { white-space: pre-wrap; word-break: break-all; }
+.qd-vswitch { align-items: center; padding-right: var(--space-xs); }
+.qd-vswitch .switch { margin: 0; }
+
+/* a vector row: its name with an arrow, its size until read, then its first values, Copy and Find similar */
+.qd-vk { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.qd-vk .ico { width: 12px; height: 12px; color: var(--color-muted); }
+.qd-busy { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); font: var(--text-xs) var(--font-ui); }
+.qd-err { color: var(--color-error); font: var(--text-xs) var(--font-ui); }
+.qd-vacts { display: inline-flex; flex-shrink: 0; gap: 2px; margin-left: auto; padding-left: var(--space-sm); }
+.qd-vbtn { min-height: 22px; padding: 0 var(--space-2xs); font: var(--text-xs) var(--font-ui); }
+.qd-peek { font-variant-numeric: tabular-nums; }

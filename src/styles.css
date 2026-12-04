@@ -471,6 +471,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .e-redis { color: var(--e-redis); }
 .e-elasticsearch { color: var(--e-elasticsearch); }
 .e-opensearch { color: var(--e-opensearch); }
+.e-qdrant { color: var(--e-qdrant); }
 .e-mssql { color: var(--e-mssql); }
 .row .e { width: 44px; }
 /* tree: tables, views and functions; the row estimate sits right */
@@ -497,7 +498,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 /* Elasticsearch: a request's method in its HTTP colour (the console editor and the console history) */
 .el-m { font-weight: 700; }
 .el-m-get { color: var(--m-get); } .el-m-post { color: var(--m-post); } .el-m-put { color: var(--m-put); }
-.el-m-delete { color: var(--m-delete); } .el-m-head { color: var(--m-head); }
+.el-m-delete { color: var(--m-delete); } .el-m-head { color: var(--m-head); } .el-m-patch { color: var(--m-patch); }
 .q-err { text-decoration: underline wavy var(--color-error); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .code .l.cur { background: var(--color-paper-3); }
 /* the result grid: voidHTTP's table look (.recent, .kv) at data density, in the table face */

@@ -30,8 +30,12 @@ use crate::store::LocalStore;
 pub mod mongo;
 /// Redis: the tree's SCAN, key tabs, Info and the console's runs
 pub mod redis;
+/// What Elasticsearch, OpenSearch and Qdrant share: the HTTP client, JSON as a table, the console run
+pub mod rest;
 /// Elasticsearch and OpenSearch
 pub mod elastic;
+/// Qdrant, over its REST API on the same HTTP client as Elasticsearch
+pub mod qdrant;
 /// SQL Server, through tiberius: its own clients, GO batches, top/offset paging and attention for Cancel
 pub mod mssql;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
@@ -99,6 +103,8 @@ pub struct DbState {
     redis: tokio::sync::Mutex<HashMap<String, Arc<redis::ROpen>>>,
     /// Elasticsearch and OpenSearch: one HTTP client per connection
     elastic: tokio::sync::Mutex<HashMap<String, Arc<elastic::EOpen>>>,
+    /// Qdrant: one HTTP client per connection
+    qdrant: tokio::sync::Mutex<HashMap<String, Arc<qdrant::QOpen>>>,
     /// SQL Server: (connection id, database; "" for the connection's own), a few clients each
     mssql: tokio::sync::Mutex<HashMap<(String, String), Arc<mssql::SOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
@@ -526,7 +532,8 @@ impl DbState {
         match conn.engine {
             Engine::Mongo => self.mongo(conn).await.map(|_| ()),
             Engine::Redis => self.redis(conn).await.map(|_| ()),
-            Engine::Elasticsearch | Engine::Opensearch => self.elastic(conn).await.map(|_| ()),
+            Engine::Elasticsearch | Engine::Opensearch => rest::open::<elastic::EOpen>(self, conn).await.map(|_| ()),
+            Engine::Qdrant => rest::open::<qdrant::QOpen>(self, conn).await.map(|_| ()),
             Engine::Mssql => self.mssql(conn, "").await.map(|_| ()).map_err(|e| mssql::ms_err(&e)),
             Engine::Sqlite => Ok(()),
             _ => self.get(conn, "").await.map(|_| ()).map_err(|e| err_text(&e)),
@@ -552,7 +559,8 @@ impl DbState {
         }
         self.drop_mongo(id).await;
         self.drop_redis(id).await;
-        self.drop_elastic(id).await;
+        rest::close::<elastic::EOpen>(self, id).await;
+        rest::close::<qdrant::QOpen>(self, id).await;
         self.drop_mssql(id).await;
     }
 }
@@ -572,6 +580,9 @@ fn err_text(e: &sqlx::Error) -> String {
 pub struct TestResult {
     server: String,
     ms: u64,
+    /// what else Test read, after the timing: "4 collections"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
 }
 
 /// New connection > Test: one connection, the server's version, closed again. With `test_id`, Stop test
@@ -587,24 +598,20 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         runs.insert(id.clone(), token.clone());
     }
     let work = async {
-        if conn.engine == Engine::Mongo {
-            return mongo::test(&conn, password).await;
-        }
-        if conn.engine == Engine::Redis {
-            return redis::test(&conn, password).await;
-        }
-        if conn.engine.is_search() {
-            return elastic::test(&conn, password).await;
-        }
-        if conn.engine == Engine::Mssql {
-            return mssql::test(&conn, password).await;
+        match conn.engine {
+            Engine::Mongo => return mongo::test(&conn, password).await,
+            Engine::Redis => return redis::test(&conn, password).await,
+            Engine::Elasticsearch | Engine::Opensearch => return rest::test::<elastic::EOpen>(&conn, password).await,
+            Engine::Qdrant => return rest::test::<qdrant::QOpen>(&conn, password).await,
+            Engine::Mssql => return mssql::test(&conn, password).await,
+            Engine::Postgres | Engine::Mysql | Engine::Sqlite => {}
         }
         let t = Instant::now();
         let pool = connect(&conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
         let server = server_version(&pool).await.map_err(|e| err_text(&e));
         let ms = t.elapsed().as_millis() as u64;
         on_pool!(&pool, p => p.close().await);
-        Ok(TestResult { server: server?, ms })
+        Ok(TestResult { server: server?, ms, note: None })
     };
     let work = console::scope(&conn.id, Who::App, "Test", work);
     // dropping the attempt closes whatever it had opened
@@ -639,17 +646,13 @@ pub async fn open_connection(id: String, database: Option<String>, state: State<
 async fn open_connection_in(id: &str, database: Option<String>, state: &DbState) -> Result<OpenInfo, String> {
     let conn = conns::find(id)?;
     let database = database.unwrap_or_default();
-    if conn.engine == Engine::Mongo {
-        return mongo::open_info(state, &conn, &database).await;
-    }
-    if conn.engine == Engine::Redis {
-        return redis::open_info(state, &conn).await;
-    }
-    if conn.engine.is_search() {
-        return elastic::open_info(state, &conn).await;
-    }
-    if conn.engine == Engine::Mssql {
-        return mssql::open_info(state, &conn, &database).await;
+    match conn.engine {
+        Engine::Mongo => return mongo::open_info(state, &conn, &database).await,
+        Engine::Redis => return redis::open_info(state, &conn).await,
+        Engine::Elasticsearch | Engine::Opensearch => return rest::open_info::<elastic::EOpen>(state, &conn).await,
+        Engine::Qdrant => return rest::open_info::<qdrant::QOpen>(state, &conn).await,
+        Engine::Mssql => return mssql::open_info(state, &conn, &database).await,
+        Engine::Postgres | Engine::Mysql | Engine::Sqlite => {}
     }
     let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
     let pool = &open.pool;
@@ -911,7 +914,7 @@ pub async fn table_columns(
 ) -> Result<Vec<ColumnBrief>, String> {
     let conn = conns::find(&id)?;
     // MongoDB: no autocomplete of fields (documents have no declared columns)
-    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch) {
+    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant) {
         return Ok(vec![]);
     }
     check_schema(&conn, &schema)?;
@@ -1362,21 +1365,18 @@ async fn run_query_in(
     store: State<'_, LocalStore>,
 ) -> Result<RunOutcome, String> {
     let conn = conns::find(&req.conn_id)?;
-    // MongoDB: mongosh text, its own guard kinds and runner
-    if conn.engine == Engine::Mongo {
-        return mongo::run(req, conn, &state, &settings, &guard_state, &store).await;
-    }
-    // Redis: redis-cli text, its own guard kinds and runner
-    if conn.engine == Engine::Redis {
-        return redis::run(req, conn, &state, &settings, &guard_state, &store).await;
-    }
-    // Elasticsearch and OpenSearch: Dev Tools text, its own guard kinds and runner
-    if conn.engine.is_search() {
-        return elastic::run(req, conn, &state, &settings, &guard_state, &store).await;
-    }
-    // SQL Server: GO batches, top/offset and attention
-    if conn.engine == Engine::Mssql {
-        return mssql::run(req, conn, &state, &settings, &guard_state, &store).await;
+    match conn.engine {
+        // MongoDB: mongosh text, its own guard kinds and runner
+        Engine::Mongo => return mongo::run(req, conn, &state, &settings, &guard_state, &store).await,
+        // Redis: redis-cli text, its own guard kinds and runner
+        Engine::Redis => return redis::run(req, conn, &state, &settings, &guard_state, &store).await,
+        // Elasticsearch and OpenSearch: Dev Tools text, its own guard kinds and runner
+        Engine::Elasticsearch | Engine::Opensearch => return rest::run::<elastic::EOpen>(req, &conn, &state, &settings, &guard_state, &store).await,
+        // Qdrant: the same text, read by qd_req's guard kinds
+        Engine::Qdrant => return rest::run::<qdrant::QOpen>(req, &conn, &state, &settings, &guard_state, &store).await,
+        // SQL Server: GO batches, top/offset and attention
+        Engine::Mssql => return mssql::run(req, conn, &state, &settings, &guard_state, &store).await,
+        Engine::Postgres | Engine::Mysql | Engine::Sqlite => {}
     }
     let c = guard::classify(&req.sql, conn.engine);
     let row_limit = conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize;
@@ -1589,7 +1589,8 @@ pub fn start_heartbeat(app: AppHandle) {
             mongo::heartbeat(&state, global, &mut beat).await;
             mssql::heartbeat(&state, global, &mut beat).await;
             redis::heartbeat(&state, global, &mut beat).await;
-            elastic::heartbeat(&state, global, &mut beat).await;
+            rest::heartbeat::<elastic::EOpen>(&state, global, &mut beat).await;
+            rest::heartbeat::<qdrant::QOpen>(&state, global, &mut beat).await;
         }
     });
 }

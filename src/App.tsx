@@ -46,11 +46,13 @@ function stack(font: string | undefined, fallback: string): string | undefined {
 /**
  * Theme picks the look (Auto follows the OS), the look picks a slot, the slot holds a colour scheme.
  * Built-in schemes are tokens.css under data-theme; any other scheme also writes its tokens inline on :root.
+ * While the Settings picker highlights a scheme (themePeek), that scheme shows instead of the saved one.
  */
 function useTheme() {
   const theme = useStore((st) => st.settings.theme) ?? "auto";
   const lightScheme = useStore((st) => st.settings.lightScheme) ?? DEFAULT_SCHEME.light;
   const darkScheme = useStore((st) => st.settings.darkScheme) ?? DEFAULT_SCHEME.dark;
+  const peek = useStore((st) => st.themePeek);
   const [osDark, setOsDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -61,7 +63,7 @@ function useTheme() {
   useEffect(() => {
     const root = document.documentElement;
     const look = theme === "auto" ? (osDark ? "dark" : "light") : theme;
-    const id = look === "dark" ? darkScheme : lightScheme;
+    const id = peek ?? (look === "dark" ? darkScheme : lightScheme);
     const scheme = findScheme(id);
     const vars = scheme ? schemeTokens(scheme) : {};
     root.dataset.theme = scheme ? (isDark(scheme) ? "dark" : "light") : id === "ypacapy-dark" ? "dark" : id === "ypacapy-light" ? "light" : look;
@@ -69,7 +71,7 @@ function useTheme() {
     return () => {
       for (const k of Object.keys(vars)) root.style.removeProperty(k);
     };
-  }, [theme, osDark, lightScheme, darkScheme]);
+  }, [theme, osDark, lightScheme, darkScheme, peek]);
 }
 
 /** The three user fonts and their sizes, and compact mode, as tokens on <html>; empty settings keep the CSS defaults. */

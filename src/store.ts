@@ -120,6 +120,8 @@ export type WriteWhat = { help: string; label: string; safe?: boolean };
 interface State {
   loaded: boolean;
   settings: Settings;
+  /** A colour scheme shown in place of the saved one while the Settings picker highlights it; never saved. */
+  themePeek: string | null;
   conns: Conn[];
   view: "home" | "conn";
   openIds: string[];
@@ -143,6 +145,7 @@ interface State {
   init(): Promise<void>;
   /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */
   setSettings(patch: Partial<Settings>, approval?: Approval): Promise<void>;
+  setThemePeek(id: string | null): void;
   /** opens a dialog, or closes it with null. A guard's ask it replaces or closes was not approved: its onCancel runs */
   openModal(m: Modal | null): void;
   /** the guard's ask approved: it closes without its onCancel, then onApprove runs */
@@ -486,6 +489,7 @@ export const useStore = create<State>()((set, get) => {
   return {
     loaded: false,
     settings: {},
+    themePeek: null,
     conns: [],
     view: "home",
     openIds: [],
@@ -554,6 +558,10 @@ export const useStore = create<State>()((set, get) => {
         if (approval) throw e;
         get().showToast(errText(e));
       }
+    },
+
+    setThemePeek(id) {
+      set({ themePeek: id });
     },
 
     openModal(m) {

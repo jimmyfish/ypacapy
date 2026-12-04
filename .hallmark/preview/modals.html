@@ -1137,12 +1137,16 @@
                 <div class="set-ctl"><div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div></div>
               </div>
               <div class="set-item" data-scheme-row="light">
-                <div class="set-text"><label for="set-scheme-light" data-scheme-label></label></div>
-                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><span class="select-wrap"><select id="set-scheme-light" class="field set-scheme" data-scheme="light"></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-light-label" data-scheme-label></span></div>
+                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><div class="ths" data-ths="light">
+                  <button type="button" class="field ths-trigger" data-ths-open="light" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-light-label"><span class="name"></span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                </div></div>
               </div>
               <div class="set-item" data-scheme-row="dark">
-                <div class="set-text"><label for="set-scheme-dark" data-scheme-label></label></div>
-                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><span class="select-wrap"><select id="set-scheme-dark" class="field set-scheme" data-scheme="dark"></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-dark-label" data-scheme-label></span></div>
+                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><div class="ths" data-ths="dark">
+                  <button type="button" class="field ths-trigger" data-ths-open="dark" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-dark-label"><span class="name"></span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                </div></div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="set-compact">Compact mode</label></div>
@@ -2033,13 +2037,128 @@
     });
   }
 
-  const opts = `<optgroup label="ypacapy">${Object.entries(BUILTIN).map(([id, b]) => `<option value="${id}">${b.name}</option>`).join("")}</optgroup>` +
-    FAMILIES.map((f) => `<optgroup label="${f}">${SCHEMES.filter((x) => x.family === f).map((x) => `<option value="${x.id}">${x.name}</option>`).join("")}</optgroup>`).join("");
-  $$("select[data-scheme]").forEach((sel) => { sel.innerHTML = opts; sel.addEventListener("change", () => { st[sel.dataset.scheme] = sel.value; apply(); }); });
+  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
+  // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const ico = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+  const ALL = [
+    ...Object.entries(BUILTIN).map(([id, b]) => ({ id, name: b.name, family: "ypacapy", dark: b.dark })),
+    ...SCHEMES.map((x) => ({ id: x.id, name: x.name, family: x.family, dark: isDark(x) })),
+  ];
+  const byId = (id) => ALL.find((x) => x.id === id) ?? ALL[0];
+  const pk = { open: null, q: "", active: 0, peek: null };
+  const pool = () => ALL.filter((x) => x.dark === (pk.open === "dark") || x.id === st[pk.open]);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const matches = () => {
+    const words = pk.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pool().filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  };
+  const hl = (name) => {
+    const w = pk.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function menuHtml() {
+    const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
+    const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
+    if (!list.length) return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-empty">No scheme matches</div></div>`;
+    let html = "", fam = null;
+    list.forEach((x, i) => {
+      if (x.family !== fam) { if (fam !== null) html += "</div>"; fam = x.family; html += `<div role="group" aria-label="${esc(fam)}"><div class="ths-group">${esc(fam)}</div>`; }
+      const cur = x.id === st[slot];
+      html += `<button type="button" role="option" id="ths-opt-${i}" data-ths-pick="${x.id}" data-i="${i}" aria-selected="${cur}" class="${i === pk.active ? "active" : ""}">${cur ? ico("check") : '<span class="tick-gap"></span>'}${dotsHtml(x.id)}<span class="name">${hl(x.name)}</span></button>`;
+    });
+    return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-list" id="ths-list" role="listbox" aria-label="${tone === "dark" ? "Dark" : "Light"} schemes">${html}</div></div></div>`;
+  }
+  function renderMenu() {
+    const caret = $("#ths-q")?.selectionStart;
+    $$(".ths-menu").forEach((m) => m.remove());
+    $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
+    if (!pk.open) return;
+    $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
+    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+    const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#ths-q");
+    q.focus(); if (caret != null) q.setSelectionRange(caret, caret);
+    keepActiveInView();
+  }
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along
+  function keepActiveInView() {
+    const l = $(".ths-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  // opening puts the highlight on the saved scheme; nothing previews until the highlight moves
+  function openThs(slot) {
+    pk.open = slot; pk.q = ""; pk.peek = null;
+    pk.active = Math.max(0, pool().findIndex((x) => x.id === st[slot]));
+    renderMenu(); apply();
+  }
+  function closeThs(refocus = true, pick) {
+    const slot = pk.open; if (!slot) return;
+    if (pick) st[slot] = pick;
+    pk.open = null; pk.peek = null; pk.q = "";
+    renderMenu(); apply();
+    if (refocus) $(`[data-ths-open="${slot}"]`)?.focus();
+  }
+  const peekActive = () => { const x = matches()[pk.active]; pk.peek = x ? x.id : null; };
+  document.addEventListener("mousedown", (e) => {
+    if (!pk.open) return;
+    if (!e.target.closest(".ths")) { closeThs(false); return; }
+    // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+    if (e.target.closest(".ths-list")) e.preventDefault();
+  });
+  // the menu stays where it opened, so the page moving under it (scroll, resize) closes it; its own list may scroll
+  const drift = (e) => { if (pk.open && !(e.target instanceof Node && e.target.closest?.(".ths-menu"))) closeThs(false); };
+  window.addEventListener("scroll", drift, true);
+  window.addEventListener("resize", drift);
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-ths-pick]"); if (p) { closeThs(true, p.dataset.thsPick); return; }
+    const o = e.target.closest("[data-ths-open]"); if (o) pk.open === o.dataset.thsOpen ? closeThs() : openThs(o.dataset.thsOpen);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".ths-list [data-i]");
+    if (b && Number(b.dataset.i) !== pk.active) setActive(Number(b.dataset.i));
+  });
+  // move the highlight in place (no rebuild, so the list keeps its scroll) and show that scheme on the page
+  function setActive(i) {
+    pk.active = i;
+    $(".ths-list .active")?.classList.remove("active");
+    $(`#ths-opt-${i}`)?.classList.add("active");
+    $("#ths-q")?.setAttribute("aria-activedescendant", `ths-opt-${i}`);
+    keepActiveInView(); peekActive(); apply();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "ths-q") return;
+    pk.q = e.target.value; pk.active = 0; pk.peek = null; renderMenu(); apply();
+  });
+  // capture phase, ahead of the page's own Escape (which closes Settings): Esc here only closes the menu
+  document.addEventListener("keydown", (e) => {
+    if (!pk.open) return;
+    const n = matches().length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeThs(); return; }
+    if (e.key === "Tab") { e.preventDefault(); closeThs(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const x = matches()[pk.active]; if (x) closeThs(true, x.id); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); if (!n) return;
+      setActive((pk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  }, true);
 
   let set = [];
   function apply() {
-    const id = st[st.mode === "auto" ? st.os : st.mode];
+    const id = pk.peek ?? st[st.mode === "auto" ? st.os : st.mode];
     set.forEach((k) => root.style.removeProperty(k)); set = [];
     const sc = findScheme(id);
     root.dataset.theme = sc ? (isDark(sc) ? "dark" : "light") : BUILTIN[id]?.dark ? "dark" : "light";
@@ -2052,7 +2171,7 @@
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
-      $("select", row).value = st[slot];
+      $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       const [bg, ...dots] = schemeSwatch(st[slot]);
       const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
     });
@@ -2062,7 +2181,7 @@
     const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
     writeUrl();
   }
-  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { st.mode = b.dataset.setTheme; apply(); }));
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
   $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
   $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
   $("#set-compact")?.addEventListener("change", (e) => { st.density = e.target.checked ? "compact" : ""; apply(); });

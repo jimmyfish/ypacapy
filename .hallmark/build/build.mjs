@@ -1268,10 +1268,13 @@ const securityPane = () => `
         ${warnRows("sec")}
       </div>`;
 const sw = (id, on) => `<input id="${id}" class="switch" type="checkbox" role="switch"${on ? " checked" : ""}>`;
+// one colour scheme slot: the scheme's chip and a trigger; common.js opens the searchable menu (voidHTTP's theme picker)
 const schemeRow = (slot) => `
               <div class="set-item" data-scheme-row="${slot}">
-                <div class="set-text"><label for="set-scheme-${slot}" data-scheme-label></label></div>
-                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><span class="select-wrap"><select id="set-scheme-${slot}" class="field set-scheme" data-scheme="${slot}"></select>${ic("chevron-down", "select-chev")}</span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-${slot}-label" data-scheme-label></span></div>
+                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><div class="ths" data-ths="${slot}">
+                  <button type="button" class="field ths-trigger" data-ths-open="${slot}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-${slot}-label"><span class="name"></span>${ic("chevron-down")}</button>
+                </div></div>
               </div>`;
 // Settings > Updates (voidHTTP's UpdatesPane), drawn as an onsen: the capy soaking in the middle as in About, the version
 // under it, the updater's state as a pill, one line of detail, the action below. Then the launch check and release notes.

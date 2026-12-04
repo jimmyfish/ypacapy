@@ -156,7 +156,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 ### <img src="docs/assets/icons/palette.svg" width="20" height="20" align="top" alt="" /> Make it yours
 
-- **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus the Ayu, Atom One and Xcode families.
+- **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus 34 more from the Ayu, Atom One, Xcode, Everforest, Gruvbox, Monokai, Dracula, Darcula and Solarized families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
 - **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.

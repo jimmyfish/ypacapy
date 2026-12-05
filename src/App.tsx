@@ -23,6 +23,7 @@ import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
 import { listenConsole, useConsoleLog } from "./lib/consoleLog";
+import { listenProgress } from "./lib/progress";
 import type { Link, TableTab } from "./types";
 import { family, type Family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
@@ -229,6 +230,7 @@ export default function App() {
   }, []);
   // every statement Rust sends, for the console history bar
   useEffect(() => listenConsole(), []);
+  useEffect(() => listenProgress(), []);
   // Settings > Console history > Statements to keep: a lower number drops the oldest at once
   useEffect(() => useConsoleLog.getState().setCap(settings.consoleKeep), [settings.consoleKeep]);
 

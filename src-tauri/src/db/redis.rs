@@ -744,7 +744,7 @@ async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: Stat
     let conn = conns::find(&req.conn_id)?;
     let t = Instant::now();
     let open = state.redis(&conn).await?;
-    let page = conn.row_limit.map(i64::from).unwrap_or_else(|| settings.u64("rowLimit", 100) as i64).clamp(1, 10_000);
+    let page = (conn.row_limit(&settings) as i64).clamp(1, 10_000);
     let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
     let out = tokio::select! {
@@ -887,7 +887,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     if let Some(ask) = guard::check_kinds(writes, unknown, Some(ops), &conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let timeout_s = conn.timeout_s(settings);
     let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let open = match state.redis(&conn).await {
@@ -917,18 +917,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         }
         Step::Done(done)
     };
-    let sleep = async {
-        if timeout_s > 0 {
-            tokio::time::sleep(Duration::from_secs(timeout_s)).await
-        } else {
-            std::future::pending::<()>().await
-        }
-    };
-    let step = tokio::select! {
-        s = work => s,
-        _ = token.cancelled() => Step::Cancelled(false),
-        _ = sleep => Step::Cancelled(true),
-    };
+    let step = race(work, &token, timeout_s).await.unwrap_or_else(Step::Cancelled);
     drop(running);
     let elapsed = ms(&t);
     if let Step::Cancelled(timeout) = step {
@@ -994,8 +983,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             messages.push(format!("From {}, db{} ({})", conn.name, open.db, open.server));
             let (last_c, last_v, _) = replies.last().expect("at least one command");
             let wrote = matches!(redis_cli::kind(last_c), Kind::Write(_));
-            RunOutcome::Done {
-                no_paging: None,
+            RunOutcome::Done(RunDone {
                 affected: match (wrote, last_v) {
                     (true, Value::Int(n)) if *n >= 0 => Some(*n as u64),
                     _ => None,
@@ -1007,7 +995,8 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 limit: None,
                 ddl,
                 server: open.server.clone(),
-            }
+                ..Default::default()
+            })
         }
     };
     if req.history && conn.keeps_history(&settings) {

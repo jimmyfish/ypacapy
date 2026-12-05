@@ -2002,3 +2002,10 @@ body.cards-dragging .group-drop-new { display: flex; }
 
 /* CockroachDB (proposed): its badge. Everything else is PostgreSQL's query tab, error box and Messages */
 .e-cockroach { color: var(--e-cockroach, var(--tag-amethyst)); }
+
+/* ClickHouse (proposed): its badge (ClickHouse yellow in dark, a readable orange in light), and read progress while a query runs */
+.e-clickhouse { color: var(--e-clickhouse, light-dark(var(--tag-carrot), var(--tag-sunflower))); }
+.ch-read { font-variant-numeric: tabular-nums; }
+.ch-prog { display: block; width: min(280px, 100%); height: 4px; border-radius: 2px; background: var(--color-paper-3); overflow: hidden; }
+.ch-prog > i { display: block; height: 100%; background: var(--color-accent); transform-origin: left center; transform: scaleX(var(--p, 0)); transition: transform var(--dur-short) linear; }
+@media (prefers-reduced-motion: reduce) { .ch-prog > i { transition: none; } }

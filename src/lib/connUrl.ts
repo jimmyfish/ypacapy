@@ -3,9 +3,8 @@
 
 import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
 import { family } from "./engines";
+import { PORTS } from "./caps";
 
-/** Each engine's default port */
-export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433, qdrant: 6333, cockroach: 26257 };
 
 /** The port a connection reaches: its own, else its engine's default */
 export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
@@ -111,6 +110,8 @@ export function connUrl(p: UrlParts): string {
     const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
     return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
   }
+  // ClickHouse: http:// or https:// (TLS on) to the HTTP port; the database rides as ?database=, as its HTTP interface takes it
+  if (p.engine === "clickhouse") return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}/${p.database ? "?database=" + enc(p.database) : ""}`;
   // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
   if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + p.database : ""}`;
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
@@ -130,8 +131,9 @@ function sqlEngine(scheme: string, host: string, port: string | undefined): Engi
   return /^cockroachdb$/i.test(scheme) || port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : "postgres";
 }
 
-/** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one. */
-export function parseUrl(v: string): (Partial<UrlParts> & { password?: string }) | null {
+/** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one.
+ *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked. */
+export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string }) | null {
   const t = v.trim();
   if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
   // key=value;key=value with a Server or Data Source key: SQL Server's connection string
@@ -160,6 +162,12 @@ export function parseUrl(v: string): (Partial<UrlParts> & { password?: string })
   // the prefix. Without a port, Qdrant's own (the dialog keeps it when Qdrant is picked)
   const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
   if (hs) {
+    // ClickHouse: picked, its HTTP ports (8123, 8443) or a ClickHouse Cloud host; the database from ?database=
+    if (current === "clickhouse" || hs[5] === "8123" || hs[5] === "8443" || /\.clickhouse\.cloud$/i.test(hs[4])) {
+      const tls = /s$/i.test(hs[1]);
+      const q = new URLSearchParams(t.split("?")[1] ?? "");
+      return { engine: "clickhouse", tls, user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (tls ? "8443" : "8123"), database: q.get("database") ?? "" };
+    }
     const qd = hs[5] === "6333" || /\.cloud\.qdrant\.io$/i.test(hs[4]);
     return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (qd ? "6333" : "9200"), prefix: hs[6] ?? "" };
   }

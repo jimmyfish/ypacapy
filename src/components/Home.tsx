@@ -1,7 +1,7 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME } from "../lib/sql";
+import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES } from "../lib/caps";
 import { when } from "../lib/time";
 import { namedInstance, portOf } from "../lib/connUrl";
 import type { Conn } from "../types";
@@ -34,11 +34,10 @@ function address(c: Conn): [string, string] {
   return [c.host || "localhost", `:${port}${db}`];
 }
 
-/** what the search looks through: name, address, engine (its label and the short names people type) and group */
-const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", mssql: "sql server sqlserver mssql microsoft azure t-sql tsql", qdrant: "qdrant vector embeddings similarity", cockroach: "cockroachdb cockroach crdb" } as const;
+/** what the search looks through: name, address, engine (its name and the words people type for it) and group */
 const haystack = (c: Conn) => {
   const [head, tail] = address(c);
-  return `${c.name} ${head}${tail} ${c.user ?? ""} ${ENGINE_WORDS[c.engine]} ${c.group ?? ""}`.toLowerCase();
+  return `${c.name} ${head}${tail} ${c.user ?? ""} ${caps(c.engine).words} ${c.group ?? ""}`.toLowerCase();
 };
 
 /** Where a dragged card lands: a group by name, out of every group, into a new one, or Pinned. */
@@ -460,7 +459,7 @@ export function Home() {
                   New connection
                 </button>
                 <ul className="es-engines" aria-label="Engines">
-                  {(["postgres", "mysql", "sqlite", "mssql", "cockroach", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"] as const).map((e) => (
+                  {ENGINES.map((e) => (
                     <li key={e}>
                       <EngineIcon engine={e} />
                       {ENGINE_NAME[e]}

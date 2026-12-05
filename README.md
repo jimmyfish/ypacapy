@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -28,6 +28,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, MongoDB, Redis, Elas
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch%20%2F%20OpenSearch-supported-e67e22?style=flat-square&logo=elasticsearch&logoColor=white)](#elasticsearch-and-opensearch)
 [![CockroachDB](https://img.shields.io/badge/CockroachDB-supported-6933ff?style=flat-square)](#cockroachdb)
 [![Qdrant](https://img.shields.io/badge/Qdrant-supported-9b59b6?style=flat-square)](#qdrant)
+[![ClickHouse](https://img.shields.io/badge/ClickHouse-supported-f1c40f?style=flat-square&logo=clickhouse&logoColor=black)](#clickhouse)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
 [![Capybara](https://img.shields.io/badge/capybara-unbothered-9b59b6?style=flat-square)](#why-another-database-client)
@@ -72,6 +73,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
 - **CockroachDB** on the PostgreSQL driver, with its own catalog reads, Cancel and retry error. See [CockroachDB](#cockroachdb) below.
+- **ClickHouse** over its HTTP interface, with read progress, `KILL QUERY` for Cancel and a read-only grid. See [ClickHouse](#clickhouse) below.
 - **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
 - **MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis), [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) and [Qdrant](#qdrant) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
@@ -118,6 +120,18 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Cancel** and the statement timeout send `CANCEL QUERIES` for the run's session from a second connection (there's no `pg_cancel_backend`). Cancelling your own query needs no extra privilege.
 - **Retry errors.** When another transaction wrote the same rows first, CockroachDB rolls yours back with `40001`. The error says so and offers Run again; ypacapy never re-runs a write on its own.
 - **`SHOW` statements** (`show ranges from table orders`, `select … from [show jobs]`) run as written, with no row limit added. Column changes run without `BEGIN`/`COMMIT`, since CockroachDB won't take some schema changes inside a transaction.
+
+### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> ClickHouse
+
+- **Connect** over ClickHouse's HTTP interface: a host and port (8123, or 8443 with TLS), a ClickHouse Cloud address, or a pasted `http(s)://user@host:8123/?database=db` URL (port 8123 or 8443, or a `clickhouse.cloud` host, picks ClickHouse). User defaults to `default`. TLS off, on, or on without checking the certificate, with a CA file. Point it at the native port (9000) and Test says so and offers 8123.
+- **Databases are the tree's top level**, as on MySQL: tables with row counts from `system.tables` (marked `~`, never a `count(*)`), views, materialized views, dictionaries and SQL functions. Pick the database from the query line.
+- **Read progress.** While a query runs, the result area shows rows read of the rows ClickHouse expects to read, with a bar, from the progress lines in its HTTP response. Once done, the meta line says how much it read (`read 182M rows`) and Messages has the rows and bytes.
+- **Row limit as a setting.** A select with no `LIMIT` of its own gets ClickHouse's `limit` setting, so it works on queries ypacapy's parser can't read (`quantile(0.95)(x)`, `SETTINGS`, `LIMIT n BY`). `LIMIT n BY` caps each group, so it doesn't count as the query's own limit.
+- **Every digit kept.** `UInt64`, `Int128`, `Decimal` and friends come over as text, so ids past 2^53 aren't rounded. Arrays, maps and tuples show as compact JSON.
+- **Cancel** sends `KILL QUERY` for the query's own id on a second request. The statement timeout goes to ClickHouse as `max_execution_time`, so it stops the query itself; ypacapy kills it too if it doesn't answer 5 s later.
+- **Sessions.** One run is one ClickHouse session, so a `SET` holds for the statements after it in the same run.
+- **Read only in the grid.** ClickHouse changes rows by rewriting whole data parts, so table rows and columns are read only here. Write `ALTER TABLE … UPDATE` or `ALTER TABLE … ADD COLUMN` in a query if you mean it. No ER diagrams: ClickHouse has no foreign keys.
+- **Errors** keep ClickHouse's code (`Code: 60`), with plain words for the common ones: memory cap (241), timeout (159) and a read-only user (164).
 
 ### <img src="docs/assets/icons/leaf.svg" width="20" height="20" align="top" alt="" /> MongoDB
 
@@ -170,7 +184,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus 34 more from the Ayu, Atom One, Xcode, Everforest, Gruvbox, Monokai, Dracula, Darcula and Solarized families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
-- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
+- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant and a `GET /ping` on ClickHouse, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> The write guard
 
@@ -182,8 +196,9 @@ Every connection has a **security level**. Set it in the connection's Options or
 | **Low** | ypacapy asks you to confirm. |
 | **Strict** | ypacapy asks for the app passphrase, or Touch ID if the connection allows it. |
 
-**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `SET CLUSTER SETTING` (CockroachDB), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
+**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `SET CLUSTER SETTING` (CockroachDB), `OPTIMIZE` and `SYSTEM` (ClickHouse), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
 
+- **ClickHouse:** `ALTER TABLE … DELETE WHERE` and `… UPDATE` are mutations and ask as `DELETE` and `UPDATE` besides `ALTER`. `DETACH` asks as `DROP`, `ATTACH` as `CREATE` and `EXCHANGE TABLES` as `ALTER`. `OPTIMIZE` and `SYSTEM` are kinds of their own. Queries the parser can't read still get checked by their leading words.
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
 - **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
 - **Qdrant:** kinds of request by endpoint (upsert points, write payload, delete points, delete a collection, create, settings and aliases, snapshots, cluster). Qdrant reads with `POST` too, so a query, scroll, count or search never asks; a `POST`, `PUT`, `PATCH` or `DELETE` ypacapy doesn't know asks too.
@@ -281,6 +296,7 @@ src-tauri/src/db/mongo.rs  MongoDB: client, collection tab, console runs, $collS
 src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/db/elastic.rs  Elasticsearch and OpenSearch: HTTP client, index tree, index tabs, console runs
 src-tauri/src/db/qdrant.rs  Qdrant: REST client, collection tree, points, Info, console runs
+src-tauri/src/db/clickhouse.rs  ClickHouse: HTTP client, streamed results and progress, KILL QUERY, catalog reads
 src-tauri/src/db/mssql.rs  SQL Server: tiberius clients and pool, errors, heartbeat; mssql/ holds schema, run, edits
 src-tauri/vendor/tiberius  tiberius 0.13 with ypacapy's patches (PRINT and row-count notes, attention); see YPACAPY-PATCH.md
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
@@ -290,6 +306,7 @@ src-tauri/src/qd_req.rs       Qdrant requests' kinds for the guard, by endpoint
 src-tauri/src/console.rs   console history: each statement sent, told to the window as it happens
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
 src-tauri/src/guard/mssql.rs  the guard's SQL Server part: GO batches, EXEC, #temp tables, where top goes
+src-tauri/src/guard/clickhouse.rs  the guard's ClickHouse part: OPTIMIZE, SYSTEM, mutations, the row limit by tokens
 src-tauri/src/conns.rs     connections.toml, security level changes, groups
 src-tauri/src/store.rs     ypacapy.db: history, saved queries, open tabs, saved diagrams
 src-tauri/src/keychain.rs  connection passwords and the passphrase hash in the macOS Keychain

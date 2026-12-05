@@ -37,14 +37,32 @@ export function tsParts(v: string): { d: string; t: string; tz: string } | null 
   return t ? { d: "", t: t[1], tz: t[2] } : null;
 }
 
-/** "~12k", "~3.2k", "~640" */
-export function estimate(n: number | null | undefined): string {
-  if (n === null || n === undefined || n < 0) return "";
-  const f = (x: number, u: string) => `~${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}${u}`;
-  if (n < 1000) return `~${n}`;
+/** "12k", "3.2k", "640": a count short enough for a badge */
+export function shortCount(n: number): string {
+  const f = (x: number, u: string) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}${u}`;
+  if (n < 1000) return String(n);
   if (n < 1e6) return f(n / 1e3, "k");
   if (n < 1e9) return f(n / 1e6, "M");
   return f(n / 1e9, "B");
+}
+
+/** "~12k", "~3.2k", "~640" */
+export function estimate(n: number | null | undefined): string {
+  return n === null || n === undefined || n < 0 ? "" : `~${shortCount(n)}`;
+}
+
+/** 712 B, 12.4 MB: 1024-based, one decimal from MB up while below 100 */
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "unknown";
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
 // ---------- copy and export ----------

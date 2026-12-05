@@ -27,6 +27,14 @@ pub fn init(app: AppHandle) {
     let _ = APP.set(app);
 }
 
+/// Tells the window something beside the console history (a run's read progress); nothing before `init`, or in
+/// unit tests
+pub fn emit<S: Serialize + Clone>(event: &str, payload: S) {
+    if let Some(app) = APP.get() {
+        let _ = app.emit(event, payload);
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Who {
     /// a statement the person typed in a query or console tab
@@ -342,8 +350,23 @@ pub fn with_binds(sql: &str, binds: &[&str], style: Binds) -> String {
         Binds::Question => ("?", ""),
         Binds::AtP => ("@P", "N"),
     };
-    let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{mark}{} = {n}'{}'", i + 1, b.replace('\'', "''"))).collect();
+    let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{mark}{} = {n}'{}'", i + 1, quoted(b))).collect();
     format!("{sql}  -- {}", list.join(", "))
+}
+
+/// A catalog statement with named parameters (ClickHouse's {db:String}) as a trailing comment:
+/// `select … where database = {db:String}  -- db = 'shop'`
+pub fn with_params(sql: &str, params: &[(&str, &str)]) -> String {
+    if params.is_empty() {
+        return sql.to_string();
+    }
+    let list: Vec<String> = params.iter().map(|(k, v)| format!("{k} = '{}'", quoted(v))).collect();
+    format!("{sql}  -- {}", list.join(", "))
+}
+
+/// A value inside single quotes, its own quotes doubled
+fn quoted(v: &str) -> String {
+    v.replace('\'', "''")
 }
 
 #[cfg(test)]

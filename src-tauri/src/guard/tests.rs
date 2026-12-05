@@ -1,0 +1,142 @@
+use super::*;
+
+fn kinds(sql: &str, e: Engine) -> Vec<&'static str> {
+    classify(sql, e).names()
+}
+
+#[test]
+fn cockroach_statements() {
+    let cr = Engine::Cockroach;
+    assert_eq!(kinds("upsert into customers (id, email) values (1, 'a@b.c')", cr), vec!["INSERT"]);
+    assert_eq!(kinds("set cluster setting sql.defaults.statement_timeout = '30s'", cr), vec!["SET CLUSTER SETTING"]);
+    assert_eq!(kinds("RESET CLUSTER SETTING sql.defaults.statement_timeout", cr), vec!["SET CLUSTER SETTING"]);
+    assert_eq!(kinds("import into t (a) csv data ('nodelocal://1/t.csv')", cr), vec!["INSERT"]);
+    // what PostgreSQL's dialect reads is read the same way
+    assert_eq!(kinds("update orders set paid = true", cr), vec!["UPDATE"]);
+    assert!(kinds("select * from orders", cr).is_empty());
+    // SHOW, an index hint, and SHOW as a table: reads
+    assert!(kinds("show ranges from table orders", cr).is_empty());
+    assert!(classify("show ranges from table orders", cr).last_is_query);
+    assert!(kinds("select * from orders@orders_by_customer where customer_id = 1", cr).is_empty());
+    assert!(kinds("select job_id from [show jobs] where status = 'running'", cr).is_empty());
+    // a session setting is no cluster setting
+    assert!(kinds("set statement_timeout = '5s'", cr).is_empty());
+    // the row limit goes on a plain select, as in PostgreSQL
+    assert!(classify("select * from orders", cr).limitable);
+    assert!(!classify("show tables", cr).limitable);
+    // SHOW returns rows on every engine, parsed or not
+    assert!(classify("show search_path", Engine::Postgres).last_is_query);
+    assert!(classify("show tables", Engine::Mysql).last_is_query);
+    assert!(classify("show jobs", cr).last_is_query);
+}
+
+#[test]
+fn console_history_splits_statements() {
+    let pg = Engine::Postgres;
+    assert_eq!(split("select 1", pg), vec!["select 1"]);
+    assert_eq!(split("select 'a;b';\n-- note\nupdate t set x = 1 where id = 2;\n", pg), vec!["select 'a;b'", "-- note\nupdate t set x = 1 where id = 2"]);
+    assert_eq!(split("select 1;; -- only a comment", pg), vec!["select 1"]);
+    assert_eq!(split("select 1; select 2", pg), vec!["select 1", "select 2"]);
+    // a semicolon inside parentheses cuts nothing, as the guard reads it
+    assert_eq!(split("select f(1; 2); select 3", pg), vec!["select f(1; 2)", "select 3"]);
+    assert!(writes("update t set x = 1 where id = 2", pg));
+    assert!(!writes("select 1", pg));
+    assert!(is_query("select * from t", pg));
+}
+
+fn warned(sql: &str, e: Engine, skip_limit: bool, skip_update: bool) -> Vec<Warning> {
+    let mut conn: Conn = toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap();
+    conn.warn_big_limit = skip_limit.then_some(false);
+    conn.warn_update_all = skip_update.then_some(false);
+    let c = classify(sql, e);
+    // as run_query: the row limit (100) is added to one query without a limit of its own
+    warnings(&c, &conn, &crate::settings::SettingsState::default(), true, c.limitable.then_some(100))
+}
+
+#[test]
+fn big_limits_warn_above_100() {
+    let big = |l: Option<u64>| vec![Warning::BigLimit { limit: l, added: false }];
+    assert!(warned("select * from orders", Engine::Postgres, false, false).is_empty());
+    assert!(warned("select * from orders limit 100", Engine::Postgres, false, false).is_empty());
+    assert_eq!(warned("select * from orders limit 5000", Engine::Postgres, false, false), big(Some(5000)));
+    assert_eq!(warned("select * from orders limit 10, 500", Engine::Mysql, false, false), big(Some(500)));
+    assert_eq!(warned("select * from orders fetch first 1000 rows only", Engine::Postgres, false, false), big(Some(1000)));
+    assert_eq!(warned("select * from orders offset 10", Engine::Postgres, false, false), big(None));
+    assert_eq!(warned("select 1 limit 5; select * from orders limit 300", Engine::Postgres, false, false), big(Some(300)));
+    // a subquery's LIMIT does not bound what comes back
+    assert!(warned("select * from (select * from orders limit 5000) o limit 10", Engine::Postgres, false, false).is_empty());
+    assert!(warned("select * from orders limit 5000", Engine::Postgres, true, false).is_empty());
+    // a raised row limit still warns: 500 added is more than 100
+    let conn: Conn = toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap();
+    let c = classify("select * from orders", Engine::Postgres);
+    let app = crate::settings::SettingsState::default();
+    assert_eq!(warnings(&c, &conn, &app, true, Some(500)), vec![Warning::BigLimit { limit: Some(500), added: true }]);
+    // nothing added (two statements): nothing bounds the second
+    assert_eq!(warned("select 1 limit 1; select * from orders", Engine::Postgres, false, false), big(None));
+    // table tabs never warn about size
+    assert!(warnings(&classify("select * from orders limit 500", Engine::Postgres), &conn, &app, false, None).is_empty());
+    // Settings off: a connection that follows it does not warn, one set to On still does
+    let off = crate::settings::SettingsState(std::sync::RwLock::new(serde_json::json!({ "warnBigLimit": false, "warnUpdateAll": false })));
+    assert!(warnings(&c, &conn, &off, true, Some(500)).is_empty());
+    let on = Conn { warn_big_limit: Some(true), ..toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap() };
+    assert_eq!(warnings(&c, &on, &off, true, Some(500)).len(), 1);
+}
+
+#[test]
+fn update_without_where_warns() {
+    let all = vec![Warning::UpdateAll];
+    assert_eq!(warned("update orders set paid = true", Engine::Postgres, false, false), all);
+    assert!(warned("update orders set paid = true where id = 1", Engine::Postgres, false, false).is_empty());
+    assert_eq!(warned("with x as (update orders set paid = true returning id) select * from x", Engine::Postgres, false, false), all);
+    // unparsed text: no WHERE token anywhere
+    assert_eq!(warned("update orders set paid = true some nonsense ((", Engine::Postgres, false, false), all);
+    assert!(warned("update orders set paid = true where id = 1 some nonsense ((", Engine::Postgres, false, false).is_empty());
+    assert!(warned("update orders set paid = true", Engine::Postgres, false, true).is_empty());
+    assert!(warned("delete from orders", Engine::Postgres, false, false).is_empty());
+}
+
+#[test]
+fn reads_never_ask() {
+    assert!(kinds("select * from orders", Engine::Postgres).is_empty());
+    assert!(kinds("select * from orders for update", Engine::Postgres).is_empty());
+    assert!(kinds("explain update orders set x = 1", Engine::Postgres).is_empty());
+    assert!(kinds("show tables", Engine::Mysql).is_empty());
+}
+
+#[test]
+fn writes_and_ddl() {
+    assert_eq!(kinds("update orders set x = 1; delete from t", Engine::Postgres), vec!["UPDATE", "DELETE"]);
+    assert_eq!(kinds("replace into t values (1)", Engine::Mysql), vec!["REPLACE"]);
+    assert_eq!(kinds("create index i on t (a); drop table x", Engine::Sqlite), vec!["DROP", "CREATE"]);
+    assert_eq!(kinds("truncate orders", Engine::Postgres), vec!["TRUNCATE"]);
+    assert_eq!(kinds("grant select on t to bob", Engine::Postgres), vec!["GRANT"]);
+    assert_eq!(kinds("alter table t add column c int", Engine::Mysql), vec!["ALTER"]);
+    assert_eq!(kinds("explain analyze delete from t", Engine::Postgres), vec!["DELETE"]);
+    assert_eq!(kinds("with d as (delete from t returning *) select * from d", Engine::Postgres), vec!["DELETE"]);
+    assert_eq!(kinds("select * into t2 from t", Engine::Postgres), vec!["CREATE"]);
+}
+
+#[test]
+fn strings_and_comments_do_not_count() {
+    assert!(kinds("select 'drop table x' -- delete from y", Engine::Postgres).is_empty());
+}
+
+#[test]
+fn fallback_tokenizer() {
+    // not parseable by the dialect, still split and read by the tokenizer
+    let c = classify("vacuum full; delete from t where frobnicate @@@ 1", Engine::Postgres);
+    assert!(c.names().contains(&"DELETE"));
+}
+
+#[test]
+fn row_limit_target() {
+    let c = classify("select 1 -- note\n; -- trailing", Engine::Postgres);
+    assert!(c.limitable);
+    assert_eq!(&"select 1 -- note\n; -- trailing"[..c.end], "select 1");
+    let c = classify("select * from t limit 5", Engine::Postgres);
+    assert!(!c.limitable);
+    let c = classify("select 1; select 2", Engine::Postgres);
+    assert!(!c.limitable);
+    let c = classify("select 'a;b' from t", Engine::Postgres);
+    assert_eq!(&"select 'a;b' from t"[..c.end], "select 'a;b' from t");
+}

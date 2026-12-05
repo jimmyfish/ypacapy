@@ -2,7 +2,8 @@
  * SQL for the console: colouring, a light formatter, identifier quoting. This only paints and lays out
  * text; what a statement does is decided in Rust (sqlparser) before anything runs.
  */
-import { format, type SqlLanguage } from "sql-formatter";
+import { format } from "sql-formatter";
+import { caps } from "./caps";
 import type { Engine } from "../types";
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -142,9 +143,6 @@ export function statementAt(src: string, cursor: number): string {
   return src.slice(bounds[i], end(i)).trim();
 }
 
-/** MongoDB never reaches the SQL formatter (its Format is lib/bson-free: mongosh is formatted as typed) */
-const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql", elasticsearch: "sql", opensearch: "sql", mssql: "transactsql", qdrant: "sql", cockroach: "postgresql" };
-
 /**
  * Formats SQL in the dialect of the connection, one clause per line with its keyword beside it:
  *   SELECT *
@@ -155,7 +153,7 @@ const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "m
  * Throws when the text cannot be parsed; the caller keeps the text and says why.
  */
 export function formatSql(src: string, engine: Engine): string {
-  const out = format(src, { language: DIALECT[engine], keywordCase: "upper", dataTypeCase: "upper", functionCase: "preserve", identifierCase: "preserve", tabWidth: 2, linesBetweenQueries: 1, expressionWidth: 60 });
+  const out = format(src, { language: caps(engine).dialect, keywordCase: "upper", dataTypeCase: "upper", functionCase: "preserve", identifierCase: "preserve", tabWidth: 2, linesBetweenQueries: 1, expressionWidth: 60 });
   // sql-formatter puts a clause keyword alone on its line with the body two spaces in: bring the first body line up beside it
   const lines = out.split("\n"), joined: string[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -169,8 +167,14 @@ export function formatSql(src: string, engine: Engine): string {
 }
 
 export function quoteIdent(engine: Engine, name: string): string {
-  if (engine === "mssql") return "[" + name.replace(/]/g, "]]") + "]";
-  return engine === "mysql" ? "`" + name.replace(/`/g, "``") + "`" : '"' + name.replace(/"/g, '""') + '"';
+  switch (caps(engine).quote) {
+    case "bracket":
+      return "[" + name.replace(/]/g, "]]") + "]";
+    case "backtick":
+      return "`" + name.replace(/`/g, "``") + "`";
+    case "double":
+      return '"' + name.replace(/"/g, '""') + '"';
+  }
 }
 
 /**
@@ -194,16 +198,13 @@ export function tableSelect(engine: Engine, schema: string, table: string, where
 /** A table's primary key columns, from its info; undefined until the info is read */
 export const tableKey = (info?: { columns: { name: string; primary: boolean }[] }) => info?.columns.filter((c) => c.primary).map((c) => c.name);
 
-/** The schema an unqualified table name means: MySQL's is the database, SQLite's main; PostgreSQL and SQL Server
+/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL and SQL Server
  *  take the session's (search_path, the login's default schema), else their own default. */
 export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
-  if (engine === "mysql") return s.database;
+  if (caps(engine).dbIsSchema) return s.database;
   if (engine === "sqlite") return "main";
   return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : "public");
 }
 
 /** PostgreSQL's wire protocol and SQL: PostgreSQL itself, and CockroachDB on the same driver */
 export const pgWire = (e: Engine | undefined): boolean => e === "postgres" || e === "cockroach";
-
-export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS", elasticsearch: "ES", opensearch: "OS", mssql: "MS", qdrant: "QD", cockroach: "CR" };
-export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", qdrant: "Qdrant", cockroach: "CockroachDB" };

@@ -1,7 +1,7 @@
 /**
  * Each engine family, in one place: what its console takes and says, how the guard asks about it, what its tabs
  * and its results are called. A screen asks `family(engine)` for the value instead of asking which engine it is;
- * a new engine is a new row of FAMILY (and a spec, when it is a new kind of engine). Every table keyed by Family is
+ * a new engine is a new row of lib/caps.ts (and a spec here, when it is a new kind of engine). Every table keyed by Family is
  * whole (a Record, not a Partial), so a new family doesn't compile until each place says what it does: its views
  * (Sidebar's SIDES, App's TABLE_PANES, TabsBar's TAB_ICONS). A REST family's words and reads are its spec's rest, one
  * file each (lib/esTab.ts, lib/qdTab.ts).
@@ -16,22 +16,11 @@ import { ES_REST } from "./esTab";
 import { QD_REST } from "./qdTab";
 import { MONGO_DOCS } from "./bson";
 import { QD_DOCS } from "./qdreq";
+import { caps } from "./caps";
 import { ES_KINDS, MONGO_KINDS, QD_KINDS, REDIS_KINDS, STATEMENTS, type DocFormats, type Engine } from "../types";
 
 export type Family = "sql" | "mongo" | "redis" | "es" | "qd";
 
-const FAMILY: Record<Engine, Family> = {
-  postgres: "sql",
-  mysql: "sql",
-  sqlite: "sql",
-  mssql: "sql",
-  mongo: "mongo",
-  redis: "redis",
-  elasticsearch: "es",
-  opensearch: "es",
-  qdrant: "qd",
-  cockroach: "sql",
-};
 
 /** The guard's kinds as Settings lists them: [kind, what it covers, its tag]; null for SQL's statements. `all` is
  *  every kind's name. */
@@ -167,15 +156,15 @@ const QD: FamilySpec = {
 const SPECS: Record<Family, FamilySpec> = { sql: SQL, mongo: MONGO, redis: REDIS, es: ES, qd: QD };
 
 /** An engine's family spec; no engine yet (no connection) reads as SQL's */
-export const family = (e: Engine | undefined): FamilySpec => SPECS[e ? FAMILY[e] : "sql"];
+export const family = (e: Engine | undefined): FamilySpec => SPECS[caps(e).family];
 
-/** Where one engine words its Queries settings apart from its family: SQL Server adds its limit as top */
-const QUERIES: Partial<Record<Engine, FamilySpec["queries"]>> = {
-  mssql: ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"],
-};
+/** A write, roughly, from its first word: its family's words and its engine's own. For tags and notes only, never
+ *  for the guard (that's Rust's). */
+export const writes = (e: Engine, text: string): boolean => family(e).write.test(text) || !!caps(e).write?.test(text);
+
 
 /** every kind the guard can ask about on an engine: What to protect's whole list */
 export const kindsOf = (e: Engine): string[] => family(e).guard.all;
 
 /** the Queries settings in an engine's words: [row limit, its line, timeout, its line, the heartbeat's line] */
-export const queryWords = (e: Engine): FamilySpec["queries"] => QUERIES[e] ?? family(e).queries;
+export const queryWords = (e: Engine): FamilySpec["queries"] => caps(e).queries ?? family(e).queries;

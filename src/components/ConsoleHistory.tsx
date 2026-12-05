@@ -6,6 +6,7 @@ import { runs } from "../lib/sql";
 import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
 import { family } from "../lib/engines";
+import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
@@ -107,23 +108,10 @@ function markErr(lines: Seg[][], error?: string): Seg[][] {
   return lines;
 }
 
-const LANG: Record<Engine, [lang: string, says: string]> = {
-  postgres: ["SQL", "Postgres"],
-  mysql: ["SQL", "MySQL"],
-  sqlite: ["SQL", "SQLite"],
-  mssql: ["T-SQL", "SQL Server"],
-  mongo: ["mongosh", "MongoDB"],
-  redis: ["Redis", "Redis"],
-  elasticsearch: ["Query DSL", "Elasticsearch"],
-  opensearch: ["Query DSL", "OpenSearch"],
-  qdrant: ["Request", "Qdrant"],
-  cockroach: ["SQL", "CockroachDB"],
-};
-
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
 function EntryCard({ e, sql, engine, onCopy, onOpen }: { e: ConsoleEntry; sql: boolean | "es"; engine: Engine; onCopy: () => void; onOpen: () => void }) {
   const lines = useMemo(() => markErr(lineSegs(e.text, sql), e.error), [e.text, e.error, sql]);
-  const [lang, says] = LANG[engine];
+  const { lang, says, name } = caps(engine);
   const [tone, Ico, head, sub] =
     e.flag === "err"
       ? (["err", CircleX, "Failed", /^\d{3}$/.test(e.result) ? `HTTP ${e.result}` : ""] as const)
@@ -184,7 +172,7 @@ function EntryCard({ e, sql, engine, onCopy, onOpen }: { e: ConsoleEntry; sql: b
           <div className="ch-err" role="note">
             <CircleAlert {...ico} />
             <div>
-              <p className="ch-err-who">{says} says</p>
+              <p className="ch-err-who">{says ?? name} says</p>
               <p className="ch-err-msg">{e.error}</p>
             </div>
           </div>

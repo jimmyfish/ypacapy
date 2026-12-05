@@ -1,8 +1,11 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME, homeSchema, pgWire } from "../lib/sql";
+import { homeSchema, pgWire } from "../lib/sql";
 import { family } from "../lib/engines";
+import { caps, ENGINE_LABEL, ENGINE_NAME } from "../lib/caps";
+import { bytes, shortCount } from "../lib/cells";
+import { useProgress } from "../lib/progress";
 import { docsToSet, shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
@@ -144,6 +147,29 @@ export function Elapsed({ since }: { since?: number }) {
   return <span>Started {((now - (since ?? now)) / 1000).toFixed(1)}&nbsp;s ago</span>;
 }
 
+/**
+ * A server's read progress while a run is out: rows read of the rows it expects to read (lib/progress.ts; only
+ * ClickHouse sends it, so the classes keep the preview's ch- names). Nothing shows until the first progress event.
+ */
+function ReadProgress({ runId }: { runId?: string }) {
+  const p = useProgress((s) => (runId ? s.byRun[runId] : undefined));
+  if (!p || (!p.read && !p.total)) return null;
+  const share = p.total > 0 ? Math.min(p.read / p.total, 1) : 0;
+  return (
+    <>
+      <span className="ch-read">
+        Read {shortCount(p.read)}
+        {p.total > 0 ? ` of ${shortCount(p.total)}` : ""} rows, {bytes(p.bytes)}
+      </span>
+      {p.total > 0 && (
+        <span className="ch-prog" role="progressbar" aria-label="Rows read" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} style={{ "--p": share.toFixed(3) } as React.CSSProperties}>
+          <i />
+        </span>
+      )}
+    </>
+  );
+}
+
 /** The OK / Error / Running chip and the timing in the results bar. */
 export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
   const o = run.outcome;
@@ -161,6 +187,7 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
       <span className={cls}>{text}</span>
       {"ms" in o && <span className="dim">{duration(o.ms)}</span>}
       {o.kind === "done" && o.limit !== null && <span className="dim">limit {o.limit}</span>}
+      {o.kind === "done" && o.read && <span className="dim">read {shortCount(o.read.rows)} rows</span>}
       {extra}
     </span>
   );
@@ -410,6 +437,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
           <span className="spinner" />
           <strong>Running on {name}</strong>
           <Elapsed since={run.startedAt} />
+          <ReadProgress runId={run.runId} />
           <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
             Cancel
           </button>
@@ -467,11 +495,9 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
           <span>
             {rest
               ? rest.cancelled
-              : redis
-              ? "Redis can't stop a command once it starts. Capy gave up waiting and grabs a fresh connection for the next one."
               : o.timeout
-                ? "Settings › Queries sets how long a statement may run."
-                : "Capy asked the database to stop the statement."}
+                ? (caps(conn?.engine).timedOut ?? "Settings › Queries sets how long a statement may run.")
+                : (caps(conn?.engine).cancelled ?? "Capy asked the database to stop the statement.")}
           </span>
         </div>
       </div>

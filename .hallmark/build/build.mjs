@@ -4,6 +4,7 @@
 import fs from "node:fs";
 // esbuild (Vite's own) bundles src/lib/diagram.ts and diagramExport.ts, types stripped, for the diagram page
 import { buildSync } from "esbuild";
+import { CHCONN, CHPATHS, CHTOP, CHTOP_COLS, CHEV, CHTAGS, CHPROPS, CHUID, chTs, CHEV_COLS } from "./clickhouse-data.mjs";
 import { QCONN, QHOST, QVEC, QPROD, quuid, QPOINTS, QSCROLL, qBy, QSEED, QSIM, QSIM_STOCK, QOUT, QTEES, qvals, QPASTE, QQ1, QQ2, QQ3, QQ4, QQ5, QCOLLS, QD_INDEX, qRaw, QINFO } from "./qdrant-data.mjs";
 const SP = new URL(".", import.meta.url).pathname;
 const OUT = new URL("../preview", import.meta.url).pathname;
@@ -22,7 +23,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -69,7 +70,7 @@ const c = {
   json: (o) => (o === null ? NULLC() : `<td class="json" data-full="${esc(JSON.stringify(o))}">${jsonHtml(o)}</td>`),
 };
 // BSON types (MongoDB) read the same way: numbers, dates, booleans; objectId gets an id card (the key glyph is the primary-key mark), object braces, array brackets
-const TYPE_ICON = (t) => (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type");
+const TYPE_ICON = (t0) => { const t = t0.replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2").replace(/^(U?Int\d+|Float\d+|Decimal)\b.*/, "int").replace(/^DateTime64|^DateTime|^Date32|^Date$/, "timestamp").replace(/^Array\(/, "array(").replace(/^(Map|Tuple)\(/, "object(").replace(/^UUID$/, "uniqueidentifier").replace(/^Bool$/, "bool"); return (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type"); };
 // a column head: type glyph, name, a key mark when the catalog says so (table views only), the sort control; the type under it
 // an enum (o.enum) gets the one-of glyph: its type is the enum's own name, so the name alone can't tell
 const th = (name, type, o = {}) => `<th scope="col"${o.num ? ' class="num"' : ""}${o.enum ? " data-enum" : ""} aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen">${ic(o.enum ? "circle-dot" : TYPE_ICON(type), "t-ico")}<span class="col-name">${name}</span>${o.key ? `<span class="col-key" title="${o.key}">${ic(o.key === "Primary key" ? "key-round" : "link", "k-ico")}</span>` : ""}${ic("arrow-up-down", "sort-ico")}</button><span class="col-type">${type}</span></th>`;
@@ -123,7 +124,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", qdrant: "qdrant" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -422,7 +423,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -489,7 +490,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", qdrant: "Qdrant" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -505,6 +506,8 @@ const ENGINE_GLYPH = {
   mssql: `<path d="M2.6 3.8V12.2C2.6 13.4 5 14.4 8 14.4C11 14.4 13.4 13.4 13.4 12.2V3.8" style="fill:${ld("#b52e31", "#e5484d")}"/><ellipse cx="8" cy="3.8" rx="5.4" ry="2.2" style="fill:${ld("#d9474b", "#ff6b6f")}"/><path d="M5 12L11.2 6.4" style="stroke:${ld("#ffffff", "#2a1011")}" stroke-width="1.3" stroke-linecap="round"/>`,
   // CockroachDB: the insect mark from openidea (src/ui/openidea/database/cockroach.svg, Apache-2.0), a lighter violet in dark
   cockroach: `<path d="M8 4.2C6.6 2.6 4.6 1.9 2.6 2.2C2.4 5.6 4.4 8.7 8 10.4C11.6 8.7 13.6 5.6 13.4 2.2C11.4 1.9 9.4 2.6 8 4.2Z" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 4.2V14" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linecap="round"/>`,
+  // ClickHouse (proposed): the column bars from openidea (src/ui/openidea/database/clickhouse.svg, Apache-2.0) on its dark tile, a lighter tile in dark
+  clickhouse: `<rect x="0.5" y="0.5" width="15" height="15" rx="2" style="fill:${ld("#161616", "#2b2b2b")}"/><g style="fill:${ld("#fcff74", "#fcff74")}"><rect x="2.6" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="5" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="7.4" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="9.8" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="12.2" y="6.8" width="1.2" height="2.4" rx="0.1"/></g>`,
   // Qdrant (proposed): a vector, an arrow out of the origin, between two points; ypacapy's own drawing, not the Qdrant logo
   qdrant: `<path d="M3.2 12.8L11.6 4.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 3.9H12.1V8.6" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="5" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.2" cy="12.4" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
@@ -518,7 +521,7 @@ const ENGINE_FAMILIES = [
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
   ["Vector", [["qdrant", "qdrant vector embeddings similarity"]]],
-  ["Columnar", [["ClickHouse", "clickhouse"], ["DuckDB", "duckdb"]]],
+  ["Columnar", [["clickhouse", "clickhouse ch olap columnar analytics"], ["DuckDB", "duckdb"]]],
   ["Graph", [["Neo4j", "neo4j cypher"]]],
 ];
 const engOpt = ([id, k]) => {
@@ -561,7 +564,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -1147,7 +1150,7 @@ const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update
 const QD_OPS = [[["PUT points", "points/batch"], "Upsert points"], [["points/payload", "points/vectors"], "Change payload or vectors"], [["points/delete", "points/payload/delete", "points/payload/clear", "points/vectors/delete"], "Delete points or parts of them"],
   [["DELETE collections/&lt;name&gt;"], "Drop"], [["PUT collections/&lt;name&gt;", "PUT …/index"], "Create"], [["PATCH collections/&lt;name&gt;", "DELETE …/index", "collections/aliases"], "Collection settings"],
   [["snapshots"], "Create, recover or delete"], [["cluster", "shards"], "Peers and shards"], [["Any other POST, PUT, PATCH or DELETE"], "Not on this list"]];
-const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
   <div class="backdrop sub-backdrop" data-sub="${key}" hidden>
@@ -1423,8 +1426,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1452,7 +1455,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1467,6 +1470,7 @@ pages["connect.html"] = page({
           <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
           <span data-for="db-fields" class="cx-sub">${lab("c-db", "Database")}<input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
           <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span></span>
+          <span data-for="ch-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Empty uses default. Switch databases from the query line.</span></span>
           <span data-for="redis-fields" class="cx-sub" hidden><span class="help cx-full cx-under">A number, 0 to 15. Empty uses 0. ypacapy shows this database only.</span></span>
           <span data-for="mongo-fields" class="cx-sub" hidden>${lab("c-authdb", "Auth database")}<input class="field mono cx-full" id="c-authdb" name="authSource" placeholder="admin" autocomplete="off" spellcheck="false" aria-describedby="c-authdb-h">
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
@@ -1494,7 +1498,7 @@ pages["connect.html"] = page({
         </div>
         ${warnRows("c", "Settings", "h3", ' data-for="sql"')}
         <h3 class="cx-h">Queries <span class="cx-h-note">Empty uses Global</span></h3>
-        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
+        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="ch" hidden>. ClickHouse gets it as max_execution_time and stops the query itself</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql-only">Keeps idle connections open with select 1</span><span data-for="ch" hidden>Keeps idle connections open with GET /ping</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
         </div>
       </div>
 
@@ -1539,6 +1543,11 @@ pages["connect.html"] = page({
           ${lab("c-mtls", "Encrypt")}<span class="cx-full">${csel("c-mtls", [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
           <span class="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
           ${lab("c-mtlsca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-mtlsca" placeholder="~/certs/sqlserver-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+        </div>
+        <div class="cx-grid" data-for="ch" hidden>
+          ${lab("c-ctls", "TLS")}<span class="cx-full">${csel("c-ctls", [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
+          <span class="help cx-full cx-under">On uses https, on port 8443. ClickHouse Cloud needs it.</span>
+          ${lab("c-ctlsca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-ctlsca" placeholder="~/certs/clickhouse-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
         </div>
         <p class="cx-none" data-for="sqlite" hidden>SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
@@ -3402,7 +3411,7 @@ const NKEYS = {
   mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
   redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
 };
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mssql", "cockroach", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mssql", "cockroach", "clickhouse", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -3992,6 +4001,136 @@ pages["cockroach.html"] = page({
   barHtml: bar("cockroach", [["results", "Results, limit added"], ["messages", "Messages"], ["show", "SHOW RANGES"], ["running", "Running"], ["cancelled", "Cancelled"], ["retry", "40001: run again"], ["retried", "Run again: committed"], ["lost", "Connection lost"], ["guard-confirm", "Low: UPSERT"], ["guard-pass", "Strict: SET CLUSTER SETTING"], ["history", "History"]]),
   body: app({ current: CRCONN, conns: CRCONNS, side: crSide + crHistory + savedSide, work: crWork, overlay: crGuardDialogs }),
   script: js("page-cockroach.js"),
+});
+
+// ---------- ClickHouse (proposed) ----------
+// Over ClickHouse's HTTP interface (8123, or 8443 with TLS), so ClickHouse Cloud and a local server work the same way. The
+// query tab is PostgreSQL's; what is ClickHouse's own: how much it read to answer (rows and bytes, from the response's
+// statistics), progress while it runs (read rows of the rows it expects to read), Cancel as KILL QUERY on the query's id
+// from a second request, ALTER TABLE … DELETE/UPDATE as a mutation that runs in the background, UInt64 kept to the digit,
+// Array and Map cells, databases without schemas, row counts from system.tables, and OPTIMIZE and SYSTEM as guard kinds.
+const CHCONNS = [CONNS[0], [CHCONN, "server", 3, "clickhouse"]];
+const CHTABS = [["q1", "square-code", "Query 1", "./clickhouse.html"], ["q2", "square-code", "Query 2", "./clickhouse.html?show=types"], ["q3", "square-code", "Query 3", "./clickhouse.html?show=mutation"], ["q4", "square-code", "Query 4", "./clickhouse.html?show=guard-confirm"], ["q5", "square-code", "Query 5", "./clickhouse.html?show=guard-pass"]];
+const chtabs = (active, local) => tabsbar(active, local, { tabs: CHTABS, pinned: [], conn: CHCONN });
+const chCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="SQL editor, ${CHTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const CHQ = {
+  q1: [MC("-- Most viewed pages in the last 7 days"), `${K("select")} path, ${MF("count")}() ${K("as")} views, ${MF("uniq")}(user_id) ${K("as")} visitors,`, `${IND(7)}${MF("quantile")}(${MN("0.95")})(load_ms) ${K("as")} p95_ms`, `${K("from")} ${TB("events")}`, `${K("where")} event_date &gt;= ${MF("today")}() - ${MN("7")} ${K("and")} event = ${S("page_view")}`, `${K("group by")} path`, `${K("order by")} views ${K("desc")};`],
+  q2: [MC("-- Today's events, newest first"), `${K("select")} event_time, user_id, session_id, event, path, tags, props`, `${K("from")} ${TB("events")}`, `${K("where")} event_date = ${MF("today")}()`, `${K("order by")} event_time ${K("desc")}`, `${K("limit")} ${MN("20")};`],
+  q3: [MC("-- Privacy request: remove one user's events"), `${K("alter table")} ${TB("events")} ${K("delete where")} user_id = ${MN("14613752098331207719")};`],
+  q4: [`${K("optimize table")} ${TB("events")} ${K("final")};`],
+  q5: [`${K("system stop merges")} ${TB("events")};`],
+};
+const CHEVROWS = Array.from({ length: 20 }, (_, i) => [chTs(i), CHUID(i), CRUUID(i + 40), CHEV[i % 8], CHPATHS[(i * 3) % 20], CHTAGS[i % 8], CHPROPS[i % 8]]);
+const chNum = (t) => /^(U?Int\d|Float|Decimal)/.test(t);
+const chHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(([n, t]) => th(n, t, { num: chNum(t) })).join("")}</tr></thead>`;
+const chGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid${cols.length > 6 ? " pin" : ""}">${chHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+const chArr = (a) => `<td class="json" data-full="${esc(JSON.stringify(a))}">[ ${a.map((v) => `<span class="js">"${esc(v)}"</span>`).join(", ")} ]</td>`;
+const chTopRow = (r, i) => tr(i, [c.text(r[0]), c.num(r[1]), c.num(r[2]), `<td class="num">${r[3].toFixed(1)}</td>`], i === 1);
+const chEvRow = (r, i) => tr(i, [c.ts(r[0]), c.id(r[1]), `<td class="mono">${r[2]}</td>`, c.text(r[3]), c.text(r[4]), chArr(r[5]), c.json(r[6])], i === 3);
+const CH_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const chWork = `${chtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-clickhouse">CH</span><strong>${CHCONN}</strong><span class="sep">/</span>${sel("Database", ["analytics", "default", "system"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Top pages, last 7 days</button><span class="path" id="q-path">Saved queries / Traffic</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${Object.entries(CHQ).map(([q, l]) => chCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">412&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+${CH_STATE("full", chGrid("Results of Query 1", CHTOP_COLS, CHTOP.map((r, i) => chTopRow(r, i + 1)).join("\n"), inspector("views", "UInt64", 2, CHTOP[1][1].toLocaleString("en-US"))), ' data-for="q1"')}
+${CH_STATE("full", chGrid("Results of Query 2", CHEV_COLS, CHEVROWS.map((r, i) => chEvRow(r, i + 1)).join("\n"), inspector("user_id", "UInt64", 4, CHEVROWS[3][1])), ' data-for="q2"')}
+${CH_STATE("full", `<div class="empty"><strong>Mutation started</strong><span>ClickHouse took the delete and rewrites the parts that hold those rows in the background. Until it's done, the rows can still show up in a select. system.mutations says when it's finished.</span></div>`, ' data-for="q3"')}
+${CH_STATE("full", `<div class="empty"><strong>Merged</strong><span>Every part of events is now one part per partition.</span></div>`, ' data-for="q4"')}
+${CH_STATE("full", `<div class="empty"><strong>Merges stopped on events</strong><span>On this server only, until system start merges events or a restart.</span></div>`, ' data-for="q5"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${CHCONN}</strong><span class="ch-read" id="ch-read">Read 48.2M of 182.3M rows, 612 MB</span><span class="ch-prog" role="progressbar" aria-label="Rows read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="26" id="ch-prog" style="--p: 0.26"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent KILL QUERY for this query's id on a second request, and ClickHouse stopped it after reading 61.0M rows. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="memory" hidden><div class="error-box">
+            <strong>Not enough memory for this query</strong>
+            <span class="hint-line">ClickHouse stopped it at this user's memory cap. Narrow the date range, or let the group by spill to disk: end the query with settings max_bytes_before_external_group_by = '4G'.</span>
+<pre class="db-says"><span class="bad">Code: 241. DB::Exception: Memory limit (for query) exceeded: would use 9.32 GiB</span>
+(attempt to allocate chunk of 4194304 bytes), maximum: 9.31 GiB.
+: While executing AggregatingTransform. (MEMORY_LIMIT_EXCEEDED) (version 25.8.9.20 (official build))</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="timeout" hidden><div class="error-box">
+            <strong>Stopped at the 30 s statement timeout</strong>
+            <span class="hint-line">ypacapy sends the timeout as max_execution_time, so ClickHouse stops the query itself. Raise it in this connection's Options, or read less.</span>
+<pre class="db-says"><span class="bad">Code: 159. DB::Exception: Timeout exceeded: elapsed 30.001 seconds, maximum: 30.</span>
+(TIMEOUT_EXCEEDED) (version 25.8.9.20 (official build))</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>Lost the connection to ${CHCONN}</strong>
+            <span class="msg">connection closed before the response was complete</span>
+            <span class="hint-line">kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud:8443 stopped answering while the query ran. It may still finish there. A select leaves nothing behind.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="ch-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+// databases at the top, no schemas; row counts come from system.tables (the table's parts), never count()
+const chItem = (...a) => item(...a).replace('title="Estimate from table statistics"', 'title="From system.tables: the rows in the table\'s parts"');
+const CH_TREE = `
+${schemaRow("analytics", "analytics", 8, 0, true, false)}
+${group("analytics/tables", "Tables", 5, 16, true)}
+${[["events", "4.1B"], ["sessions", "612M"], ["page_views_daily", "18M"], ["users", "9.4M"], ["events_buffer", ""]].map(([n, e]) => chItem(`analytics/tables/${n}`, "table-2", n, e, false, "")).join("\n")}
+${group("analytics/mviews", "Materialized views", 2, 16, false)}
+${["mv_page_views_daily", "mv_sessions"].map((n) => item(`analytics/mviews/${n}`, "layers", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${group("analytics/dicts", "Dictionaries", 1, 16, false)}
+${["countries"].map((n) => item(`analytics/dicts/${n}`, "book-open", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${schemaRow("default", "default", 0, 0, false, false)}
+${schemaRow("system", "system", 104, 0, false, false)}
+`;
+// no foreign keys in ClickHouse, so no Show diagram in its menus
+const chSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${CH_TREE}${b.replace(/^\n/, "")}`)
+  .replace(/\s*<button type="button" role="menuitem" data-erd-open="(table|schema)"[^\n]*<\/button>/g, "")
+  .replace("Refresh schema</button>", "Refresh database</button>").replace('aria-label="Schema actions"', 'aria-label="Database actions"').replace("<h2>Schema</h2>", "<h2>Databases</h2>").replace('title="Refresh schema" aria-label="Refresh schema"', 'title="Refresh databases" aria-label="Refresh databases"')
+  .replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views and dictionaries"').replace("Searches table, view and function names in the schemas loaded so far.", "Searches table, view and dictionary names in the databases loaded so far.");
+const chhrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${CHCONN} / ${db || "analytics"}`);
+const chHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${CHCONN} history" aria-label="Search ${CHCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${chhrow("select path, count() as views, uniq(user_id) as visitors, quantile(0.95)(load_ms) as p95_ms from events where event_date >= today() - 7 and event = 'page_view' group by path order by views desc", "14:08", "20", "rows")}
+${chhrow("select path, uniqExact(session_id) from events group by path", "13:55", "241", "fail")}
+${chhrow("alter table events delete where user_id = 14613752098331207719", "13:40", "OK", "rows")}
+${chhrow("select table, mutation_id, parts_to_do, is_done from mutations where not is_done", "13:41", "1", "rows", "system")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="empty"><strong>No queries on ${CHCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+      </div>
+    </aside>`;
+const CH_OPTIMIZE = { sub: "OPTIMIZE … FINAL merges every part of the table into one per partition. On a big table that's hours of disk and CPU.", kinds: ["OPTIMIZE"], cmd: "optimize table events final;", icon: "circle-alert" };
+const CH_SYSTEM = { sub: "SYSTEM statements run the server itself: merges, caches, replication.", kinds: ["SYSTEM"], cmd: "system stop merges events;", icon: "circle-alert" };
+const chAsk = (id, o) => aGuard({ conn: CHCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const chGuardDialogs = chAsk("guard-confirm-dlg", CH_OPTIMIZE) + chAsk("guard-pass-dlg", { verify: true, touch: true, ...CH_SYSTEM });
+pages["clickhouse.html"] = page({
+  title: "ypacapy preview, ClickHouse",
+  desc: "Design preview of a ClickHouse connection in ypacapy: PostgreSQL's query tab over ClickHouse's HTTP interface, rows read per query, read progress while it runs, Cancel as KILL QUERY, mutations, UInt64 kept to the digit, and the guard on OPTIMIZE and SYSTEM.",
+  barHtml: bar("clickhouse", [["results", "Results, limit added"], ["messages", "Messages"], ["types", "UInt64, Array, Map"], ["running", "Running, with progress"], ["cancelled", "Cancelled"], ["memory", "Memory limit"], ["timeout", "Statement timeout"], ["lost", "Connection lost"], ["mutation", "ALTER … DELETE: mutation"], ["guard-confirm", "Low: OPTIMIZE"], ["guard-pass", "Strict: SYSTEM"], ["history", "History"]]),
+  body: app({ current: CHCONN, conns: CHCONNS, side: chSide + chHistory + savedSide, work: chWork, overlay: chGuardDialogs }),
+  script: js("page-clickhouse.js"),
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });

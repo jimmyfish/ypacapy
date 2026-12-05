@@ -103,6 +103,10 @@ async fn apply_edits_in(
     if conn.engine == Engine::Mongo {
         return Err("Editing documents in the grid is not available for MongoDB yet.".into());
     }
+    // ClickHouse changes rows by rewriting whole parts (a mutation): the grid stays read only (caps.ts says the same)
+    if conn.engine == Engine::Clickhouse {
+        return Err("ClickHouse changes rows by rewriting whole data parts, so its tables are read only here. Write ALTER TABLE … in a query if you mean it.".into());
+    }
     if conn.engine == Engine::Mssql {
         return mssql::apply_edits(req, &conn, &state, &settings, &guard_state, &store).await;
     }
@@ -161,7 +165,7 @@ where
     let started_at = conns::now_ms();
     let t = Instant::now();
     let database = req.database.clone().unwrap_or_default();
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let timeout_s = conn.timeout_s(settings);
     let res = apply(database.clone(), timeout_s).await;
     let ms = t.elapsed().as_millis() as u64;
     let statement = match &res {
@@ -169,7 +173,7 @@ where
         _ => None,
     };
     let outcome = match res {
-        Ok((Applied::Done(n), server)) => RunOutcome::Done {
+        Ok((Applied::Done(n), server)) => RunOutcome::Done(RunDone {
             sets: vec![],
             messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }.into()],
             ms,
@@ -178,8 +182,8 @@ where
             ddl: req.ddl,
             last_is_query: false,
             server,
-            no_paging: None,
-        },
+            ..Default::default()
+        }),
         Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error(RunError {
             title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
             says: Some(req.statements[index].clone()),

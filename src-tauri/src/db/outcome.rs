@@ -38,25 +38,39 @@ pub(in crate::db) fn infos(v: Vec<String>) -> Vec<Note> {
     v.into_iter().map(Note::from).collect()
 }
 
+/// How much a server read to answer a run
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct ReadStats {
+    pub rows: u64,
+    pub bytes: u64,
+}
+
+/// A run that finished. Build one with only the fields it has: `RunDone { sets, ms, server, ..Default::default() }`.
+#[derive(Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct RunDone {
+    pub sets: Vec<ResultSet>,
+    pub messages: Vec<Note>,
+    pub ms: u64,
+    /// the row limit ypacapy added, if it did
+    pub limit: Option<usize>,
+    pub affected: Option<u64>,
+    /// CREATE, ALTER or DROP ran: the schema tree reloads
+    pub ddl: bool,
+    pub last_is_query: bool,
+    pub server: String,
+    /// why Next has no page after this one (SQL Server without an order by)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_paging: Option<String>,
+    /// rows and bytes the server read to answer (ClickHouse's progress), summed over the run's statements
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read: Option<ReadStats>,
+}
+
 #[derive(Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RunOutcome {
-    #[serde(rename_all = "camelCase")]
-    Done {
-        sets: Vec<ResultSet>,
-        messages: Vec<Note>,
-        ms: u64,
-        /// the row limit ypacapy added, if it did
-        limit: Option<usize>,
-        affected: Option<u64>,
-        /// CREATE, ALTER or DROP ran: the schema tree reloads
-        ddl: bool,
-        last_is_query: bool,
-        server: String,
-        /// why Next has no page after this one (SQL Server without an order by)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        no_paging: Option<String>,
-    },
+    Done(RunDone),
     /// The write guard asks first; call again with an approval.
     Ask(Ask),
     Error(RunError),

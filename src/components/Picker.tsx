@@ -14,6 +14,7 @@ import { CONN_COLORS, connColor } from "../lib/connColors";
 import { ConnTile } from "./ConnTile";
 import { Check, ChevronDown, Search, ico } from "./Icon";
 import { EngineIcon } from "./EngineIcon";
+import { caps, ENGINE_FULL_NAME, ENGINE_GROUPS } from "../lib/caps";
 
 export interface PickerOption<T> {
   value: T;
@@ -232,41 +233,7 @@ export function ColorPicker({
   );
 }
 
-export const ENGINE_LABELS: Record<Engine, string> = {
-  postgres: "PostgreSQL",
-  mysql: "MySQL / MariaDB",
-  sqlite: "SQLite",
-  mongo: "MongoDB",
-  redis: "Redis",
-  elasticsearch: "Elasticsearch",
-  opensearch: "OpenSearch",
-  mssql: "SQL Server",
-  qdrant: "Qdrant",
-  cockroach: "CockroachDB",
-};
-
-/** The engines by family, in list order. A family heads its group in the engine list and stands beside the name in the field. */
-const ENGINE_FAMILIES: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "sqlite", "mssql", "cockroach"]],
-  ["Document", ["mongo"]],
-  ["Key-value", ["redis"]],
-  ["Search", ["elasticsearch", "opensearch"]],
-  ["Vector", ["qdrant"]],
-];
-/** other words the filter matches, besides the name and the family */
-const ENGINE_ALIASES: Record<Engine, string> = {
-  postgres: "postgresql pg",
-  mysql: "mariadb",
-  sqlite: "file",
-  mongo: "mongodb atlas",
-  redis: "cache",
-  elasticsearch: "elastic es",
-  opensearch: "os",
-  mssql: "sql server mssql microsoft azure sql t-sql tsql",
-  qdrant: "vector embeddings similarity",
-  cockroach: "cockroachdb crdb",
-};
-const familyOf = (e: Engine) => ENGINE_FAMILIES.find(([, list]) => list.includes(e))?.[0] ?? "";
+const familyOf = (e: Engine) => ENGINE_GROUPS.find(([, list]) => list.includes(e))?.[0] ?? "";
 
 /**
  * The engine field: the current engine's glyph, name and family, over a list grouped by family with a filter on top,
@@ -296,11 +263,11 @@ export function EnginePicker({
   const listId = `${id}-list`;
 
   const query = q.trim().toLowerCase();
-  const groups = ENGINE_FAMILIES.map(
+  const groups = ENGINE_GROUPS.map(
     ([fam, list]) =>
       [
         fam,
-        list.filter((e) => !query || `${ENGINE_LABELS[e]} ${e} ${ENGINE_ALIASES[e]} ${fam}`.toLowerCase().includes(query)),
+        list.filter((e) => !query || `${ENGINE_FULL_NAME[e]} ${e} ${caps(e).words} ${fam}`.toLowerCase().includes(query)),
       ] as const,
   ).filter(([, list]) => list.length > 0);
   const shown = groups.flatMap(([, list]) => list);
@@ -413,7 +380,7 @@ export function EnginePicker({
         onKeyDown={onTriggerKey}
       >
         <EngineIcon engine={value} size={18} />
-        <span className="picker-label">{ENGINE_LABELS[value]}</span>
+        <span className="picker-label">{ENGINE_FULL_NAME[value]}</span>
         <span className="eng-fam">{familyOf(value)}</span>
         <ChevronDown {...ico} className="ico select-chev" />
       </button>
@@ -459,7 +426,7 @@ export function EnginePicker({
                           onClick={() => pick(e)}
                         >
                           <EngineIcon engine={e} size={18} />
-                          <span className="picker-label">{ENGINE_LABELS[e]}</span>
+                          <span className="picker-label">{ENGINE_FULL_NAME[e]}</span>
                           <Check {...ico} className={`ico picker-check${sel ? "" : " is-off"}`} />
                         </button>
                       );

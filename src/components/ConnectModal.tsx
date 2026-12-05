@@ -3,13 +3,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { PORTS, READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
+import { READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
+import { ENGINE_FULL_NAME, PORTS } from "../lib/caps";
 import { pgWire } from "../lib/sql";
 import { DEFAULT_LEVEL, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
 import { Select } from "./Select";
 import { family, kindsOf, queryWords } from "../lib/engines";
 import { GroupSelect } from "./GroupPicker";
-import { ColorPicker, ENGINE_LABELS, EnginePicker } from "./Picker";
+import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
@@ -23,7 +24,7 @@ const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Pref
 /** A REST engine's form; null for any other */
 const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
 
-const MONGO_TLS: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
+const TLS_CHOICES: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
 
 /** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
 const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
@@ -151,6 +152,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const sql = family(engine).family === "sql";
   const ms = engine === "mssql";
   const crdb = engine === "cockroach";
+  // ClickHouse: over its HTTP interface, http on 8123 or https on 8443
+  const ch = engine === "clickhouse";
   // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
   const cloudOn = cloud && engine === "elasticsearch";
   // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
@@ -175,9 +178,46 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     setLine(null);
   };
 
+  // The TLS tab of an engine that turns TLS off and on (every one but the SQL ones with an SSL mode): the choice,
+  // its help line, a CA file and, where the server can ask for one, a client certificate. A function, not a
+  // component: the fields keep their focus across renders.
+  const tlsGrid = (o: {
+    label?: string;
+    options?: [TlsMode, string][];
+    value?: TlsMode;
+    disabled?: boolean;
+    onChange: (v: TlsMode) => void;
+    help: string;
+    ca: { placeholder: string; help?: string; disabled?: boolean };
+    cert?: { help?: string };
+  }) => (
+    <div className="cx-grid">
+      <label htmlFor="c-tls">{o.label ?? "TLS"}</label>
+      <span className="cx-full">
+        <Select id="c-tls" className="field" value={o.value ?? tlsNow} disabled={o.disabled} onChange={(e) => o.onChange(e.target.value as TlsMode)}>
+          {(o.options ?? TLS_CHOICES).map(([v, label]) => (
+            <option key={v} value={v}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </span>
+      <span className="help cx-full cx-under">{o.help}</span>
+      <FileField id="c-tlsca" label="CA file" placeholder={o.ca.placeholder} value={sslCa} set={setSslCa} title="Choose a CA certificate" help={o.ca.help} disabled={o.ca.disabled} />
+      {o.cert && <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help={o.cert.help} />}
+    </div>
+  );
+
+  // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
+  const chTls = (v: TlsMode) => {
+    setTls(v);
+    setUrlDraft(null);
+    if (!port || port === "8123" || port === "8443") setPort(v === "off" ? "8123" : "8443");
+  };
+
   const typeUrl = (v: string) => {
     setUrlDraft(v);
-    const p = parseUrl(v);
+    const p = parseUrl(v, engine);
     if (!p) return;
     if (p.engine && p.engine !== engine) pickEngine(p.engine);
     if (p.engine === "sqlite") return setFile(p.file ?? "");
@@ -192,15 +232,15 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
       setTls(p.tlsMode ?? "on");
       setReadIntent(!!p.readIntent);
     }
-    // Redis: rediss:// is TLS on; a TLS mode picked before stays when the scheme agrees
-    if (p.engine === "redis") setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
-    // http(s)://: Elasticsearch, OpenSearch or Qdrant's address; on another engine it is not one
+    // http(s)://: Elasticsearch, OpenSearch or Qdrant's address with its path prefix; on another engine it is not one
     if (p.prefix !== undefined) {
       if (!rest && !restForm(p.engine)) return;
-      setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
       setPathPrefix(p.prefix);
       setCloud(false);
     }
+    // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
+    // scheme agrees
+    if (p.tls !== undefined) setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
     setUser(p.user ?? "");
     setHost(p.host ?? "");
     setPort(p.port ?? "");
@@ -211,6 +251,30 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
       setPassword(p.password);
       setUrlDraft(null);
     }
+  };
+
+  // what an engine keeps beside the fields every server connection has
+  const ownFields: Partial<Record<Engine, () => Partial<Conn>>> = {
+    mongo: () => ({
+      srv: srv || undefined,
+      authSource: optStr(authSource),
+      tls: tls || undefined,
+      tlsCert: optStr(tlsCert),
+      replicaSet: optStr(replicaSet),
+      readPref: readPref === "primary" ? undefined : readPref,
+      direct: direct || undefined,
+      serverCheck: optNum(serverCheck),
+    }),
+    redis: () => ({
+      tls: tls && tls !== "off" ? tls : undefined,
+      tlsCert: optStr(tlsCert),
+      keySep: keySep === ":" ? undefined : keySep,
+      scanCount: optNum(scanCount),
+    }),
+    // TLS written even when on: the dialog reads a missing one as on
+    mssql: () => ({ instance: optStr(instance), tls: tlsNow, readIntent: readIntent || undefined }),
+    cockroach: () => ({ tlsCert: optStr(tlsCert), tlsKey: optStr(tlsKey) }),
+    clickhouse: () => ({ tls: tlsNow }),
   };
 
   const build = (): Conn => ({
@@ -256,34 +320,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
           sslCa: optStr(sslCa),
           appName: pgWire(engine) || mongo || redis || ms ? optStr(appName) : undefined,
           connectTimeout: optNum(connectTimeout),
-          ...(mongo
-            ? {
-                srv: srv || undefined,
-                authSource: optStr(authSource),
-                tls: tls || undefined,
-                tlsCert: optStr(tlsCert),
-                replicaSet: optStr(replicaSet),
-                readPref: readPref === "primary" ? undefined : readPref,
-                direct: direct || undefined,
-                serverCheck: optNum(serverCheck),
-              }
-            : redis
-              ? {
-                  tls: tls && tls !== "off" ? tls : undefined,
-                  tlsCert: optStr(tlsCert),
-                  keySep: keySep === ":" ? undefined : keySep,
-                  scanCount: optNum(scanCount),
-                }
-              : ms
-                ? {
-                    instance: optStr(instance),
-                    // written even when on: the dialog reads a missing one as on
-                    tls: tlsNow,
-                    readIntent: readIntent || undefined,
-                  }
-                : crdb
-                  ? { tlsCert: optStr(tlsCert), tlsKey: optStr(tlsKey) }
-                  : {}),
+          ...ownFields[engine]?.(),
           }),
   });
 
@@ -317,7 +354,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
         const r = await api.testConnection(c, password || null, id);
         // Elasticsearch picked and OpenSearch answered (or the other way round): it works, but the type is wrong
         const other: Engine | null = engine === "elasticsearch" && r.server.startsWith("OpenSearch") ? "opensearch" : engine === "opensearch" && r.server.startsWith("Elasticsearch") ? "elasticsearch" : null;
-        if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_LABELS[engine]}.`, swap: other });
+        if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_FULL_NAME[engine]}.`, swap: other });
         else if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms${r.note ? `. ${r.note}` : ""}` });
       } catch (err) {
         if (testId.current === id) setLine({ kind: "fail", text: errText(err) });
@@ -415,7 +452,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 onKeyDown={(e) => tabKey(e, i)}
               >
                 <TabIcon {...ico} />
-                {k === "ssl" && (mongo || redis || rest || ms) ? "TLS" : label}
+                {k === "ssl" && (mongo || redis || rest || ms || ch) ? "TLS" : label}
               </button>
             ))}
           </div>
@@ -512,7 +549,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {!urlOnly && (!rest || auth === "basic") && (
                     <>
                       <label htmlFor="c-user">User</label>
-                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} value={user} onChange={(e) => (setUser(e.target.value), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={user} onChange={(e) => (setUser(e.target.value), setUrlDraft(null))} />
                     </>
                   )}
                   {(!rest || auth === "basic") && (
@@ -534,9 +571,10 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {!urlOnly && !rest && (
                     <>
                       <label htmlFor="c-db">Database</label>
-                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
                       {redis && <span className="help cx-full cx-under">A number, 0 to 15. Empty uses 0. Capy only peeks at this one.</span>}
                       {ms && <span className="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span>}
+                      {ch && <span className="help cx-full cx-under">Empty uses default. Switch databases from the query line.</span>}
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
@@ -625,68 +663,42 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
             {lite ? (
               none("SQLite opens a file on this Mac. There is no network to secure.")
             ) : rest ? (
-              <div className="cx-grid">
-                <label htmlFor="c-tls">TLS</label>
-                <span className="cx-full">
-                  <Select id="c-tls" className="field" value={cloudOn ? "on" : tlsNow} disabled={cloudOn} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
-                    {MONGO_TLS.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-                <span className="help cx-full cx-under">{rest.tlsHelp}</span>
-                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/http_ca.crt" value={sslCa} set={setSslCa} title="Choose a CA certificate" help={rest.caHelp} />
-                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help={rest.certHelp} />
-              </div>
+              tlsGrid({
+                value: cloudOn ? "on" : tlsNow,
+                disabled: cloudOn,
+                onChange: (v) => (setTls(v), setUrlDraft(null)),
+                help: rest.tlsHelp,
+                ca: { placeholder: "~/certs/http_ca.crt", help: rest.caHelp },
+                cert: { help: rest.certHelp },
+              })
             ) : redis ? (
-              <div className="cx-grid">
-                <label htmlFor="c-tls">TLS</label>
-                <span className="cx-full">
-                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
-                    {MONGO_TLS.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-                <span className="help cx-full cx-under">On uses rediss://. ElastiCache with encryption in transit requires it.</span>
-                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
-                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help="A file with the certificate and its key. Needed only when the server asks for one." />
-              </div>
+              tlsGrid({
+                onChange: (v) => (setTls(v), setUrlDraft(null)),
+                help: "On uses rediss://. ElastiCache with encryption in transit requires it.",
+                ca: { placeholder: "~/certs/ca.pem" },
+                cert: { help: "A file with the certificate and its key. Needed only when the server asks for one." },
+              })
             ) : ms ? (
-              <div className="cx-grid">
-                <label htmlFor="c-tls">Encrypt</label>
-                <span className="cx-full">
-                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => (setTls(e.target.value as TlsMode), setUrlDraft(null))}>
-                    {MS_ENCRYPT.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-                <span className="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
-                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/sqlserver-ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" disabled={tlsNow !== "on"} />
-              </div>
+              tlsGrid({
+                label: "Encrypt",
+                options: MS_ENCRYPT,
+                onChange: (v) => (setTls(v), setUrlDraft(null)),
+                help: "Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.",
+                ca: { placeholder: "~/certs/sqlserver-ca.pem", disabled: tlsNow !== "on" },
+              })
             ) : mongo ? (
-              <div className="cx-grid">
-                <label htmlFor="c-tls">TLS</label>
-                <span className="cx-full">
-                  <Select id="c-tls" className="field" value={tlsNow} onChange={(e) => setTls(e.target.value as TlsMode)}>
-                    {MONGO_TLS.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-                <span className="help cx-full cx-under">An SRV record turns TLS on. Atlas requires it.</span>
-                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
-                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help="For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." />
-              </div>
+              tlsGrid({
+                onChange: setTls,
+                help: "An SRV record turns TLS on. Atlas requires it.",
+                ca: { placeholder: "~/certs/ca.pem" },
+                cert: { help: "For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." },
+              })
+            ) : ch ? (
+              tlsGrid({
+                onChange: chTls,
+                help: "On uses https, on port 8443. ClickHouse Cloud needs it.",
+                ca: { placeholder: "~/certs/clickhouse-ca.pem", disabled: tlsNow === "off" },
+              })
             ) : (
               <div className="cx-grid">
                 <label htmlFor="c-sslmode">Mode</label>
@@ -808,8 +820,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
               {line.kind === "testing" ? <span className="spinner" /> : line.kind === "ok" ? <CircleCheck {...ico} /> : line.kind === "fail" ? <CircleAlert {...ico} /> : line.kind === "mismatch" ? <TriangleAlert {...ico} /> : null}
               {line.text}
               {line.swap && (
-                <button type="button" className="link" onClick={() => (pickEngine(line.swap!), setLine({ kind: "ok", text: `Switched to ${ENGINE_LABELS[line.swap!]}. Test again to be sure.` }))}>
-                  Switch to {ENGINE_LABELS[line.swap]}
+                <button type="button" className="link" onClick={() => (pickEngine(line.swap!), setLine({ kind: "ok", text: `Switched to ${ENGINE_FULL_NAME[line.swap!]}. Test again to be sure.` }))}>
+                  Switch to {ENGINE_FULL_NAME[line.swap]}
                 </button>
               )}
             </p>

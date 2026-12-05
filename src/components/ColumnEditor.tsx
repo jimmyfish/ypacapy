@@ -3,24 +3,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type Modal } from "../store";
 import { api, errText } from "../lib/api";
 import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
+import { caps } from "../lib/caps";
 import { lostRun, type Approval, type Ask, type Engine, type RunOutcome, type TableTab } from "../types";
 import { Actions, FinalLine, Shell } from "./Ask";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { Fingerprint, Info, Key, Link, LoaderCircle, Lock, LockOpen, Play, Plus, Shield, Shredder, SquareCode, TriangleAlert, Undo2, X, ico, icoC } from "./Icon";
 
 /** the types the Type field suggests; anything the server takes can be typed */
-const TYPES: Record<Engine, string[]> = {
-  postgres: ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"],
-  mysql: ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"],
-  sqlite: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"],
-  mssql: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
-  mongo: [],
-  redis: [],
-  elasticsearch: [],
-  opensearch: [],
-  qdrant: [],
-  cockroach: ["int2", "int4", "int8", "numeric(12,2)", "float4", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "jsonb", "bytea", "inet"],
-};
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -39,6 +28,8 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
   const edit = (i: number, patch: Partial<ColDraft>) => put(ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const bad = useMemo(() => problems(engine, ds), [engine, ds]);
   const n = changeCount(ds);
+  // an engine whose columns don't change here (ClickHouse): every cell locked (alter.ts), nothing to add
+  const ro = caps(engine).readOnly;
   const body = useRef<HTMLTableSectionElement>(null);
   const focusName = useRef<number | null>(null);
 
@@ -103,7 +94,7 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
   return (
     <div className="structure col-ed">
       <div className="res-tools col-tools">
-        <span className="muted">Click a cell to change it</span>
+        <span className="muted">{ro ? "Read only" : "Click a cell to change it"}</span>
         {n > 0 && (
           <div className="edit-bar" role="group" aria-label="Unsaved changes">
             <span className="edit-n">{plural(n, "change")}</span>
@@ -120,6 +111,12 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
         <p className="col-note">
           <Info {...ico} />
           <span>SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console.</span>
+        </p>
+      )}
+      {ro && (
+        <p className="col-note">
+          <Info {...ico} />
+          <span>{ro}</span>
         </p>
       )}
       <div className="grid-wrap">
@@ -202,22 +199,24 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
         </table>
       </div>
       <datalist id={`col-types-${engine}`}>
-        {TYPES[engine].map((t) => (
+        {caps(engine).columnTypes.map((t) => (
           <option key={t} value={t} />
         ))}
       </datalist>
       <div className="grid-foot col-foot">
-        <button
-          type="button"
-          className="btn btn--quiet grid-add"
-          onClick={() => {
-            focusName.current = ds.length;
-            put([...ds, newDraft()]);
-          }}
-        >
-          <Plus {...ico} />
-          Add column
-        </button>
+        {!ro && (
+          <button
+            type="button"
+            className="btn btn--quiet grid-add"
+            onClick={() => {
+              focusName.current = ds.length;
+              put([...ds, newDraft()]);
+            }}
+          >
+            <Plus {...ico} />
+            Add column
+          </button>
+        )}
         <span className={bad.length ? "edit-what err" : "edit-what"}>{bad.length ? bad[0].message : what.join(" · ")}</span>
       </div>
     </div>

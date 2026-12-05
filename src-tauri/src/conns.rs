@@ -22,6 +22,8 @@ pub enum Engine {
     Qdrant,
     /// PostgreSQL's wire protocol, so the same sqlx driver; its own catalog reads, cancel and errors
     Cockroach,
+    /// Over ClickHouse's HTTP interface (8123, or 8443 with TLS): its own module, not a sqlx pool
+    Clickhouse,
 }
 
 impl Engine {
@@ -37,6 +39,7 @@ impl Engine {
             Engine::Mssql => "SQL Server",
             Engine::Qdrant => "Qdrant",
             Engine::Cockroach => "CockroachDB",
+            Engine::Clickhouse => "ClickHouse",
         }
     }
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
@@ -46,7 +49,7 @@ impl Engine {
             Engine::Mysql => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse => None,
         }
     }
 }
@@ -290,6 +293,16 @@ impl Conn {
     /// Whether this connection's runs go to history: its own choice, else Settings > Queries > Keep query history.
     pub fn keeps_history(&self, settings: &crate::settings::SettingsState) -> bool {
         self.keep_history.unwrap_or_else(|| settings.bool("keepHistory", true))
+    }
+
+    /// Rows a run reads at most where ypacapy adds the limit: its own Row limit, else Settings > Queries (100).
+    pub fn row_limit(&self, settings: &crate::settings::SettingsState) -> u64 {
+        self.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100))
+    }
+
+    /// Seconds a statement may run, 0 for as long as it takes: its own Statement timeout, else Settings (30).
+    pub fn timeout_s(&self, settings: &crate::settings::SettingsState) -> u64 {
+        self.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30))
     }
 
     /// Whether a query that can return more than 100 rows asks first: its own choice, else Settings (on).

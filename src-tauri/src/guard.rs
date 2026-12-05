@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{Expr, LimitClause, Query, SetExpr, Statement, TopQuantity, Value, Visit, Visitor};
-use sqlparser::dialect::{Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
+use sqlparser::dialect::{ClickHouseDialect, Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::{Token, Tokenizer};
@@ -18,6 +18,7 @@ use tauri::State;
 
 use crate::conns::{Conn, Engine, SecurityLevel};
 
+mod clickhouse;
 mod mssql;
 pub use mssql::{go_batches, top_at, Batch};
 
@@ -25,7 +26,8 @@ pub use mssql::{go_batches, top_at, Batch};
 /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
 /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
 /// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
-pub const STATEMENTS: [&str; 12] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
+/// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
+pub const STATEMENTS: [&str; 14] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "OPTIMIZE", "SYSTEM", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
@@ -35,12 +37,14 @@ const DELETE: usize = 2;
 const REPLACE: usize = 3;
 pub const EXEC: usize = 4;
 const CLUSTER_SETTING: usize = 5;
-const ALTER: usize = 6;
-const DROP: usize = 7;
-const TRUNCATE: usize = 8;
-const CREATE: usize = 9;
-const GRANT: usize = 10;
-const REVOKE: usize = 11;
+const OPTIMIZE: usize = 6;
+const SYSTEM: usize = 7;
+const ALTER: usize = 8;
+const DROP: usize = 9;
+const TRUNCATE: usize = 10;
+const CREATE: usize = 11;
+const GRANT: usize = 12;
+const REVOKE: usize = 13;
 
 #[derive(Debug, Default)]
 pub struct Classified {
@@ -85,16 +89,20 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         Engine::Mysql => Box::new(MySqlDialect {}),
         Engine::Sqlite => Box::new(SQLiteDialect {}),
         Engine::Mssql => Box::new(MsSqlDialect {}),
+        // ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE):
+        // guard/clickhouse.rs reads those by their words
+        Engine::Clickhouse => Box::new(ClickHouseDialect {}),
         // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
         Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => Box::new(sqlparser::dialect::GenericDialect {}),
     }
 }
 
 pub fn classify(sql: &str, engine: Engine) -> Classified {
-    if engine == Engine::Mssql {
-        return mssql::classify(sql);
+    match engine {
+        Engine::Mssql => mssql::classify(sql),
+        Engine::Clickhouse => clickhouse::classify(sql),
+        _ => classify_one(sql, engine),
     }
-    classify_one(sql, engine)
 }
 
 fn parse(sql: &str, engine: Engine, d: &dyn Dialect) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
@@ -286,22 +294,7 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
         c.count = 1;
         return;
     };
-    let mut stmts: Vec<Vec<Token>> = vec![vec![]];
-    let mut depth = 0i32;
-    for t in tokens {
-        match &t {
-            Token::Whitespace(_) => continue,
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            Token::SemiColon if depth <= 0 => {
-                stmts.push(vec![]);
-                continue;
-            }
-            _ => {}
-        }
-        stmts.last_mut().unwrap().push(t);
-    }
-    stmts.retain(|s| !s.is_empty());
+    let stmts = statements(tokens);
     c.count = stmts.len();
     if engine == Engine::Mssql {
         mssql::scan(&stmts, c);
@@ -391,6 +384,28 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
     }
 }
 
+/// Tokens cut into statements at top-level semicolons, whitespace and comments left out. `split` cuts the text at
+/// the same semicolons.
+fn statements(tokens: Vec<Token>) -> Vec<Vec<Token>> {
+    let mut stmts: Vec<Vec<Token>> = vec![vec![]];
+    let mut depth = 0i32;
+    for t in tokens {
+        match &t {
+            Token::Whitespace(_) => continue,
+            Token::LParen => depth += 1,
+            Token::RParen => depth -= 1,
+            Token::SemiColon if depth <= 0 => {
+                stmts.push(vec![]);
+                continue;
+            }
+            _ => {}
+        }
+        stmts.last_mut().unwrap().push(t);
+    }
+    stmts.retain(|s| !s.is_empty());
+    stmts
+}
+
 /// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
 /// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. None: read it as PostgreSQL.
 fn crdb_kind(s: &[Token]) -> Option<usize> {
@@ -428,7 +443,8 @@ fn statement_end(sql: &str, d: &dyn Dialect) -> usize {
 // ---------- console history ----------
 
 /// The statements of a run as the person wrote them, cut at top-level semicolons (a semicolon in a string,
-/// identifier or comment is inside its own token), trimmed, empty ones dropped. For the console history only:
+/// identifier or comment is inside its own token; one inside parentheses is no cut, as in `statements`), trimmed,
+/// empty ones dropped. For the console history only:
 /// the run itself still goes to the server as one text. Untokenizable text stays one piece.
 pub fn split(sql: &str, engine: Engine) -> Vec<String> {
     let d = dialect(engine);
@@ -439,10 +455,12 @@ pub fn split(sql: &str, engine: Engine) -> Vec<String> {
         sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
     };
     let mut out = vec![];
-    let (mut from, mut significant) = (0, false);
+    let (mut from, mut significant, mut depth) = (0, false, 0i32);
     for t in &tokens {
         match &t.token {
-            Token::SemiColon => {
+            Token::LParen => (depth, significant) = (depth + 1, true),
+            Token::RParen => (depth, significant) = (depth - 1, true),
+            Token::SemiColon if depth <= 0 => {
                 let at = offset(t.span.start.line, t.span.start.column);
                 if significant {
                     out.push(sql[from..at.max(from)].trim().to_string());
@@ -848,145 +866,4 @@ mod touchid {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn kinds(sql: &str, e: Engine) -> Vec<&'static str> {
-        classify(sql, e).names()
-    }
-
-    #[test]
-    fn cockroach_statements() {
-        let cr = Engine::Cockroach;
-        assert_eq!(kinds("upsert into customers (id, email) values (1, 'a@b.c')", cr), vec!["INSERT"]);
-        assert_eq!(kinds("set cluster setting sql.defaults.statement_timeout = '30s'", cr), vec!["SET CLUSTER SETTING"]);
-        assert_eq!(kinds("RESET CLUSTER SETTING sql.defaults.statement_timeout", cr), vec!["SET CLUSTER SETTING"]);
-        assert_eq!(kinds("import into t (a) csv data ('nodelocal://1/t.csv')", cr), vec!["INSERT"]);
-        // what PostgreSQL's dialect reads is read the same way
-        assert_eq!(kinds("update orders set paid = true", cr), vec!["UPDATE"]);
-        assert!(kinds("select * from orders", cr).is_empty());
-        // SHOW, an index hint, and SHOW as a table: reads
-        assert!(kinds("show ranges from table orders", cr).is_empty());
-        assert!(classify("show ranges from table orders", cr).last_is_query);
-        assert!(kinds("select * from orders@orders_by_customer where customer_id = 1", cr).is_empty());
-        assert!(kinds("select job_id from [show jobs] where status = 'running'", cr).is_empty());
-        // a session setting is no cluster setting
-        assert!(kinds("set statement_timeout = '5s'", cr).is_empty());
-        // the row limit goes on a plain select, as in PostgreSQL
-        assert!(classify("select * from orders", cr).limitable);
-        assert!(!classify("show tables", cr).limitable);
-        // SHOW returns rows on every engine, parsed or not
-        assert!(classify("show search_path", Engine::Postgres).last_is_query);
-        assert!(classify("show tables", Engine::Mysql).last_is_query);
-        assert!(classify("show jobs", cr).last_is_query);
-    }
-
-    #[test]
-    fn console_history_splits_statements() {
-        let pg = Engine::Postgres;
-        assert_eq!(split("select 1", pg), vec!["select 1"]);
-        assert_eq!(split("select 'a;b';\n-- note\nupdate t set x = 1 where id = 2;\n", pg), vec!["select 'a;b'", "-- note\nupdate t set x = 1 where id = 2"]);
-        assert_eq!(split("select 1;; -- only a comment", pg), vec!["select 1"]);
-        assert_eq!(split("select 1; select 2", pg), vec!["select 1", "select 2"]);
-        assert!(writes("update t set x = 1 where id = 2", pg));
-        assert!(!writes("select 1", pg));
-        assert!(is_query("select * from t", pg));
-    }
-
-    fn warned(sql: &str, e: Engine, skip_limit: bool, skip_update: bool) -> Vec<Warning> {
-        let mut conn: Conn = toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap();
-        conn.warn_big_limit = skip_limit.then_some(false);
-        conn.warn_update_all = skip_update.then_some(false);
-        let c = classify(sql, e);
-        // as run_query: the row limit (100) is added to one query without a limit of its own
-        warnings(&c, &conn, &crate::settings::SettingsState::default(), true, c.limitable.then_some(100))
-    }
-
-    #[test]
-    fn big_limits_warn_above_100() {
-        let big = |l: Option<u64>| vec![Warning::BigLimit { limit: l, added: false }];
-        assert!(warned("select * from orders", Engine::Postgres, false, false).is_empty());
-        assert!(warned("select * from orders limit 100", Engine::Postgres, false, false).is_empty());
-        assert_eq!(warned("select * from orders limit 5000", Engine::Postgres, false, false), big(Some(5000)));
-        assert_eq!(warned("select * from orders limit 10, 500", Engine::Mysql, false, false), big(Some(500)));
-        assert_eq!(warned("select * from orders fetch first 1000 rows only", Engine::Postgres, false, false), big(Some(1000)));
-        assert_eq!(warned("select * from orders offset 10", Engine::Postgres, false, false), big(None));
-        assert_eq!(warned("select 1 limit 5; select * from orders limit 300", Engine::Postgres, false, false), big(Some(300)));
-        // a subquery's LIMIT does not bound what comes back
-        assert!(warned("select * from (select * from orders limit 5000) o limit 10", Engine::Postgres, false, false).is_empty());
-        assert!(warned("select * from orders limit 5000", Engine::Postgres, true, false).is_empty());
-        // a raised row limit still warns: 500 added is more than 100
-        let conn: Conn = toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap();
-        let c = classify("select * from orders", Engine::Postgres);
-        let app = crate::settings::SettingsState::default();
-        assert_eq!(warnings(&c, &conn, &app, true, Some(500)), vec![Warning::BigLimit { limit: Some(500), added: true }]);
-        // nothing added (two statements): nothing bounds the second
-        assert_eq!(warned("select 1 limit 1; select * from orders", Engine::Postgres, false, false), big(None));
-        // table tabs never warn about size
-        assert!(warnings(&classify("select * from orders limit 500", Engine::Postgres), &conn, &app, false, None).is_empty());
-        // Settings off: a connection that follows it does not warn, one set to On still does
-        let off = crate::settings::SettingsState(std::sync::RwLock::new(serde_json::json!({ "warnBigLimit": false, "warnUpdateAll": false })));
-        assert!(warnings(&c, &conn, &off, true, Some(500)).is_empty());
-        let on = Conn { warn_big_limit: Some(true), ..toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"sqlite\"\n").unwrap() };
-        assert_eq!(warnings(&c, &on, &off, true, Some(500)).len(), 1);
-    }
-
-    #[test]
-    fn update_without_where_warns() {
-        let all = vec![Warning::UpdateAll];
-        assert_eq!(warned("update orders set paid = true", Engine::Postgres, false, false), all);
-        assert!(warned("update orders set paid = true where id = 1", Engine::Postgres, false, false).is_empty());
-        assert_eq!(warned("with x as (update orders set paid = true returning id) select * from x", Engine::Postgres, false, false), all);
-        // unparsed text: no WHERE token anywhere
-        assert_eq!(warned("update orders set paid = true some nonsense ((", Engine::Postgres, false, false), all);
-        assert!(warned("update orders set paid = true where id = 1 some nonsense ((", Engine::Postgres, false, false).is_empty());
-        assert!(warned("update orders set paid = true", Engine::Postgres, false, true).is_empty());
-        assert!(warned("delete from orders", Engine::Postgres, false, false).is_empty());
-    }
-
-    #[test]
-    fn reads_never_ask() {
-        assert!(kinds("select * from orders", Engine::Postgres).is_empty());
-        assert!(kinds("select * from orders for update", Engine::Postgres).is_empty());
-        assert!(kinds("explain update orders set x = 1", Engine::Postgres).is_empty());
-        assert!(kinds("show tables", Engine::Mysql).is_empty());
-    }
-
-    #[test]
-    fn writes_and_ddl() {
-        assert_eq!(kinds("update orders set x = 1; delete from t", Engine::Postgres), vec!["UPDATE", "DELETE"]);
-        assert_eq!(kinds("replace into t values (1)", Engine::Mysql), vec!["REPLACE"]);
-        assert_eq!(kinds("create index i on t (a); drop table x", Engine::Sqlite), vec!["DROP", "CREATE"]);
-        assert_eq!(kinds("truncate orders", Engine::Postgres), vec!["TRUNCATE"]);
-        assert_eq!(kinds("grant select on t to bob", Engine::Postgres), vec!["GRANT"]);
-        assert_eq!(kinds("alter table t add column c int", Engine::Mysql), vec!["ALTER"]);
-        assert_eq!(kinds("explain analyze delete from t", Engine::Postgres), vec!["DELETE"]);
-        assert_eq!(kinds("with d as (delete from t returning *) select * from d", Engine::Postgres), vec!["DELETE"]);
-        assert_eq!(kinds("select * into t2 from t", Engine::Postgres), vec!["CREATE"]);
-    }
-
-    #[test]
-    fn strings_and_comments_do_not_count() {
-        assert!(kinds("select 'drop table x' -- delete from y", Engine::Postgres).is_empty());
-    }
-
-    #[test]
-    fn fallback_tokenizer() {
-        // not parseable by the dialect, still split and read by the tokenizer
-        let c = classify("vacuum full; delete from t where frobnicate @@@ 1", Engine::Postgres);
-        assert!(c.names().contains(&"DELETE"));
-    }
-
-    #[test]
-    fn row_limit_target() {
-        let c = classify("select 1 -- note\n; -- trailing", Engine::Postgres);
-        assert!(c.limitable);
-        assert_eq!(&"select 1 -- note\n; -- trailing"[..c.end], "select 1");
-        let c = classify("select * from t limit 5", Engine::Postgres);
-        assert!(!c.limitable);
-        let c = classify("select 1; select 2", Engine::Postgres);
-        assert!(!c.limitable);
-        let c = classify("select 'a;b' from t", Engine::Postgres);
-        assert_eq!(&"select 'a;b' from t"[..c.end], "select 'a;b' from t");
-    }
-}
+mod tests;

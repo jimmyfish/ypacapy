@@ -122,7 +122,20 @@ function Cockroach() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach };
+/** ClickHouse's bars on their dark tile, from openidea (src/ui/openidea/database/clickhouse.svg, Apache-2.0) */
+function Clickhouse() {
+  return (
+    <>
+      <rect x="0.5" y="0.5" width="15" height="15" rx="2" style={fill("#161616", "#2b2b2b")} />
+      {[2.6, 5, 7.4, 9.8].map((x) => (
+        <rect key={x} x={x} y="2.6" width="1.2" height="10.8" rx="0.1" fill="#fcff74" />
+      ))}
+      <rect x="12.2" y="6.8" width="1.2" height="2.4" rx="0.1" fill="#fcff74" />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

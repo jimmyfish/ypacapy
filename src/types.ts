@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach";
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -143,7 +143,7 @@ export interface Settings {
   autoUpdateCheck?: boolean;
 }
 
-export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 /**
  * MongoDB's guard kinds (guard::MONGO_KINDS in Rust), each with the methods it covers and a tag. An aggregate
  * that ends in $out or $merge writes, so it is one; a plain aggregate is a read.
@@ -397,8 +397,8 @@ export interface OpenInfo {
 
 export interface TreeTable {
   name: string;
-  /** collection and timeseries: MongoDB */
-  kind: "table" | "view" | "matview" | "foreign" | "collection" | "timeseries";
+  /** collection and timeseries: MongoDB; dictionary: ClickHouse */
+  kind: "table" | "view" | "matview" | "foreign" | "dictionary" | "collection" | "timeseries";
   estimate: number | null;
 }
 
@@ -543,6 +543,8 @@ export type RunOutcome =
       server: string;
       /** why Next has no page after this one (SQL Server without an order by) */
       noPaging?: string;
+      /** rows and bytes the server read to answer (ClickHouse), over the run's statements */
+      read?: { rows: number; bytes: number };
     }
   | Ask
   | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; ms: number; /** what the app offers under the error */ recover?: Recover; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }

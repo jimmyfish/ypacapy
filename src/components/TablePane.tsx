@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
+import { caps } from "../lib/caps";
 import { targetOf } from "../lib/edit";
 import { duration } from "../lib/time";
 import type { ColMeta, ResultSet, TableTab } from "../types";
@@ -91,7 +92,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   });
 
   if (!conn || !session) return null;
-  const path = [conn.name, session.database, conn.engine === "mysql" ? "" : tab.schema].filter(Boolean).join(" / ");
+  const path = [conn.name, session.database, caps(conn.engine).dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
   const rows = set?.rows.length ?? 0;
   const from = tab.offset + 1;
   const to = tab.offset + rows;

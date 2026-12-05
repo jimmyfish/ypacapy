@@ -6,7 +6,7 @@
 
 import { api } from "./api";
 import { esAskWords, esWriteTitle, hitDoc, hitsToSet } from "./esreq";
-import { ENGINE_NAME } from "./sql";
+import { ENGINE_NAME } from "./caps";
 import { cursorPages, done, pageError, restTree, type PageRead, type RestSpec } from "./tabPages";
 import type { Conn, TableTab } from "../types";
 

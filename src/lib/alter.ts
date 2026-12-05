@@ -12,6 +12,7 @@
  */
 import type { Engine, TableColumn, TableInfo } from "../types";
 import { pgWire, quoteIdent } from "./sql";
+import { caps } from "./caps";
 
 export interface ColDraft {
   /** the column as the catalog has it; null: a new column */
@@ -44,6 +45,8 @@ const generated = (c: TableColumn | null) => !!c?.mysql && /\bgenerated\b/.test(
 /** Why a field of a column can't be changed here; null: it can. */
 export function locked(engine: Engine, d: ColDraft, f: ColField): string | null {
   if (!d.from) return null;
+  const ro = caps(engine).readOnly;
+  if (ro) return ro;
   if (engine === "sqlite" && f !== "name") return "SQLite can't change this without rebuilding the table. Do that one in a console.";
   if (engine === "mysql" && generated(d.from)) return "It's a generated column. Change it in a console.";
   return null;
@@ -53,6 +56,8 @@ export function locked(engine: Engine, d: ColDraft, f: ColField): string | null 
 export function noDrop(engine: Engine, d: ColDraft, info: TableInfo): string | null {
   const c = d.from;
   if (!c) return null;
+  const ro = caps(engine).readOnly;
+  if (ro) return ro;
   const indexed = info.indexes.some((i) => i.columns.split(", ").includes(c.name));
   if (engine === "sqlite" && (c.primary || c.references || indexed)) return "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console.";
   if (engine === "mysql" && c.references) {

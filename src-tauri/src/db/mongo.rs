@@ -944,8 +944,8 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     if let Some(ask) = guard::check_kinds(writes, unreadable, Some(ops), &conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let row_limit = if req.add_limit { conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize } else { 0 };
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let row_limit = if req.add_limit { conn.row_limit(settings) as usize } else { 0 };
+    let timeout_s = conn.timeout_s(settings);
     let database = database_of(&conn, req.database.as_deref());
     let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
@@ -956,22 +956,11 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             // the server stops at maxTimeMS; the wait here stops a little later, or on Cancel
             let max_time = Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 });
             let fut = exec(&db, &open.client, &cmd, row_limit, req.offset, max_time);
-            tokio::pin!(fut);
-            let sleep = async {
-                if timeout_s > 0 {
-                    tokio::time::sleep(Duration::from_secs(timeout_s + 2)).await
-                } else {
-                    std::future::pending::<()>().await
-                }
-            };
-            tokio::select! {
-                r = &mut fut => match r {
-                    Ok(Ok(out)) => Got::Done(out, open.server.clone()),
-                    Ok(Err(msg)) => Got::Refused(msg),
-                    Err(e) => Got::Failed(e),
-                },
-                _ = token.cancelled() => Got::Cancelled(false),
-                _ = sleep => Got::Cancelled(true),
+            match race(fut, &token, if timeout_s > 0 { timeout_s + 2 } else { 0 }).await {
+                Ok(Ok(Ok(out))) => Got::Done(out, open.server.clone()),
+                Ok(Ok(Err(msg))) => Got::Refused(msg),
+                Ok(Err(e)) => Got::Failed(e),
+                Err(timeout) => Got::Cancelled(timeout),
             }
         }
         Err(e) => Got::NoConn(e),
@@ -994,8 +983,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         Got::Refused(msg) => RunOutcome::Error(RunError { title: msg.clone(), message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), ms, ..Default::default() }),
         Got::Done(out, server) => {
             let docs = out.docs;
-            RunOutcome::Done {
-                no_paging: None,
+            RunOutcome::Done(RunDone {
                 last_is_query: docs.is_some(),
                 sets: docs.map(|(d, cut)| vec![docs_set(d, cut)]).unwrap_or_default(),
                 messages: infos(out.messages),
@@ -1004,14 +992,15 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 affected: out.affected,
                 ddl: out.ddl,
                 server,
-            }
+                ..Default::default()
+            })
         }
     };
     // console history: the text as typed, one entry (the parse and the guard sent nothing; a refusal neither)
     if !refused {
         let l = console::log(&st, req.sql.trim());
         match &outcome {
-            RunOutcome::Done { sets, affected, messages, .. } => {
+            RunOutcome::Done(RunDone { sets, affected, messages, .. }) => {
                 let docs = sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len());
                 let result = match (affected, docs) {
                     (Some(n), _) => format!("{n} affected"),
@@ -1078,8 +1067,8 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         }
     }
     let (filter, projection, sort) = (parsed[0].take().unwrap_or_default(), parsed[1].take(), parsed[2].take());
-    let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit.map(i64::from).unwrap_or_else(|| settings.u64("rowLimit", 100) as i64));
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit(&settings) as i64);
+    let timeout_s = conn.timeout_s(&settings);
     let (token, running) = state.track(&req.run_id);
     // console history: the find as sent, in mongosh's words
     let text = console::on().then(|| {
@@ -1145,8 +1134,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
             }
             run_error(&e, &conn, ms)
         }
-        Ok(Ok(((docs, cut), server))) => RunOutcome::Done {
-            no_paging: None,
+        Ok(Ok(((docs, cut), server))) => RunOutcome::Done(RunDone {
             messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],
             sets: vec![docs_set(docs, cut)],
             ms,
@@ -1155,7 +1143,8 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
             ddl: false,
             last_is_query: true,
             server,
-        },
+            ..Default::default()
+        }),
     })
 }
 

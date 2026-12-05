@@ -5,6 +5,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { DEFAULT_ROW_LIMIT, useStore, type Modal, type SettingsSection } from "../store";
 import { api, errText } from "../lib/api";
 import { highlightInline } from "../lib/sql";
+import { bytes } from "../lib/cells";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
 import { DEFAULT_LEVEL, type Conn, type Engine, type SecurityLevel, type Settings, type CollInfo, type KeyInfo } from "../types";
@@ -255,19 +256,6 @@ function KeyInfoModal({ m, onClose }: { m: Extract<Modal, { kind: "keyInfo" }>; 
 
 // ---------- MongoDB collection Info ----------
 
-/** 712 B, 12.4 MB: 1024-based, one decimal from MB up */
-function bytes(n: number | null | undefined): string {
-  if (n === null || n === undefined) return "unknown";
-  if (n < 1024) return `${n} B`;
-  const units = ["KB", "MB", "GB", "TB"];
-  let v = n / 1024;
-  let i = 0;
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024;
-    i++;
-  }
-  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
-}
 /** a bar's width, as a share of the largest */
 const share = (n: number | null | undefined, of: number | null | undefined) => `${of && n ? Math.min(100, (n / of) * 100).toFixed(1) : 0}%`;
 

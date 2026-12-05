@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
 import { useStore } from "../store";
 import type { Conn, Engine } from "../types";
-import { family } from "../lib/engines";
+import { writes } from "../lib/engines";
 import { ConnTile } from "./ConnTile";
 import { EmptyState } from "./EmptyState";
 import { Activity, CircleCheck, CircleStop, LoaderCircle, X, ico } from "./Icon";
@@ -37,7 +37,7 @@ const useStopping = create<{ ids: Record<string, true>; add: (id: string) => voi
 
 // a write, roughly, from the first word: only for the tag and the note, never for the guard (that's Rust's)
 const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, "");
-const isWrite = (engine: Engine, text: string) => family(engine).write.test(stripLead(text));
+const isWrite = (engine: Engine, text: string) => writes(engine, stripLead(text));
 
 /** The servers that stop a statement themselves: how ypacapy asks, and what a stopped write keeps */
 const SERVER_STOP: Partial<Record<Engine, { via: string; kept: string }>> = {

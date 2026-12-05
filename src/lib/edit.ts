@@ -6,6 +6,7 @@
 import type { Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
 import { pgWire, quoteIdent } from "./sql";
+import { caps } from "./caps";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -187,6 +188,8 @@ export function qualified(engine: Engine, schema: string, table: string): string
 
 /** Ties a result's columns to the table's: every primary key column must be there. */
 export function targetOf(engine: Engine, schema: string, table: string, items: Source["items"], set: ResultSet, columns: TableColumn[]): EditTarget | string {
+  const ro = caps(engine).readOnly;
+  if (ro) return ro;
   if (!columns.length) return `Could not read the columns of ${table}.`;
   const pkCols = columns.filter((c) => c.primary);
   if (!pkCols.length) return `${table} has no primary key, so a row cannot be picked out to change.`;

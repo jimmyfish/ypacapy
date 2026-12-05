@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { api, errText } from "./lib/api";
 import { tableKey, tableSelect } from "./lib/sql";
+import { caps } from "./lib/caps";
 import { editCount, type Edits } from "./lib/edit";
 import { changeCount, type ColDraft } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
@@ -744,8 +745,8 @@ export const useStore = create<State>()((set, get) => {
       try {
         const info = await api.openConnection(id, db);
         const conn = get().conns.find((c) => c.id === id);
-        // MySQL: a database is a schema, so the picked one becomes the open schema too
-        const schema = conn?.engine === "mysql" ? db : info.defaultSchema;
+        // MySQL and ClickHouse: a database is a schema, so the picked one becomes the open schema too
+        const schema = caps(conn?.engine).dbIsSchema ? db : info.defaultSchema;
         patchSession(id, () => ({ info, database: info.database || db, schema, tree: {}, columns: {}, expanded: { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } }));
         if (schema) void get().loadSchema(schema);
       } catch (e) {

@@ -189,72 +189,38 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
 
 /// The console's run: the guard, GO batches, the row limit, attention on Cancel and the timeout, history.
 pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let RunRequest { run_id, sql: text, add_limit, offset, approval, history, database, .. } = req;
-    let c = guard::classify(&text, Engine::Mssql);
-    let row_limit = conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize;
-    let mut batches = guard::go_batches(&text);
+    let mut run = SqlRun::new(req, Engine::Mssql, &conn, state, settings, guard_state, store);
+    let mut batches = guard::go_batches(&run.text);
     if batches.is_empty() {
         return Err("Nothing to run.".into());
     }
-    let page = match plan_page(&c, &mut batches, add_limit, offset, row_limit) {
+    let page = match plan_page(&run.c, &mut batches, run.add_limit, run.offset, run.row_limit) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
-    // the console's runs warn about size; table tabs and the console's later pages read a page at a time
-    let console_run = add_limit && offset == 0;
-    if let Some(ask) = guard::check_sql(&c, &conn, settings, console_run, page.adds.then_some(row_limit as u64), approval, guard_state).await? {
+    if let Some(ask) = run.ask(page.adds).await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let Page { limit, no_paging, notes, .. } = page;
-    let cap = limit.unwrap_or(HARD_CAP);
-    let (token, running) = state.track(&run_id);
-    let started_at = conns::now_ms();
-    let t = Instant::now();
-    let database = database.unwrap_or_default();
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let (token, running) = run.start();
     let mut g = Gathered { col: Collected::new(), notes, batch: 0, cut: false };
-    let res = run_on(state, &conn, &database, &batches, cap, token, timeout_s, &mut g).await;
+    let ran = run_on(state, &conn, &run.database, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await;
     drop(running);
-    let ms = t.elapsed().as_millis() as u64;
-    if console::on() {
-        let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
-        let end = match &res {
-            Ok(None) => End::Done,
-            Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
-            Err((e, _)) => End::Failed(ms_err(e)),
-        };
-        for l in run_log::entries(Engine::Mssql, &sent, &g.col, end) {
-            l.send();
-        }
-    }
-    if batches.len() > 1 && res.is_ok() {
+    if batches.len() > 1 && ran.is_ok() {
         g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
     }
-    let outcome = match res {
-        Ok(None) => RunOutcome::Done {
-            messages: g.notes,
-            affected: g.col.affected(),
-            last_is_query: c.last_is_query || !g.col.sets.is_empty(),
-            sets: g.col.sets,
-            ms,
-            limit,
-            ddl: c.ddl(),
-            server: state.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&database).to_string())).map(|o| o.server.clone()).unwrap_or_else(|| "SQL Server".into()),
-            no_paging,
-        },
-        Ok(Some(timeout)) => RunOutcome::Cancelled { ms, timeout },
-        Err((e, connecting)) => {
-            let out = if connecting { RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: connect_err(&e), ms, recover: is_lost(&e).then_some(Recover::Reconnect), ..Default::default() }) } else { run_error(&e, &conn, ms, &g.notes, batches.get(g.batch).map(|b| (g.batch, b)), batches.len()) };
-            if out.lost() {
-                state.lose(&conn).await;
-            }
-            out
+    let server = state.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone()).unwrap_or_else(|| "SQL Server".into());
+    let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
+    let at = batches.get(g.batch).map(|b| (g.batch, b));
+    let error = |(e, connecting): &(TError, bool), ms: u64, before: &[Note]| {
+        if *connecting {
+            RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: connect_err(e), ms, recover: is_lost(e).then_some(Recover::Reconnect), ..Default::default() })
+        } else {
+            run_error(e, &conn, ms, before, at, batches.len())
         }
     };
-    if history && conn.keeps_history(settings) {
-        remember(store, &conn, database, text, started_at, ms, &outcome, sql_rows).await;
-    }
-    Ok(outcome)
+    let f = Finish { notes: g.notes, limit, no_paging, server, ..Default::default() };
+    Ok(run.finish(Some(&sent), ran, g.col, f, |(e, _)| ms_err(e), error).await)
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(timeout)): Cancel (false) or the timeout
@@ -264,22 +230,7 @@ async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch],
     let open = state.mssql(conn, database).await.map_err(|e| (e, true))?;
     let mut lease = open.lease().await.map_err(|e| (e, true))?;
     g.col.mark = console::start();
-    let outcome = {
-        let fut = run_batches(lease.client(), batches, cap, g);
-        tokio::pin!(fut);
-        let sleep = async {
-            if timeout_s > 0 {
-                tokio::time::sleep(Duration::from_secs(timeout_s)).await
-            } else {
-                std::future::pending::<()>().await
-            }
-        };
-        tokio::select! {
-            r = &mut fut => Ok(r),
-            _ = token.cancelled() => Err(false),
-            _ = sleep => Err(true),
-        }
-    };
+    let outcome = race(run_batches(lease.client(), batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {
         lease.keep = false;
     }

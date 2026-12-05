@@ -454,10 +454,6 @@ impl RestClient for EOpen {
         &self.http
     }
     const PING: (&'static str, &'static str) = ("HEAD", "");
-    /// A cluster has no databases to pick: the cluster's name stands in for one
-    fn stand_in(&self) -> String {
-        self.cluster.clone()
-    }
     /// "Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes)": _cluster/health, when it can be read
     async fn tested(&self) -> Result<(String, Option<String>), String> {
         let health = self.http.read("GET", "_cluster/health", None).await.ok();
@@ -472,6 +468,10 @@ impl RestClient for EOpen {
 }
 
 impl Console for EOpen {
+    /// A cluster has no databases to pick: the cluster's name stands in for one
+    fn stand_in(&self) -> String {
+        self.cluster.clone()
+    }
     const KINDS: &'static [&'static str] = &es_req::KINDS;
     fn kind(r: &Req) -> Kind {
         es_req::kind(r)

@@ -628,10 +628,6 @@ impl RestClient for QOpen {
         &self.http
     }
     const PING: (&'static str, &'static str) = ("GET", "healthz");
-    /// A Qdrant server has no databases to pick: its version (and its peers) stands in for one
-    fn stand_in(&self) -> String {
-        server_line(self)
-    }
     /// "Qdrant 1.16.2, 3 peers", and "4 collections" as the note
     async fn tested(&self) -> Result<(String, Option<String>), String> {
         let colls = self.http.read("GET", "collections", None).await?;
@@ -645,6 +641,10 @@ impl RestClient for QOpen {
 }
 
 impl Console for QOpen {
+    /// A Qdrant server has no databases to pick: its version (and its peers) stands in for one
+    fn stand_in(&self) -> String {
+        server_line(self)
+    }
     const KINDS: &'static [&'static str] = &qd_req::KINDS;
     fn kind(r: &Req) -> Kind {
         qd_req::kind(r)

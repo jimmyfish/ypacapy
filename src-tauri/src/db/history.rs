@@ -1,6 +1,6 @@
 //! A finished run's row in History.
 
-use super::{ResultSet, RunOutcome};
+use super::{ResultSet, RunDone, RunOutcome};
 use crate::conns::Conn;
 use crate::store::{HistoryEntry, LocalStore};
 
@@ -15,7 +15,7 @@ pub(in crate::db) fn sql_rows(sets: &[ResultSet], affected: &Option<u64>) -> Opt
 #[allow(clippy::too_many_arguments)]
 pub(in crate::db) async fn remember(store: &LocalStore, conn: &Conn, database: String, sql: String, started_at: i64, ms: u64, outcome: &RunOutcome, rows: impl FnOnce(&[ResultSet], &Option<u64>) -> Option<i64>) {
     let (status, rows, error) = match outcome {
-        RunOutcome::Done { sets, affected, .. } => ("ok", rows(sets, affected), None),
+        RunOutcome::Done(RunDone { sets, affected, .. }) => ("ok", rows(sets, affected), None),
         RunOutcome::Error(e) => ("error", None, Some(e.title.clone())),
         _ => ("cancelled", None, None),
     };

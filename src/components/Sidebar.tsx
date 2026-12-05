@@ -6,7 +6,8 @@ import { estimate } from "../lib/cells";
 import { quoteIdent } from "../lib/sql";
 import { clockOf, dayLabel, startOfDay } from "../lib/time";
 import { ttlLeft } from "../lib/time";
-import type { Saved, ScanKey } from "../types";
+import type { Engine, Saved, ScanKey, TreeTable } from "../types";
+import { caps } from "../lib/caps";
 import { family, type Family } from "../lib/engines";
 import { Row, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
@@ -41,6 +42,14 @@ export function RedisType({ type }: { type: string }) {
   );
 }
 
+type TreeKind = TreeTable["kind"];
+
+/** What DROP calls a tree object; a materialized view is the engine's to say (ClickHouse drops one as a view) */
+const DROP_WORD: Partial<Record<TreeKind, string>> = { view: "view", foreign: "foreign table", dictionary: "dictionary" };
+const dropWord = (engine: Engine, kind: TreeKind): string => (kind === "matview" ? caps(engine).matview : (DROP_WORD[kind] ?? "table"));
+/** a table proper, with rows of its own: the diagram draws it and Truncate empties it */
+const isTable = (kind: TreeKind) => kind === "table" || kind === "foreign";
+
 /** each engine family's tree: Redis's keys, Elasticsearch's indices, Qdrant's collections, else the schema */
 const SIDES: Record<Family, () => React.JSX.Element | null> = { sql: SchemaSide, mongo: SchemaSide, redis: RedisSide, es: EsSide, qd: QdSide };
 
@@ -70,6 +79,9 @@ function SchemaSide() {
   const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`));
 
   const mongo = engine === "mongo";
+  // ClickHouse: databases are the tree's top level, as MongoDB's are; no foreign keys, so no diagram
+  const can = caps(engine);
+  const dbs = can.treeTop === "Databases";
   // MongoDB: a collection's menu. Drop opens db.x.drop() in a query tab, behind the write guard, never run here.
   const collMenu = (db: string, name: string, view: boolean): MenuItem[] => [
     { label: "Open documents", icon: <Braces {...ico} />, run: () => st.openTable(db, name) },
@@ -79,16 +91,16 @@ function SchemaSide() {
     { label: "sep", sep: true, run: () => {} },
     { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, "Drop " + name) },
   ];
-  const tableMenu = (schema: string, name: string, view: boolean): MenuItem[] => [
+  const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
     { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(schema, name)}\n`) },
     // views declare no keys and are never drawn
-    ...(view ? [] : [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }]),
+    ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     { label: "sep", sep: true, run: () => {} },
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard
-    ...(view ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(schema, name)};\n`, "Truncate " + name) }]),
-    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${view ? "view" : "table"} ${qualified(schema, name)};\n`, "Drop " + name) },
+    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(schema, name)};\n`, "Truncate " + name) }]),
+    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(schema, name)};\n`, "Drop " + name) },
   ];
 
   let anyLeaf = false;
@@ -105,7 +117,7 @@ function SchemaSide() {
     const views = node?.data?.tables.filter((t) => t.kind === "view") ?? [];
     const fns = node?.data?.functions ?? [];
     const procs = node?.data?.procedures;
-    type Group = [string, string, { name: string; est?: number | null; kind: string }[]];
+    type Group = [string, string, { name: string; est?: number | null; kind: TreeKind | "function" | "procedure" }[]];
     const groups: Group[] = [
       ["tables", mongo ? "Collections" : "Tables", tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
       ["views", "Views", views.map((t) => ({ name: t.name, kind: "view" }))],
@@ -124,10 +136,10 @@ function SchemaSide() {
           indent={base || undefined}
           name={schema}
           items={[
-            { label: mongo ? "Refresh database" : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
+            { label: dbs ? "Refresh database" : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
             { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(schema) },
-            // ER diagram: SQL engines only (MongoDB declares no foreign keys)
-            ...(mongo ? [] : [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }]),
+            // ER diagram: engines with foreign keys
+            ...(can.diagram ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }] : []),
           ]}
         >
           <button type="button" className="row-main" aria-expanded={open} onClick={() => st.toggle(schema)}>
@@ -162,22 +174,23 @@ function SchemaSide() {
                   items.map((it) => {
                     anyLeaf = true;
                     // a function or procedure: its name to copy, nothing to open
-                    const isFn = it.kind === "function" || it.kind === "procedure";
+                    const kind = it.kind;
+                    const isFn = kind === "function" || kind === "procedure";
                     const cur = activeTab?.kind === "table" && activeTab.schema === schema && activeTab.table === it.name;
-                    const Kind = it.kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : it.kind === "view" ? Eye : mongo ? Braces : Table2;
+                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : mongo ? Braces : Table2;
                     return (
                       <Row
                         key={it.name}
                         indent={base + 40}
                         current={cur}
                         name={it.name}
-                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : mongo ? collMenu(schema, it.name, it.kind === "view") : tableMenu(schema, it.name, it.kind === "view")}
+                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : mongo ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
                       >
                         <button type="button" className="row-main" onClick={() => (isFn ? copy(it.name) : st.openTable(schema, it.name))} title={isFn ? "Copy the name" : mongo ? `Open the documents of ${it.name}` : `Open the rows of ${it.name}`}>
                           <Kind {...icoC("kind")} />
                           <span className="name">{it.name}</span>
                           {it.est !== undefined && it.est !== null && (
-                            <span className="count est" title={mongo ? "Estimated from collection metadata" : "Estimate from table statistics"}>
+                            <span className="count est" title={mongo ? "Estimated from collection metadata" : "From the catalog's statistics, never a count"}>
                               {estimate(it.est)}
                             </span>
                           )}
@@ -215,7 +228,7 @@ function SchemaSide() {
   return (
     <>
       <div className="side-head">
-        <h2>{mongo ? "Databases" : "Schema"}</h2>
+        <h2>{dbs ? "Databases" : "Schema"}</h2>
       </div>
       <div className="side-tools">
         <div className="search">
@@ -230,7 +243,7 @@ function SchemaSide() {
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <button type="button" className="icon-btn icon-btn--outline" title={mongo ? "Refresh databases" : "Refresh schema"} aria-label={mongo ? "Refresh databases" : "Refresh schema"} onClick={() => st.refreshTree()}>
+        <button type="button" className="icon-btn icon-btn--outline" title={dbs ? "Refresh databases" : "Refresh schema"} aria-label={dbs ? "Refresh databases" : "Refresh schema"} onClick={() => st.refreshTree()}>
           <RefreshCw {...ico} />
         </button>
       </div>

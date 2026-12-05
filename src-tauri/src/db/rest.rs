@@ -58,7 +58,7 @@ pub fn with_prefix(conn: &Conn, root: String) -> String {
 }
 
 /// The HTTP client for a connection: its connect timeout, TLS, CA and client certificate
-fn client(conn: &Conn) -> Result<Client, String> {
+pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
     // reqwest's rustls-no-provider panics on build without one; an Err means another part of the app installed it first
     let _ = rustls::crypto::ring::default_provider().install_default();
     let wait = Duration::from_secs(conn.connect_timeout.filter(|s| *s > 0).map(u64::from).unwrap_or(15));
@@ -423,8 +423,6 @@ pub trait RestClient: Send + Sync + Sized + 'static {
     fn http(&self) -> &Http<Self>;
     /// the heartbeat's request: a method and a path
     const PING: (&'static str, &'static str);
-    /// what stands in for a database and a schema in the context bar: the server has none to pick
-    fn stand_in(&self) -> String;
     /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
     fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send;
     /// a read's JSON as callers take it: Elasticsearch's whole answer, Qdrant's result
@@ -435,6 +433,8 @@ pub trait RestClient: Send + Sync + Sized + 'static {
 
 /// What a REST engine brings to the shared console run: what its write guard asks about, and its words
 pub trait Console: RestClient {
+    /// what stands in for a database and a schema in the context bar: the server has none to pick
+    fn stand_in(&self) -> String;
     /// the guard's kinds, in Requests to ask about's order
     const KINDS: &'static [&'static str];
     fn kind(r: &Req) -> Kind;
@@ -513,7 +513,7 @@ pub async fn run<C: Console>(
     if let Some(ask) = guard::check_kinds(writes, false, Some(ops), conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
+    let timeout_s = conn.timeout_s(settings);
     let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let open = match open::<C>(state, conn).await {
@@ -534,18 +534,7 @@ pub async fn run<C: Console>(
         }
         Step::Done(done)
     };
-    let sleep = async {
-        if timeout_s > 0 {
-            tokio::time::sleep(Duration::from_secs(timeout_s)).await
-        } else {
-            std::future::pending::<()>().await
-        }
-    };
-    let step = tokio::select! {
-        s = work => s,
-        _ = token.cancelled() => Step::Cancelled(false),
-        _ = sleep => Step::Cancelled(true),
-    };
+    let step = race(work, &token, timeout_s).await.unwrap_or_else(Step::Cancelled);
     drop(running);
     let elapsed = ms(&t);
     if let Step::Cancelled(timeout) = step {
@@ -595,7 +584,7 @@ pub async fn run<C: Console>(
             let (last_r, last_resp, _) = replies.last().expect("at least one request");
             let wrote = matches!(C::kind(last_r), Kind::Write(_));
             let affected = if wrote { C::affected(last_resp) } else { None };
-            RunOutcome::Done { affected, last_is_query: !wrote, sets, messages: infos(messages), ms: elapsed, limit: None, ddl, server: open.server(), no_paging: None }
+            RunOutcome::Done(RunDone { affected, last_is_query: !wrote, sets, messages: infos(messages), ms: elapsed, limit: None, ddl, server: open.server(), ..Default::default() })
         }
     };
     if req.history && conn.keeps_history(settings) {

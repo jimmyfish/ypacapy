@@ -134,55 +134,59 @@
 </svg>
 
 <header class="pv-bar">
-  <strong>ypacapy preview · tasks</strong>
-  <nav class="pv-screens" aria-label="Screens">
-    <a class="btn btn--quiet" href="./home.html" style="min-height:var(--control)">Home</a>
-    <a class="btn btn--quiet" href="./index.html" style="min-height:var(--control)">Query</a>
-    <a class="btn btn--quiet" href="./table.html" style="min-height:var(--control)">Table</a>
-    <a class="btn btn--quiet" href="./diagram.html" style="min-height:var(--control)">Diagram</a>
-    <a class="btn btn--quiet" href="./mssql.html" style="min-height:var(--control)">SQL Server</a>
-    <a class="btn btn--quiet" href="./cockroach.html" style="min-height:var(--control)">CockroachDB</a>
-    <a class="btn btn--quiet" href="./mongo.html" style="min-height:var(--control)">MongoDB</a>
-    <a class="btn btn--quiet" href="./collection.html" style="min-height:var(--control)">Collection</a>
-    <a class="btn btn--quiet" href="./redis.html" style="min-height:var(--control)">Redis</a>
-    <a class="btn btn--quiet" href="./key.html" style="min-height:var(--control)">Key</a>
-    <a class="btn btn--quiet" href="./elastic.html" style="min-height:var(--control)">Elasticsearch</a>
-    <a class="btn btn--quiet" href="./esindex.html" style="min-height:var(--control)">Index</a>
-    <a class="btn btn--quiet" href="./qdrant.html" style="min-height:var(--control)">Qdrant</a>
-    <a class="btn btn--quiet" href="./qcollection.html" style="min-height:var(--control)">Points</a>
-    <a class="btn btn--quiet" href="./settings.html" style="min-height:var(--control)">Settings</a>
-    <a class="btn btn--quiet" href="./connect.html" style="min-height:var(--control)">New connection</a>
-    <a class="btn btn--quiet" href="./updates.html" style="min-height:var(--control)">Updates</a>
-    <a class="btn btn--quiet" href="./tasks.html" style="min-height:var(--control)" aria-current="page">Task manager</a>
-    <a class="btn btn--quiet" href="./console.html" style="min-height:var(--control)">Console history</a>
-    <a class="btn btn--quiet" href="./about.html" style="min-height:var(--control)">About</a>
-    <a class="btn btn--quiet" href="./modals.html" style="min-height:var(--control)">Modals</a>
-    <a class="btn btn--quiet" href="./empty.html" style="min-height:var(--control)">Empty states</a>
-  </nav>
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html">Settings</option>
+    <option value="./connect.html">New connection</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html" selected>Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+  </select></label>
   <div class="pv-states" role="group" aria-label="States">
-    <button type="button" data-show="chip" aria-pressed="true">Running: chip</button>
-    <button type="button" data-show="pop" aria-pressed="false">Popover</button>
-    <button type="button" data-show="pop-stopping" aria-pressed="false">Popover: stopping</button>
-    <button type="button" data-show="pop-one" aria-pressed="false">Popover: one run</button>
-    <button type="button" data-show="idle" aria-pressed="false">Nothing running</button>
-    <button type="button" data-show="tm" aria-pressed="false">Task manager</button>
-    <button type="button" data-show="tm-stopping" aria-pressed="false">Task manager: stopping</button>
-    <button type="button" data-show="tm-none" aria-pressed="false">Task manager: nothing running</button>
-    <button type="button" data-show="upd" aria-pressed="false">With update</button>
-    <button type="button" data-show="upd-pop" aria-pressed="false">With update: running popover</button>
-    <button type="button" data-show="upd-open" aria-pressed="false">With update: update popover</button>
-    <button type="button" data-show="upd-dl" aria-pressed="false">With update: downloading</button>
-    <button type="button" data-show="upd-ready" aria-pressed="false">With update: restart</button>
-    <button type="button" data-show="upd-idle" aria-pressed="false">Update only, nothing running</button>
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="chip">Running: chip</option>
+      <option value="pop">Popover</option>
+      <option value="pop-stopping">Popover: stopping</option>
+      <option value="pop-one">Popover: one run</option>
+      <option value="idle">Nothing running</option>
+      <option value="tm">Task manager</option>
+      <option value="tm-stopping">Task manager: stopping</option>
+      <option value="tm-none">Task manager: nothing running</option>
+      <option value="upd">With update</option>
+      <option value="upd-pop">With update: running popover</option>
+      <option value="upd-open">With update: update popover</option>
+      <option value="upd-dl">With update: downloading</option>
+      <option value="upd-ready">With update: restart</option>
+      <option value="upd-idle">Update only, nothing running</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
   </div>
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
   </div>
-  <div class="pv-theme" role="group" aria-label="Density" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Density">
     <button type="button" data-density-set="" aria-pressed="true">Default</button>
     <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
   </div>
-  <div class="pv-theme" role="group" aria-label="Mac appearance" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
   </div>
@@ -653,8 +657,8 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
@@ -841,14 +845,32 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
     if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -862,7 +884,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it

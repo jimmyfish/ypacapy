@@ -134,110 +134,114 @@
 </svg>
 
 <header class="pv-bar">
-  <strong>ypacapy preview · connect</strong>
-  <nav class="pv-screens" aria-label="Screens">
-    <a class="btn btn--quiet" href="./home.html" style="min-height:var(--control)">Home</a>
-    <a class="btn btn--quiet" href="./index.html" style="min-height:var(--control)">Query</a>
-    <a class="btn btn--quiet" href="./table.html" style="min-height:var(--control)">Table</a>
-    <a class="btn btn--quiet" href="./diagram.html" style="min-height:var(--control)">Diagram</a>
-    <a class="btn btn--quiet" href="./mssql.html" style="min-height:var(--control)">SQL Server</a>
-    <a class="btn btn--quiet" href="./cockroach.html" style="min-height:var(--control)">CockroachDB</a>
-    <a class="btn btn--quiet" href="./mongo.html" style="min-height:var(--control)">MongoDB</a>
-    <a class="btn btn--quiet" href="./collection.html" style="min-height:var(--control)">Collection</a>
-    <a class="btn btn--quiet" href="./redis.html" style="min-height:var(--control)">Redis</a>
-    <a class="btn btn--quiet" href="./key.html" style="min-height:var(--control)">Key</a>
-    <a class="btn btn--quiet" href="./elastic.html" style="min-height:var(--control)">Elasticsearch</a>
-    <a class="btn btn--quiet" href="./esindex.html" style="min-height:var(--control)">Index</a>
-    <a class="btn btn--quiet" href="./qdrant.html" style="min-height:var(--control)">Qdrant</a>
-    <a class="btn btn--quiet" href="./qcollection.html" style="min-height:var(--control)">Points</a>
-    <a class="btn btn--quiet" href="./settings.html" style="min-height:var(--control)">Settings</a>
-    <a class="btn btn--quiet" href="./connect.html" style="min-height:var(--control)" aria-current="page">New connection</a>
-    <a class="btn btn--quiet" href="./updates.html" style="min-height:var(--control)">Updates</a>
-    <a class="btn btn--quiet" href="./tasks.html" style="min-height:var(--control)">Task manager</a>
-    <a class="btn btn--quiet" href="./console.html" style="min-height:var(--control)">Console history</a>
-    <a class="btn btn--quiet" href="./about.html" style="min-height:var(--control)">About</a>
-    <a class="btn btn--quiet" href="./modals.html" style="min-height:var(--control)">Modals</a>
-    <a class="btn btn--quiet" href="./empty.html" style="min-height:var(--control)">Empty states</a>
-  </nav>
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html">Settings</option>
+    <option value="./connect.html" selected>New connection</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html">Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+  </select></label>
   <div class="pv-states" role="group" aria-label="States">
-    <button type="button" data-show="postgres" aria-pressed="true">PostgreSQL</button>
-    <button type="button" data-show="mysql" aria-pressed="false">MySQL</button>
-    <button type="button" data-show="sqlite" aria-pressed="false">SQLite</button>
-    <button type="button" data-show="mongo" aria-pressed="false">MongoDB (SRV)</button>
-    <button type="button" data-show="mongo-host" aria-pressed="false">MongoDB host and port</button>
-    <button type="button" data-show="mongo-url" aria-pressed="false">MongoDB URL only</button>
-    <button type="button" data-show="mongo-options" aria-pressed="false">MongoDB Options</button>
-    <button type="button" data-show="mongo-tls" aria-pressed="false">MongoDB TLS</button>
-    <button type="button" data-show="mongo-advanced" aria-pressed="false">MongoDB Advanced</button>
-    <button type="button" data-show="mongo-test-ok" aria-pressed="false">MongoDB test passed</button>
-    <button type="button" data-show="mongo-test-failed" aria-pressed="false">MongoDB test failed</button>
-    <button type="button" data-show="redis" aria-pressed="false">Redis</button>
-    <button type="button" data-show="redis-url" aria-pressed="false">Redis URL only</button>
-    <button type="button" data-show="redis-options" aria-pressed="false">Redis Options</button>
-    <button type="button" data-show="redis-tls" aria-pressed="false">Redis TLS</button>
-    <button type="button" data-show="redis-advanced" aria-pressed="false">Redis Advanced</button>
-    <button type="button" data-show="redis-test-ok" aria-pressed="false">Redis test passed</button>
-    <button type="button" data-show="redis-test-failed" aria-pressed="false">Redis test failed</button>
-    <button type="button" data-show="es" aria-pressed="false">Elasticsearch</button>
-    <button type="button" data-show="es-cloud" aria-pressed="false">Elasticsearch Cloud ID</button>
-    <button type="button" data-show="es-apikey" aria-pressed="false">Elasticsearch API key</button>
-    <button type="button" data-show="es-url" aria-pressed="false">Elasticsearch URL only</button>
-    <button type="button" data-show="es-options" aria-pressed="false">Elasticsearch Options</button>
-    <button type="button" data-show="es-tls" aria-pressed="false">Elasticsearch TLS</button>
-    <button type="button" data-show="es-advanced" aria-pressed="false">Elasticsearch Advanced</button>
-    <button type="button" data-show="es-test-ok" aria-pressed="false">Elasticsearch test passed</button>
-    <button type="button" data-show="es-test-failed" aria-pressed="false">Elasticsearch test failed</button>
-    <button type="button" data-show="es-mismatch" aria-pressed="false">Picked Elasticsearch, found OpenSearch</button>
-    <button type="button" data-show="os" aria-pressed="false">OpenSearch</button>
-    <button type="button" data-show="os-test-ok" aria-pressed="false">OpenSearch test passed</button>
-    <button type="button" data-show="qd" aria-pressed="false">Qdrant</button>
-    <button type="button" data-show="qd-url" aria-pressed="false">Qdrant URL only</button>
-    <button type="button" data-show="qd-local" aria-pressed="false">Qdrant on this Mac, no key</button>
-    <button type="button" data-show="qd-options" aria-pressed="false">Qdrant Options</button>
-    <button type="button" data-show="qd-tls" aria-pressed="false">Qdrant TLS</button>
-    <button type="button" data-show="qd-test-ok" aria-pressed="false">Qdrant test passed</button>
-    <button type="button" data-show="qd-test-failed" aria-pressed="false">Qdrant test failed</button>
-    <button type="button" data-show="ms" aria-pressed="false">SQL Server</button>
-    <button type="button" data-show="ms-instance" aria-pressed="false">SQL Server named instance</button>
-    <button type="button" data-show="ms-url" aria-pressed="false">SQL Server connection string only</button>
-    <button type="button" data-show="ms-options" aria-pressed="false">SQL Server Options</button>
-    <button type="button" data-show="ms-tls" aria-pressed="false">SQL Server TLS</button>
-    <button type="button" data-show="ms-advanced" aria-pressed="false">SQL Server Advanced</button>
-    <button type="button" data-show="ms-test-ok" aria-pressed="false">SQL Server test passed</button>
-    <button type="button" data-show="ms-test-failed" aria-pressed="false">SQL Server test failed</button>
-    <button type="button" data-show="cr" aria-pressed="false">CockroachDB Cloud</button>
-    <button type="button" data-show="cr-local" aria-pressed="false">CockroachDB on this Mac, insecure</button>
-    <button type="button" data-show="cr-url" aria-pressed="false">CockroachDB URL pasted</button>
-    <button type="button" data-show="cr-tls" aria-pressed="false">CockroachDB SSL, client certificate</button>
-    <button type="button" data-show="cr-test-ok" aria-pressed="false">CockroachDB test passed</button>
-    <button type="button" data-show="cr-test-failed" aria-pressed="false">CockroachDB test failed</button>
-    <button type="button" data-show="url-only" aria-pressed="false">URL only</button>
-    <button type="button" data-show="options" aria-pressed="false">Options tab</button>
-    <button type="button" data-show="options-low" aria-pressed="false">Low</button>
-    <button type="button" data-show="options-strict" aria-pressed="false">Strict</button>
-    <button type="button" data-show="options-nopass" aria-pressed="false">No passphrase set</button>
-    <button type="button" data-show="level-menu" aria-pressed="false">Security level menu</button>
-    <button type="button" data-show="group-menu" aria-pressed="false">Group menu</button>
-    <button type="button" data-show="group-new" aria-pressed="false">New group</button>
-    <button type="button" data-show="ssl" aria-pressed="false">SSL tab</button>
-    <button type="button" data-show="advanced" aria-pressed="false">Advanced tab</button>
-    <button type="button" data-show="name-missing" aria-pressed="false">Name missing</button>
-    <button type="button" data-show="testing" aria-pressed="false">Testing</button>
-    <button type="button" data-show="test-stopped" aria-pressed="false">Test stopped</button>
-    <button type="button" data-show="test-ok" aria-pressed="false">Test passed</button>
-    <button type="button" data-show="test-failed" aria-pressed="false">Test failed</button>
-    <button type="button" data-show="engine-menu" aria-pressed="false">Engine picker</button>
-    <button type="button" data-show="engine-filter" aria-pressed="false">Engine picker, filtered</button>
-    <button type="button" data-show="engines-20" aria-pressed="false">Engine picker with 20 engines (13 made up)</button>
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="postgres">PostgreSQL</option>
+      <option value="mysql">MySQL</option>
+      <option value="sqlite">SQLite</option>
+      <option value="mongo">MongoDB (SRV)</option>
+      <option value="mongo-host">MongoDB host and port</option>
+      <option value="mongo-url">MongoDB URL only</option>
+      <option value="mongo-options">MongoDB Options</option>
+      <option value="mongo-tls">MongoDB TLS</option>
+      <option value="mongo-advanced">MongoDB Advanced</option>
+      <option value="mongo-test-ok">MongoDB test passed</option>
+      <option value="mongo-test-failed">MongoDB test failed</option>
+      <option value="redis">Redis</option>
+      <option value="redis-url">Redis URL only</option>
+      <option value="redis-options">Redis Options</option>
+      <option value="redis-tls">Redis TLS</option>
+      <option value="redis-advanced">Redis Advanced</option>
+      <option value="redis-test-ok">Redis test passed</option>
+      <option value="redis-test-failed">Redis test failed</option>
+      <option value="es">Elasticsearch</option>
+      <option value="es-cloud">Elasticsearch Cloud ID</option>
+      <option value="es-apikey">Elasticsearch API key</option>
+      <option value="es-url">Elasticsearch URL only</option>
+      <option value="es-options">Elasticsearch Options</option>
+      <option value="es-tls">Elasticsearch TLS</option>
+      <option value="es-advanced">Elasticsearch Advanced</option>
+      <option value="es-test-ok">Elasticsearch test passed</option>
+      <option value="es-test-failed">Elasticsearch test failed</option>
+      <option value="es-mismatch">Picked Elasticsearch, found OpenSearch</option>
+      <option value="os">OpenSearch</option>
+      <option value="os-test-ok">OpenSearch test passed</option>
+      <option value="qd">Qdrant</option>
+      <option value="qd-url">Qdrant URL only</option>
+      <option value="qd-local">Qdrant on this Mac, no key</option>
+      <option value="qd-options">Qdrant Options</option>
+      <option value="qd-tls">Qdrant TLS</option>
+      <option value="qd-test-ok">Qdrant test passed</option>
+      <option value="qd-test-failed">Qdrant test failed</option>
+      <option value="ms">SQL Server</option>
+      <option value="ms-instance">SQL Server named instance</option>
+      <option value="ms-url">SQL Server connection string only</option>
+      <option value="ms-options">SQL Server Options</option>
+      <option value="ms-tls">SQL Server TLS</option>
+      <option value="ms-advanced">SQL Server Advanced</option>
+      <option value="ms-test-ok">SQL Server test passed</option>
+      <option value="ms-test-failed">SQL Server test failed</option>
+      <option value="cr">CockroachDB Cloud</option>
+      <option value="cr-local">CockroachDB on this Mac, insecure</option>
+      <option value="cr-url">CockroachDB URL pasted</option>
+      <option value="cr-tls">CockroachDB SSL, client certificate</option>
+      <option value="cr-test-ok">CockroachDB test passed</option>
+      <option value="cr-test-failed">CockroachDB test failed</option>
+      <option value="url-only">URL only</option>
+      <option value="options">Options tab</option>
+      <option value="options-low">Low</option>
+      <option value="options-strict">Strict</option>
+      <option value="options-nopass">No passphrase set</option>
+      <option value="level-menu">Security level menu</option>
+      <option value="group-menu">Group menu</option>
+      <option value="group-new">New group</option>
+      <option value="ssl">SSL tab</option>
+      <option value="advanced">Advanced tab</option>
+      <option value="name-missing">Name missing</option>
+      <option value="testing">Testing</option>
+      <option value="test-stopped">Test stopped</option>
+      <option value="test-ok">Test passed</option>
+      <option value="test-failed">Test failed</option>
+      <option value="engine-menu">Engine picker</option>
+      <option value="engine-filter">Engine picker, filtered</option>
+      <option value="engines-20">Engine picker with 20 engines (13 made up)</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
   </div>
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
   </div>
-  <div class="pv-theme" role="group" aria-label="Density" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Density">
     <button type="button" data-density-set="" aria-pressed="true">Default</button>
     <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
   </div>
-  <div class="pv-theme" role="group" aria-label="Mac appearance" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
   </div>
@@ -795,8 +799,8 @@
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
@@ -983,14 +987,32 @@
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
     if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -1004,7 +1026,7 @@
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it

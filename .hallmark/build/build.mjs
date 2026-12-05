@@ -12,6 +12,8 @@ const LUCIDE = process.env.LUCIDE_ICONS || new URL("../../node_modules/lucide-re
 const LUCIDE_VERSION = JSON.parse(fs.readFileSync(new URL("../../node_modules/lucide-react/package.json", import.meta.url), "utf8")).version;
 
 fs.writeFileSync(`${OUT}/app.css`, fs.readFileSync(`${SP}app.css.base`, "utf8") + fs.readFileSync(`${SP}ypacapy.css`, "utf8"));
+// preview chrome (the bar above the app), kept here so ../preview stays generated only
+fs.copyFileSync(`${SP}preview.css`, `${OUT}/preview.css`);
 
 // ---------- icons: Lucide nodes, read as text from lucide-react's icon files ----------
 const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "house", "server", "hard-drive", "x", "plus", "settings-2", "search", "refresh-cw",
@@ -426,14 +428,19 @@ const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, m
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
 const TAB_COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin (red)"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]]
   .map(([v, l]) => `<option value="${v}"${v === "6" ? " selected" : ""}>${l}</option>`).join("");
+// one row, so the app gets the window: screens and states are pickers, not walls of tabs. [ and ] step the states.
 const bar = (cur, states = [], fonts = false) => `
 <header class="pv-bar">
-  <strong>ypacapy preview · ${cur === "index" ? "query" : cur}</strong>
-  <nav class="pv-screens" aria-label="Screens">
-${SCREENS.map(([f, l]) => `    <a class="btn btn--quiet" href="./${f}.html" style="min-height:var(--control)"${f === cur ? ' aria-current="page"' : ""}>${l}</a>`).join("\n")}
-  </nav>${states.length ? `
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+${SCREENS.map(([f, l]) => `    <option value="./${f}.html"${f === cur ? " selected" : ""}>${l}</option>`).join("\n")}
+  </select></label>${states.length ? `
   <div class="pv-states" role="group" aria-label="States">
-${states.map(([k, l], i) => `    <button type="button" data-show="${k}" aria-pressed="${i === 0}">${l}</button>`).join("\n")}
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)">${ic("chevron-left")}</button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+${states.map(([k, l]) => `      <option value="${k}">${l}</option>`).join("\n")}
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])">${ic("chevron-right")}</button>
+    <span class="pv-count" aria-live="polite"></span>
   </div>` : ""}
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc>${TAB_COLORS}</select></label>${fonts ? `
@@ -442,11 +449,11 @@ ${states.map(([k, l], i) => `    <button type="button" data-show="${k}" aria-pre
     <label>Editor font <select data-font="--font-mono">${MONO_FONTS}</select></label>
     <label>Size <select data-size="--font-size-ui"><option value="">14</option><option value="13px">13</option><option value="15px">15</option><option value="16px">16</option></select></label>` : ""}
   </div>
-  <div class="pv-theme" role="group" aria-label="Density" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Density">
     <button type="button" data-density-set="" aria-pressed="true">Default</button>
     <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
   </div>
-  <div class="pv-theme" role="group" aria-label="Mac appearance" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
   </div>

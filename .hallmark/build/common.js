@@ -18,8 +18,8 @@
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
@@ -206,14 +206,32 @@
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
     if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -227,7 +245,7 @@
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it

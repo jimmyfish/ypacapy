@@ -134,73 +134,77 @@
 </svg>
 
 <header class="pv-bar">
-  <strong>ypacapy preview · settings</strong>
-  <nav class="pv-screens" aria-label="Screens">
-    <a class="btn btn--quiet" href="./home.html" style="min-height:var(--control)">Home</a>
-    <a class="btn btn--quiet" href="./index.html" style="min-height:var(--control)">Query</a>
-    <a class="btn btn--quiet" href="./table.html" style="min-height:var(--control)">Table</a>
-    <a class="btn btn--quiet" href="./diagram.html" style="min-height:var(--control)">Diagram</a>
-    <a class="btn btn--quiet" href="./mssql.html" style="min-height:var(--control)">SQL Server</a>
-    <a class="btn btn--quiet" href="./cockroach.html" style="min-height:var(--control)">CockroachDB</a>
-    <a class="btn btn--quiet" href="./mongo.html" style="min-height:var(--control)">MongoDB</a>
-    <a class="btn btn--quiet" href="./collection.html" style="min-height:var(--control)">Collection</a>
-    <a class="btn btn--quiet" href="./redis.html" style="min-height:var(--control)">Redis</a>
-    <a class="btn btn--quiet" href="./key.html" style="min-height:var(--control)">Key</a>
-    <a class="btn btn--quiet" href="./elastic.html" style="min-height:var(--control)">Elasticsearch</a>
-    <a class="btn btn--quiet" href="./esindex.html" style="min-height:var(--control)">Index</a>
-    <a class="btn btn--quiet" href="./qdrant.html" style="min-height:var(--control)">Qdrant</a>
-    <a class="btn btn--quiet" href="./qcollection.html" style="min-height:var(--control)">Points</a>
-    <a class="btn btn--quiet" href="./settings.html" style="min-height:var(--control)" aria-current="page">Settings</a>
-    <a class="btn btn--quiet" href="./connect.html" style="min-height:var(--control)">New connection</a>
-    <a class="btn btn--quiet" href="./updates.html" style="min-height:var(--control)">Updates</a>
-    <a class="btn btn--quiet" href="./tasks.html" style="min-height:var(--control)">Task manager</a>
-    <a class="btn btn--quiet" href="./console.html" style="min-height:var(--control)">Console history</a>
-    <a class="btn btn--quiet" href="./about.html" style="min-height:var(--control)">About</a>
-    <a class="btn btn--quiet" href="./modals.html" style="min-height:var(--control)">Modals</a>
-    <a class="btn btn--quiet" href="./empty.html" style="min-height:var(--control)">Empty states</a>
-  </nav>
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html" selected>Settings</option>
+    <option value="./connect.html">New connection</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html">Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+  </select></label>
   <div class="pv-states" role="group" aria-label="States">
-    <button type="button" data-show="conn-security" aria-pressed="true">Connection: Security</button>
-    <button type="button" data-show="conn-strict" aria-pressed="false">Connection: Strict</button>
-    <button type="button" data-show="lower-ask" aria-pressed="false">Lower from Strict</button>
-    <button type="button" data-show="lower-low" aria-pressed="false">Lower to Low, Touch ID</button>
-    <button type="button" data-show="lower-wrong" aria-pressed="false">Lower, wrong passphrase</button>
-    <button type="button" data-show="unlock-ask" aria-pressed="false">Unlock protection</button>
-    <button type="button" data-show="conn-queries" aria-pressed="false">Connection: Queries</button>
-    <button type="button" data-show="home" aria-pressed="false">Opened from Home</button>
-    <button type="button" data-show="appearance" aria-pressed="false">Appearance</button>
-    <button type="button" data-show="queries" aria-pressed="false">Queries</button>
-    <button type="button" data-show="console" aria-pressed="false">Console history</button>
-    <button type="button" data-show="console-bad" aria-pressed="false">Console: invalid number</button>
-    <button type="button" data-show="console-none" aria-pressed="false">Console: keep none</button>
-    <button type="button" data-show="console-one" aria-pressed="false">Console: one at a time</button>
-    <button type="button" data-show="security" aria-pressed="false">Security</button>
-    <button type="button" data-show="pass-set" aria-pressed="false">Passphrase set</button>
-    <button type="button" data-show="pass-new" aria-pressed="false">Set passphrase</button>
-    <button type="button" data-show="pass-new-differ" aria-pressed="false">Set, they differ</button>
-    <button type="button" data-show="pass-change" aria-pressed="false">Change passphrase</button>
-    <button type="button" data-show="pass-disable" aria-pressed="false">Disable passphrase</button>
-    <button type="button" data-show="pass-disable-wrong" aria-pressed="false">Disable, wrong passphrase</button>
-    <button type="button" data-show="pass-reset" aria-pressed="false">Forgot passphrase</button>
-    <button type="button" data-show="data" aria-pressed="false">Data on this Mac</button>
-    <button type="button" data-show="updates" aria-pressed="false">Updates</button>
-    <button type="button" data-show="upd-idle" aria-pressed="false">Not checked yet</button>
-    <button type="button" data-show="upd-checking" aria-pressed="false">Checking</button>
-    <button type="button" data-show="upd-available" aria-pressed="false">Update available</button>
-    <button type="button" data-show="upd-downloading" aria-pressed="false">Downloading</button>
-    <button type="button" data-show="upd-installing" aria-pressed="false">Installing</button>
-    <button type="button" data-show="upd-ready" aria-pressed="false">Ready to restart</button>
-    <button type="button" data-show="upd-error" aria-pressed="false">Check failed</button>
-    <button type="button" data-show="upd-dev" aria-pressed="false">Dev build</button>
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="conn-security">Connection: Security</option>
+      <option value="conn-strict">Connection: Strict</option>
+      <option value="lower-ask">Lower from Strict</option>
+      <option value="lower-low">Lower to Low, Touch ID</option>
+      <option value="lower-wrong">Lower, wrong passphrase</option>
+      <option value="unlock-ask">Unlock protection</option>
+      <option value="conn-queries">Connection: Queries</option>
+      <option value="home">Opened from Home</option>
+      <option value="appearance">Appearance</option>
+      <option value="queries">Queries</option>
+      <option value="console">Console history</option>
+      <option value="console-bad">Console: invalid number</option>
+      <option value="console-none">Console: keep none</option>
+      <option value="console-one">Console: one at a time</option>
+      <option value="security">Security</option>
+      <option value="pass-set">Passphrase set</option>
+      <option value="pass-new">Set passphrase</option>
+      <option value="pass-new-differ">Set, they differ</option>
+      <option value="pass-change">Change passphrase</option>
+      <option value="pass-disable">Disable passphrase</option>
+      <option value="pass-disable-wrong">Disable, wrong passphrase</option>
+      <option value="pass-reset">Forgot passphrase</option>
+      <option value="data">Data on this Mac</option>
+      <option value="updates">Updates</option>
+      <option value="upd-idle">Not checked yet</option>
+      <option value="upd-checking">Checking</option>
+      <option value="upd-available">Update available</option>
+      <option value="upd-downloading">Downloading</option>
+      <option value="upd-installing">Installing</option>
+      <option value="upd-ready">Ready to restart</option>
+      <option value="upd-error">Check failed</option>
+      <option value="upd-dev">Dev build</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
   </div>
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
   </div>
-  <div class="pv-theme" role="group" aria-label="Density" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Density">
     <button type="button" data-density-set="" aria-pressed="true">Default</button>
     <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
   </div>
-  <div class="pv-theme" role="group" aria-label="Mac appearance" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
   </div>
@@ -1044,8 +1048,8 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
@@ -1232,14 +1236,32 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
     if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -1253,7 +1275,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it

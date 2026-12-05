@@ -248,7 +248,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       setSaving(false);
       if (err === undefined) return;
       if (err !== null) {
-        failWith({ kind: "error", title: err, says: null, message: err, hint: null, lost: false, ms: 0 });
+        failWith({ kind: "error", title: err, says: null, message: err, hint: null, ms: 0 });
         return;
       }
       const n = editCount(e);
@@ -264,7 +264,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     setSaveErr(null);
     const out: RunOutcome & { statement?: number } = await api
       .applyEdits({ connId: edit.connId, database: edit.database, statements: plan.map((p) => p.sql), approval, table: target.table })
-      .catch((err) => ({ kind: "error", title: errText(err), says: null, message: errText(err), hint: null, lost: false, ms: 0 }));
+      .catch((err) => ({ kind: "error", title: errText(err), says: null, message: errText(err), hint: null, ms: 0 }));
     setSaving(false);
     if (out.kind === "ask") {
       useStore.getState().openModal({ kind: "guard", ask: out, connName: edit.connName, onApprove: (a) => void submit(a) });
@@ -277,7 +277,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       showToast(`Saved ${n} change${n === 1 ? "" : "s"}`);
       wrap.current?.focus();
     } else if (out.kind === "cancelled") {
-      failWith({ kind: "error", title: "Stopped by the statement timeout", says: null, message: "The transaction was rolled back, so nothing was saved.", hint: null, lost: false, ms: out.ms });
+      failWith({ kind: "error", title: "Stopped by the statement timeout", says: null, message: "The transaction was rolled back, so nothing was saved.", hint: null, ms: out.ms });
     } else failWith(out, out.statement === undefined ? null : (plan[out.statement]?.row ?? null));
   };
 

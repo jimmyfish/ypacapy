@@ -473,6 +473,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .e-opensearch { color: var(--e-opensearch); }
 .e-qdrant { color: var(--e-qdrant); }
 .e-mssql { color: var(--e-mssql); }
+.e-cockroach { color: var(--e-cockroach); }
 .row .e { width: 44px; }
 /* tree: tables, views and functions; the row estimate sits right */
 .row .count.est { margin-left: auto; padding-right: var(--space-xs); font: var(--text-xs) var(--font-mono); }

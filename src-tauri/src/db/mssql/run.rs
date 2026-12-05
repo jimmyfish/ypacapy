@@ -101,18 +101,17 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
 pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch: Option<(usize, &Batch)>, batches: usize) -> RunOutcome {
     if is_lost(e) {
         let where_ = format!("{}:{}", host_of(conn), conn.port.unwrap_or(1433));
-        return RunOutcome::Error {
+        return RunOutcome::Error(RunError {
             title: format!("Lost the connection to {}", conn.name),
-            says: None,
             message: ms_err(e),
             hint: Some(format!("{where_} stopped answering while the query ran.")),
-            lost: true,
             ms,
-            fix: None, messages: vec![],
-        };
+            recover: Some(Recover::Reconnect),
+            ..Default::default()
+        });
     }
     let TError::Server(t) = e else {
-        return RunOutcome::Error { title: "The query did not run".into(), says: None, message: ms_err(e), hint: None, lost: false, ms, fix: None, messages: vec![] };
+        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: ms_err(e), ms, ..Default::default() });
     };
     let says = format!("{}\n{}", msg_head(t), t.message());
     let mut messages = before.to_vec();
@@ -125,7 +124,7 @@ pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch
         }
         _ => None,
     };
-    RunOutcome::Error { title: capitalise(t.message().lines().next().unwrap_or("")), says: Some(says), message: t.message().to_string(), hint, lost: false, ms, fix: None, messages }
+    RunOutcome::Error(RunError { title: capitalise(t.message().lines().next().unwrap_or("")), says: Some(says), message: t.message().to_string(), hint, ms, messages, ..Default::default() })
 }
 
 /// Why Next has no page after this one
@@ -137,7 +136,7 @@ pub(super) struct NoNextPage;
 
 impl From<NoNextPage> for RunOutcome {
     fn from(_: NoNextPage) -> Self {
-        RunOutcome::Error { title: "No next page without an order by".into(), says: None, message: format!("{NO_ORDER}."), hint: Some("Add an order by to page past the first rows.".into()), lost: false, ms: 0, fix: None, messages: vec![] }
+        RunOutcome::Error(RunError { title: "No next page without an order by".into(), message: format!("{NO_ORDER}."), hint: Some("Add an order by to page past the first rows.".into()), ms: 0, ..Default::default() })
     }
 }
 
@@ -245,8 +244,8 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
         },
         Ok(Some(timeout)) => RunOutcome::Cancelled { ms, timeout },
         Err((e, connecting)) => {
-            let out = if connecting { RunOutcome::Error { title: format!("Couldn't connect to {}", conn.name), says: None, message: connect_err(&e), hint: None, lost: is_lost(&e), ms, fix: None, messages: vec![] } } else { run_error(&e, &conn, ms, &g.notes, batches.get(g.batch).map(|b| (g.batch, b)), batches.len()) };
-            if let RunOutcome::Error { lost: true, .. } = out {
+            let out = if connecting { RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: connect_err(&e), ms, recover: is_lost(&e).then_some(Recover::Reconnect), ..Default::default() }) } else { run_error(&e, &conn, ms, &g.notes, batches.get(g.batch).map(|b| (g.batch, b)), batches.len()) };
+            if out.lost() {
                 state.lose(&conn).await;
             }
             out

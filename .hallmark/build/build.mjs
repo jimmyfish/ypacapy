@@ -121,7 +121,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", qdrant: "qdrant" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -420,7 +420,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -482,7 +482,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", qdrant: "Qdrant" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -496,6 +496,8 @@ const ENGINE_GLYPH = {
   opensearch: `<path d="M2.6 13.4A10.8 10.8 0 0 1 13.4 2.6" style="stroke:${ld("#005eb8", "#5aa2ec")}" stroke-width="2.2" stroke-linecap="round"/><circle cx="11.6" cy="11.6" r="2.4" style="fill:${ld("#0089c7", "#3ec0f2")}"/>`,
   // SQL Server: a cylinder in SQL Server red with a light slash across it; ypacapy's own drawing, not the Microsoft logo
   mssql: `<path d="M2.6 3.8V12.2C2.6 13.4 5 14.4 8 14.4C11 14.4 13.4 13.4 13.4 12.2V3.8" style="fill:${ld("#b52e31", "#e5484d")}"/><ellipse cx="8" cy="3.8" rx="5.4" ry="2.2" style="fill:${ld("#d9474b", "#ff6b6f")}"/><path d="M5 12L11.2 6.4" style="stroke:${ld("#ffffff", "#2a1011")}" stroke-width="1.3" stroke-linecap="round"/>`,
+  // CockroachDB: the insect mark from openidea (src/ui/openidea/database/cockroach.svg, Apache-2.0), a lighter violet in dark
+  cockroach: `<path d="M8 4.2C6.6 2.6 4.6 1.9 2.6 2.2C2.4 5.6 4.4 8.7 8 10.4C11.6 8.7 13.6 5.6 13.4 2.2C11.4 1.9 9.4 2.6 8 4.2Z" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 4.2V14" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linecap="round"/>`,
   // Qdrant (proposed): a vector, an arrow out of the origin, between two points; ypacapy's own drawing, not the Qdrant logo
   qdrant: `<path d="M3.2 12.8L11.6 4.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 3.9H12.1V8.6" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="5" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.2" cy="12.4" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
@@ -504,7 +506,7 @@ const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" h
 // New connection's engine picker: grouped by family, with a filter. The data-example engines are
 // stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
 const ENGINE_FAMILIES = [
-  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["sqlite", "sqlite file"], ["MariaDB", "mariadb"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["CockroachDB", "cockroachdb crdb"]]],
+  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["sqlite", "sqlite file"], ["MariaDB", "mariadb"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["cockroach", "cockroachdb cockroach crdb postgres wire"]]],
   ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
@@ -552,7 +554,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -1138,7 +1140,7 @@ const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update
 const QD_OPS = [[["PUT points", "points/batch"], "Upsert points"], [["points/payload", "points/vectors"], "Change payload or vectors"], [["points/delete", "points/payload/delete", "points/payload/clear", "points/vectors/delete"], "Delete points or parts of them"],
   [["DELETE collections/&lt;name&gt;"], "Drop"], [["PUT collections/&lt;name&gt;", "PUT …/index"], "Create"], [["PATCH collections/&lt;name&gt;", "DELETE …/index", "collections/aliases"], "Collection settings"],
   [["snapshots"], "Create, recover or delete"], [["cluster", "shards"], "Peers and shards"], [["Any other POST, PUT, PATCH or DELETE"], "Not on this list"]];
-const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
   <div class="backdrop sub-backdrop" data-sub="${key}" hidden>
@@ -1414,8 +1416,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1443,7 +1445,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1494,6 +1496,10 @@ pages["connect.html"] = page({
           ${lab("c-sslmode", "Mode")}<span class="cx-full">${csel("c-sslmode", [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]], "prefer")}</span>
           <span class="help cx-full cx-under">Verify CA and Verify full check the server's certificate.</span>
           ${lab("c-ca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-ca" placeholder="~/certs/ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          <span data-for="cr" class="cx-sub" hidden><span class="help cx-full cx-under" id="c-ca-crh">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
+          ${lab("c-crcert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-crcert" placeholder="~/.cockroach-certs/client.ops.crt" autocomplete="off" spellcheck="false" aria-describedby="c-crcert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          ${lab("c-crkey", "Client key")}<span class="with-btn cx-full"><input class="field mono" id="c-crkey" placeholder="~/.cockroach-certs/client.ops.key" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          <span class="help cx-full cx-under" id="c-crcert-h">For a self-hosted cluster that signs users in with certificates. With both set, Password can stay empty.</span></span>
         </div>
         <div class="cx-grid" data-for="mongo" hidden>
           ${lab("c-tls", "TLS")}<span class="cx-full">${csel("c-tls", [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]], "on")}</span>
@@ -3389,7 +3395,7 @@ const NKEYS = {
   mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
   redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
 };
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "sqlite", "mssql", "cockroach", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -3854,6 +3860,131 @@ pages["mssql.html"] = page({
   barHtml: bar("mssql", [["results", "Results, top added"], ["paged", "Paged: page 2 (offset)"], ["paged-none", "Paged: empty page"], ["paged-noorder", "No order by: one page"], ["sets", "Three result sets"], ["sets-2", "Second result set"], ["messages", "PRINT and GO"], ["running", "Running"], ["cancelled", "Cancelled"], ["error", "Msg 208"], ["lost", "Connection lost"], ["guard-confirm", "Low: EXEC"], ["guard-pass", "Strict: EXEC"], ["history", "History"]]),
   body: app({ current: MSCONN, conns: MSCONNS, side: msSide + msHistory + savedSide, work: msWork, overlay: msGuardDialogs }),
   script: js("page-mssql.js"),
+});
+
+// ---------- CockroachDB (proposed) ----------
+// PostgreSQL's wire protocol, so the same query tab, grid, limit, guard and history as PostgreSQL. What is CockroachDB's
+// own: the 40001 retry error (another transaction wrote the same rows first; ypacapy offers Run again, never re-runs a
+// write itself), Cancel as CANCEL QUERY from a second connection (CockroachDB has no pg_cancel_backend), SHOW statements
+// sent as written, int8 ids from unique_rowid() kept to the digit, row estimates from SHOW TABLES (table statistics; none
+// before they're collected),
+// UPSERT asked about with INSERT, and SET CLUSTER SETTING as a guard kind of its own.
+const CRCONN = "shop_crdb";
+const CRCONNS = [CONNS[0], [CRCONN, "server", 4, "cockroach"]];
+const CRVER = "CockroachDB v26.4.2";
+const CRTABS = [["q1", "square-code", "Query 1", "./cockroach.html"], ["q2", "square-code", "Query 2", "./cockroach.html?show=retry"], ["q3", "square-code", "Query 3", "./cockroach.html?show=show"], ["q4", "square-code", "Query 4", "./cockroach.html?show=guard-confirm"], ["q5", "square-code", "Query 5", "./cockroach.html?show=guard-pass"]];
+const crtabs = (active, local) => tabsbar(active, local, { tabs: CRTABS, pinned: [], conn: CRCONN });
+const crCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="SQL editor, ${CRTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const CRQ = {
+  q1: [MC("-- Orders from the last day, newest first"), `${K("select")} o.id, o.customer_id, o.status, o.total, o.items, o.ship_to, o.created_at`, `${K("from")} ${TB("orders")} o`, `${K("where")} o.created_at &gt; ${MF("now")}() - ${K("interval")} ${S("1 day")}`, `${K("order by")} o.created_at ${K("desc")};`],
+  q2: [MC("-- Take two plushies off the shelf for one order"), `${K("begin")};`, `${K("update")} ${TB("products")} ${K("set")} stock = stock - ${MN("2")} ${K("where")} sku = ${S("CAPY-PLUSH-L")};`, `${K("insert into")} ${TB("order_items")} (order_id, sku, qty)`, `${IND(2)}${K("values")} (${S("7c1e9a40-3b2d-4f6e-9a18-5d0c2b7e4f13")}, ${S("CAPY-PLUSH-L")}, ${MN("2")});`, `${K("commit")};`],
+  q3: [`${K("show ranges from table")} ${TB("orders")};`],
+  q4: [MC("-- Fix a typo'd email; insert it if the customer isn't there"), `${K("upsert into")} ${TB("customers")} (id, email, name)`, `${IND(2)}${K("values")} (${MN("1031925417260302337")}, ${S("rina@capy.id")}, ${S("Rina Hartono")});`],
+  q5: [`${K("set cluster setting")} sql.defaults.statement_timeout = ${S("30s")};`],
+};
+const CRSTAT = ["paid", "shipped", "packed", "paid", "delivered", "refunded", "paid", "shipped"];
+const CRCITY = ["Jakarta", "Bandung", "Surabaya", "Yogyakarta", "Medan", "Denpasar", "Makassar", "Semarang"];
+const CRUUID = (i) => { const h = (n) => ((n * 2654435761) >>> 0).toString(16).padStart(8, "0"); return `${h(i + 7)}-${h(i + 11).slice(0, 4)}-4${h(i + 13).slice(0, 3)}-${["8", "9", "a", "b"][i % 4]}${h(i + 17).slice(0, 3)}-${h(i + 19)}${h(i + 23).slice(0, 4)}`; };
+const crTs = (i) => `2026-12-05 ${String(14 - Math.floor(i / 3)).padStart(2, "0")}:${String((59 - i * 7 + 600) % 60).padStart(2, "0")}:${String((i * 23) % 60).padStart(2, "0")}.${String(100000 + i * 37241).slice(0, 6)}+07:00`;
+// unique_rowid() ids pass 2^53: the grid shows what the server sent, every digit
+const CRROWID = (i) => (1031925417260302337n + BigInt(i) * 3906250000013n).toString();
+const CRORD = Array.from({ length: 20 }, (_, i) => [CRUUID(i), CRROWID(i * 5 % 17), CRSTAT[i % 8], [129000, 349000, 89900, 1249000, 45000, 219500, 680000, 99000][i % 8] * (1 + (i % 3)), 1 + (i % 4), { city: CRCITY[i % 8], zip: String(10110 + i * 431) }, crTs(i)]);
+const CRORD_COLS = [["id", "uuid"], ["customer_id", "int8"], ["status", "text"], ["total", "numeric"], ["items", "int8"], ["ship_to", "jsonb"], ["created_at", "timestamptz"]];
+const crHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(([n, t]) => th(n, t, { num: /^(int|numeric)/.test(t) })).join("")}</tr></thead>`;
+const crGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid${cols.length > 6 ? " pin" : ""}">${crHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+const crOrdRow = (r, i) => tr(i, [`<td class="mono">${r[0]}</td>`, c.id(r[1]), c.text(r[2]), c.num(r[3], true), c.num(r[4]), c.json(r[5]), c.ts(r[6])], i === 3);
+const CR_RANGES = [["&lt;before:/Table/112&gt;", '…/1/"3fd2a1c0-…"', 82, "{1,2,3}", '{"region=ap-southeast-1,az=a","region=ap-southeast-1,az=b","region=ap-southeast-1,az=c"}'], ['…/1/"3fd2a1c0-…"', '…/1/"a8e14b77-…"', 117, "{1,3,4}", '{"region=ap-southeast-1,az=a","region=ap-southeast-1,az=c","region=ap-southeast-1,az=a"}'], ['…/1/"a8e14b77-…"', "&lt;after:/Table/113&gt;", 140, "{2,3,4}", '{"region=ap-southeast-1,az=b","region=ap-southeast-1,az=c","region=ap-southeast-1,az=a"}']];
+const CR_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const crWork = `${crtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-cockroach">CR</span><strong>${CRCONN}</strong><span class="sep">/</span>${sel("Database", ["shop", "defaultdb", "postgres"])}<span class="sep">/</span>${sel("Schema", ["public", "inventory"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Last day's orders</button><span class="path" id="q-path">Saved queries / Orders</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${Object.entries(CRQ).map(([q, l]) => crCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">12&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+${CR_STATE("full", crGrid("Results of Query 1", CRORD_COLS, CRORD.map((r, i) => crOrdRow(r, i + 1)).join("\n"), inspector("customer_id", "int8", 3, CRORD[2][1])), ' data-for="q1"')}
+${CR_STATE("full", `<div class="empty"><strong>Committed</strong><span>2 statements in a transaction: 1 row updated, 1 row inserted.</span></div>`, ' data-for="q2"')}
+${CR_STATE("full", crGrid("Results of Query 3", [["start_key", "text"], ["end_key", "text"], ["range_id", "int8"], ["replicas", "int8[]"], ["replica_localities", "text[]"]], CR_RANGES.map((r, i) => tr(i + 1, [`<td class="mono">${r[0]}</td>`, `<td class="mono">${r[1]}</td>`, c.id(r[2]), `<td class="mono">${r[3]}</td>`, `<td class="mono">${esc(r[4])}</td>`])).join("\n")), ' data-for="q3"')}
+${CR_STATE("full", `<div class="empty"><strong>1 row written</strong><span>UPSERT inserted or replaced the row with that id.</span></div>`, ' data-for="q4"')}
+${CR_STATE("full", `<div class="empty"><strong>Cluster setting changed</strong><span>sql.defaults.statement_timeout is 30s for new sessions on every node.</span></div>`, ' data-for="q5"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${CRCONN}</strong><span>Session 187f3a2c91d04e6b, started 4.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent CANCEL QUERY for this session's statement from a second connection, and CockroachDB stopped it and rolled it back. Cancelling your own query needs no extra privilege.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="retry" hidden><div class="error-box">
+            <strong>Another transaction got to these rows first</strong>
+            <span class="hint-line">CockroachDB rolled this one back, so nothing from it was kept. Running it again usually goes through. ypacapy never re-runs a write on its own.</span>
+<pre class="db-says"><span class="bad">ERROR: restart transaction: TransactionRetryWithProtoRefreshError: WriteTooOldError</span>
+write for key /Table/114/1/"CAPY-PLUSH-L"/0 at timestamp 1764921842.118402000,0 too old;
+must write at or above 1764921842.120511000,1
+SQLSTATE: 40001</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>Lost the connection to ${CRCONN}</strong>
+            <span class="msg">server closed the connection unexpectedly</span>
+            <span class="hint-line">shop-prod-8812…cockroachlabs.cloud:26257 stopped answering while the query ran. A transaction that didn't commit is rolled back by CockroachDB.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="cr-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+const CR_TREE = `
+${schemaRow("public", "public", 9, 0, true, false)}
+${group("public/tables", "Tables", 6, 16, true)}
+${[["orders", "1.2M"], ["order_items", "3.4M"], ["customers", "210k"], ["products", "8.4k"], ["carts", "61k"], ["promo_codes", ""]].map(([n, e]) => item(`public/tables/${n}`, "table-2", n, e, false, "")).join("\n")}
+${group("public/views", "Views", 2, 16, false)}
+${["v_daily_sales", "v_low_stock"].map((n) => item(`public/views/${n}`, "eye", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${group("public/functions", "Functions", 1, 16, false)}
+${["order_total"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${schemaRow("inventory", "inventory", 4, 0, false, false)}
+`;
+const crSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${CR_TREE}${b.replace(/^\n/, "")}`);
+const crhrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${CRCONN} / ${db || "shop"}`);
+const crHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${CRCONN} history" aria-label="Search ${CRCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${crhrow("select o.id, o.customer_id, o.status, o.total from orders o where o.created_at > now() - interval '1 day' order by o.created_at desc", "14:08", "20", "rows")}
+${crhrow("begin; update products set stock = stock - 2 where sku = 'CAPY-PLUSH-L'; …", "14:02", "40001", "fail")}
+${crhrow("show ranges from table orders", "13:51", "3", "rows")}
+${crhrow("select job_id, job_type, status, fraction_completed from [show jobs] where status = 'running'", "11:20", "2", "rows", "defaultdb")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="empty"><strong>No queries on ${CRCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+      </div>
+    </aside>`;
+const CR_UPSERT = { sub: "UPSERT writes rows, so it's asked about with INSERT.", kinds: ["INSERT"], cmd: "upsert into customers (id, email, name)\n  values (1031925417260302337, 'rina@capy.id', 'Rina Hartono');", icon: "circle-alert" };
+const CR_CLUSTER = { sub: "It changes a setting for the whole cluster: every database, every user.", kinds: ["SET CLUSTER SETTING"], cmd: "set cluster setting sql.defaults.statement_timeout = '30s';", icon: "circle-alert" };
+const crAsk = (id, o) => aGuard({ conn: CRCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const crGuardDialogs = crAsk("guard-confirm-dlg", CR_UPSERT) + crAsk("guard-pass-dlg", { verify: true, touch: true, ...CR_CLUSTER });
+pages["cockroach.html"] = page({
+  title: "ypacapy preview, CockroachDB",
+  desc: "Design preview of a CockroachDB connection in ypacapy: PostgreSQL's query tab, the 40001 retry error, Cancel as CANCEL QUERY, SHOW statements as written, int8 ids kept to the digit, and the guard on UPSERT and SET CLUSTER SETTING.",
+  barHtml: bar("cockroach", [["results", "Results, limit added"], ["messages", "Messages"], ["show", "SHOW RANGES"], ["running", "Running"], ["cancelled", "Cancelled"], ["retry", "40001: run again"], ["retried", "Run again: committed"], ["lost", "Connection lost"], ["guard-confirm", "Low: UPSERT"], ["guard-pass", "Strict: SET CLUSTER SETTING"], ["history", "History"]]),
+  body: app({ current: CRCONN, conns: CRCONNS, side: crSide + crHistory + savedSide, work: crWork, overlay: crGuardDialogs }),
+  script: js("page-cockroach.js"),
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });

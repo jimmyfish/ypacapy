@@ -125,7 +125,7 @@ fn among(engine: Engine, col: &str, picked: Option<&[String]>, first: usize) -> 
     let Some(t) = picked else { return if engine == Engine::Mssql { "1 = 1" } else { "true" }.into() };
     let marks: Vec<String> = (first..first + t.len())
         .map(|i| match engine {
-            Engine::Postgres => format!("${i}"),
+            Engine::Postgres | Engine::Cockroach => format!("${i}"),
             Engine::Sqlite => format!("?{i}"),
             Engine::Mssql => format!("@P{i}"),
             _ => "?".into(),
@@ -192,7 +192,7 @@ fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
 
 pub(super) async fn diagram(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
     match pool.kind() {
-        Sqlx::Postgres => postgres(pool, s, picked).await,
+        Sqlx::Postgres | Sqlx::Cockroach => postgres(pool, s, picked).await,
         Sqlx::Mysql => mysql(pool, s, picked, cross).await,
         Sqlx::Sqlite => sqlite(pool, s, picked).await,
     }
@@ -200,10 +200,10 @@ pub(super) async fn diagram(pool: &Pool, s: &str, picked: Option<&[String]>, cro
 
 pub(super) async fn links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
     let rows = match pool.kind() {
-        Sqlx::Postgres => {
+        Sqlx::Postgres | Sqlx::Cockroach => {
             catalog(
                 pool,
-                &format!("select distinct cs.relname::text, cr.relname::text {PG_KEY_FROM} where con.contype = 'f' and ns.nspname::text = $1 and nr.nspname::text = $1 and not cs.relispartition and not cr.relispartition"),
+                &format!("select distinct cs.relname::text, cr.relname::text {PG_KEY_FROM} where con.contype = 'f' and ns.nspname::text = $1 and nr.nspname::text = $1 and not coalesce(cs.relispartition, false) and not coalesce(cr.relispartition, false)"),
                 &[s],
             )
             .await?
@@ -230,7 +230,8 @@ pub(super) async fn links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx
     Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
 }
 
-/// Foreign keys and the two tables they join; partitions are left out (their parent stands for them).
+/// Foreign keys and the two tables they join; partitions are left out (their parent stands for them). CockroachDB
+/// leaves relispartition null, hence the coalesce wherever it is read.
 const PG_KEY_FROM: &str = "from pg_constraint con \
      join pg_class cs on cs.oid = con.conrelid join pg_namespace ns on ns.oid = cs.relnamespace \
      join pg_class cr on cr.oid = con.confrelid join pg_namespace nr on nr.oid = cr.relnamespace";
@@ -239,7 +240,7 @@ async fn postgres(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<Sch
     let binds = with_names(s, picked);
     // keys that leave a picked table, or reach one from another schema
     let key_where = format!(
-        "con.contype = 'f' and not cs.relispartition and not cr.relispartition \
+        "con.contype = 'f' and not coalesce(cs.relispartition, false) and not coalesce(cr.relispartition, false) \
          and ((ns.nspname::text = $1 and {}) or (nr.nspname::text = $1 and ns.nspname::text <> $1 and {}))",
         among(Engine::Postgres, "cs.relname::text", picked, 2),
         among(Engine::Postgres, "cr.relname::text", picked, 2),
@@ -265,7 +266,7 @@ async fn postgres(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<Sch
              exists(select 1 from pg_index i where i.indrelid = c.oid and i.indisprimary and a.attnum = any(i.indkey))::text \
              from pg_class c join pg_namespace n on n.oid = c.relnamespace \
              join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped \
-             where c.relkind in ('r', 'p', 'f') and not c.relispartition \
+             where c.relkind in ('r', 'p', 'f') and not coalesce(c.relispartition, false) \
              and ((n.nspname::text = $1 and {}) \
                or c.oid in (select con.confrelid {PG_KEY_FROM} where {key_where} and nr.nspname::text <> $1 \
                             union select con.conrelid {PG_KEY_FROM} where {key_where} and ns.nspname::text <> $1)) \

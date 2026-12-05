@@ -112,7 +112,17 @@ function Qdrant() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant };
+/** CockroachDB's insect mark, from openidea (src/ui/openidea/database/cockroach.svg, Apache-2.0); a lighter violet in dark */
+function Cockroach() {
+  return (
+    <>
+      <path d="M8 4.2C6.6 2.6 4.6 1.9 2.6 2.2C2.4 5.6 4.4 8.7 8 10.4C11.6 8.7 13.6 5.6 13.4 2.2C11.4 1.9 9.4 2.6 8 4.2Z" style={stroke("#6933ff", "#a68bff")} strokeWidth="1.3" strokeLinejoin="round" />
+      <path d="M8 4.2V14" style={stroke("#6933ff", "#a68bff")} strokeWidth="1.3" strokeLinecap="round" />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

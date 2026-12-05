@@ -30,6 +30,7 @@ const FAMILY: Record<Engine, Family> = {
   elasticsearch: "es",
   opensearch: "es",
   qdrant: "qd",
+  cockroach: "sql",
 };
 
 /** The guard's kinds as Settings lists them: [kind, what it covers, its tag]; null for SQL's statements. `all` is

@@ -7,7 +7,7 @@
  */
 import type { ColumnsEntry, Engine, TreeTable } from "../types";
 import { estimate } from "./cells";
-import { KEYWORDS, quoteIdent, runs } from "./sql";
+import { KEYWORDS, pgWire, quoteIdent, runs } from "./sql";
 
 /** a table the statement names, with its alias; `known` once it matches a loaded schema's table */
 export interface Ref {
@@ -210,7 +210,7 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
 
 /** a name as it must be written: bare when it can be, quoted otherwise */
 export function sqlName(engine: Engine, name: string): string {
-  const bare = engine === "postgres" ? /^[a-z_][a-z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_$]*$/;
+  const bare = pgWire(engine) ? /^[a-z_][a-z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_$]*$/;
   return bare.test(name) && !KEYWORDS.has(name.toLowerCase()) ? name : quoteIdent(engine, name);
 }
 

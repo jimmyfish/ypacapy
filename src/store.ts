@@ -8,7 +8,7 @@ import { forgetPages, isLost, type InfoSource, type RestSpec, type TabUpdate } f
 import { family } from "./lib/engines";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
-import type { Approval, Ask, ColumnsEntry, Conn, DiagramTab, Engine, HistoryEntry, KeyTab, Link, SavedDiagram, SecurityLevel, QueryTab, ResultSet, RunOutcome, Saved, Session, Settings, Tab, TableOrder, TableTab } from "./types";
+import { lostRun, type Approval, type Ask, type ColumnsEntry, type Conn, type DiagramTab, type Engine, type HistoryEntry, type KeyTab, type Link, type SavedDiagram, type SecurityLevel, type QueryTab, type ResultSet, type RunOutcome, type Saved, type Session, type Settings, type Tab, type TableOrder, type TableTab } from "./types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
 export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
@@ -431,7 +431,7 @@ export const useStore = create<State>()((set, get) => {
     });
     return true;
   };
-  const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, lost: false, ms: 0 });
+  const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, ms: 0 });
   /**
    * A write ypacapy makes for you (a document's or a key's save, a point's delete, a payload index), through the
    * write guard: when it asks, the ask opens and the write runs again with the approval. The run's outcome when it
@@ -453,7 +453,7 @@ export const useStore = create<State>()((set, get) => {
         }),
       );
     if (out.kind === "error") {
-      if (out.lost) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
+      if (lostRun(out)) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
       return [out.title, out.message].filter(Boolean).join(". ");
     }
     if (out.kind === "cancelled") return out.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled";
@@ -1246,7 +1246,7 @@ export const useStore = create<State>()((set, get) => {
       // a new run starts on the first page; a page keeps the columns of the last page that had rows
       patchTab(tabId, { run: { status: "done", runId, outcome: out, sql }, offset: opts.offset ?? 0, ...(opts.page ? {} : { pageCols: undefined }) });
       if (out.kind === "done" && out.ddl) get().refreshTree(connId);
-      if (out.kind === "error" && out.lost) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
+      if (lostRun(out)) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
       if (out.kind === "done") patchSession(connId, (s) => (s.link && s.link !== "connected" ? { link: "connected", downAt: undefined } : {}));
       if (get().side === "history") void get().loadHistory();
     },
@@ -1294,7 +1294,7 @@ export const useStore = create<State>()((set, get) => {
         const { outcome, update } = await page.read();
         const now = sessionOfTab(tabId)?.[2];
         if (!now || now.run.runId !== runId) return;
-        if (outcome.kind === "error" && outcome.lost) patchSession(connId, (x) => lostLink(x));
+        if (lostRun(outcome)) patchSession(connId, (x) => lostLink(x));
         landOnTab(tabId, (t) => ({ ...update?.(t), run: { status: "done", runId, outcome, sql: page.text } }));
         return;
       }
@@ -1362,7 +1362,7 @@ export const useStore = create<State>()((set, get) => {
         return;
       }
       if (out.kind === "error") {
-        if (out.lost) patchSession(connId, (x) => ({ tree: {}, columns: {}, ...lostLink(x) }));
+        if (lostRun(out)) patchSession(connId, (x) => ({ tree: {}, columns: {}, ...lostLink(x) }));
         get().showToast([out.title, out.message].filter(Boolean).join(". "));
         return;
       }

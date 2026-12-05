@@ -24,7 +24,8 @@ pub use mssql::{go_batches, top_at, Batch};
 /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
 /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
 /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
-pub const STATEMENTS: [&str; 11] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
+/// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
+pub const STATEMENTS: [&str; 12] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
@@ -33,12 +34,13 @@ const UPDATE: usize = 1;
 const DELETE: usize = 2;
 const REPLACE: usize = 3;
 pub const EXEC: usize = 4;
-const ALTER: usize = 5;
-const DROP: usize = 6;
-const TRUNCATE: usize = 7;
-const CREATE: usize = 8;
-const GRANT: usize = 9;
-const REVOKE: usize = 10;
+const CLUSTER_SETTING: usize = 5;
+const ALTER: usize = 6;
+const DROP: usize = 7;
+const TRUNCATE: usize = 8;
+const CREATE: usize = 9;
+const GRANT: usize = 10;
+const REVOKE: usize = 11;
 
 #[derive(Debug, Default)]
 pub struct Classified {
@@ -77,7 +79,9 @@ impl Classified {
 
 fn dialect(engine: Engine) -> Box<dyn Dialect> {
     match engine {
-        Engine::Postgres => Box::new(PostgreSqlDialect {}),
+        // CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't
+        // parse goes to classify_tokens, which knows those
+        Engine::Postgres | Engine::Cockroach => Box::new(PostgreSqlDialect {}),
         Engine::Mysql => Box::new(MySqlDialect {}),
         Engine::Sqlite => Box::new(SQLiteDialect {}),
         Engine::Mssql => Box::new(MsSqlDialect {}),
@@ -130,10 +134,36 @@ fn classify_one(sql: &str, engine: Engine) -> Classified {
                 c.limitable = stmts.len() == 1 && plain_body && q.limit_clause.is_none() && q.fetch.is_none() && q.locks.is_empty() && q.for_clause.is_none();
                 c.ordered = q.order_by.is_some();
             }
+            // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …)
+            if stmts.last().is_some_and(is_show) {
+                c.last_is_query = true;
+            }
         }
         Err(_) => classify_tokens(sql, engine, &*d, &mut c),
     }
     c
+}
+
+/// The statements sqlparser reads as a SHOW: each returns rows
+fn is_show(s: &Statement) -> bool {
+    matches!(
+        s,
+        Statement::ShowFunctions { .. }
+            | Statement::ShowVariable { .. }
+            | Statement::ShowStatus { .. }
+            | Statement::ShowVariables { .. }
+            | Statement::ShowCreate { .. }
+            | Statement::ShowColumns { .. }
+            | Statement::ShowCatalogs { .. }
+            | Statement::ShowDatabases { .. }
+            | Statement::ShowProcessList { .. }
+            | Statement::ShowSchemas { .. }
+            | Statement::ShowCharset(_)
+            | Statement::ShowObjects(_)
+            | Statement::ShowTables { .. }
+            | Statement::ShowViews { .. }
+            | Statement::ShowCollation { .. }
+    )
 }
 
 /// The rows a top-level query may return, by its own LIMIT, OFFSET or FETCH; None when it has none of them.
@@ -280,6 +310,11 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
     for s in &stmts {
         let words: Vec<Keyword> = s.iter().map(|t| if let Token::Word(w) = t { w.keyword } else { Keyword::NoKeyword }).collect();
         let first = words.iter().find(|k| **k != Keyword::NoKeyword).copied().unwrap_or(Keyword::NoKeyword);
+        if let Some(k) = (engine == Engine::Cockroach).then(|| crdb_kind(s)).flatten() {
+            c.kinds.insert(k);
+            c.last_is_query = false;
+            continue;
+        }
         match first {
             Keyword::INSERT | Keyword::COPY | Keyword::LOAD => {
                 c.kinds.insert(INSERT);
@@ -345,9 +380,29 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
                 c.last_is_query = first != Keyword::EXPLAIN;
                 continue;
             }
+            // SHOW … returns rows
+            Keyword::SHOW => {
+                c.last_is_query = true;
+                continue;
+            }
             _ => {}
         }
         c.last_is_query = false;
+    }
+}
+
+/// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
+/// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. None: read it as PostgreSQL.
+fn crdb_kind(s: &[Token]) -> Option<usize> {
+    let mut w = s.iter().filter_map(|t| if let Token::Word(w) = t { Some(w.value.as_str()) } else { None });
+    let (a, b, c) = (w.next().unwrap_or(""), w.next().unwrap_or(""), w.next().unwrap_or(""));
+    let is = |w: &str, k: &str| w.eq_ignore_ascii_case(k);
+    if is(a, "UPSERT") || (is(a, "IMPORT") && is(b, "INTO")) {
+        Some(INSERT)
+    } else if (is(a, "SET") || is(a, "RESET")) && is(b, "CLUSTER") && is(c, "SETTING") {
+        Some(CLUSTER_SETTING)
+    } else {
+        None
     }
 }
 
@@ -798,6 +853,32 @@ mod tests {
 
     fn kinds(sql: &str, e: Engine) -> Vec<&'static str> {
         classify(sql, e).names()
+    }
+
+    #[test]
+    fn cockroach_statements() {
+        let cr = Engine::Cockroach;
+        assert_eq!(kinds("upsert into customers (id, email) values (1, 'a@b.c')", cr), vec!["INSERT"]);
+        assert_eq!(kinds("set cluster setting sql.defaults.statement_timeout = '30s'", cr), vec!["SET CLUSTER SETTING"]);
+        assert_eq!(kinds("RESET CLUSTER SETTING sql.defaults.statement_timeout", cr), vec!["SET CLUSTER SETTING"]);
+        assert_eq!(kinds("import into t (a) csv data ('nodelocal://1/t.csv')", cr), vec!["INSERT"]);
+        // what PostgreSQL's dialect reads is read the same way
+        assert_eq!(kinds("update orders set paid = true", cr), vec!["UPDATE"]);
+        assert!(kinds("select * from orders", cr).is_empty());
+        // SHOW, an index hint, and SHOW as a table: reads
+        assert!(kinds("show ranges from table orders", cr).is_empty());
+        assert!(classify("show ranges from table orders", cr).last_is_query);
+        assert!(kinds("select * from orders@orders_by_customer where customer_id = 1", cr).is_empty());
+        assert!(kinds("select job_id from [show jobs] where status = 'running'", cr).is_empty());
+        // a session setting is no cluster setting
+        assert!(kinds("set statement_timeout = '5s'", cr).is_empty());
+        // the row limit goes on a plain select, as in PostgreSQL
+        assert!(classify("select * from orders", cr).limitable);
+        assert!(!classify("show tables", cr).limitable);
+        // SHOW returns rows on every engine, parsed or not
+        assert!(classify("show search_path", Engine::Postgres).last_is_query);
+        assert!(classify("show tables", Engine::Mysql).last_is_query);
+        assert!(classify("show jobs", cr).last_is_query);
     }
 
     #[test]

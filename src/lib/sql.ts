@@ -143,7 +143,7 @@ export function statementAt(src: string, cursor: number): string {
 }
 
 /** MongoDB never reaches the SQL formatter (its Format is lib/bson-free: mongosh is formatted as typed) */
-const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql", elasticsearch: "sql", opensearch: "sql", mssql: "transactsql", qdrant: "sql" };
+const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql", elasticsearch: "sql", opensearch: "sql", mssql: "transactsql", qdrant: "sql", cockroach: "postgresql" };
 
 /**
  * Formats SQL in the dialect of the connection, one clause per line with its keyword beside it:
@@ -202,5 +202,8 @@ export function homeSchema(engine: Engine, s: { database: string; schema: string
   return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : "public");
 }
 
-export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS", elasticsearch: "ES", opensearch: "OS", mssql: "MS", qdrant: "QD" };
-export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", qdrant: "Qdrant" };
+/** PostgreSQL's wire protocol and SQL: PostgreSQL itself, and CockroachDB on the same driver */
+export const pgWire = (e: Engine | undefined): boolean => e === "postgres" || e === "cockroach";
+
+export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS", elasticsearch: "ES", opensearch: "OS", mssql: "MS", qdrant: "QD", cockroach: "CR" };
+export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", qdrant: "Qdrant", cockroach: "CockroachDB" };

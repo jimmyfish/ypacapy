@@ -242,11 +242,12 @@ export const ENGINE_LABELS: Record<Engine, string> = {
   opensearch: "OpenSearch",
   mssql: "SQL Server",
   qdrant: "Qdrant",
+  cockroach: "CockroachDB",
 };
 
 /** The engines by family, in list order. A family heads its group in the engine list and stands beside the name in the field. */
 const ENGINE_FAMILIES: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "sqlite", "mssql"]],
+  ["SQL", ["postgres", "mysql", "sqlite", "mssql", "cockroach"]],
   ["Document", ["mongo"]],
   ["Key-value", ["redis"]],
   ["Search", ["elasticsearch", "opensearch"]],
@@ -263,6 +264,7 @@ const ENGINE_ALIASES: Record<Engine, string> = {
   opensearch: "os",
   mssql: "sql server mssql microsoft azure sql t-sql tsql",
   qdrant: "vector embeddings similarity",
+  cockroach: "cockroachdb crdb",
 };
 const familyOf = (e: Engine) => ENGINE_FAMILIES.find(([, list]) => list.includes(e))?.[0] ?? "";
 

@@ -11,7 +11,7 @@
  *   with its own name, which the catalog doesn't give: changing or dropping one finds it by its column first.
  */
 import type { Engine, TableColumn, TableInfo } from "../types";
-import { quoteIdent } from "./sql";
+import { pgWire, quoteIdent } from "./sql";
 
 export interface ColDraft {
   /** the column as the catalog has it; null: a new column */
@@ -75,7 +75,7 @@ export interface Problem {
 /** What stops Review: a name missing or taken twice, a type missing, SQLite's NOT NULL without a default. */
 export function problems(engine: Engine, ds: ColDraft[]): Problem[] {
   const out: Problem[] = [];
-  const key = (n: string) => (engine === "postgres" ? n.trim() : n.trim().toLowerCase());
+  const key = (n: string) => (pgWire(engine) ? n.trim() : n.trim().toLowerCase());
   const live = ds.map((d, index) => ({ d, index })).filter(({ d }) => !d.drop);
   for (const { d, index } of live) {
     const label = d.name.trim() || "the new column";
@@ -158,7 +158,7 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
   if (engine === "mssql") return mssqlStatements(schema, table, live);
   const t = tableRef(engine, schema, table);
   const q = (n: string) => quoteIdent(engine, n);
-  if (engine === "postgres") {
+  if (pgWire(engine)) {
     const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
     const cl: string[] = [];
     for (const d of live) {
@@ -188,7 +188,8 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
 export function alterText(engine: Engine, statements: string[]): string {
   const body = statements.map((s) => `${s};`).join("\n");
   if (engine === "mssql") return `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`;
-  return engine === "mysql" ? body : `BEGIN;\n${body}\nCOMMIT;`;
+  // CockroachDB runs schema changes as jobs and won't take some of them (ALTER COLUMN TYPE) inside a transaction
+  return engine === "mysql" || engine === "cockroach" ? body : `BEGIN;\n${body}\nCOMMIT;`;
 }
 
 /** What may go wrong or take a while: amber rows in Review. Drops get the shredder line there instead. */
@@ -209,12 +210,14 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
       w.push(
         engine === "postgres"
           ? `${n} changes type. Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`
+          : engine === "cockroach"
+            ? `${n} changes type. CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.`
           : engine === "mssql"
             ? `${n} changes type. SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`
             : `${n} changes type. MySQL copies ${table} for that and blocks writes till it's done.`,
       );
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
-    if (!c && !d.nullable && !d.def.trim() && (engine === "postgres" || engine === "mssql")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
+    if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }
   return w;
 }

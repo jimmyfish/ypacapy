@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type Modal } from "../store";
 import { api, errText } from "../lib/api";
 import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
-import type { Approval, Ask, Engine, RunOutcome, TableTab } from "../types";
+import { lostRun, type Approval, type Ask, type Engine, type RunOutcome, type TableTab } from "../types";
 import { Actions, FinalLine, Shell } from "./Ask";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { Fingerprint, Info, Key, Link, LoaderCircle, Lock, LockOpen, Play, Plus, Shield, Shredder, SquareCode, TriangleAlert, Undo2, X, ico, icoC } from "./Icon";
@@ -19,6 +19,7 @@ const TYPES: Record<Engine, string[]> = {
   elasticsearch: [],
   opensearch: [],
   qdrant: [],
+  cockroach: ["int2", "int4", "int8", "numeric(12,2)", "float4", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "jsonb", "bytea", "inet"],
 };
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
@@ -275,7 +276,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
     setErr("");
     const out: RunOutcome = await api
       .applyEdits({ connId: conn.id, database: session.database, statements, approval, ddl: true, table: table.table })
-      .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, lost: false, ms: 0 }));
+      .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
     setBusy(false);
     if (out.kind === "ask") {
       // Strict and locked (or a wrong passphrase): the well shows, with the reason
@@ -296,7 +297,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
     }
     if (out.kind === "cancelled")
       setErr(engine === "mysql" ? "Stopped by the statement timeout. MySQL may still finish the ALTER, so refresh the columns to see where it ended up." : "Stopped by the statement timeout. It was rolled back, so nothing changed.");
-    else if (out.kind === "error") setErr(out.lost ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
+    else if (out.kind === "error") setErr(lostRun(out) ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
   };
 
   const RunIcon = busy ? LoaderCircle : dropped.length ? Shredder : strict ? LockOpen : Play;

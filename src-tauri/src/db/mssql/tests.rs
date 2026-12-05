@@ -47,7 +47,7 @@ fn plan(sql: &str, add_limit: bool, offset: u64) -> Result<(String, Option<usize
     match plan_page(&c, &mut b, add_limit, offset, 100) {
         Ok(p) => Ok((b[0].text.clone(), p.limit, p.no_paging.is_some(), p.notes.into_iter().map(|n| n.text).collect())),
         Err(no_page) => match RunOutcome::from(no_page) {
-            RunOutcome::Error { title, .. } => Err(title),
+            RunOutcome::Error(e) => Err(e.title),
             _ => Err("not an error".into()),
         },
     }
@@ -115,7 +115,7 @@ async fn runs_against_a_server() {
     let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
     let bad = guard::go_batches("select 1\ngo\n\nselect * from dbo.no_such_table");
     let e = run_batches(&mut cl, &bad, 10, &mut g).await.unwrap_err();
-    let RunOutcome::Error { says, hint, .. } = run_error(&e, &c, 1, &g.notes, bad.get(g.batch).map(|b| (g.batch, b)), bad.len()) else { panic!() };
+    let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.batch).map(|b| (g.batch, b)), bad.len()) else { panic!() };
     assert!(says.unwrap().contains("Msg 208, Level 16, State 1, Line 1"));
     assert_eq!(hint.as_deref(), Some("SQL Server stopped at line 4 of the script, in batch 2."));
 }

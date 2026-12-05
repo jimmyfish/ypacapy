@@ -5,7 +5,7 @@ import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
 import { duration } from "../lib/time";
-import type { ColMeta, TableTab } from "../types";
+import { lostRun, type ColMeta, type TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick } from "./TablePane";
 import { Pager } from "./ResultTools";
@@ -59,7 +59,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   };
   const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
   // which box Rust could not read, from its title ("The sort is not valid")
-  const bad = o?.kind === "error" && !o.lost ? /^The (filter|project|sort) is not valid/.exec(o.title)?.[1] : undefined;
+  const bad = o?.kind === "error" && !lostRun(o) ? /^The (filter|project|sort) is not valid/.exec(o.title)?.[1] : undefined;
   // a box Rust could not read opens the options, so its red outline shows
   const showOpts = optsOpen || bad === "project" || bad === "sort";
   const docs = set?.docs ?? [];

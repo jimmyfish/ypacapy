@@ -22,7 +22,7 @@ function esPage(tabId: string, conn: Conn, tab: TableTab, limit: number, offset:
   const text = `POST ${tab.table}/_search`;
   if (offset + limit > ES_WINDOW && !after) {
     const message = tab.sort?.trim() ? "Page there with Next from the pages before it, so each one knows where the last ended." : `That's index.max_result_window. Add a sort that ends on a field unique to each document, and Capy pages on past it with search_after.`;
-    return { offset, text, early: { kind: "error", title: `${ENGINE_NAME[conn.engine]} pages with from and size up to 10,000 documents`, says: null, message, hint: null, lost: false, ms: 0, page: { kind: "deep" } } };
+    return { offset, text, early: { kind: "error", title: `${ENGINE_NAME[conn.engine]} pages with from and size up to 10,000 documents`, says: null, message, hint: null, ms: 0, page: { kind: "deep" } } };
   }
   const t0 = Date.now();
   return {

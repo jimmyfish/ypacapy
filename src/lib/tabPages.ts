@@ -7,7 +7,7 @@
  */
 
 import { errText } from "./api";
-import type { Conn, PageErr, ResultSet, RunOutcome, Session, TableTab, TlsMode } from "../types";
+import { lostRun, type Conn, type PageErr, type ResultSet, type RunOutcome, type Session, type TableTab, type TlsMode } from "../types";
 
 export type Err = Extract<RunOutcome, { kind: "error" }>;
 
@@ -113,19 +113,19 @@ const isPageErr = (e: unknown): e is PageErr => !!e && typeof e === "object" && 
 export const isLost = (e: unknown) => isPageErr(e) && e.kind === "lost";
 
 /** The box a failed page names, while the connection is still there: its field goes red */
-export const badBox = (o: RunOutcome | undefined): string | undefined => (o?.kind === "error" && !o.lost && o.page?.kind === "box" ? o.page.field : undefined);
+export const badBox = (o: RunOutcome | undefined): string | undefined => (o?.kind === "error" && !lostRun(o) && o.page?.kind === "box" ? o.page.field : undefined);
 
 /** A page that didn't come, as the tab says it. failed: the title of anything else the server said. */
 export function pageError(e: unknown, conn: Conn, t0: number, failed: string): Err {
   const err: PageErr = isPageErr(e) ? e : { kind: "server", message: String(e) };
-  const base = { says: err.message, message: err.message, hint: null, lost: false, ms: Date.now() - t0 };
+  const base = { says: err.message, message: err.message, hint: null, ms: Date.now() - t0 };
   switch (err.kind) {
     case "box":
       return { ...base, kind: "error", title: err.title, says: null, hint: `Capy reads it before sending, so nothing was sent to ${conn.name}.`, page: { kind: "box", field: err.field } };
     case "rejected":
       return { ...base, kind: "error", title: err.title, page: { kind: "box", field: err.field } };
     case "lost":
-      return { ...base, kind: "error", title: `Lost the connection to ${conn.name}`, lost: true };
+      return { ...base, kind: "error", title: `Lost the connection to ${conn.name}`, recover: { kind: "reconnect" } };
     case "needsIndex":
       return { ...base, kind: "error", title: err.title, hint: err.hint, page: { kind: "needsIndex", field: err.field } };
     case "server":

@@ -1999,3 +1999,6 @@ body.cards-dragging .group-drop-new { display: flex; }
 .ths-list .scheme-dots { height: 16px; gap: 2px; padding: 0 4px; flex-shrink: 0; }
 .ths-list .scheme-dots i { width: 6px; height: 6px; }
 .ths-empty { padding: var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+
+/* CockroachDB (proposed): its badge. Everything else is PostgreSQL's query tab, error box and Messages */
+.e-cockroach { color: var(--e-cockroach, var(--tag-amethyst)); }

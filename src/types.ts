@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant";
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -74,8 +74,10 @@ export interface Conn {
   srv?: boolean;
   /** MongoDB TLS; its CA file is sslCa */
   tls?: TlsMode;
-  /** MongoDB: PEM with the client certificate and key, for X.509 sign-in */
+  /** MongoDB: PEM with the client certificate and key, for X.509 sign-in. CockroachDB: the client certificate */
   tlsCert?: string;
+  /** CockroachDB: the client certificate's key; missing = it is in tlsCert's file */
+  tlsKey?: string;
   replicaSet?: string;
   /** missing = primary */
   readPref?: ReadPref;
@@ -141,7 +143,7 @@ export interface Settings {
   autoUpdateCheck?: boolean;
 }
 
-export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 /**
  * MongoDB's guard kinds (guard::MONGO_KINDS in Rust), each with the methods it covers and a tag. An aggregate
  * that ends in $out or $merge writes, so it is one; a plain aggregate is a read.
@@ -543,9 +545,16 @@ export type RunOutcome =
       noPaging?: string;
     }
   | Ask
-  /** fix: Redis, a command that does what was meant (HGETALL for a hash read with LRANGE) */
-  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; lost: boolean; ms: number; fix?: string; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }
+  | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; ms: number; /** what the app offers under the error */ recover?: Recover; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }
   | { kind: "cancelled"; ms: number; timeout: boolean };
+
+/** The one way on the app offers under an error: Reconnect when the connection is gone, Run again after CockroachDB's
+ * 40001 (rolled back, safe to run again by hand), or a command that does what was meant (Redis: HGETALL for a hash
+ * read with LRANGE; Elasticsearch: the word the server suggests) */
+export type Recover = { kind: "reconnect" } | { kind: "runAgain" } | { kind: "fix"; command: string };
+
+/** The run failed because the connection is gone */
+export const lostRun = (o: RunOutcome | undefined): boolean => o?.kind === "error" && o.recover?.kind === "reconnect";
 
 export type Approval = { kind: "confirm" } | { kind: "passphrase"; passphrase: string } | { kind: "touchId" };
 

@@ -8,6 +8,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | MySQL 8.0+ / MariaDB 10.6+ | `mysql.sql` | databases `capy_sanctuary`, `capy_shop`, `capy_lab` |
 | SQLite 3.37+ | `sqlite.sql` | tables in the file you pick (`shop_`, `lab_` prefixes stand in for schemas) |
 | SQL Server 2019+ / Azure SQL Edge | `mssql.sql` | database `capy` with schemas `sanctuary`, `shop`, `lab` |
+| CockroachDB 24.1+ | `cockroach.sql` | schemas `sanctuary`, `shop` and the enum `public.capy_mood` in the database you pick |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
 | Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
@@ -28,6 +29,10 @@ sqlite3 ~/capy.sqlite < dev/seed/sqlite.sql
 
 # SQL Server (sqlcmd 18+ checks the certificate: -C trusts a local server's self-signed one)
 sqlcmd -S localhost,1433 -U sa -P '<pw>' -C -i dev/seed/mssql.sql
+
+# CockroachDB (a local one: docker run -d -p 26257:26257 cockroachdb/cockroach start-single-node --insecure)
+psql "postgresql://root@localhost:26257/defaultdb?sslmode=disable" -c 'create database if not exists capy'
+psql "postgresql://root@localhost:26257/capy?sslmode=disable" -f dev/seed/cockroach.sql
 
 # MongoDB
 mongosh "mongodb://localhost:27017" dev/seed/mongo.js

@@ -866,21 +866,20 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     let cmds = match redis_cli::parse(&req.sql) {
         Ok(c) => c,
         Err(e) => {
-            return Ok(RunOutcome::Error {
+            return Ok(RunOutcome::Error(RunError {
                 title: "Capy couldn't make sense of the command".into(),
                 says: Some(e.says(&req.sql)),
                 message: e.message.clone(),
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                lost: false,
                 ms: ms(&t),
-                fix: None, messages: vec![],
-            })
+                ..Default::default()
+            }))
         }
     };
     let (ops, unknown) = match redis_cli::kinds(&cmds) {
         Ok(k) => k,
         Err((i, why)) => {
-            return Ok(RunOutcome::Error { title: format!("Capy won't send {}", cmds[i].name()), says: None, message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms: ms(&t), fix: None, messages: vec![] })
+            return Ok(RunOutcome::Error(RunError { title: format!("Capy won't send {}", cmds[i].name()), message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ms: ms(&t), ..Default::default() }))
         }
     };
     let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
@@ -894,7 +893,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     let open = match state.redis(&conn).await {
         Ok(o) => o,
         Err(e) => {
-            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None, messages: vec![] });
+            return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
         }
     };
     // console history: one entry per command, as each replies; the one in flight when Cancel or the timeout
@@ -946,15 +945,14 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             if lost(&e) {
                 open.drop_console().await;
                 state.lose(&conn).await;
-                RunOutcome::Error {
+                RunOutcome::Error(RunError {
                     title: format!("Lost the connection to {}", conn.name),
-                    says: None,
                     message: err_text(&e),
                     hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
-                    lost: true,
                     ms: elapsed,
-                    fix: None, messages: vec![],
-                }
+                    recover: Some(Recover::Reconnect),
+                    ..Default::default()
+                })
             } else {
                 let c = &cmds[i];
                 let msg = err_text(&e);
@@ -973,7 +971,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                         hint = Some(format!("Redis checked the key's type and read nothing.{}{}", fix.as_ref().map(|f| format!(" {} reads {words} whole.", f.split(' ').next().unwrap_or(""))).unwrap_or_default(), ran.map(|r| format!(" {r}")).unwrap_or_default()));
                     }
                 }
-                RunOutcome::Error { title, says: Some(format!("(error) {msg}")), message: msg, hint, lost: false, ms: elapsed, fix, messages: vec![] }
+                RunOutcome::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, ms: elapsed, recover: fix.map(|command| Recover::Fix { command }), ..Default::default() })
             }
         }
         Step::Done(replies) => {

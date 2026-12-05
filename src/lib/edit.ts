@@ -5,7 +5,7 @@
  */
 import type { Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
-import { quoteIdent } from "./sql";
+import { pgWire, quoteIdent } from "./sql";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -74,7 +74,7 @@ function ident(t: Tok, engine: Engine): string {
     const close = q === "[" ? "]" : q;
     return t.v.slice(1, t.v.endsWith(close) ? -1 : undefined).replaceAll(close + close, close);
   }
-  return engine === "postgres" ? t.v.toLowerCase() : t.v;
+  return pgWire(engine) ? t.v.toLowerCase() : t.v;
 }
 
 const isName = (t: Tok | undefined) => t?.t === "id" || t?.t === "qid";

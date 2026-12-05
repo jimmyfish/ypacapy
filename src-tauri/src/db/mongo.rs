@@ -192,13 +192,13 @@ fn lost(e: &MError) -> bool {
 fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
     if lost(e) {
         let what = if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) { format!("No server answered for {}", conn.name) } else { format!("Lost the connection to {}", conn.name) };
-        return RunOutcome::Error { title: what, says: None, message: err_text(e), hint: Some("Nothing was changed.".into()), lost: true, ms, fix: None, messages: vec![] };
+        return RunOutcome::Error(RunError { title: what, message: err_text(e), hint: Some("Nothing was changed.".into()), ms, recover: Some(Recover::Reconnect), ..Default::default() });
     }
     let msg = match e.kind.as_ref() {
         ErrorKind::Command(c) => c.message.clone(),
         _ => err_text(e),
     };
-    RunOutcome::Error { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, hint: None, lost: false, ms, fix: None, messages: vec![] }
+    RunOutcome::Error(RunError { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, ms, ..Default::default() })
 }
 
 /// mongosh's way of printing a value, on one line: { status: 1, created_at: -1 }
@@ -926,14 +926,14 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     let cmd = match mongo_shell::parse_command(&req.sql) {
         Ok(c) => c,
         Err(e) => {
-            return Ok(RunOutcome::Error {
+            return Ok(RunOutcome::Error(RunError {
                 title: "Capy couldn't make sense of the query".into(),
                 says: Some(e.says(&req.sql)),
                 message: e.message.clone(),
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                lost: false,
-                ms: t.elapsed().as_millis() as u64, fix: None, messages: vec![],
-            })
+                ms: t.elapsed().as_millis() as u64,
+                ..Default::default()
+            }))
         }
     };
     let (ops, unreadable) = mongo_shell::kinds(&cmd);
@@ -990,8 +990,8 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             }
             out
         }
-        Got::NoConn(msg) => RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: msg, hint: None, lost: true, ms, fix: None, messages: vec![] },
-        Got::Refused(msg) => RunOutcome::Error { title: msg.clone(), says: None, message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms, fix: None, messages: vec![] },
+        Got::NoConn(msg) => RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: msg, ms, recover: Some(Recover::Reconnect), ..Default::default() }),
+        Got::Refused(msg) => RunOutcome::Error(RunError { title: msg.clone(), message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), ms, ..Default::default() }),
         Got::Done(out, server) => {
             let docs = out.docs;
             RunOutcome::Done {
@@ -1020,7 +1020,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                 };
                 l.result(result).flag_if(wrote, console::Flag::Write).send()
             }
-            RunOutcome::Error { message, .. } => l.err(message.clone()).send(),
+            RunOutcome::Error(e) => l.err(e.message.clone()).send(),
             RunOutcome::Cancelled { timeout, .. } => l.cancelled(*timeout).send(),
             RunOutcome::Ask(_) => {}
         }
@@ -1066,14 +1066,14 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         match mongo_shell::parse_doc(text, label) {
             Ok(d) => parsed.push(d),
             Err(e) => {
-                return Ok(RunOutcome::Error {
+                return Ok(RunOutcome::Error(RunError {
                     title: format!("The {} is not valid", label.to_lowercase()),
                     says: Some(e.says(text)),
                     message: e.message.clone(),
                     hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                    lost: false,
-                    ms: t.elapsed().as_millis() as u64, fix: None, messages: vec![],
-                })
+                    ms: t.elapsed().as_millis() as u64,
+                    ..Default::default()
+                }))
             }
         }
     }
@@ -1137,7 +1137,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         Ok(Err(e)) => {
             if let ErrorKind::Custom(c) = e.kind.as_ref() {
                 if let Some(s) = c.downcast_ref::<String>() {
-                    return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: s.clone(), hint: None, lost: true, ms, fix: None, messages: vec![] });
+                    return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: s.clone(), ms, recover: Some(Recover::Reconnect), ..Default::default() }));
                 }
             }
             if lost(&e) {

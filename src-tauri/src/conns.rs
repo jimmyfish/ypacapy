@@ -20,6 +20,8 @@ pub enum Engine {
     Opensearch,
     Mssql,
     Qdrant,
+    /// PostgreSQL's wire protocol, so the same sqlx driver; its own catalog reads, cancel and errors
+    Cockroach,
 }
 
 impl Engine {
@@ -34,6 +36,7 @@ impl Engine {
             Engine::Opensearch => "OpenSearch",
             Engine::Mssql => "SQL Server",
             Engine::Qdrant => "Qdrant",
+            Engine::Cockroach => "CockroachDB",
         }
     }
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
@@ -42,6 +45,7 @@ impl Engine {
             Engine::Postgres => Some(Sqlx::Postgres),
             Engine::Mysql => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
+            Engine::Cockroach => Some(Sqlx::Cockroach),
             Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant => None,
         }
     }
@@ -53,6 +57,15 @@ pub enum Sqlx {
     Postgres,
     Mysql,
     Sqlite,
+    /// on sqlx's PostgreSQL driver; where its catalog or behaviour differs, it has an arm of its own
+    Cockroach,
+}
+
+impl Sqlx {
+    /// PostgreSQL's wire protocol: $1 binds, the pg_catalog tables, PgDatabaseError
+    pub fn pg(self) -> bool {
+        matches!(self, Sqlx::Postgres | Sqlx::Cockroach)
+    }
 }
 
 impl From<Sqlx> for Engine {
@@ -61,6 +74,7 @@ impl From<Sqlx> for Engine {
             Sqlx::Postgres => Engine::Postgres,
             Sqlx::Mysql => Engine::Mysql,
             Sqlx::Sqlite => Engine::Sqlite,
+            Sqlx::Cockroach => Engine::Cockroach,
         }
     }
 }
@@ -206,9 +220,13 @@ pub struct Conn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsMode>,
     /// MongoDB: a PEM file with the client certificate and its key, for X.509 sign-in. Redis: the same file,
-    /// when the server asks for a client certificate
+    /// when the server asks for a client certificate. CockroachDB: the client certificate (client.<user>.crt),
+    /// for a cluster that signs users in with certificates; its key is tls_key
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls_cert: Option<String>,
+    /// CockroachDB: the client certificate's key (client.<user>.key); missing = the key is in tls_cert's file
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tls_key: Option<String>,
     /// MongoDB: the replica set name; missing = read from the server
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replica_set: Option<String>,

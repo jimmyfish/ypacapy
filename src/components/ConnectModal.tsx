@@ -4,6 +4,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";
 import { api, errText } from "../lib/api";
 import { PORTS, READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
+import { pgWire } from "../lib/sql";
 import { DEFAULT_LEVEL, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
 import { Select } from "./Select";
 import { family, kindsOf, queryWords } from "../lib/engines";
@@ -32,6 +33,34 @@ type ConnTab = "general" | "options" | "ssl" | "advanced";
 const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
 
 const optStr = (s: string) => s.trim() || undefined;
+
+/** Picks a file for set; the path, or null when the dialog was closed */
+async function pickFile(title: string, set: (f: string) => void): Promise<string | null> {
+  const f = await openDialog({ multiple: false, directory: false, title }).catch(() => null);
+  if (typeof f === "string") set(f);
+  return typeof f === "string" ? f : null;
+}
+
+/** A path with Choose beside it: a CA file, a client certificate or its key. help goes under it. */
+function FileField({ id, label, placeholder, value, set, title, help, disabled }: { id: string; label: string; placeholder: string; value: string; set: (f: string) => void; title: string; help?: string; disabled?: boolean }) {
+  return (
+    <>
+      <label htmlFor={id}>{label}</label>
+      <span className="with-btn cx-full">
+        <input className="field mono" id={id} placeholder={placeholder} aria-describedby={help ? `${id}-h` : undefined} autoComplete="off" spellCheck={false} disabled={disabled} value={value} onChange={(e) => set(e.target.value)} />
+        <button type="button" className="btn" disabled={disabled} onClick={() => void pickFile(title, set)}>
+          <FolderOpen {...ico} />
+          Choose
+        </button>
+      </span>
+      {help && (
+        <span className="help cx-full cx-under" id={`${id}-h`}>
+          {help}
+        </span>
+      )}
+    </>
+  );
+}
 
 export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; group?: string; onClose: () => void }) {
   const conns = useStore((s) => s.conns);
@@ -83,6 +112,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const [authSource, setAuthSource] = useState(conn?.authSource ?? "");
   const [tls, setTls] = useState<TlsMode | "">(conn?.tls ?? "");
   const [tlsCert, setTlsCert] = useState(conn?.tlsCert ?? "");
+  // CockroachDB: the client certificate's key (the certificate is tlsCert)
+  const [tlsKey, setTlsKey] = useState(conn?.tlsKey ?? "");
   const [replicaSet, setReplicaSet] = useState(conn?.replicaSet ?? "");
   const [readPref, setReadPref] = useState<ReadPref>(conn?.readPref ?? "primary");
   const [direct, setDirect] = useState(!!conn?.direct);
@@ -119,6 +150,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const rest = restForm(engine);
   const sql = family(engine).family === "sql";
   const ms = engine === "mssql";
+  const crdb = engine === "cockroach";
   // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
   const cloudOn = cloud && engine === "elasticsearch";
   // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
@@ -222,7 +254,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
           user: user.trim() || undefined,
           sslMode: mongo || sslMode === "prefer" ? undefined : sslMode,
           sslCa: optStr(sslCa),
-          appName: engine === "postgres" || mongo || redis || ms ? optStr(appName) : undefined,
+          appName: pgWire(engine) || mongo || redis || ms ? optStr(appName) : undefined,
           connectTimeout: optNum(connectTimeout),
           ...(mongo
             ? {
@@ -249,17 +281,14 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                     tls: tlsNow,
                     readIntent: readIntent || undefined,
                   }
-                : {}),
+                : crdb
+                  ? { tlsCert: optStr(tlsCert), tlsKey: optStr(tlsKey) }
+                  : {}),
           }),
   });
 
-  const choose = async (title: string, set: (f: string) => void) => {
-    const f = await openDialog({ multiple: false, directory: false, title }).catch(() => null);
-    if (typeof f === "string") set(f);
-    return typeof f === "string" ? f : null;
-  };
   const chooseFile = async () => {
-    const f = await choose("Choose an SQLite database", setFile);
+    const f = await pickFile("Choose an SQLite database", setFile);
     if (f && !name.trim()) setName(f.split("/").pop() ?? "");
   };
 
@@ -608,28 +637,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   </Select>
                 </span>
                 <span className="help cx-full cx-under">{rest.tlsHelp}</span>
-                <label htmlFor="c-tlsca">CA file</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlsca" placeholder="~/certs/http_ca.crt" aria-describedby="c-tlsca-h" autoComplete="off" spellCheck={false} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a CA certificate", setSslCa)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <span className="help cx-full cx-under" id="c-tlsca-h">
-                  {rest.caHelp}
-                </span>
-                <label htmlFor="c-tlscert">Client certificate</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlscert" placeholder="~/certs/client.pem" aria-describedby="c-tlscert-h" autoComplete="off" spellCheck={false} value={tlsCert} onChange={(e) => setTlsCert(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a client certificate", setTlsCert)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <span className="help cx-full cx-under" id="c-tlscert-h">
-                  {rest.certHelp}
-                </span>
+                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/http_ca.crt" value={sslCa} set={setSslCa} title="Choose a CA certificate" help={rest.caHelp} />
+                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help={rest.certHelp} />
               </div>
             ) : redis ? (
               <div className="cx-grid">
@@ -644,25 +653,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   </Select>
                 </span>
                 <span className="help cx-full cx-under">On uses rediss://. ElastiCache with encryption in transit requires it.</span>
-                <label htmlFor="c-tlsca">CA file</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlsca" placeholder="~/certs/ca.pem" autoComplete="off" spellCheck={false} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a CA certificate", setSslCa)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <label htmlFor="c-tlscert">Client certificate</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlscert" placeholder="~/certs/client.pem" aria-describedby="c-tlscert-h" autoComplete="off" spellCheck={false} value={tlsCert} onChange={(e) => setTlsCert(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a client certificate", setTlsCert)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <span className="help cx-full cx-under" id="c-tlscert-h">
-                  A file with the certificate and its key. Needed only when the server asks for one.
-                </span>
+                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
+                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help="A file with the certificate and its key. Needed only when the server asks for one." />
               </div>
             ) : ms ? (
               <div className="cx-grid">
@@ -677,14 +669,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   </Select>
                 </span>
                 <span className="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
-                <label htmlFor="c-tlsca">CA file</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlsca" placeholder="~/certs/sqlserver-ca.pem" autoComplete="off" spellCheck={false} disabled={tlsNow !== "on"} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
-                  <button type="button" className="btn" disabled={tlsNow !== "on"} onClick={() => void choose("Choose a CA certificate", setSslCa)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
+                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/sqlserver-ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" disabled={tlsNow !== "on"} />
               </div>
             ) : mongo ? (
               <div className="cx-grid">
@@ -699,25 +684,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   </Select>
                 </span>
                 <span className="help cx-full cx-under">An SRV record turns TLS on. Atlas requires it.</span>
-                <label htmlFor="c-tlsca">CA file</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlsca" placeholder="~/certs/ca.pem" autoComplete="off" spellCheck={false} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a CA certificate", setSslCa)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <label htmlFor="c-tlscert">Client certificate</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-tlscert" placeholder="~/certs/client.pem" aria-describedby="c-tlscert-h" autoComplete="off" spellCheck={false} value={tlsCert} onChange={(e) => setTlsCert(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a client certificate", setTlsCert)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
-                <span className="help cx-full cx-under" id="c-tlscert-h">
-                  For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty.
-                </span>
+                <FileField id="c-tlsca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
+                <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help="For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." />
               </div>
             ) : (
               <div className="cx-grid">
@@ -734,14 +702,22 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 <span className="help cx-full cx-under">
                   {sslMode === "verify-ca" ? "Checks the server certificate against the CA file." : sslMode === "verify-full" ? "Checks the certificate and that it names this host." : "Verify CA and Verify full check the server's certificate."}
                 </span>
-                <label htmlFor="c-ca">CA file</label>
-                <span className="with-btn cx-full">
-                  <input className="field mono" id="c-ca" placeholder="~/certs/ca.pem" autoComplete="off" spellCheck={false} value={sslCa} onChange={(e) => setSslCa(e.target.value)} />
-                  <button type="button" className="btn" onClick={() => void choose("Choose a CA certificate", setSslCa)}>
-                    <FolderOpen {...ico} />
-                    Choose
-                  </button>
-                </span>
+                <FileField id="c-ca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
+                {crdb && (
+                  <>
+                    <span className="help cx-full cx-under">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
+                    <FileField id="c-crcert" label="Client certificate" placeholder="~/.cockroach-certs/client.ops.crt" value={tlsCert} set={setTlsCert} title="Choose the client certificate" />
+                    <FileField
+                      id="c-crkey"
+                      label="Client key"
+                      placeholder="~/.cockroach-certs/client.ops.key"
+                      value={tlsKey}
+                      set={setTlsKey}
+                      title="Choose the client key"
+                      help="For a self-hosted cluster that signs users in with certificates. With both set, Password can stay empty."
+                    />
+                  </>
+                )}
               </div>
             )}
           </div>
@@ -751,7 +727,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
               none("Nothing to set for an SQLite file.")
             ) : (
               <div className="cx-grid">
-                {(engine === "postgres" || mongo || redis || ms) && (
+                {(pgWire(engine) || mongo || redis || ms) && (
                   <>
                     <label htmlFor="c-app">Application name</label>
                     <input className="field mono cx-full" id="c-app" placeholder="ypacapy" autoComplete="off" spellCheck={false} value={appName} onChange={(e) => setAppName(e.target.value)} />

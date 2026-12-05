@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -26,6 +26,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, MongoDB, Redis, Elasticsearch, Op
 [![MongoDB](https://img.shields.io/badge/MongoDB-supported-47a248?style=flat-square&logo=mongodb&logoColor=white)](#mongodb)
 [![Redis](https://img.shields.io/badge/Redis-supported-dc382d?style=flat-square&logo=redis&logoColor=white)](#redis)
 [![Elasticsearch](https://img.shields.io/badge/Elasticsearch%20%2F%20OpenSearch-supported-e67e22?style=flat-square&logo=elasticsearch&logoColor=white)](#elasticsearch-and-opensearch)
+[![CockroachDB](https://img.shields.io/badge/CockroachDB-supported-6933ff?style=flat-square)](#cockroachdb)
 [![Qdrant](https://img.shields.io/badge/Qdrant-supported-9b59b6?style=flat-square)](#qdrant)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
@@ -70,6 +71,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 ### <img src="docs/assets/icons/folder-tree.svg" width="20" height="20" align="top" alt="" /> Connections and the schema tree
 
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
+- **CockroachDB** on the PostgreSQL driver, with its own catalog reads, Cancel and retry error. See [CockroachDB](#cockroachdb) below.
 - **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
 - **MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis), [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) and [Qdrant](#qdrant) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
@@ -108,6 +110,15 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Errors** read as SSMS prints them (`Msg 208, Level 16, State 1, Line 2`), with the line counted from the top of your script, and the batch when there are several.
 - **Edits, columns and diagrams** as on the other SQL engines: grid changes in one transaction with `xact_abort on`, column changes through `ALTER TABLE` and `sp_rename` (a column's default constraint is found and dropped first), and ER diagrams from `sys.foreign_keys`, across schemas.
 
+### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> CockroachDB
+
+- **Connect** with a host and port (26257), a CockroachDB Cloud address, or a pasted `postgresql://` URL: port 26257, a `cockroachlabs.cloud` host or `cockroachdb://` picks CockroachDB. Sign in with a password, or with a client certificate and key on a self-hosted secure cluster. CockroachDB Cloud wants SSL mode Verify full; a local `--insecure` cluster wants Disable.
+- **Same as PostgreSQL** for the tree, console, grid, edits, column editor and ER diagrams: CockroachDB speaks its wire protocol. `crdb_internal` stays out of the schema list, and a table without a primary key shows its hidden `rowid`. `int8` ids from `unique_rowid()` keep every digit.
+- **Row estimates** come from `SHOW TABLES`, CockroachDB's table statistics. A table it hasn't collected statistics for yet shows none. Never a `count(*)`.
+- **Cancel** and the statement timeout send `CANCEL QUERIES` for the run's session from a second connection (there's no `pg_cancel_backend`). Cancelling your own query needs no extra privilege.
+- **Retry errors.** When another transaction wrote the same rows first, CockroachDB rolls yours back with `40001`. The error says so and offers Run again; ypacapy never re-runs a write on its own.
+- **`SHOW` statements** (`show ranges from table orders`, `select … from [show jobs]`) run as written, with no row limit added. Column changes run without `BEGIN`/`COMMIT`, since CockroachDB won't take some schema changes inside a transaction.
+
 ### <img src="docs/assets/icons/leaf.svg" width="20" height="20" align="top" alt="" /> MongoDB
 
 - **Connect** with a host and port, a seed list, an SRV record (`mongodb+srv`), or by pasting a `mongodb://` URL. Auth database, TLS (CA file, or a client certificate for X.509), replica set, read preference and direct connection are all there.
@@ -142,7 +153,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 
 ### <img src="docs/assets/icons/network.svg" width="20" height="20" align="top" alt="" /> ER diagrams
 
-- **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, MySQL/MariaDB, SQLite and SQL Server.
+- **Show diagram** on a schema, or on a table for that table and the tables it links to. PostgreSQL, CockroachDB, MySQL/MariaDB, SQLite and SQL Server.
 - **You pick the tables.** A picker lists the schema's tables, with a filter, Select all, Unselect all and Add linked tables. Only the ticked tables are read, and only from the catalog: columns, keys and unique indexes, never a row. Views are left out, since they have no foreign keys.
 - **Tables from other schemas** that a picked table links to are drawn too, with a dashed border (PostgreSQL and SQL Server in both directions; MySQL for the tables a picked table references).
 - **Drag tables, pan, zoom.** Select a table to see the columns its keys link and the cardinality at each end (`1`, `*`, `0..1`). Double-click opens its rows. Switch between all columns, key columns or table names only.
@@ -171,7 +182,7 @@ Every connection has a **security level**. Set it in the connection's Options or
 | **Low** | ypacapy asks you to confirm. |
 | **Strict** | ypacapy asks for the app passphrase, or Touch ID if the connection allows it. |
 
-**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
+**What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `SET CLUSTER SETTING` (CockroachDB), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
 
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
 - **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
@@ -248,7 +259,7 @@ bun run typecheck    # TypeScript check only
 - `bun tauri dev` swaps the Dock icon for `src-tauri/icons/dev/icon.png` (the capy with a yellow DEV badge), so you can tell it from the installed app in the Dock and `⌘Tab`.
 - New icon? `bunx tauri icon app-icon.svg` regenerates the lot, but not `src-tauri/icons/dev/icon.png`: update the dev icon yourself. Then `touch src-tauri/src/lib.rs` so `tauri dev` embeds it again.
 - The window stack at the top is drawn, not screenshotted. `node docs/assets/build-window.mjs` redraws `docs/assets/ypacapy-window.svg` with fresh dummy data.
-- Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default), and the SQL Server tests (`YPACAPY_TEST_MSSQL=localhost:1433` and sa's password in `YPACAPY_TEST_MSSQL_PW`; run them with `--test-threads=1`, and add `YPACAPY_TEST_MSSQL_SEED=1` to rebuild the seed database `capy` first).
+- Tests that need the outside world are `#[ignore]`d. Inside `src-tauri`, `cargo test` runs the unit tests and `cargo test -- --ignored` adds the Keychain test, the PostgreSQL tests (a local server on `localhost:5432` that lets `$USER` in; they only select and use session temp tables), the MongoDB and Redis tests (`YPACAPY_TEST_MONGO=localhost:27017`, `YPACAPY_TEST_REDIS=localhost:6379` by default), the CockroachDB test (`YPACAPY_TEST_CRDB=localhost:26257`, an `--insecure` single node; it makes the database `ypacapy_test`), and the SQL Server tests (`YPACAPY_TEST_MSSQL=localhost:1433` and sa's password in `YPACAPY_TEST_MSSQL_PW`; run them with `--test-threads=1`, and add `YPACAPY_TEST_MSSQL_SEED=1` to rebuild the seed database `capy` first).
 - Need data to poke at? `dev/seed/` seeds a capybara sanctuary into each engine; see [dev/seed/README.md](dev/seed/README.md).
 - Agents (and the humans steering them) start at [AGENTS.md](AGENTS.md), which explains the graphify knowledge graph in `graphify-out/`.
 

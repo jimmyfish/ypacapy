@@ -117,6 +117,7 @@ const LANG: Record<Engine, [lang: string, says: string]> = {
   elasticsearch: ["Query DSL", "Elasticsearch"],
   opensearch: ["Query DSL", "OpenSearch"],
   qdrant: ["Request", "Qdrant"],
+  cockroach: ["SQL", "CockroachDB"],
 };
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */

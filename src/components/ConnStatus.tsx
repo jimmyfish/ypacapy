@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { clockOf } from "../lib/time";
 import { beatOn } from "../lib/heartbeat";
 import { serverOf } from "../lib/connUrl";
-import type { Conn, Link } from "../types";
+import { lostRun, type Conn, type Link, type RunOutcome } from "../types";
 import { RefreshCw, Unplug } from "./Icon";
 
 const LABEL: Record<Link, string> = { connecting: "Connecting", connected: "Connected", disconnected: "Disconnected", reconnecting: "Reconnecting" };
@@ -56,8 +56,8 @@ export function LinkBar() {
   const link = useLink(id);
   if (!conn || !session || session.status !== "open" || (link !== "disconnected" && link !== "reconnecting")) return null;
   const tab = session.tabs.find((t) => t.id === session.activeTabId);
-  const o = tab && "run" in tab ? (tab.run as { outcome?: { kind: string; lost?: boolean } }).outcome : undefined;
-  if (o?.kind === "error" && o.lost) return null;
+  const o = tab && "run" in tab ? (tab.run as { outcome?: RunOutcome }).outcome : undefined;
+  if (lostRun(o)) return null;
   const retry = link === "reconnecting";
   return (
     <div className="hb-bar" data-cs={link} role="status">

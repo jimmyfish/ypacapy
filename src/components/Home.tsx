@@ -35,7 +35,7 @@ function address(c: Conn): [string, string] {
 }
 
 /** what the search looks through: name, address, engine (its label and the short names people type) and group */
-const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", mssql: "sql server sqlserver mssql microsoft azure t-sql tsql", qdrant: "qdrant vector embeddings similarity" } as const;
+const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", mssql: "sql server sqlserver mssql microsoft azure t-sql tsql", qdrant: "qdrant vector embeddings similarity", cockroach: "cockroachdb cockroach crdb" } as const;
 const haystack = (c: Conn) => {
   const [head, tail] = address(c);
   return `${c.name} ${head}${tail} ${c.user ?? ""} ${ENGINE_WORDS[c.engine]} ${c.group ?? ""}`.toLowerCase();
@@ -460,7 +460,7 @@ export function Home() {
                   New connection
                 </button>
                 <ul className="es-engines" aria-label="Engines">
-                  {(["postgres", "mysql", "sqlite", "mssql", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"] as const).map((e) => (
+                  {(["postgres", "mysql", "sqlite", "mssql", "cockroach", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"] as const).map((e) => (
                     <li key={e}>
                       <EngineIcon engine={e} />
                       {ENGINE_NAME[e]}

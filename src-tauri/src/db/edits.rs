@@ -180,27 +180,28 @@ where
             server,
             no_paging: None,
         },
-        Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error {
+        Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error(RunError {
             title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
             says: Some(req.statements[index].clone()),
             message: "The transaction was rolled back, so nothing was saved.".into(),
             hint: Some(if n == 0 { "The row may have been changed or deleted since it was read. Refresh, then edit again.".into() } else { "Its key does not pick out a single row.".into() }),
-            lost: false,
             ms,
-            fix: None, messages: vec![],
-        },
+            ..Default::default()
+        }),
         Ok((Applied::Failed { index, err }, _)) => {
             let mut out = failed(&err, &req.statements[index], ms);
             // the statement is one line ypacapy wrote: where the server stopped in it says nothing about the row
-            if let RunOutcome::Error { hint, lost: false, .. } = &mut out {
-                *hint = None;
+            if let RunOutcome::Error(e) = &mut out {
+                if !e.lost() {
+                    e.hint = None;
+                }
             }
             out
         }
         Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
         Err(e) => failed(&e, &sql, ms),
     };
-    if let RunOutcome::Error { lost: true, .. } = outcome {
+    if outcome.lost() {
         state.lose(conn).await;
     }
     if conn.keeps_history(settings) {

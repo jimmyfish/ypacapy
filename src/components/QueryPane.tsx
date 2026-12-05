@@ -1,14 +1,14 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME, homeSchema } from "../lib/sql";
+import { ENGINE_LABEL, ENGINE_NAME, homeSchema, pgWire } from "../lib/sql";
 import { family } from "../lib/engines";
 import { docsToSet, shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
 import { applyEdit } from "../lib/textEdit";
-import { type Note, type QueryTab, type ResultSet, type RunOutcome, type RunState } from "../types";
+import { lostRun, type Note, type QueryTab, type ResultSet, type RunOutcome, type RunState } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { ShellText } from "./ResultCells";
 import { DocsActions } from "./ResultExport";
@@ -70,7 +70,7 @@ export function QueryContext() {
           <CtxSelect label="Database" value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
         </>
       )}
-      {conn.engine === "postgres" && info && (
+      {pgWire(conn.engine) && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label="Schema" value={session.schema} options={info.schemas} onChange={(v) => st.setSchema(v)} />
@@ -155,7 +155,7 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
       </span>
     );
   if (!o) return <span className="push meta">{extra}</span>;
-  const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", o.lost ? "Disconnected" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
+  const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
   return (
     <span className="push meta">
       <span className={cls}>{text}</span>
@@ -168,8 +168,8 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
 
 /** Error states: the database's own words, or a lost connection with Reconnect. */
 /** actions: more buttons under the error (Qdrant: create the index an order needs) */
-export function ErrorState({ o, onReconnect, onFix, actions }: { o: Extract<RunOutcome, { kind: "error" }>; onReconnect: () => void; onFix?: (command: string) => void; actions?: ReactNode }) {
-  if (o.lost)
+export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Extract<RunOutcome, { kind: "error" }>; onReconnect: () => void; onFix?: (command: string) => void; onRetry?: () => void; actions?: ReactNode }) {
+  if (lostRun(o))
     return (
       <div className="state">
         <div className="error-box">
@@ -186,6 +186,19 @@ export function ErrorState({ o, onReconnect, onFix, actions }: { o: Extract<RunO
       </div>
     );
   const [first, ...rest] = (o.says ?? o.message).split("\n");
+  const r = o.recover;
+  // Redis: the command that reads the key's real type; Elasticsearch: the request with the word it suggests.
+  // CockroachDB's 40001: the transaction was rolled back; running it again is the person's call.
+  const way =
+    r?.kind === "fix" && onFix ? (
+      <button type="button" className="btn" onClick={() => onFix(r.command)}>
+        Use {/did you mean (?:any of )?\[([^\],]+)/.exec(o.says ?? "")?.[1] ?? r.command.split(" ")[0]} and run
+      </button>
+    ) : r?.kind === "runAgain" && onRetry ? (
+      <button type="button" className="btn" onClick={onRetry}>
+        Run again
+      </button>
+    ) : null;
   return (
     <div className="state">
       <div className="error-box">
@@ -197,15 +210,7 @@ export function ErrorState({ o, onReconnect, onFix, actions }: { o: Extract<RunO
             {rest.length ? "\n" + rest.join("\n") : ""}
           </pre>
         )}
-        {/* Redis: the command that reads the key's real type; Elasticsearch: the request with the word it suggests */}
-        {o.fix && onFix && (
-          <div className="actions">
-            <button type="button" className="btn" onClick={() => onFix(o.fix!)}>
-              {/* Elasticsearch: the word the server suggests ("did you mean [match_phrase]?") */}
-              Use {/did you mean (?:any of )?\[([^\],]+)/.exec(o.says ?? "")?.[1] ?? o.fix.split(" ")[0]} and run
-            </button>
-          </div>
-        )}
+        {way && <div className="actions">{way}</div>}
         {actions && <div className="actions">{actions}</div>}
       </div>
     </div>
@@ -443,6 +448,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
       <ErrorState
         o={o}
         onReconnect={() => conn && void st.reconnect(conn.id).then(() => st.run(tab.id))}
+        onRetry={() => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined)}
         // Redis WRONGTYPE: the line that failed becomes the command that reads the key's type, and runs.
         // Elasticsearch "did you mean": the request that failed, with the server's word in place of the typo.
         onFix={(cmd) => {

@@ -5,7 +5,7 @@ import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
 import { family } from "./engines";
 
 /** Each engine's default port */
-export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433, qdrant: 6333 };
+export const PORTS: Record<Engine, number | undefined> = { postgres: 5432, mysql: 3306, sqlite: undefined, mongo: 27017, redis: 6379, elasticsearch: 9200, opensearch: 9200, mssql: 1433, qdrant: 6333, cockroach: 26257 };
 
 /** The port a connection reaches: its own, else its engine's default */
 export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
@@ -101,7 +101,7 @@ const SSL_ALIASES: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
 };
 
-/** The connection as a URL: postgresql://user@host:port/db, mysql://…, sqlite:path. Never carries the password. */
+/** The connection as a URL: postgresql://user@host:port/db (CockroachDB's too), mysql://…, sqlite:path. Never carries the password. */
 export function connUrl(p: UrlParts): string {
   if (p.engine === "sqlite") return `sqlite:${p.file}`;
   if (p.engine === "mssql") return adoString(p);
@@ -121,6 +121,13 @@ export function connUrl(p: UrlParts): string {
   }
   const q = p.sslMode === "prefer" ? "" : p.engine === "mysql" ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
   return `${p.engine === "mysql" ? "mysql" : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
+}
+
+/** The SQL engine a URL is for. CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
+ * CockroachDB Cloud host tells it apart. */
+function sqlEngine(scheme: string, host: string, port: string | undefined): Engine {
+  if (/^(mysql|mariadb)$/i.test(scheme)) return "mysql";
+  return /^cockroachdb$/i.test(scheme) || port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : "postgres";
 }
 
 /** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one. */
@@ -160,12 +167,12 @@ export function parseUrl(v: string): (Partial<UrlParts> & { password?: string })
   if (rd) {
     return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || "6379", database: rd[6] ?? "" };
   }
-  const m = t.match(/^(postgres(?:ql)?|mysql|mariadb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
+  const m = t.match(/^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
   if (!m) return null;
   const q = new URLSearchParams(m[7] ?? "");
   const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
   return {
-    engine: /^(mysql|mariadb)$/i.test(m[1]) ? "mysql" : "postgres",
+    engine: sqlEngine(m[1], m[4], m[5]),
     user: dec(m[2]),
     password: m[3] === undefined ? undefined : dec(m[3]),
     host: m[4],

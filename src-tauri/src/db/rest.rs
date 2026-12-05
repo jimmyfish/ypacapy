@@ -496,16 +496,14 @@ pub async fn run<C: Console>(
         Err(e) => {
             let line = req.sql.lines().nth(e.line).unwrap_or("");
             let message = C::parse_message(e.message);
-            return Ok(RunOutcome::Error {
+            return Ok(RunOutcome::Error(RunError {
                 title: "Capy couldn't make sense of the request".into(),
                 says: Some(format!("{message} at line {}\n{line}", e.line + 1)),
                 message,
                 hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                lost: false,
                 ms: ms(&t),
-                fix: None,
-                messages: vec![],
-            });
+                ..Default::default()
+            }));
         }
     };
     let ops = C::ops(&reqs);
@@ -521,7 +519,7 @@ pub async fn run<C: Console>(
     let open = match open::<C>(state, conn).await {
         Ok(o) => o,
         Err(e) => {
-            return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: e, hint: None, lost: true, ms: ms(&t), fix: None, messages: vec![] });
+            return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
         }
     };
     let work = async {
@@ -564,23 +562,21 @@ pub async fn run<C: Console>(
             match got {
                 Err(e) if lost(&e) => {
                     state.lose(conn).await;
-                    RunOutcome::Error {
+                    RunOutcome::Error(RunError {
                         title: format!("Lost the connection to {}", conn.name),
-                        says: None,
                         message: err_text(&e),
                         hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
-                        lost: true,
                         ms: elapsed,
-                        fix: None,
-                        messages: vec![],
-                    }
+                        recover: Some(Recover::Reconnect),
+                        ..Default::default()
+                    })
                 }
-                Err(e) => RunOutcome::Error { title: "The request didn't get an answer".into(), says: None, message: err_text(&e), hint: ran, lost: false, ms: elapsed, fix: None, messages: vec![] },
+                Err(e) => RunOutcome::Error(RunError { title: "The request didn't get an answer".into(), message: err_text(&e), hint: ran, ms: elapsed, ..Default::default() }),
                 Ok(resp) => {
                     let said = C::says(&resp);
                     let Refused { title, hint, fix } = open.refused(&req.sql, &said.reason);
                     let hint = ran.or(hint).or_else(|| (resp.status == 404).then(|| format!("{} answered 404 to {}.", open.product(), reqs[i].head())));
-                    RunOutcome::Error { title, says: Some(said.text.clone()), message: said.text, hint, lost: false, ms: elapsed, fix, messages: vec![] }
+                    RunOutcome::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, ms: elapsed, recover: fix.map(|command| Recover::Fix { command }), ..Default::default() })
                 }
             }
         }

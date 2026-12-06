@@ -304,8 +304,7 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
         return;
     }
     for s in &stmts {
-        let words: Vec<Keyword> = s.iter().map(|t| if let Token::Word(w) = t { w.keyword } else { Keyword::NoKeyword }).collect();
-        let first = words.iter().find(|k| **k != Keyword::NoKeyword).copied().unwrap_or(Keyword::NoKeyword);
+        let (words, first) = keywords(s);
         if let Some(k) = (engine == Engine::Cockroach).then(|| crdb_kind(s)).flatten() {
             c.kinds.insert(k);
             c.last_is_query = false;
@@ -385,6 +384,13 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
         }
         c.last_is_query = false;
     }
+}
+
+/// A statement's keywords, one per token (NoKeyword for the rest, so positions line up), and its first keyword
+fn keywords(s: &[Token]) -> (Vec<Keyword>, Keyword) {
+    let words: Vec<Keyword> = s.iter().map(|t| if let Token::Word(w) = t { w.keyword } else { Keyword::NoKeyword }).collect();
+    let first = words.iter().find(|k| **k != Keyword::NoKeyword).copied().unwrap_or(Keyword::NoKeyword);
+    (words, first)
 }
 
 /// Tokens cut into statements at top-level semicolons, whitespace and comments left out. `split` cuts the text at

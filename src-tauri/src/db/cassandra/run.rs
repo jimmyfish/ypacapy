@@ -106,8 +106,8 @@ pub(super) type Gathered = sql_run::Gathered;
 
 /// The console's run: the guard, each statement in turn (USE switching sessions), the row limit as the page size,
 /// paging states, Cancel and the timeout as stopping the wait, history.
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Cassandra, &conn, state, settings, guard_state, store);
+pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Cassandra);
     if stmts.iter().all(|s| s.trim().is_empty()) {
         return Err("Nothing to run.".into());
@@ -123,7 +123,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     }
     let (token, running) = run.start();
     let mut g = Gathered::new(notes);
-    let open = state.cassandra(&conn).await;
+    let open = cx.db.cassandra(&conn).await;
     let ran = match &open {
         Ok(o) => run_on(o, &run, &stmts, paged, token, &mut g).await.map_err(Failed::Run),
         Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),

@@ -856,7 +856,8 @@ fn reader(kind: &str, key: &str) -> Option<String> {
 
 const TYPE_WORDS: &[(&str, &str)] = &[("string", "a string"), ("hash", "a hash"), ("list", "a list"), ("set", "a set"), ("zset", "a sorted set"), ("stream", "a stream")];
 
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
+pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let t = Instant::now();
     let ms = |t: &Instant| t.elapsed().as_millis() as u64;
     let cmds = match redis_cli::parse(&req.sql) {
@@ -995,7 +996,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             })
         }
     };
-    if req.history && conn.keeps_history(&settings) {
+    if req.history && conn.keeps_history(settings) {
         remember(store, &conn, open.db.to_string(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.rows.len() as i64))).await;
     }
     Ok(outcome)

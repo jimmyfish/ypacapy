@@ -97,6 +97,7 @@ async fn apply_edits_in(
     guard_state: State<'_, GuardState>,
     store: State<'_, LocalStore>,
 ) -> Result<EditOutcome, String> {
+    let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
     if conn.engine == Engine::Redis {
         return Err("Editing values in the grid is not available for Redis yet.".into());
     }
@@ -108,16 +109,16 @@ async fn apply_edits_in(
         return Err(format!("{} tables are read only here.", conn.engine.label()));
     }
     if conn.engine == Engine::Mssql {
-        return mssql::apply_edits(req, &conn, &state, &settings, &guard_state, &store).await;
+        return mssql::apply_edits(req, &conn, cx).await;
     }
     let mut req = req;
     let approval = req.approval.take();
-    let (st, req, conn): (&DbState, &EditRequest, &Conn) = (&state, &req, &conn);
+    let (st, req, conn): (&DbState, &EditRequest, &Conn) = (cx.db, &req, &conn);
     let apply = |database: String, timeout_s: u64| async move {
         let open = st.get(conn, &database).await?;
         apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))
     };
-    save(req, approval, conn, st, &settings, &guard_state, &store, apply, |e, stmt, ms| run_error(e, conn.engine, stmt, conn, ms)).await
+    save(req, approval, conn, cx, apply, |e, stmt, ms| run_error(e, conn.engine, stmt, conn, ms)).await
 }
 
 /// What the write guard would ask before this SQL runs, without running it or touching the database: None when
@@ -142,21 +143,18 @@ pub(in crate::db) enum Applied<E> {
 /// A save on any SQL engine around its driver's `apply`: the write guard, the statement timeout, the outcome
 /// (the row a miss or an error stopped on), a lost connection marked, and the history entry. `failed` words the
 /// driver's error for the statement it stopped on (or the whole save's text).
-#[allow(clippy::too_many_arguments)]
 pub(in crate::db) async fn save<E, Fut>(
     req: &EditRequest,
     approval: Option<Approval>,
     conn: &Conn,
-    state: &DbState,
-    settings: &SettingsState,
-    guard_state: &GuardState,
-    store: &LocalStore,
+    cx: Ctx<'_>,
     apply: impl FnOnce(String, u64) -> Fut,
     failed: impl Fn(&E, &str, u64) -> RunOutcome,
 ) -> Result<EditOutcome, String>
 where
     Fut: std::future::Future<Output = Result<(Applied<E>, String), E>>,
 {
+    let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let sql = req.statements.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
     let c = guard::classify(&sql, conn.engine);
     if let Some(ask) = guard::check(&c, conn, approval, guard_state).await? {

@@ -96,8 +96,10 @@ macro_rules! on_pool {
     };
 }
 
-// after on_pool!, which it uses
+// after on_pool!, which they use
 pub mod edits;
+mod pools;
+use pools::*;
 
 pub struct Open {
     pool: Pool,
@@ -105,6 +107,16 @@ pub struct Open {
     server: String,
     /// the connection's own heartbeat choice; None follows Settings
     heartbeat: Option<bool>,
+}
+
+/// What a run or a save reads besides its request: the open connections, the settings, the write guard and the
+/// local store (History)
+#[derive(Clone, Copy)]
+pub struct Ctx<'a> {
+    pub db: &'a DbState,
+    pub settings: &'a SettingsState,
+    pub guard: &'a GuardState,
+    pub store: &'a LocalStore,
 }
 
 #[derive(Default)]
@@ -132,131 +144,9 @@ pub struct DbState {
 
 // ---------- values: every cell is read as the text the database gives ----------
 
-trait Cells {
-    fn cells(&self) -> Vec<Option<String>>;
-    /// The storage type of one value, for result columns without a declared type (SQLite expressions).
-    fn value_type(&self, i: usize) -> Option<String>;
-    /// PostgreSQL: the column's type OID. Raw SQL leaves types sqlx does not know (enums, domains,
-    /// extension types) unnamed ("?"); the OID lets one catalog lookup name them.
-    fn type_oid(&self, i: usize) -> Option<u32>;
-}
-
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
-
-macro_rules! impl_cells {
-    ($row:ty, $oid:expr) => {
-        impl Cells for $row {
-            fn cells(&self) -> Vec<Option<String>> {
-                (0..self.len())
-                    .map(|i| {
-                        let raw = self.try_get_raw(i).ok()?;
-                        if raw.is_null() {
-                            return None;
-                        }
-                        // text protocol (raw SQL) and text casts in catalog queries: the database's own rendering
-                        if let Ok(s) = self.try_get_unchecked::<String, _>(i) {
-                            return Some(s);
-                        }
-                        if let Ok(b) = self.try_get_unchecked::<Vec<u8>, _>(i) {
-                            return Some(format!("0x{}", hex(&b)));
-                        }
-                        Some(String::new())
-                    })
-                    .collect()
-            }
-            fn value_type(&self, i: usize) -> Option<String> {
-                let v = self.try_get_raw(i).ok()?;
-                (!v.is_null()).then(|| v.type_info().name().to_lowercase())
-            }
-            fn type_oid(&self, i: usize) -> Option<u32> {
-                let f: fn(&$row, usize) -> Option<u32> = $oid;
-                f(self, i)
-            }
-        }
-    };
-}
-impl_cells!(PgRow, |r, i| r.columns().get(i)?.type_info().oid().map(|o| o.0));
-impl_cells!(MySqlRow, |_, _| None);
-impl_cells!(SqliteRow, |_, _| None);
-
-/// Raw SQL on one connection, with the lifetimes spelled out: inferring them inside a Send future
-/// trips the compiler's higher-ranked Executor bounds.
-/// A raw run's items: a statement finished (rows affected) or a row.
-type RawItem<D, R> = Result<Either<D, R>, sqlx::Error>;
-
-trait RawExec: Send {
-    type Row: Row + Cells + Send;
-    type Done: Affected + Send;
-    fn stream<'c>(&'c mut self, sql: &'c str) -> BoxStream<'c, RawItem<Self::Done, Self::Row>>;
-    fn rows<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<Vec<Self::Row>, sqlx::Error>>;
-    fn run<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<(), sqlx::Error>>;
-    /// rows the statement(s) changed
-    fn changed<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<u64, sqlx::Error>>;
-}
-macro_rules! impl_raw {
-    ($conn:ty, $row:ty, $done:ty) => {
-        impl RawExec for $conn {
-            type Row = $row;
-            type Done = $done;
-            fn stream<'c>(&'c mut self, sql: &'c str) -> BoxStream<'c, RawItem<$done, $row>> {
-                sqlx::raw_sql(sql).fetch_many(self)
-            }
-            // built on the stream: RawSql's own async fetch_all/execute on a connection are not Send-general
-            fn rows<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<Vec<$row>, sqlx::Error>> {
-                Box::pin(async move {
-                    let mut s = self.stream(sql);
-                    let mut out = vec![];
-                    while let Some(x) = s.try_next().await? {
-                        if let Either::Right(r) = x {
-                            out.push(r);
-                        }
-                    }
-                    Ok(out)
-                })
-            }
-            fn run<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<(), sqlx::Error>> {
-                Box::pin(async move {
-                    let mut s = self.stream(sql);
-                    while s.try_next().await?.is_some() {}
-                    Ok(())
-                })
-            }
-            fn changed<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<u64, sqlx::Error>> {
-                Box::pin(async move {
-                    let mut s = self.stream(sql);
-                    let mut n = 0;
-                    while let Some(x) = s.try_next().await? {
-                        if let Either::Left(d) = x {
-                            n += d.affected();
-                        }
-                    }
-                    Ok(n)
-                })
-            }
-        }
-    };
-}
-impl_raw!(sqlx::PgConnection, PgRow, PgQueryResult);
-impl_raw!(sqlx::MySqlConnection, MySqlRow, MySqlQueryResult);
-impl_raw!(sqlx::SqliteConnection, SqliteRow, SqliteQueryResult);
-
-trait Affected {
-    fn affected(&self) -> u64;
-}
-macro_rules! impl_affected {
-    ($t:ty) => {
-        impl Affected for $t {
-            fn affected(&self) -> u64 {
-                self.rows_affected()
-            }
-        }
-    };
-}
-impl_affected!(PgQueryResult);
-impl_affected!(MySqlQueryResult);
-impl_affected!(SqliteQueryResult);
 
 #[derive(Serialize, Clone, Debug)]
 pub struct ColMeta {
@@ -349,118 +239,6 @@ fn file(f: &Option<String>) -> Option<std::path::PathBuf> {
     trimmed(f).map(|f| crate::paths::expand_tilde(&f))
 }
 
-async fn connect(conn: &Conn, database: &str, password: Option<String>, read_only: bool, max: u32) -> Result<Pool, sqlx::Error> {
-    let db = Some(database).filter(|d| !d.is_empty()).or(conn.database.as_deref().filter(|d| !d.trim().is_empty()));
-    let user = conn.user.clone().filter(|u| !u.trim().is_empty());
-    let acquire = conn.connect_wait();
-    let ssl = conn.ssl_mode.unwrap_or_default();
-    let ca = file(&conn.ssl_ca);
-    Ok(match conn.engine.sqlx() {
-        Some(kind @ (Sqlx::Postgres | Sqlx::Cockroach)) => {
-            let app = conn.app_name.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("ypacapy");
-            let mut o = PgConnectOptions::new()
-                .host(&host_of(conn))
-                .port(port_of(conn))
-                .ssl_mode(match ssl {
-                    SslMode::Disable => PgSslMode::Disable,
-                    SslMode::Prefer => PgSslMode::Prefer,
-                    SslMode::Require => PgSslMode::Require,
-                    SslMode::VerifyCa => PgSslMode::VerifyCa,
-                    SslMode::VerifyFull => PgSslMode::VerifyFull,
-                })
-                .application_name(app);
-            if let Some(ca) = &ca {
-                o = o.ssl_root_cert(ca);
-            }
-            // CockroachDB: a client certificate signs the user in; its key may sit in the same file
-            if let Some(cert) = file(&conn.tls_cert).filter(|_| kind == Sqlx::Cockroach) {
-                o = o.ssl_client_key(file(&conn.tls_key).unwrap_or_else(|| cert.clone())).ssl_client_cert(cert);
-            }
-            if let Some(u) = &user {
-                o = o.username(u);
-            }
-            if let Some(d) = db {
-                o = o.database(d);
-            }
-            if let Some(pw) = &password {
-                o = o.password(pw);
-            }
-            if read_only {
-                o = o.options([("default_transaction_read_only", "on")]);
-            }
-            let pool = PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?;
-            if kind == Sqlx::Cockroach { Pool::Crdb(pool) } else { Pool::Pg(pool) }
-        }
-        Some(Sqlx::Mysql) => {
-            let mut o = MySqlConnectOptions::new().host(&host_of(conn)).port(port_of(conn)).ssl_mode(match ssl {
-                SslMode::Disable => MySqlSslMode::Disabled,
-                SslMode::Prefer => MySqlSslMode::Preferred,
-                SslMode::Require => MySqlSslMode::Required,
-                SslMode::VerifyCa => MySqlSslMode::VerifyCa,
-                SslMode::VerifyFull => MySqlSslMode::VerifyIdentity,
-            });
-            if let Some(ca) = &ca {
-                o = o.ssl_ca(ca);
-            }
-            if let Some(u) = &user {
-                o = o.username(u);
-            }
-            if let Some(d) = db {
-                o = o.database(d);
-            }
-            if let Some(pw) = &password {
-                o = o.password(pw);
-            }
-            let opts = MySqlPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).after_connect(move |c, _| {
-                Box::pin(async move {
-                    if read_only {
-                        c.execute("SET SESSION TRANSACTION READ ONLY").await?;
-                    }
-                    Ok(())
-                })
-            });
-            Pool::My(opts.connect_with(o).await?)
-        }
-        Some(Sqlx::Sqlite) => {
-            let file = conn.file.clone().unwrap_or_default();
-            // opened in place, never created or copied
-            let o = SqliteConnectOptions::new().filename(crate::paths::expand_tilde(file.trim())).create_if_missing(false).read_only(read_only);
-            Pool::Lite(SqlitePoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
-        }
-        // every other engine goes through its own module, never a sqlx pool
-        None => return Err(sqlx::Error::Configuration(format!("{} has no sqlx pool", conn.engine.label()).into())),
-    })
-}
-
-/// Text rows of a catalog query; every selected value is cast to text in the SQL itself.
-/// Each call is one console history entry, its binds shown after the SQL.
-async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Result<Vec<Vec<Option<String>>>, sqlx::Error> {
-    let fetch = async {
-        on_pool!(pool, p => {
-            let mut q = sqlx::query(sql);
-            for b in binds {
-                q = q.bind(b.to_string());
-            }
-            let rows = q.fetch_all(p).await?;
-            Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
-        })
-    };
-    console::sent(console::with_binds(sql, binds, if pool.kind().pg() { console::Binds::Dollar } else { console::Binds::Question })).run(fetch, rows_text, err_text).await
-}
-
-/// Raw SQL (text protocol), rows only. One console history entry per call.
-async fn raw_rows(pool: &Pool, sql: &str) -> Result<Vec<Vec<Option<String>>>, sqlx::Error> {
-    console::sent(sql).run(fetch_raw(pool, sql), rows_text, err_text).await
-}
-
-/// raw_rows without the history entry, for callers that record their own (the cancel statement)
-async fn fetch_raw(pool: &Pool, sql: &str) -> Result<Vec<Vec<Option<String>>>, sqlx::Error> {
-    on_pool!(pool, p => {
-        let rows = sqlx::raw_sql(sql).fetch_all(p).await?;
-        Ok(rows.iter().map(|r| r.cells()).collect())
-    })
-}
-
 /// A result's size for the console history: "20 rows"
 #[allow(clippy::ptr_arg)] // `Log::run` hands the reply as it is
 fn rows_text<R>(rows: &Vec<R>) -> String {
@@ -469,26 +247,6 @@ fn rows_text<R>(rows: &Vec<R>) -> String {
 
 fn first(rows: &[Vec<Option<String>>]) -> String {
     rows.first().and_then(|r| r.first().cloned().flatten()).unwrap_or_default()
-}
-
-async fn server_version(pool: &Pool) -> Result<String, sqlx::Error> {
-    Ok(match pool.kind() {
-        Sqlx::Postgres => {
-            let v = first(&raw_rows(pool, "select version()").await?);
-            v.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
-        }
-        Sqlx::Mysql => {
-            let v = first(&raw_rows(pool, "select version()").await?);
-            let num = v.split('-').next().unwrap_or(&v).to_string();
-            if v.to_lowercase().contains("mariadb") {
-                format!("MariaDB {num}")
-            } else {
-                format!("MySQL {num}")
-            }
-        }
-        Sqlx::Sqlite => format!("SQLite {}", first(&raw_rows(pool, "select sqlite_version()").await?)),
-        Sqlx::Cockroach => crdb::version(&first(&raw_rows(pool, "select version()").await?)),
-    })
 }
 
 /// The database a connection is limited to: its Database field, when filled (PostgreSQL and MySQL).
@@ -614,16 +372,6 @@ impl DbState {
     }
 }
 
-fn err_text(e: &sqlx::Error) -> String {
-    match e {
-        sqlx::Error::Database(d) => d.message().to_string(),
-        sqlx::Error::Configuration(c) => c.to_string(),
-        e => e.to_string(),
-    }
-}
-
-// ---------- commands: connections ----------
-
 #[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TestResult {
@@ -658,16 +406,6 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
     out
 }
 
-/// Test on a sqlx pool: one connection, the server's version, closed again
-async fn sqlx_test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let pool = connect(conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
-    let server = server_version(&pool).await.map_err(|e| err_text(&e));
-    let ms = t.elapsed().as_millis() as u64;
-    on_pool!(&pool, p => p.close().await);
-    Ok(TestResult { server: server?, ms, note: None })
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct OpenInfo {
@@ -689,55 +427,6 @@ pub async fn open_connection(id: String, database: Option<String>, state: State<
 async fn open_connection_in(id: &str, database: Option<String>, state: &DbState) -> Result<OpenInfo, String> {
     let conn = conns::find(id)?;
     driver(conn.engine).open_info(state, &conn, &database.unwrap_or_default()).await
-}
-
-/// What the query line shows on a sqlx pool: the databases, the schemas, where it starts
-async fn sqlx_open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
-    let pool = &open.pool;
-    let r = async {
-        Ok::<_, sqlx::Error>(match open.pool.kind() {
-            Sqlx::Postgres | Sqlx::Cockroach => {
-                let databases = catalog(pool, "select datname::text from pg_database where datallowconn and not datistemplate order by datname", &[]).await?;
-                let cur = raw_rows(pool, "select current_database()::text, coalesce(current_schema()::text, 'public')").await?;
-                let def = cur.first().and_then(|r| r.get(1).cloned().flatten()).unwrap_or_else(|| "public".into());
-                let cur = first(&cur);
-                // crdb_internal is CockroachDB's own internals, like pg_catalog
-                let schemas = catalog(
-                    pool,
-                    "select nspname::text from pg_namespace where nspname !~ '^pg_' and nspname not in ('information_schema', 'crdb_internal') order by nspname",
-                    &[],
-                )
-                .await?;
-                OpenInfo {
-                    server: open.server.clone(),
-                    databases: match pinned(conn) {
-                        Some(db) => vec![db.to_string()],
-                        None => databases.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
-                    },
-                    database: cur,
-                    schemas: schemas.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
-                    default_schema: def,
-                }
-            }
-            Sqlx::Mysql if pinned(conn).is_some() => {
-                let db = pinned(conn).unwrap_or_default().to_string();
-                OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db }
-            }
-            Sqlx::Mysql => {
-                let dbs: Vec<String> = catalog(pool, "select cast(SCHEMA_NAME as char) from information_schema.SCHEMATA order by SCHEMA_NAME", &[])
-                    .await?
-                    .into_iter()
-                    .filter_map(|r| r.into_iter().next().flatten())
-                    .collect();
-                let cur = first(&raw_rows(pool, "select cast(coalesce(database(), '') as char)").await?);
-                OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur }
-            }
-            Sqlx::Sqlite => OpenInfo { server: open.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() },
-        })
-    }
-    .await;
-    r.map_err(|e| err_text(&e))
 }
 
 /// Closes every pool of a connection (closing its tab, or Reconnect before opening again).
@@ -784,70 +473,6 @@ pub async fn load_schema(id: String, database: Option<String>, schema: String, s
     console::scope(&id, Who::App, format!("Schema tree · {schema}"), driver(conn.engine).schema_objects(&state, &conn, &database, &schema)).await
 }
 
-/// One schema of the tree on a sqlx pool
-async fn sqlx_schema_objects(state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
-    check_schema(conn, schema)?;
-    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
-    schema_objects(&open.pool, schema).await
-}
-
-/// A schema's functions and procedures, by name (PostgreSQL and CockroachDB)
-const PG_ROUTINES: &str = "select distinct p.proname::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname::text = $1 order by 1";
-
-async fn schema_objects(pool: &Pool, s: &str) -> Result<SchemaObjects, String> {
-    let (tables, functions) = match pool.kind() {
-        Sqlx::Postgres => (
-            catalog(
-                pool,
-                "select c.relname::text, c.relkind::text, case when c.reltuples < 0 then null else c.reltuples::bigint::text end \
-                 from pg_class c join pg_namespace n on n.oid = c.relnamespace \
-                 where n.nspname::text = $1 and c.relkind in ('r', 'p', 'v', 'm', 'f') and not c.relispartition order by c.relname",
-                &[s],
-            )
-            .await,
-            catalog(pool, PG_ROUTINES, &[s]).await,
-        ),
-        Sqlx::Cockroach => (catalog(pool, crdb::TABLES, &[s]).await, catalog(pool, PG_ROUTINES, &[s]).await),
-        Sqlx::Mysql => (
-            catalog(
-                pool,
-                "select cast(TABLE_NAME as char), cast(TABLE_TYPE as char), cast(TABLE_ROWS as char) from information_schema.TABLES where TABLE_SCHEMA = ? order by TABLE_NAME",
-                &[s],
-            )
-            .await,
-            catalog(pool, "select cast(ROUTINE_NAME as char) from information_schema.ROUTINES where ROUTINE_SCHEMA = ? order by ROUTINE_NAME", &[s]).await,
-        ),
-        Sqlx::Sqlite => (
-            catalog(
-                pool,
-                &format!("select name, type, null from {}.sqlite_master where type in ('table', 'view') and name not like 'sqlite\\_%' escape '\\' order by name", quote_ident(Engine::Sqlite, s)),
-                &[],
-            )
-            .await,
-            Ok(vec![]),
-        ),
-    };
-    let tables = tables
-        .map_err(|e| err_text(&e))?
-        .into_iter()
-        .map(|r| {
-            let kind = match r.get(1).cloned().flatten().unwrap_or_default().as_str() {
-                "v" | "VIEW" | "SYSTEM VIEW" | "view" => "view",
-                "m" | "materialized view" => "matview",
-                "f" => "foreign",
-                _ => "table",
-            };
-            TreeTable {
-                name: r.first().cloned().flatten().unwrap_or_default(),
-                kind: kind.into(),
-                estimate: if kind == "table" || kind == "matview" { r.get(2).cloned().flatten().and_then(|v| v.parse().ok()) } else { None },
-            }
-        })
-        .collect();
-    let functions = functions.map_err(|e| err_text(&e))?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
-    Ok(SchemaObjects { tables, functions, procedures: None })
-}
-
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TableColumn {
@@ -873,26 +498,6 @@ pub struct MysqlCol {
     comment: String,
     charset: Option<String>,
     collation: Option<String>,
-}
-
-/// A MySQL default as SQL, the way the column editor shows and sends it. MariaDB's COLUMN_DEFAULT is SQL already
-/// ('pending', NULL, current_timestamp()). MySQL's is the bare value: an expression when EXTRA says
-/// DEFAULT_GENERATED, a literal otherwise, quoted unless the column is a number.
-fn mysql_default(raw: Option<String>, data_type: &str, extra: &str, mariadb: bool) -> Option<String> {
-    let v = raw?;
-    if mariadb {
-        return (v != "NULL").then_some(v);
-    }
-    if extra.to_lowercase().contains("default_generated") {
-        let l = v.to_lowercase();
-        let bare = l.starts_with("current_timestamp") || l.starts_with("now(") || l.starts_with("localtime") || l.starts_with("current_date") || l.starts_with("current_time");
-        return Some(if bare || v.starts_with('(') { v } else { format!("({v})") });
-    }
-    let numeric = matches!(data_type.to_lowercase().as_str(), "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "decimal" | "numeric" | "float" | "double" | "real" | "bit" | "year");
-    if numeric || v.starts_with("b'") {
-        return Some(v);
-    }
-    Some(format!("'{}'", v.replace('\\', "\\\\").replace('\'', "''")))
 }
 
 #[derive(Serialize)]
@@ -954,38 +559,6 @@ pub async fn table_columns(
     console::scope(&id, Who::App, format!("Autocomplete · {table}"), driver(conn.engine).table_columns(&state, &conn, &database, &schema, &table)).await
 }
 
-/// Autocomplete's columns on a sqlx pool
-async fn sqlx_table_columns(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
-    check_schema(conn, schema)?;
-    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
-    let (s, t) = (schema, table);
-    let rows = match open.pool.kind() {
-        Sqlx::Postgres | Sqlx::Cockroach => {
-            catalog(
-                &open.pool,
-                "select a.attname::text, format_type(a.atttypid, a.atttypmod), \
-                 exists(select 1 from pg_index i where i.indrelid = a.attrelid and i.indisprimary and a.attnum = any(i.indkey))::text \
-                 from pg_attribute a \
-                 where a.attrelid = (quote_ident($1) || '.' || quote_ident($2))::regclass and a.attnum > 0 and not a.attisdropped order by a.attnum",
-                &[s, t],
-            )
-            .await
-        }
-        Sqlx::Mysql => {
-            catalog(
-                &open.pool,
-                "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(COLUMN_KEY = 'PRI' as char) \
-                 from information_schema.COLUMNS where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
-                &[s, t],
-            )
-            .await
-        }
-        Sqlx::Sqlite => catalog(&open.pool, "select name, lower(type), cast(pk > 0 as text) from pragma_table_info(?, ?) order by cid", &[t, s]).await,
-    }
-    .map_err(|e| err_text(&e))?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
-}
-
 /// A table's columns, indexes and foreign keys, from the catalog.
 #[tauri::command]
 pub async fn table_info(
@@ -999,135 +572,6 @@ pub async fn table_info(
     let database = database.unwrap_or_default();
     let d = driver(conn.engine);
     console::scope(&id, Who::App, format!("{table} · {}", d.info_label()), d.table_info(&state, &conn, &database, &schema, &table)).await
-}
-
-/// A table's columns, indexes and foreign keys on a sqlx pool
-async fn sqlx_table_info(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
-    check_schema(conn, schema)?;
-    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
-    table_catalog(&open.pool, schema, table, open.server.starts_with("MariaDB")).await
-}
-
-async fn table_catalog(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, String> {
-    let r = async {
-        Ok::<_, sqlx::Error>(match pool.kind() {
-            Sqlx::Postgres | Sqlx::Cockroach => {
-                const REL: &str = "(quote_ident($1) || '.' || quote_ident($2))::regclass";
-                let cols = catalog(
-                    pool,
-                    &format!(
-                        "select a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid) \
-                         from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum \
-                         where a.attrelid = {REL} and a.attnum > 0 and not a.attisdropped order by a.attnum"
-                    ),
-                    &[s, t],
-                )
-                .await?;
-                let idx = catalog(
-                    pool,
-                    &format!(
-                        "select ic.relname::text, \
-                         array_to_string(array(select pg_get_indexdef(i.indexrelid, k, true) || case when i.indoption[k - 1] & 1 = 1 then ' desc' else '' end \
-                           from generate_series(1, i.indnatts) k order by k), ', '), \
-                         am.amname::text, i.indisunique::text, i.indisprimary::text \
-                         from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_am am on am.oid = ic.relam \
-                         where i.indrelid = {REL} order by i.indisprimary desc, ic.relname"
-                    ),
-                    &[s, t],
-                )
-                .await?;
-                let fks = catalog(
-                    pool,
-                    &format!(
-                        "select con.conname::text, \
-                         array_to_string(array(select a.attname::text from unnest(con.conkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.n order by u.o), ', '), \
-                         con.confrelid::regclass::text || '.' || array_to_string(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o), ', '), \
-                         case con.confdeltype when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade' when 'n' then 'set null' when 'd' then 'set default' else '' end \
-                         from pg_constraint con where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
-                    ),
-                    &[s, t],
-                )
-                .await?;
-                (cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect::<Vec<_>>(), idx.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect::<Vec<_>>(), fks.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), col(r, 3))).collect::<Vec<_>>())
-            }
-            Sqlx::Mysql => {
-                let cols = catalog(
-                    pool,
-                    "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(IS_NULLABLE as char), cast(COLUMN_DEFAULT as char), \
-                     cast(DATA_TYPE as char), cast(EXTRA as char), cast(COLUMN_COMMENT as char), cast(CHARACTER_SET_NAME as char), cast(COLLATION_NAME as char) \
-                     from information_schema.COLUMNS where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
-                    &[s, t],
-                )
-                .await?;
-                let idx = catalog(
-                    pool,
-                    "select cast(INDEX_NAME as char), cast(group_concat(COLUMN_NAME order by SEQ_IN_INDEX separator ', ') as char), cast(INDEX_TYPE as char), cast(NON_UNIQUE as char) \
-                     from information_schema.STATISTICS where TABLE_SCHEMA = ? and TABLE_NAME = ? group by INDEX_NAME, INDEX_TYPE, NON_UNIQUE \
-                     order by INDEX_NAME = 'PRIMARY' desc, INDEX_NAME",
-                    &[s, t],
-                )
-                .await?;
-                let fks = catalog(
-                    pool,
-                    "select cast(k.CONSTRAINT_NAME as char), cast(group_concat(k.COLUMN_NAME order by k.ORDINAL_POSITION separator ', ') as char), \
-                     cast(concat(k.REFERENCED_TABLE_NAME, '.', group_concat(k.REFERENCED_COLUMN_NAME order by k.ORDINAL_POSITION separator ', ')) as char), cast(lower(r.DELETE_RULE) as char) \
-                     from information_schema.KEY_COLUMN_USAGE k join information_schema.REFERENTIAL_CONSTRAINTS r \
-                     on r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA and r.CONSTRAINT_NAME = k.CONSTRAINT_NAME and r.TABLE_NAME = k.TABLE_NAME \
-                     where k.TABLE_SCHEMA = ? and k.TABLE_NAME = ? and k.REFERENCED_TABLE_NAME is not null \
-                     group by k.CONSTRAINT_NAME, k.REFERENCED_TABLE_NAME, r.DELETE_RULE order by 1",
-                    &[s, t],
-                )
-                .await?;
-                (
-                    cols.iter()
-                        .map(|r| {
-                            let extra = col(r, 5);
-                            let default = mysql_default(r.get(3).cloned().flatten(), &col(r, 4), &extra, mariadb);
-                            let my = MysqlCol { extra: extra.to_lowercase(), comment: col(r, 6), charset: r.get(7).cloned().flatten(), collation: r.get(8).cloned().flatten() };
-                            (col(r, 0), col(r, 1), col(r, 2) == "YES", default, Some(my))
-                        })
-                        .collect(),
-                    idx.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2).to_lowercase(), col(r, 3) == "0", col(r, 0) == "PRIMARY")).collect(),
-                    fks.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), col(r, 3))).collect(),
-                )
-            }
-            Sqlx::Sqlite => {
-                let cols = catalog(pool, "select name, type, \"notnull\", dflt_value, pk from pragma_table_info(?, ?) order by cid", &[t, s]).await?;
-                let list = catalog(pool, "select name, \"unique\", origin from pragma_index_list(?, ?) order by name", &[t, s]).await?;
-                let mut idx = vec![];
-                for r in &list {
-                    let name = col(r, 0);
-                    let c = catalog(pool, "select group_concat(name, ', ') from (select name from pragma_index_info(?, ?) order by seqno)", &[&name, s]).await?;
-                    idx.push((name, first(&c), "btree".to_string(), truthy(&col(r, 1)), col(r, 2) == "pk"));
-                }
-                // a rowid primary key has no index of its own: list it like the others
-                let pk: Vec<String> = {
-                    let mut p: Vec<(i64, String)> = cols.iter().filter_map(|r| col(r, 4).parse::<i64>().ok().filter(|n| *n > 0).map(|n| (n, col(r, 0)))).collect();
-                    p.sort();
-                    p.into_iter().map(|(_, n)| n).collect()
-                };
-                if !pk.is_empty() && !idx.iter().any(|i| i.4) {
-                    idx.insert(0, ("primary key".into(), pk.join(", "), "rowid".into(), true, true));
-                }
-                let fk_rows = catalog(pool, "select id, \"from\", \"table\", \"to\", on_delete from pragma_foreign_key_list(?, ?) order by id, seq", &[t, s]).await?;
-                let mut fks: Vec<(String, String, String, String)> = vec![];
-                for r in &fk_rows {
-                    let id = col(r, 0);
-                    match fks.iter_mut().find(|f| f.0 == format!("fk_{id}")) {
-                        Some(f) => {
-                            f.1 = format!("{}, {}", f.1, col(r, 1));
-                            f.2 = format!("{}, {}", f.2, col(r, 3));
-                        }
-                        None => fks.push((format!("fk_{id}"), col(r, 1), format!("{}.{}", col(r, 2), col(r, 3)), col(r, 4).to_lowercase())),
-                    }
-                }
-                (cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), col(r, 2) == "0", r.get(3).cloned().flatten(), None)).collect(), idx, fks)
-            }
-        })
-    }
-    .await;
-    let (cols, idx, fks) = r.map_err(|e| err_text(&e))?;
-    Ok(build_info(cols, idx, fks))
 }
 
 type ColRow = (String, String, bool, Option<String>, Option<MysqlCol>);
@@ -1230,193 +674,12 @@ impl RunRequest {
     }
 }
 
-enum Exec {
-    Done(Collected),
-    Cancelled { timeout: bool },
-}
-
-/// Runs the SQL on one pooled connection. Cancel and the statement timeout drop the run, close that
-/// connection and ask the server to stop the statement (PostgreSQL pg_cancel_backend, MySQL KILL QUERY,
-/// CockroachDB CANCEL QUERIES for the session: it has no pg_cancel_backend).
-async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
-    let kind = open.pool.kind();
-    // PostgreSQL and CockroachDB run in the schema picked for the tab
-    let setup = session_id_sql(kind).map(|id| match schema.filter(|s| kind.pg() && !s.is_empty()) {
-        Some(s) => format!("set search_path to {}; {id}", quote_ident(kind.into(), s)),
-        None => id.to_string(),
-    });
-    // each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
-    // finished; res: whether the timeout (true) or Cancel stopped it
-    let mut c = Collected::new();
-    let (res, pid) = on_pool!(&open.pool, p => {
-        let mut pc = p.acquire().await?;
-        let pid = match &setup {
-            Some(s) => console::again("Connect", console::sent(s.as_str()).run(pc.rows(s), rows_text, err_text)).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
-            None => None,
-        };
-        c.mark = console::start();
-        let outcome = {
-            let fut = async {
-                let mut stream = pc.stream(sql);
-                let mut cur: Option<ResultSet> = None;
-                let mut cut = false;
-                while let Some(item) = stream.try_next().await? {
-                    match item {
-                        Either::Left(done) => match cur.take() {
-                            Some(set) => c.finish_set(set),
-                            None => c.finish(Outcome::Affected(done.affected())),
-                        },
-                        Either::Right(row) => {
-                            let set = cur.get_or_insert_with(|| ResultSet::from_row(&row));
-                            if set.rows.len() >= cap {
-                                set.truncated = true;
-                                cut = true;
-                                break;
-                            }
-                            set.rows.push(row.cells());
-                        }
-                    }
-                }
-                drop(stream);
-                if let Some(set) = cur.take() {
-                    c.finish_set(set);
-                }
-                Ok::<_, sqlx::Error>(cut)
-            };
-            race(fut, &token, timeout_s).await
-        };
-        match outcome {
-            Ok(Ok(cut)) => {
-                // rows left unread on the wire: do not hand this connection to the next run
-                if cut {
-                    pc.close_on_drop();
-                }
-                (Ok(None), None)
-            }
-            // a failed statement can leave the session in a transaction (an explicit begin, or CockroachDB's
-            // 40001 inside one): closing the connection ends it, so the next run starts clean
-            Ok(Err(e)) => {
-                pc.close_on_drop();
-                (Err(e), None)
-            }
-            Err(timeout) => {
-                pc.close_on_drop();
-                (Ok(Some(timeout)), pid)
-            }
-        }
-    });
-    if console::on() {
-        let end = match &res {
-            Ok(None) => End::Done,
-            Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
-            Err(e) => End::Failed(err_text(e)),
-        };
-        for l in run_log::entries(open.pool.kind().into(), sql, &c, end) {
-            l.send();
-        }
-    }
-    if let Some(stop) = pid.as_deref().and_then(|p| cancel_sql(open.pool.kind(), p.trim())) {
-        let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
-    }
-    match res? {
-        Some(timeout) => Ok(Exec::Cancelled { timeout }),
-        None => {
-            if open.pool.kind().pg() {
-                pg_types::name(&open.pool, &mut c.sets).await;
-            }
-            Ok(Exec::Done(c))
-        }
-    }
-}
-
-/// What execute's setup asks for: the id of the run's session, which cancel_sql stops the statement on
-fn session_id_sql(kind: Sqlx) -> Option<&'static str> {
-    match kind {
-        Sqlx::Postgres => Some("select pg_backend_pid()::text"),
-        Sqlx::Cockroach => Some(crdb::SESSION_ID),
-        Sqlx::Mysql => Some("select cast(connection_id() as char)"),
-        // TODO: SQLite has no server to ask; a cancelled run stops at the worker's next row step
-        // (sqlite3_interrupt through the raw handle would stop a long single step too).
-        Sqlx::Sqlite => None,
-    }
-}
-
-/// What stops the statement on the session `id` (from session_id_sql), sent on another connection. None when the id
-/// isn't the shape the server gives, so nothing but a number or a hex session id is ever written into SQL.
-fn cancel_sql(kind: Sqlx, id: &str) -> Option<String> {
-    match kind {
-        Sqlx::Postgres => id.parse::<i64>().ok().map(|pid| format!("select pg_cancel_backend({pid})")),
-        Sqlx::Mysql | Sqlx::Sqlite => id.parse::<i64>().ok().map(|pid| format!("kill query {pid}")),
-        Sqlx::Cockroach => crdb::cancel(id),
-    }
-}
-
 fn capitalise(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
         None => String::new(),
     }
-}
-
-/// psql's LINE n: … and the caret under the position the server reported (1-based, in characters).
-fn pg_position(sql: &str, pos: usize) -> (usize, String) {
-    let before: String = sql.chars().take(pos.saturating_sub(1)).collect();
-    let line_no = before.matches('\n').count() + 1;
-    let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0);
-    let line = sql.lines().nth(line_no - 1).unwrap_or("");
-    let lead = format!("LINE {line_no}: ");
-    (line_no, format!("{lead}{line}\n{}^", " ".repeat(lead.len() + col)))
-}
-
-fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn: &Conn, ms: u64) -> RunOutcome {
-    let lost = matches!(e, sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed);
-    if lost {
-        let where_ = match engine {
-            Engine::Sqlite => conn.file.clone().unwrap_or_default(),
-            _ => format!("{}:{}", host_of(conn), port_of(conn)),
-        };
-        return RunOutcome::Error(RunError {
-            title: format!("Lost the connection to {}", conn.name),
-            message: err_text(e),
-            hint: Some(format!("{where_} stopped answering while the query ran.")),
-            ms,
-            recover: Some(Recover::Reconnect),
-            ..Default::default()
-        });
-    }
-    let sqlx::Error::Database(db) = e else {
-        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: err_text(e), ms, ..Default::default() });
-    };
-    let mut hint = None;
-    // the error's own type says which server wrote it
-    let says = if let Some(pg) = db.try_downcast_ref::<PgDatabaseError>() {
-        Some({
-            let sev = format!("{:?}", pg.severity()).to_uppercase();
-            let mut out = format!("{sev}:  {}", pg.message());
-            if let Some(PgErrorPosition::Original(pos)) = pg.position() {
-                let (line, text) = pg_position(sql, pos);
-                out += &format!("\n{text}");
-                hint = Some(format!("{} stopped at line {line}.", engine.label()));
-            }
-            if let Some(d) = pg.detail() {
-                out += &format!("\nDETAIL:  {d}");
-            }
-            if let Some(h) = pg.hint() {
-                out += &format!("\nHINT:  {h}");
-            }
-            out
-        })
-    } else if let Some(my) = db.try_downcast_ref::<MySqlDatabaseError>() {
-        Some(format!("ERROR {} ({}): {}", my.number(), my.code().unwrap_or("HY000"), my.message()))
-    } else {
-        db.try_downcast_ref::<SqliteError>().map(|_| format!("Error: {}", db.message()))
-    };
-    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, ms, ..Default::default() };
-    if engine == Engine::Cockroach && db.code().as_deref() == Some(crdb::RETRY) {
-        crdb::retry(&mut out);
-    }
-    RunOutcome::Error(out)
 }
 
 #[tauri::command]
@@ -1440,63 +703,7 @@ async fn run_query_in(
     store: State<'_, LocalStore>,
 ) -> Result<RunOutcome, String> {
     let conn = conns::find(&req.conn_id)?;
-    driver(conn.engine).run(req, conn, &state, &settings, &guard_state, &store).await
-}
-
-/// A run on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB): the row limit written into the text, one statement
-/// stream, the server asked to stop the statement on Cancel
-async fn sqlx_run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let c = guard::classify(&req.sql, conn.engine);
-    let row_limit = req.rows.limit(&conn, settings);
-    let adds_limit = req.rows.adds() && c.limitable && row_limit > 0;
-    if let Some(ask) = guard::check_sql(&c, &conn, settings, req.rows.warns(), adds_limit.then_some(row_limit as u64), req.approval, guard_state).await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let (sql, limit) = if adds_limit {
-        let offset = match req.rows.offset() {
-            0 => String::new(),
-            n => format!(" offset {n}"),
-        };
-        (format!("{}\nlimit {row_limit}{offset}", &req.sql[..c.end]), Some(row_limit))
-    } else {
-        (req.sql.clone(), None)
-    };
-    let cap = limit.unwrap_or(HARD_CAP);
-    let (token, running) = state.track(&req.run_id);
-    let started_at = conns::now_ms();
-    let t = Instant::now();
-    let database = req.database.clone().unwrap_or_default();
-    let res = match state.get(&conn, &database).await {
-        Ok(open) => execute(&open, req.schema.as_deref(), &sql, cap, token, conn.timeout_s(settings)).await.map(|e| (e, open.server.clone())),
-        Err(e) => Err(e),
-    };
-    drop(running);
-    let ms = t.elapsed().as_millis() as u64;
-    let outcome = match res {
-        Ok((Exec::Done(col), server)) => RunOutcome::Done(RunDone {
-            messages: infos(col.messages()),
-            affected: col.affected(),
-            sets: col.sets,
-            ms,
-            limit,
-            ddl: c.ddl(),
-            last_is_query: c.last_is_query,
-            server,
-            ..Default::default()
-        }),
-        Ok((Exec::Cancelled { timeout }, _)) => RunOutcome::Cancelled { ms, timeout },
-        Err(e) => {
-            let out = run_error(&e, conn.engine, &sql, &conn, ms);
-            if out.lost() {
-                state.lose(&conn).await;
-            }
-            out
-        }
-    };
-    if req.history && conn.keeps_history(settings) {
-        remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, sql_rows).await;
-    }
-    Ok(outcome)
+    driver(conn.engine).run(req, conn, Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store }).await
 }
 
 #[tauri::command]
@@ -1553,84 +760,6 @@ impl Beat<'_> {
     }
 }
 
-/// One pool's check: `select 1` on each idle connection. One that doesn't answer is closed, and a fresh one is
-/// opened to tell a stale session from a server that's gone. An empty pool opens one; an all-busy pool says nothing.
-macro_rules! beat_pool {
-    ($p:expr) => {{
-        let p = $p;
-        let mut held = vec![];
-        while let Some(c) = p.try_acquire() {
-            held.push(c);
-        }
-        if held.is_empty() && p.size() > 0 {
-            None
-        } else {
-            let mut fresh = held.is_empty();
-            for c in held.iter_mut() {
-                if !console::ping("select 1", BEAT_WAIT, c.run("select 1"), select_1, err_text).await {
-                    c.close_on_drop();
-                    fresh = true;
-                }
-            }
-            drop(held);
-            if !fresh {
-                Some(true)
-            } else {
-                // acquire() tests what it takes (test_before_acquire) and opens a new one in place of a dead one
-                let check = async {
-                    let mut c = p.acquire().await?;
-                    c.run("select 1").await
-                };
-                Some(console::ping("select 1", BEAT_WAIT, check, select_1, err_text).await)
-            }
-        }
-    }};
-}
-
-/// A heartbeat `select 1` that answered, in the console history
-fn select_1(_: &()) -> String {
-    "1 row".into()
-}
-
-/// The heartbeat on the sqlx pools (PostgreSQL, MySQL, CockroachDB): every pool of a connection (one per database)
-/// has to answer
-async fn sqlx_heartbeat(state: &DbState, global: bool, beat: &mut Beat<'_>) {
-    let mut pools: Vec<(String, Vec<Arc<Open>>)> = vec![];
-    for ((id, _), o) in state.open.lock().await.iter() {
-        if !o.heartbeat.unwrap_or(global) || matches!(o.pool, Pool::Lite(_)) {
-            continue;
-        }
-        match pools.iter_mut().find(|(x, _)| x == id) {
-            Some((_, v)) => v.push(o.clone()),
-            None => pools.push((id.clone(), vec![o.clone()])),
-        }
-    }
-    for (id, opens) in pools {
-        beat.start(&id);
-        let mut up = None;
-        for o in opens {
-            let r = console::scope(&id, Who::App, "Heartbeat", async {
-                match &o.pool {
-                    Pool::Pg(p) => beat_pool!(p),
-                    Pool::My(p) => beat_pool!(p),
-                    Pool::Crdb(p) => beat_pool!(p),
-                    Pool::Lite(_) => None,
-                }
-            })
-            .await;
-            match r {
-                Some(false) => {
-                    up = Some(false);
-                    break;
-                }
-                Some(true) => up = Some(true),
-                None => {}
-            }
-        }
-        beat.done(&id, up);
-    }
-}
-
 /// Settings > Queries > Connection heartbeat (on by default; missing = on): every interval, `select 1` on each idle
 /// pooled connection of every open PostgreSQL and MySQL connection, for servers that drop idle sessions.
 /// A connection's own Heartbeat choice (Advanced tab) overrides the setting for that connection.
@@ -1668,281 +797,4 @@ pub fn start_heartbeat(app: AppHandle) {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::edits::apply;
-    use super::*;
-
-    /// A failed save keeps the outcome's own shape (kind and fields at the top) and adds the statement's index.
-    #[test]
-    fn edit_outcome_names_the_statement() {
-        let e = RunOutcome::Error(RunError { title: "t".into(), message: "m".into(), ms: 1, ..Default::default() });
-        let v = serde_json::to_value(EditOutcome { outcome: e, statement: Some(2) }).unwrap();
-        assert_eq!(v["kind"], "error");
-        assert_eq!(v["title"], "t");
-        assert_eq!(v["statement"], 2);
-        let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::Cancelled { ms: 1, timeout: true }, statement: None }).unwrap();
-        assert_eq!(v["kind"], "cancelled");
-        assert!(v.get("statement").is_none());
-    }
-
-    #[test]
-    fn mysql_defaults_read_as_sql() {
-        let d = |v: Option<&str>, ty: &str, extra: &str, maria: bool| mysql_default(v.map(str::to_string), ty, extra, maria);
-        assert_eq!(d(Some("pending"), "varchar", "", false).as_deref(), Some("'pending'"));
-        assert_eq!(d(Some("it's"), "text", "", false).as_deref(), Some("'it''s'"));
-        assert_eq!(d(Some("0"), "int", "", false).as_deref(), Some("0"));
-        assert_eq!(d(Some("CURRENT_TIMESTAMP"), "datetime", "DEFAULT_GENERATED on update CURRENT_TIMESTAMP", false).as_deref(), Some("CURRENT_TIMESTAMP"));
-        assert_eq!(d(Some("rand()"), "double", "DEFAULT_GENERATED", false).as_deref(), Some("(rand())"));
-        assert_eq!(d(None, "int", "", false), None);
-        assert_eq!(d(Some("'pending'"), "varchar", "", true).as_deref(), Some("'pending'"));
-        assert_eq!(d(Some("NULL"), "varchar", "", true), None);
-    }
-
-    pub(super) fn conn(engine: Engine) -> Conn {
-        Conn {
-            id: String::new(),
-            name: "test".into(),
-            engine,
-            host: Some("localhost".into()),
-            port: None,
-            database: Some("postgres".into()),
-            user: std::env::var("USER").ok(),
-            file: std::env::var("YPACAPY_TEST_SQLITE").ok(),
-            color: 1,
-            group: None,
-            pinned: false,
-            level: Default::default(),
-            guard: None,
-            pass_protect: false,
-            touch_id: false,
-            unlock_window: None,
-            protect: None,
-            row_limit: None,
-            statement_timeout: None,
-            ssl_mode: None,
-            ssl_ca: None,
-            app_name: None,
-            connect_timeout: None,
-            heartbeat: None,
-            keep_history: None,
-            warn_big_limit: None,
-            warn_update_all: None,
-            auth_source: None,
-            srv: false,
-            tls: None,
-            tls_cert: None,
-            tls_key: None,
-            replica_set: None,
-            read_pref: None,
-            direct: false,
-            server_check: None,
-            key_sep: None,
-            scan_count: None,
-            cloud_id: None,
-            auth: None,
-            path_prefix: None,
-            instance: None,
-            read_intent: false,
-            datacenter: None,
-            consistency: None,
-            last_opened: None,
-            created_at: None,
-        }
-    }
-
-    async fn open(engine: Engine) -> Open {
-        let c = conn(engine);
-        let pool = connect(&c, "", None, false, 2).await.expect("connect");
-        let server = server_version(&pool).await.unwrap();
-        Open { pool, server, heartbeat: None }
-    }
-
-    pub(super) fn done(e: Exec) -> Collected {
-        match e {
-            Exec::Done(c) => c,
-            Exec::Cancelled { .. } => panic!("cancelled"),
-        }
-    }
-
-    /// Needs a local PostgreSQL on localhost:5432 that lets $USER in: `cargo test -- --ignored`.
-    /// Only selects and session-scoped temp tables.
-    #[tokio::test]
-    #[ignore]
-    async fn postgres_runs() {
-        let o = open(Engine::Postgres).await;
-        assert!(o.server.starts_with("PostgreSQL"), "{}", o.server);
-        let sql = "select 1::int8 as id, 't'::bool as ok, null::text as nothing, now() as at, '{\"a\":1}'::jsonb as j; select 2";
-        let c = done(execute(&o, None, sql, 100, CancellationToken::new(), 10).await.unwrap());
-        assert_eq!(c.sets.len(), 2);
-        let s = &c.sets[0];
-        let types: Vec<&str> = s.columns.iter().map(|c| c.ty.as_str()).collect();
-        assert_eq!(types, ["int8", "bool", "text", "timestamptz", "jsonb"]);
-        assert_eq!(s.rows[0][0].as_deref(), Some("1"));
-        assert_eq!(s.rows[0][1].as_deref(), Some("t"));
-        assert_eq!(s.rows[0][2], None);
-        assert_eq!(s.rows[0][4].as_deref(), Some("{\"a\": 1}"));
-
-        // writes in a temp table report rows affected
-        let c = done(execute(&o, None, "create temp table t (a int); insert into t select generate_series(1, 5)", 100, CancellationToken::new(), 10).await.unwrap());
-        assert_eq!(c.affected(), Some(5));
-
-        // cut at the cap
-        let c = done(execute(&o, None, "select generate_series(1, 50)", 10, CancellationToken::new(), 10).await.unwrap());
-        assert!(c.sets[0].truncated);
-        assert_eq!(c.sets[0].rows.len(), 10);
-
-        // an enum sqlx does not know: named from pg_type, with its labels in order
-        let sql = "create type pg_temp.mood as enum ('sleepy', 'hungry', 'zoomies'); select 'hungry'::pg_temp.mood as m, 1 as n";
-        let c = done(execute(&o, None, sql, 10, CancellationToken::new(), 10).await.unwrap());
-        let m = &c.sets[0].columns[0];
-        assert!(m.ty.ends_with(".mood"), "{}", m.ty);
-        assert_eq!(m.enum_values.as_deref(), Some(&["sleepy".to_string(), "hungry".into(), "zoomies".into()][..]));
-        assert_eq!(c.sets[0].columns[1].enum_values, None);
-
-        // the database's own error, with psql's caret
-        let sql = "select totl from pg_class";
-        let e = execute(&o, None, sql, 10, CancellationToken::new(), 10).await.err().unwrap();
-        let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, Engine::Postgres, sql, &conn(Engine::Postgres), 1) else { panic!() };
-        assert_eq!(recover, None);
-        assert!(title.starts_with("Column \"totl\" does not exist"), "{title}");
-        assert!(says.unwrap().contains("LINE 1: select totl from pg_class\n               ^"));
-
-        // the statement timeout stops a long statement
-        let t = Instant::now();
-        let r = execute(&o, None, "select pg_sleep(30)", 10, CancellationToken::new(), 1).await.unwrap();
-        assert!(matches!(r, Exec::Cancelled { timeout: true }));
-        assert!(t.elapsed() < Duration::from_secs(5));
-        // and a save: the transaction is dropped, nothing kept
-        let t = Instant::now();
-        assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut));
-        assert!(t.elapsed() < Duration::from_secs(5));
-
-        // catalog
-        let rows = catalog(&o.pool, "select n.nspname::text from pg_namespace n where n.nspname::text = $1", &["public"]).await.unwrap();
-        assert_eq!(first(&rows), "public");
-    }
-
-    /// The catalog queries against session temp tables (one pooled connection, so they see them).
-    #[tokio::test]
-    #[ignore]
-    async fn postgres_catalog() {
-        let c = conn(Engine::Postgres);
-        let pool = connect(&c, "", None, false, 1).await.expect("connect");
-        raw_rows(
-            &pool,
-            "create temp table cust (id int8 primary key, email text not null); \
-             create temp table ord (id int8 primary key, customer_id int8 not null references cust (id) on delete restrict, status text default 'pending', at timestamptz); \
-             create index ord_status_at on ord (status, at desc); analyze ord",
-        )
-        .await
-        .unwrap();
-        let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-        let objs = schema_objects(&pool, &schema).await.unwrap();
-        let names: Vec<&str> = objs.tables.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["cust", "ord"]);
-        assert_eq!(objs.tables[1].estimate, Some(0));
-        let info = table_catalog(&pool, &schema, "ord", false).await.unwrap();
-        let cols: Vec<(&str, &str, bool)> = info.columns.iter().map(|c| (c.name.as_str(), c.ty.as_str(), c.nullable)).collect();
-        assert_eq!(cols[0], ("id", "bigint", false));
-        assert!(info.columns[0].primary);
-        assert_eq!(info.columns[1].references.as_deref(), Some("cust.id"));
-        assert_eq!(info.columns[2].default.as_deref(), Some("'pending'::text"));
-        assert_eq!(info.indexes.iter().map(|i| (i.name.as_str(), i.columns.as_str())).collect::<Vec<_>>(), [("ord_pkey", "id"), ("ord_status_at", "status, at desc")]);
-        assert_eq!(info.foreign_keys[0].on_delete, "restrict");
-        assert_eq!(info.foreign_keys[0].column, "customer_id");
-    }
-
-    /// The ER diagram's catalog reads against session temp tables: a composite key, a one-to-one key, a view left out, a pick.
-    #[tokio::test]
-    #[ignore]
-    async fn postgres_diagram() {
-        let c = conn(Engine::Postgres);
-        let pool = connect(&c, "", None, false, 1).await.expect("connect");
-        raw_rows(
-            &pool,
-            "create temp table cust (id int8 primary key, email text); \
-             create temp table prof (cust_id int8 not null unique references cust (id), bio text); \
-             create temp table ord (id int8, n int, cust_id int8 references cust (id), primary key (id, n)); \
-             create temp table line (ord_id int8, ord_n int, sku text, foreign key (ord_id, ord_n) references ord (id, n)); \
-             create temp view v as select 1 as one",
-        )
-        .await
-        .unwrap();
-        let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-        let d = serde_json::to_value(erd::diagram(&pool, &schema, None, true).await.unwrap()).unwrap();
-        // views are left out
-        let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["cust", "line", "ord", "prof"]);
-        let line = d["keys"].as_array().unwrap().iter().find(|k| k["table"] == "line").unwrap();
-        assert_eq!(line["columns"], serde_json::json!(["ord_id", "ord_n"]));
-        assert_eq!(line["refColumns"], serde_json::json!(["id", "n"]));
-        let prof = d["tables"].as_array().unwrap().iter().find(|t| t["name"] == "prof").unwrap();
-        assert_eq!(prof["uniques"], serde_json::json!([["cust_id"]]));
-        assert_eq!(d["tables"][2]["columns"][1]["primary"], true);
-        assert_eq!(d["keys"].as_array().unwrap().len(), 3);
-        // picked tables only: line and ord, the composite key between them, nothing of cust or prof
-        let picked = ["line".to_string(), "ord".to_string()];
-        let d = serde_json::to_value(erd::diagram(&pool, &schema, Some(&picked), true).await.unwrap()).unwrap();
-        let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-        assert_eq!(names, ["line", "ord"]);
-        let mut l = erd::links(&pool, &schema).await.unwrap();
-        l.sort();
-        assert_eq!(l, [["line", "ord"], ["ord", "cust"], ["prof", "cust"]].map(|p| p.map(String::from)));
-    }
-
-    #[tokio::test]
-    async fn sqlite_runs() {
-        let dir = std::env::temp_dir().join(format!("ypacapy-test-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("t.sqlite");
-        let _ = std::fs::remove_file(&file);
-        {
-            let o = SqliteConnectOptions::new().filename(&file).create_if_missing(true);
-            let p = SqlitePool::connect_with(o).await.unwrap();
-            sqlx::raw_sql("create table t (id integer primary key, name text, price real, blob blob, ok boolean); insert into t values (1, 'a', 1.5, x'00ff', 1), (2, null, 2, null, 0)")
-                .execute(&p)
-                .await
-                .unwrap();
-            p.close().await;
-        }
-        let mut c = conn(Engine::Sqlite);
-        c.file = Some(file.to_string_lossy().into_owned());
-        let pool = connect(&c, "", None, false, 1).await.unwrap();
-        let o = Open { pool, server: String::new(), heartbeat: None };
-        let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
-        let s = &r.sets[0];
-        assert_eq!(s.rows.len(), 2);
-        assert_eq!(s.rows[0][0].as_deref(), Some("1"));
-        assert_eq!(s.rows[0][2].as_deref(), Some("1.5"));
-        assert_eq!(s.rows[0][3].as_deref(), Some("0x00ff"));
-        assert_eq!(s.rows[1][1], None);
-        assert_eq!(s.columns[5].ty, "integer");
-        let r = done(execute(&o, None, "update t set name = 'b' where id = 2", 100, CancellationToken::new(), 10).await.unwrap());
-        assert_eq!(r.affected(), Some(1));
-        // grid edits: one transaction, each statement exactly one row, else nothing is kept
-        let stmts = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        assert!(matches!(apply(&o, &stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), 10, false).await.unwrap(), Applied::Done(2)));
-        assert_eq!(raw_rows(&o.pool, "select name, (select count(*) from t) from t").await.unwrap(), vec![vec![Some("x".into()), Some("1".into())]]);
-        assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), 10, false).await.unwrap(), Applied::Miss { index: 1, n: 0 }));
-        assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), 10, false).await.unwrap(), Applied::Failed { index: 1, .. }));
-        assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
-        raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
-        raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
-        let objs = schema_objects(&o.pool, "main").await.unwrap();
-        assert_eq!(objs.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["c", "o", "t"]);
-        let info = table_catalog(&o.pool, "main", "o", false).await.unwrap();
-        assert!(info.columns[0].primary);
-        assert_eq!(info.columns[1].references.as_deref(), Some("c.id"));
-        assert_eq!(info.foreign_keys[0].on_delete, "cascade");
-        assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == "s"));
-        // the column editor: DDL changes no rows; one that fails rolls the ones before it back
-        let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
-        assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
-        let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
-        assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
-        let bad = stmts(&["ALTER TABLE t RENAME COLUMN label TO title", "ALTER TABLE t DROP COLUMN nope"]);
-        assert!(matches!(apply(&o, &bad, 10, true).await.unwrap(), Applied::Failed { index: 1, .. }));
-        assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;

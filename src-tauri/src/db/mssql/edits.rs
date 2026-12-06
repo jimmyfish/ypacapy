@@ -7,11 +7,11 @@ use crate::db::edits::save;
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
 /// the last one: a trigger's counts come before it.
-pub async fn apply_edits(mut req: EditRequest, conn: &Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<EditOutcome, String> {
+pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let approval = req.approval.take();
     let req = &req;
     let apply = |database: String, timeout_s: u64| async move {
-        let open = state.mssql(conn, &database).await?;
+        let open = cx.db.mssql(conn, &database).await?;
         let mut lease = open.lease().await?;
         let work = async {
             let cl = lease.client();
@@ -51,7 +51,7 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, state: &DbState, set
         }
         out.map(|a| (a, open.server.clone()))
     };
-    save(req, approval, conn, state, settings, guard_state, store, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
+    save(req, approval, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
 }
 
 /// Runs one statement and reads its whole reply; the rows it changed, by its last DONE count

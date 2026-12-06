@@ -1,4 +1,4 @@
-import "./Modals.css";
+import "./SettingsModal.css";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";

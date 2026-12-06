@@ -87,6 +87,10 @@ fn triple_quotes(body: &str, line: usize) -> Result<String, ParseError> {
     Ok(out)
 }
 
+/// The examples parse's errors give, Elasticsearch's. Other engines on this text (Qdrant) swap them for their own.
+pub const EXAMPLE_REQUEST: &str = "GET orders/_search";
+pub const EXAMPLE_FIRST: &str = "GET _cat/indices?v";
+
 /// The text into its requests. Text before the first method line that isn't blank or a comment is an error.
 pub fn parse(src: &str) -> Result<Vec<Req>, ParseError> {
     let mut out: Vec<Req> = vec![];
@@ -123,13 +127,13 @@ pub fn parse(src: &str) -> Result<Vec<Req>, ParseError> {
             if line.trim().is_empty() || comment(line) {
                 continue;
             }
-            return Err(ParseError { message: "A request starts with a method and a path, such as GET orders/_search".into(), line: n });
+            return Err(ParseError { message: format!("A request starts with a method and a path, such as {EXAMPLE_REQUEST}"), line: n });
         }
         body.push(line);
     }
     finish(&mut out, &mut body)?;
     if out.is_empty() {
-        return Err(ParseError { message: "There is no request to send. Start with a method and a path, such as GET _cat/indices?v".into(), line: 0 });
+        return Err(ParseError { message: format!("There is no request to send. Start with a method and a path, such as {EXAMPLE_FIRST}"), line: 0 });
     }
     Ok(out)
 }

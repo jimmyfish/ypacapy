@@ -50,18 +50,34 @@ export function RowPick({ tab, rowLimit, label }: { tab: TableTab; rowLimit: num
   );
 }
 
-/** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys. */
-export function TablePane({ tab }: { tab: TableTab }) {
+/**
+ * What every table-like tab (a table, a collection, an index, a Qdrant collection) reads first: the connection and
+ * session, the page size (the tab's own limit, else the connection's row limit, else Settings'), and the last run.
+ */
+export function useTablePage(tab: TableTab) {
   const { conn, session } = useCurrent();
   const appLimit = useStore((s) => s.settings.rowLimit);
   const rowLimit = conn?.rowLimit || appLimit || DEFAULT_ROW_LIMIT;
   const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
-  const st = useStore.getState();
-  const busy = tab.run.status === "running";
+  const o = tab.run.outcome;
+  return {
+    conn,
+    session,
+    st: useStore.getState(),
+    rowLimit,
+    limit,
+    busy: tab.run.status === "running",
+    o,
+    /** the run's last result set */
+    last: o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined,
+  };
+}
+
+/** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys. */
+export function TablePane({ tab }: { tab: TableTab }) {
+  const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
   // the grid's toolbar (paging | actions) sits on the Rows line
   const { slot, at } = useToolbarSlot();
-  const o = tab.run.outcome;
-  const set = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
   // an empty page past the first shows the grid with the columns of the last page that had rows (none come with no rows)
   const lastCols = useRef<{ id: string; cols: ColMeta[] }>(undefined);
   if (set?.rows.length) lastCols.current = { id: tab.id, cols: set.columns };

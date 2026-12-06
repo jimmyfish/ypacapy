@@ -254,7 +254,7 @@ async fn cassandra_runs() {
         history: false,
         label: None,
     };
-    let go = |r: RunRequest| run(r, c.clone(), &state, &settings, &guard, &store);
+    let go = |r: RunRequest| run(r, c.clone(), Ctx { db: &state, settings: &settings, guard: &guard, store: &store });
     let RunOutcome::Done(d) = go(req(sql, 0)).await.unwrap() else { panic!() };
     assert_eq!((d.sets[0].rows.len(), d.limit, d.sets[0].truncated), (20, Some(20), true));
     let RunOutcome::Done(d) = go(req(sql, 20)).await.unwrap() else { panic!() };

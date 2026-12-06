@@ -917,7 +917,8 @@ enum Got {
 }
 
 /// The console's run: parse, ask the guard, run with maxTimeMS, record it in history.
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
+pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let t = Instant::now();
     let cmd = match mongo_shell::parse_command(&req.sql) {
         Ok(c) => c,
@@ -1010,7 +1011,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             RunOutcome::Ask(_) => {}
         }
     }
-    if req.history && conn.keeps_history(&settings) {
+    if req.history && conn.keeps_history(settings) {
         remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len() as i64))).await;
     }
     Ok(outcome)

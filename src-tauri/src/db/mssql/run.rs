@@ -109,11 +109,12 @@ pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch
             hint: Some(format!("{where_} stopped answering while the query ran.")),
             ms,
             recover: Some(Recover::Reconnect),
+            messages: before.to_vec(),
             ..Default::default()
         });
     }
     let TError::Server(t) = e else {
-        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: ms_err(e), ms, ..Default::default() });
+        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: ms_err(e), ms, messages: before.to_vec(), ..Default::default() });
     };
     let says = format!("{}\n{}", msg_head(t), t.message());
     let mut messages = before.to_vec();
@@ -190,8 +191,8 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
 }
 
 /// The console's run: the guard, GO batches, the row limit, attention on Cancel and the timeout, history.
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Mssql, &conn, state, settings, guard_state, store);
+pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let mut run = SqlRun::new(req, Engine::Mssql, &conn, cx);
     let mut batches = guard::go_batches(&run.text);
     if batches.is_empty() {
         return Err("Nothing to run.".into());
@@ -206,12 +207,12 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     let Page { limit, no_paging, notes, .. } = page;
     let (token, running) = run.start();
     let mut g = Gathered::new(notes);
-    let ran = run_on(state, &conn, &run.database, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await;
+    let ran = run_on(cx.db, &conn, &run.database, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await;
     drop(running);
     if batches.len() > 1 && ran.is_ok() {
         g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
     }
-    let server = state.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone());
+    let server = cx.db.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone());
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
     let at = batches.get(g.own.batch).map(|b| (g.own.batch, b));
     let f = Finish { limit, no_paging, server, ..Default::default() };

@@ -9,7 +9,7 @@ use sqlparser::dialect::MsSqlDialect;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
-use super::{classify_one, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::{classify_one, keywords, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
 use crate::conns::Engine;
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
@@ -132,7 +132,7 @@ pub(super) fn scan(stmts: &[Vec<Token>], c: &mut Classified) {
         _ => {}
     }
     for s in stmts {
-        let words: Vec<Keyword> = s.iter().map(|t| if let Token::Word(w) = t { w.keyword } else { Keyword::NoKeyword }).collect();
+        let (words, first) = keywords(s);
         for (i, k) in words.iter().enumerate() {
             match k {
                 Keyword::INSERT => {
@@ -174,7 +174,6 @@ pub(super) fn scan(stmts: &[Vec<Token>], c: &mut Classified) {
                 _ => {}
             }
         }
-        let first = words.iter().find(|k| **k != Keyword::NoKeyword).copied().unwrap_or(Keyword::NoKeyword);
         c.last_is_query = matches!(first, Keyword::SELECT | Keyword::WITH);
     }
 }

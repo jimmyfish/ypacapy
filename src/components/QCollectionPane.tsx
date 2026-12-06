@@ -1,6 +1,6 @@
 import "./QCollectionPane.css";
 import { useEffect, useMemo, useState } from "react";
-import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
+import { useStore } from "../store";
 import { api, errText } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { QD_DOCS, deletePointReq, pointDoc, pointsOf, qdOf, rangeIndexReq, searchVector, tabVectors, treeCollection, vectorKind, vectorPeek, vectorsOf } from "../lib/qdreq";
@@ -9,7 +9,7 @@ import { QD_REST, qdPointsReq } from "../lib/qdTab";
 import { duration } from "../lib/time";
 import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./QueryPane";
-import { RowPick } from "./TablePane";
+import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards, type CardExtra } from "./DocCards";
 import { Box, DocResults, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
@@ -34,14 +34,7 @@ const vecTitle = (v: QdVector) => `${v.name || "vector"}: ${v.sparse ? "sparse v
  * stay on the server unless the vectors switch is on; a card reads its point's vectors when asked.
  */
 export function QCollectionPane({ tab }: { tab: TableTab }) {
-  const { conn, session } = useCurrent();
-  const appLimit = useStore((s) => s.settings.rowLimit);
-  const rowLimit = conn?.rowLimit || appLimit || DEFAULT_ROW_LIMIT;
-  const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
-  const st = useStore.getState();
-  const busy = tab.run.status === "running";
-  const o = tab.run.outcome;
-  const set = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
+  const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
   const points = useMemo(() => pointsOf(set), [set]);
   const docs = useMemo(() => points.map(pointDoc), [points]);
   const qt = qdOf(tab);

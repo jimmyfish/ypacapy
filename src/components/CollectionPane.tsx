@@ -1,12 +1,12 @@
 import { useMemo, useRef, useState } from "react";
-import { DEFAULT_ROW_LIMIT, uid, useCurrent, useStore } from "../store";
+import { uid, useStore } from "../store";
 import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
 import { duration } from "../lib/time";
 import { lostRun, type ColMeta, type TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./QueryPane";
-import { RowPick } from "./TablePane";
+import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
@@ -19,14 +19,7 @@ import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
  * it was not given), the fields seen on this page, and its indexes. Enter in a box adds a line; ⌘↵ runs.
  */
 export function CollectionPane({ tab }: { tab: TableTab }) {
-  const { conn, session } = useCurrent();
-  const appLimit = useStore((s) => s.settings.rowLimit);
-  const rowLimit = conn?.rowLimit || appLimit || DEFAULT_ROW_LIMIT;
-  const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
-  const st = useStore.getState();
-  const busy = tab.run.status === "running";
-  const o = tab.run.outcome;
-  const raw = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
+  const { conn, session, st, rowLimit, limit, busy, o, last: raw } = useTablePage(tab);
   const set = useMemo(() => (raw?.docs ? docsToSet(raw.docs, raw.truncated) : undefined), [raw]);
   const fields = useMemo(() => (set?.docs ? fieldsOf(set.docs) : []), [set]);
   // an empty page past the first: Table keeps the fields of the last page that had documents (an empty page has none)

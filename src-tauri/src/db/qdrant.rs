@@ -692,7 +692,7 @@ impl Console for QOpen {
         }
     }
     fn parse_message(m: String) -> String {
-        m.replace("GET orders/_search", "GET collections").replace("GET _cat/indices?v", "GET collections")
+        m.replace(es_req::EXAMPLE_REQUEST, "GET collections").replace(es_req::EXAMPLE_FIRST, "GET collections")
     }
     fn server(&self) -> String {
         self.server.clone()
@@ -733,6 +733,14 @@ mod tests {
 
     fn resp(status: u16, body: &str) -> Resp {
         Resp { status, json: body.trim_start().starts_with(['{', '[']), body: body.into() }
+    }
+
+    #[test]
+    fn parse_errors_give_qdrant_examples() {
+        for text in ["", "{}"] {
+            let m = QOpen::parse_message(es_req::parse(text).unwrap_err().message);
+            assert!(m.contains("GET collections") && !m.contains("orders") && !m.contains("_cat"), "{m}");
+        }
     }
 
     #[test]

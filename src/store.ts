@@ -2,384 +2,27 @@ import { create } from "zustand";
 import { api, errText } from "./lib/api";
 import { tableKey, tableSelect } from "./lib/sql";
 import { caps } from "./lib/caps";
-import { editCount, type Edits } from "./lib/edit";
-import { changeCount, type ColDraft } from "./lib/alter";
+import { editCount } from "./lib/edit";
+import { changeCount } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
 import { forgetPages, isLost, type InfoSource, type RestSpec, type TabUpdate } from "./lib/tabPages";
 import { family } from "./lib/engines";
 import { positionsOf, withLinked } from "./lib/diagram";
-import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
-import { lostRun, type Approval, type Ask, type ColumnsEntry, type Conn, type DiagramTab, type Engine, type HistoryEntry, type KeyTab, type Link, type SavedDiagram, type SecurityLevel, type QueryTab, type ResultSet, type RunOutcome, type Saved, type Session, type Settings, type Tab, type TableOrder, type TableTab } from "./types";
+import { diagramCanSave, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
+import type { Ctx, State } from "./store/types";
+import { failed, lostLink, tabSubject, uid } from "./store/kit";
+import { flushSoon, flushWorkspace, forgetWritten, readWorkspace, restored } from "./store/workspace";
+import { tabActions } from "./store/tabs";
+import { writeActions } from "./store/writes";
+import { lostRun, type ColumnsEntry, type Conn, type DiagramTab, type KeyTab, type Link, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
-/** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
-export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
-export type SideView = "schema" | "history" | "saved";
-
-/** An ask's badge: red when something goes for good, amber when something is lost or risky, none (blue) when nothing is */
-export type AskTone = "danger" | "warn";
-/** The icons an ask can name; Ask.tsx draws them */
-export type AskIcon =
-  | "bookmark" | "circle-alert" | "database" | "folder" | "folder-input" | "folder-plus" | "hard-drive" | "history" | "key"
-  | "network" | "pencil" | "save" | "search" | "shredder" | "square-code" | "table-2" | "undo-2" | "unplug" | "x";
-/** What an ask acts on, in a card under its head: a connection (its tile) or a tab, saved query or table (an icon) */
-export interface AskSubject {
-  name: string;
-  meta?: string;
-  /** meta in the code face: SQL, a file path */
-  mono?: boolean;
-  icon?: AskIcon;
-  /** a connection: its engine glyph in its colour */
-  conn?: Pick<Conn, "engine" | "color">;
-}
-/** One effect: what goes (off, red) or stays (keep, green), and what happens to it */
-export type AskEffect = [kind: "off" | "keep", icon: AskIcon, what: string, happens: string];
-/** A second way on, under an "or" (Save and close, Use SCAN instead) */
-export type AskAlt = { label: string; icon?: AskIcon; run: () => void };
-
-export type Modal =
-  | { kind: "settings"; section?: SettingsSection }
-  | { kind: "about" }
-  | { kind: "connect"; conn?: Conn; group?: string }
-  /**
-   * message: the line under the title. final: it can't be undone; the red line says so (true: the plain words, a string:
-   * its own) and the button carries the shredder. tone and icon: the badge (default red shredder when final, amber).
-   */
-  | {
-      kind: "confirm";
-      title: string;
-      message: string;
-      confirmLabel?: string;
-      final?: boolean | string;
-      onConfirm: () => void;
-      alt?: AskAlt;
-      tone?: AskTone;
-      icon?: AskIcon;
-      subject?: AskSubject;
-      effects?: AskEffect[];
-      /** the action button's icon when it isn't final */
-      actionIcon?: AskIcon;
-    }
-  /** one field; the button says what it does (confirmLabel), never just OK */
-  | {
-      kind: "prompt";
-      title: string;
-      label: string;
-      initial: string;
-      onSubmit: (v: string) => void;
-      message?: string;
-      icon?: AskIcon;
-      fieldIcon?: AskIcon;
-      placeholder?: string;
-      confirmLabel?: string;
-      actionIcon?: AskIcon;
-    }
-  | { kind: "saveQuery"; tabId: string }
-  /** the passphrase or confirm ask before a run; with title and message, the passphrase before lowering Strict */
-  | {
-      kind: "guard";
-      ask: Ask;
-      connName: string;
-      /** a REST engine: the ask names the index, the collection or the kind of write in words (its spec's rest.ask) */
-      engine?: Engine;
-      onApprove: (a: Approval) => void;
-      /** closed or replaced without Run, whichever way (Cancel, Escape, ⌘W, another dialog): openModal calls it */
-      onCancel?: () => void;
-      alt?: AskAlt;
-      /** a write ypacapy built (a document edited in the JSON view): what it does, the command itself, the button's word */
-      write?: { help: string; cmd: string; label: string; safe?: boolean };
-    }
-  /** lowering a Strict connection from the tabs bar: the passphrase or Touch ID (AuthDialog); submit rejects with the reason */
-  | { kind: "lower"; connName: string; engine: Engine; to: SecurityLevel; touch: boolean; submit: (a: Approval) => Promise<void> }
-  /** a table's Columns › Review SQL: the ALTER statements, then Apply (behind the write guard) */
-  | { kind: "alterColumns"; tabId: string }
-  /** MongoDB: a collection's sizes and shape, read with $collStats when it opens */
-  | { kind: "collInfo"; connId: string; database: string; collection: string }
-  /** Redis: a key's type, encoding, length, TTL and memory, read when it opens */
-  | { kind: "keyInfo"; connId: string; key: string }
-  /** every run on every open connection, with Stop (TaskManager.tsx) */
-  | { kind: "tasks" };
-
-/** A tab as an ask shows it: its icon, its name, and where it lives (a query's first line, a saved query's folder) */
-function tabSubject(tab: Tab): AskSubject {
-  if (tab.kind === "query") {
-    if (tab.savedId) return { icon: "square-code", name: tab.title, meta: `Saved queries${tab.savedFolder ? ` / ${tab.savedFolder}` : ""}` };
-    const first = tab.sql.split("\n").map((l) => l.trim()).find(Boolean);
-    return { icon: "square-code", name: tab.title, ...(first ? { meta: first, mono: true } : {}) };
-  }
-  if (tab.kind === "table") return { icon: "table-2", name: tab.schema ? `${tab.schema}.${tab.table}` : tab.table };
-  if (tab.kind === "key") return { icon: "key", name: tab.key };
-  return { icon: "network", name: tab.origin ?? tab.schema };
-}
-
-export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, WriteWhat } from "./store/types";
+export { uid, isDirty } from "./store/kit";
 
 export const DEFAULT_ROW_LIMIT = 100;
 
-/** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
-export type WriteWhat = { help: string; label: string; safe?: boolean };
-
-interface State {
-  loaded: boolean;
-  settings: Settings;
-  /** A colour scheme shown in place of the saved one while the Settings picker highlights it; never saved. */
-  themePeek: string | null;
-  conns: Conn[];
-  view: "home" | "conn";
-  openIds: string[];
-  currentId: string | null;
-  sessions: Record<string, Session>;
-  side: SideView;
-  modal: Modal | null;
-  toast: string | null;
-  history: HistoryEntry[];
-  saved: Saved[];
-  pass: { set: boolean; touchIdAvailable: boolean };
-  /** result grid changes not yet saved, by tab id and result set index (kept while the tab is away) */
-  edits: Record<string, Edits>;
-  setEdits(key: string, e: Edits | null): void;
-  /** a table tab's Columns, edited and not yet applied, by tab id (kept while the tab is away) */
-  colEdits: Record<string, ColDraft[]>;
-  setColEdits(tabId: string, d: ColDraft[] | null): void;
-  /** a result set as it is after its edits were saved */
-  replaceSet(tabId: string, index: number, set: ResultSet): void;
-
-  init(): Promise<void>;
-  /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */
-  setSettings(patch: Partial<Settings>, approval?: Approval): Promise<void>;
-  setThemePeek(id: string | null): void;
-  /** opens a dialog, or closes it with null. A guard's ask it replaces or closes was not approved: its onCancel runs */
-  openModal(m: Modal | null): void;
-  /** the guard's ask approved: it closes without its onCancel, then onApprove runs */
-  approveGuard(a: Approval): void;
-  showToast(msg: string): void;
-  setSide(v: SideView): void;
-
-  refreshConns(): Promise<void>;
-  deleteConn(id: string): Promise<void>;
-  /** copies a connection (and its keychain password) next to it */
-  duplicateConn(id: string): Promise<void>;
-  /** moves connections into a group; null takes them out of every group */
-  setGroup(ids: string[], group: string | null): Promise<void>;
-  /** pins a connection to the top of Home, whatever group it's in */
-  setPinned(id: string, pinned: boolean): Promise<void>;
-  /** opens every connection given, leaving the first one in front */
-  openConns(ids: string[]): void;
-  openConn(id: string): Promise<void>;
-  closeConn(id: string): Promise<void>;
-  goHome(): void;
-  reconnect(id: string): Promise<void>;
-  /** the heartbeat's word on a connection (conn:link) */
-  setLink(id: string, link: Link): void;
-  setDatabase(db: string): Promise<void>;
-  setSchema(schema: string): void;
-  setLevel(level: SecurityLevel, approval?: Approval): Promise<void>;
-
-  toggle(path: string): void;
-  loadSchema(schema: string): Promise<void>;
-  refreshTree(id?: string): void;
-  /** autocomplete: reads a table's columns once; later calls reuse them until the tree is cleared */
-  loadColumns(schema: string, table: string): void;
-  /** Redis: the tree's keys. Without more it starts over (SCAN 0); pattern is SCAN's MATCH ("" every key) */
-  scanKeys(opts?: { more?: boolean; pattern?: string; connId?: string }): Promise<void>;
-  /** Redis: a key in its own tab */
-  openKey(key: string): void;
-  /** Elasticsearch: Show hidden, for hidden and system indices */
-  setEsHidden(on: boolean): void;
-  /** A REST engine's request ypacapy makes for you (Qdrant: a payload index, a point's delete), through the write
-   *  guard; one that changed the tree reads the tree again. null: done; a string: why not; undefined: the ask was
-   *  cancelled */
-  restWrite(connId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
-  /** a REST tree's row that reads its own details as it comes into view (Qdrant: a collection's status,
-   *  points_count and vectors, GET collections/<name>), once per tree read */
-  readTreeRow(connId: string, name: string): Promise<void>;
-  /** a tree group (Elasticsearch's, Qdrant's) folded or open, on the current connection */
-  setExpanded(path: string, open: boolean): void;
-  /** Redis: a page of the key tab's key; page indexes the starts read so far, one past the last for the next */
-  readKey(tabId: string, opts?: { page?: number; discard?: boolean }): Promise<void>;
-
-  newQueryTab(sql?: string, title?: string, saved?: Saved): string;
-  openTable(schema: string, table: string): void;
-  /** ER diagram of a schema (origin null) or of a table and its links: a saved one opens as saved, else the picker */
-  openDiagram(schema: string, origin: string | null): void;
-  /** the picker's Show (the picked tables) or Cancel (null) */
-  pickDiagramTables(tabId: string, tables: string[] | null): void;
-  /** reads the catalog of picked tables not read yet; reload reads them all again */
-  readDiagram(tabId: string, opts?: { reload?: boolean }): Promise<void>;
-  /** Save: the picks, every box where it is, zoom and column detail, into the workspace */
-  saveDiagram(tabId: string, view?: DiagramTab["view"]): void;
-  setActiveTab(id: string): void;
-  closeTab(id: string, force?: boolean): void;
-  /** a tab menu's Close other tabs / to the right / to the left: closes `ids` (never a pinned one) and picks `focus`.
-   * One ask covers every tab with unsaved work among them. */
-  closeTabs(ids: string[], focus?: string): void;
-  /** pins or unpins a tab; a pinned tab moves to the end of the pinned ones at the left */
-  pinTab(id: string, on: boolean): void;
-  /** drag to reorder: puts a tab at index `to` of the tab row; a pinned tab stays among the pinned ones, an unpinned one after them */
-  moveTab(id: string, to: number): void;
-  updateTab(id: string, patch: Partial<QueryTab> | Partial<TableTab> | Partial<KeyTab> | Partial<DiagramTab>): void;
-  /** `page`: Next or Previous, the last run again `offset` rows on, kept out of history */
-  run(tabId: string, opts?: { sql?: string; approval?: Approval; discard?: boolean; offset?: number; page?: boolean }): Promise<void>;
-  /** a query tab's Next and Previous: the run that gave the results, again from `offset` (only where ypacapy added the row limit) */
-  page(tabId: string, offset: number): Promise<void>;
-  cancel(tabId: string): void;
-  /** order: a column head clicked (null: back to the table's own order); set only once unsaved edits are dropped */
-  readTable(tabId: string, opts?: { offset?: number; approval?: Approval; discard?: boolean; order?: TableOrder | null }): Promise<void>;
-  /**
-   * MongoDB, a collection tab: one write built from the JSON view (updateOne, deleteOne or insertOne on a document),
-   * run as the console runs mongosh, so the write guard asks first. On success the page is read again. Resolves to
-   * the error to show on the document, or null when it was written; undefined when the ask was cancelled.
-   */
-  writeDoc(tabId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
-  /**
-   * Redis, the sidebar's Delete key (asked first): runs cmd (DEL on the key) on the current connection, behind the
-   * write guard. On success the key leaves the keys read and its tab closes; an error shows as a toast.
-   */
-  deleteKey(key: string, cmd: string, approval?: Approval): Promise<void>;
-  /**
-   * Redis, the key tab's edits (a string's SET … KEEPTTL, a hash's HSET and HDEL, EXPIRE or PERSIST): runs cmd as the
-   * console runs it, so the write guard asks first. On success the page is read again and the sidebar's TTL for the
-   * key follows. Resolves to the error to show, null when it was written, undefined when the ask was cancelled.
-   */
-  writeKey(tabId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
-  loadTableInfo(tabId: string): Promise<void>;
-  /** a read a table tab makes on its own (a count, a point's vectors): a lost connection marks the session lost, as
-   *  a page's read does; the error still goes back to the tab */
-  tabRead<T>(connId: string, read: Promise<T>): Promise<T>;
-  saveTab(tabId: string, name?: string, folder?: string): Promise<void>;
-
-  loadHistory(search?: string): Promise<void>;
-  loadSaved(): Promise<void>;
-}
-
-/**
- * Each connection's query tabs (scratchpads and edited saved queries) and its pinned tabs are kept in
- * ypacapy.db and come back when it is opened again, also after a restart. An unpinned table tab is not kept.
- * A table entry has `kind: "table"` and no `sql`, so a build that knows only query tabs skips it.
- */
-type KeptQuery = { kind?: "query"; id: string; title: string; sql: string; savedId?: string; savedFolder?: string; savedSql?: string; pinned?: boolean; fold?: QueryTab["fold"] };
-type KeptTable = { kind: "table"; id: string; schema: string; table: string; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"] };
-/** Redis: a pinned key tab */
-type KeptKey = { kind: "key"; id: string; key: string; pattern?: string; ascending?: boolean; as?: KeyTab["as"]; pinned?: boolean };
-interface Workspace {
-  v: 1;
-  active: string | null;
-  tabs: (KeptQuery | KeptTable | KeptKey)[];
-  /** saved ER diagrams, by diagramKey; diagram tabs themselves are never kept */
-  diagrams?: Record<string, SavedDiagram>;
-}
-/** a short pause after the last change, so a quit right after typing loses little */
-const WORKSPACE_SAVE_MS = 300;
-/** connections whose kept tabs were read back; only those are written, so an empty session never overwrites them */
-const restored = new Set<string>();
-const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Redis: the latest SCAN read per connection; an answer to an older one is dropped */
 const scanTokens = new Map<string, string>();
-const lastWritten = new Map<string, string>();
-
-function workspaceOf(s: Session): string {
-  const kept = s.tabs.filter((t) => t.pinned || (t.kind === "query" && (!!t.savedId || t.sql.trim() !== "")));
-  const active = kept.find((t) => t.id === s.activeTabId)?.id ?? kept[kept.length - 1]?.id ?? null;
-  const w: Workspace = {
-    v: 1,
-    active,
-    tabs: kept.map((t): KeptQuery | KeptTable | KeptKey | null =>
-      t.kind === "query"
-        ? { id: t.id, title: t.title, sql: t.sql, savedId: t.savedId, savedFolder: t.savedFolder, savedSql: t.savedSql, pinned: t.pinned || undefined, fold: t.fold }
-        : t.kind === "key"
-          ? { kind: "key", id: t.id, key: t.key, pattern: t.pattern || undefined, ascending: t.ascending || undefined, as: t.as, pinned: true }
-          : t.kind === "table"
-            ? { kind: "table", id: t.id, schema: t.schema, table: t.table, where: t.where, order: t.order, view: t.view, pinned: true, project: t.project || undefined, sort: t.sort || undefined, limit: t.limit || undefined, as: t.as === "json" ? "json" : undefined }
-            : null,
-    ).filter((t): t is KeptQuery | KeptTable | KeptKey => t !== null),
-    ...(s.diagrams && Object.keys(s.diagrams).length ? { diagrams: s.diagrams } : {}),
-  };
-  return JSON.stringify(w);
-}
-
-/** Writes the connection's kept tabs now, if they changed since the last write. */
-async function flushWorkspace(id: string): Promise<void> {
-  clearTimeout(saveTimers.get(id));
-  saveTimers.delete(id);
-  const s = useStore.getState().sessions[id];
-  if (!s || !restored.has(id)) return;
-  const data = workspaceOf(s);
-  if (lastWritten.get(id) === data) return;
-  lastWritten.set(id, data);
-  await api.saveWorkspace(id, data).catch((e) => {
-    lastWritten.delete(id);
-    useStore.getState().showToast(`Could not save open tabs: ${errText(e)}`);
-  });
-}
-
-/** Saved diagrams read back: the well-formed ones only */
-function keptDiagrams(v: unknown): Record<string, SavedDiagram> {
-  const out: Record<string, SavedDiagram> = {};
-  if (!v || typeof v !== "object") return out;
-  for (const [k, d] of Object.entries(v as Record<string, Partial<SavedDiagram>>)) {
-    if (!d || !Array.isArray(d.tables) || !d.positions || typeof d.positions !== "object" || !d.view || typeof d.at !== "number") continue;
-    const detail = d.detail === "keys" || d.detail === "none" ? d.detail : "all";
-    out[k] = { tables: d.tables.filter((t) => typeof t === "string"), positions: d.positions, view: d.view, detail, at: d.at };
-  }
-  return out;
-}
-
-async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: string | null; diagrams: Record<string, SavedDiagram> }> {
-  try {
-    const raw = await api.loadWorkspace(id);
-    if (!raw) return { tabs: [], active: null, diagrams: {} };
-    lastWritten.set(id, raw);
-    const w = JSON.parse(raw) as Partial<Workspace>;
-    const tabs: Tab[] = [];
-    for (const t of Array.isArray(w.tabs) ? w.tabs : []) {
-      if (!t) continue;
-      const pinned = t.pinned ? { pinned: true } : {};
-      if (t.kind === "key") {
-        if (typeof t.key !== "string" || !t.key) continue;
-        tabs.push({ id: t.id || uid(), kind: "key", key: t.key, pattern: typeof t.pattern === "string" ? t.pattern : "", ...(t.ascending ? { ascending: true } : {}), ...(t.as === "text" || t.as === "json" ? { as: t.as } : {}), starts: [""], page: 0, ...pinned, run: { status: "idle" } });
-      } else if (t.kind === "table") {
-        if (typeof t.schema !== "string" || typeof t.table !== "string" || !t.table) continue;
-        const view = t.view === "columns" || t.view === "indexes" ? t.view : "rows";
-        const str = (v: unknown) => (typeof v === "string" && v ? { v } : null);
-        tabs.push({
-          id: t.id || uid(),
-          kind: "table",
-          schema: t.schema,
-          table: t.table,
-          where: typeof t.where === "string" ? t.where : "",
-          ...(t.order && typeof t.order.col === "string" && t.order.col ? { order: { col: t.order.col, ...(t.order.desc ? { desc: true } : {}) } } : {}),
-          offset: 0,
-          view,
-          // MongoDB's query bar
-          ...(str(t.project) ? { project: t.project } : {}),
-          ...(str(t.sort) ? { sort: t.sort } : {}),
-          ...(str(t.limit) ? { limit: t.limit } : {}),
-          ...(t.as === "json" ? { as: "json" as const } : {}),
-          ...pinned,
-          run: { status: "idle" },
-        });
-      } else if (typeof t.sql === "string") {
-        tabs.push({
-          id: t.id || uid(),
-          kind: "query",
-          title: t.title || "Query",
-          sql: t.sql,
-          ...(t.savedId ? { savedId: t.savedId, savedFolder: t.savedFolder, savedSql: t.savedSql } : {}),
-          ...(t.fold === "editor" || t.fold === "results" ? { fold: t.fold } : {}),
-          ...pinned,
-          run: { status: "idle" },
-        });
-      }
-    }
-    // pinned tabs first, each group in its kept order
-    tabs.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned));
-    return { tabs, active: tabs.some((t) => t.id === w.active) ? (w.active ?? null) : (tabs[tabs.length - 1]?.id ?? null), diagrams: keptDiagrams(w.diagrams) };
-  } catch {
-    return { tabs: [], active: null, diagrams: {} };
-  }
-}
-
-/** a run that lost the connection: Disconnected, from now unless it already was */
-const lostLink = (s: Session): Partial<Session> => ({ link: "disconnected", downAt: s.downAt ?? Date.now() });
 
 const emptySession = (): Session => ({ status: "opening", database: "", schema: "", tree: {}, columns: {}, expanded: {}, tabs: [], activeTabId: null });
 
@@ -432,35 +75,6 @@ export const useStore = create<State>()((set, get) => {
     });
     return true;
   };
-  const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, ms: 0 });
-  /**
-   * A write ypacapy makes for you (a document's or a key's save, a point's delete, a payload index), through the
-   * write guard: when it asks, the ask opens and the write runs again with the approval. The run's outcome when it
-   * ran; a string saying why not; undefined when the ask was cancelled (what was being edited stays open).
-   */
-  const guardedWrite = async (connId: string, req: { sql: string; label: string; database?: string; schema?: string }, what: WriteWhat, approval?: Approval): Promise<Extract<RunOutcome, { kind: "done" }> | string | undefined> => {
-    const conn = get().conns.find((c) => c.id === connId);
-    if (!conn) return "The connection is gone";
-    const out = await api.runQuery({ runId: uid(), connId, approval, history: true, ...req }).catch(failed);
-    if (out.kind === "ask")
-      return new Promise((resolve) =>
-        get().openModal({
-          kind: "guard",
-          ask: out,
-          connName: conn.name,
-          write: { ...what, cmd: req.sql },
-          onApprove: (a) => void guardedWrite(connId, req, what, a).then(resolve),
-          onCancel: () => resolve(undefined),
-        }),
-      );
-    if (out.kind === "error") {
-      if (lostRun(out)) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
-      return [out.title, out.message].filter(Boolean).join(". ");
-    }
-    if (out.kind === "cancelled") return out.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled";
-    if (get().side === "history") void get().loadHistory();
-    return out;
-  };
   const engineOf = (connId: string) => get().conns.find((c) => c.id === connId)?.engine;
   /** a REST engine's tree, read again into its slot */
   const loadRestTree = (id: string, rest: RestSpec) => {
@@ -485,6 +99,7 @@ export const useStore = create<State>()((set, get) => {
   const markLost = (connId: string, e: unknown) => {
     if (isLost(e)) patchSession(connId, (x) => lostLink(x));
   };
+  const ctx: Ctx = { get, patchSession, sessionOfTab, pendingIn, dropEdits, engineOf, loadRestTree };
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
   return {
@@ -504,6 +119,8 @@ export const useStore = create<State>()((set, get) => {
     pass: { set: false, touchIdAvailable: false },
     edits: {},
     colEdits: {},
+    ...tabActions(ctx),
+    ...writeActions(ctx),
 
     setColEdits(tabId, d) {
       set((st) => {
@@ -601,7 +218,7 @@ export const useStore = create<State>()((set, get) => {
 
     async deleteConn(id) {
       await get().closeConn(id);
-      lastWritten.delete(id);
+      forgetWritten(id);
       try {
         await api.saveWorkspace(id, null);
         await api.deleteConnection(id);
@@ -702,7 +319,7 @@ export const useStore = create<State>()((set, get) => {
     },
 
     async closeConn(id) {
-      await flushWorkspace(id);
+      await flushWorkspace(id, get().sessions[id], get().showToast);
       restored.delete(id);
       await api.closeConnection(id).catch(() => {});
       forgetPages(get().sessions[id]?.tabs.map((t) => t.id) ?? []);
@@ -858,14 +475,6 @@ export const useStore = create<State>()((set, get) => {
           () => {},
         );
       if (id === get().currentId) for (const schema of open) void get().loadSchema(schema);
-    },
-
-    async restWrite(connId, cmd, what) {
-      const out = await guardedWrite(connId, { sql: cmd, label: what.label }, what);
-      if (typeof out !== "object") return out;
-      const rest = family(engineOf(connId)).rest;
-      if (out.ddl && rest) loadRestTree(connId, rest);
-      return null;
     },
 
     async readTreeRow(connId, name) {
@@ -1061,150 +670,6 @@ export const useStore = create<State>()((set, get) => {
       patchTab(tabId, { moves: {}, auto: undefined, baseline: undefined, view: v });
     },
 
-    setActiveTab(tabId) {
-      const hit = sessionOfTab(tabId);
-      if (hit) patchSession(hit[0], () => ({ activeTabId: tabId }));
-    },
-
-    closeTab(tabId, force) {
-      const hit = sessionOfTab(tabId);
-      if (!hit) return;
-      const [id, , tab] = hit;
-      // a pinned tab stays open, ⌘W included, until it is unpinned
-      if (tab.pinned) {
-        get().showToast("Unpin the tab to close it");
-        return;
-      }
-      if (!force && tab.kind === "query" && isDirty(tab)) {
-        get().openModal({
-          kind: "confirm",
-          title: `Close ${tab.title}?`,
-          message: tab.savedId ? "You lose its changes since the last save." : "Its text isn't saved anywhere. Close it and it's gone.",
-          confirmLabel: "Close",
-          icon: "square-code",
-          actionIcon: "x",
-          subject: tabSubject(tab),
-          onConfirm: () => get().closeTab(tabId, true),
-        });
-        return;
-      }
-      if (!force && tab.kind === "diagram" && diagramChanged(tab, get().sessions[id]?.diagrams?.[diagramKey(tab)])) {
-        const saved = get().sessions[id]?.diagrams?.[diagramKey(tab)];
-        get().openModal({
-          kind: "confirm",
-          title: `Close ${tab.origin ?? tab.schema}?`,
-          message: saved ? "You lose its changes since the last save. Show diagram brings back the saved one." : "Its tables and layout aren't saved anywhere. Close it and they're gone.",
-          confirmLabel: "Close",
-          icon: "network",
-          actionIcon: "x",
-          subject: { ...tabSubject(tab), meta: `${get().conns.find((c) => c.id === id)?.name ?? ""} · ${tab.tables.length} table${tab.tables.length === 1 ? "" : "s"} drawn` },
-          onConfirm: () => get().closeTab(tabId, true),
-          alt: {
-            label: "Save and close",
-            icon: "save",
-            run: () => {
-              get().saveDiagram(tabId);
-              get().closeTab(tabId, true);
-            },
-          },
-        });
-        return;
-      }
-      const rowsPending = pendingIn(tabId);
-      const colsPending = changeCount(get().colEdits[tabId] ?? []);
-      const pending = rowsPending + colsPending;
-      if (!force && pending) {
-        get().openModal({
-          kind: "confirm",
-          title: `Close ${tab.kind === "query" ? tab.title : tab.kind === "key" ? tab.key : tab.kind === "table" ? tab.table : (tab.origin ?? tab.schema)}?`,
-          message: `You lose ${pending} unsaved change${pending === 1 ? "" : "s"}${!colsPending ? " to its rows" : !rowsPending ? " to its columns" : ""}.`,
-          confirmLabel: "Close",
-          icon: tabSubject(tab).icon,
-          actionIcon: "x",
-          subject: { ...tabSubject(tab), meta: `${pending} unsaved change${pending === 1 ? "" : "s"}` },
-          onConfirm: () => get().closeTab(tabId, true),
-        });
-        return;
-      }
-      dropEdits(tabId);
-      get().setColEdits(tabId, null);
-      if (tab.run.status === "running" && tab.run.runId) void api.cancelQuery(tab.run.runId);
-      forgetPages([tabId]);
-      patchSession(id, (s) => {
-        const i = s.tabs.findIndex((t) => t.id === tabId);
-        const tabs = s.tabs.filter((t) => t.id !== tabId);
-        const activeTabId = s.activeTabId === tabId ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : s.activeTabId;
-        return { tabs, activeTabId };
-      });
-    },
-
-    closeTabs(ids, focus) {
-      const closing = ids.flatMap((tabId) => {
-        const hit = sessionOfTab(tabId);
-        return hit && !hit[2].pinned ? [hit] : [];
-      });
-      if (!closing.length) return;
-      const unsaved = closing.filter(([id, , tab]) =>
-        (tab.kind === "query" && isDirty(tab)) ||
-        (tab.kind === "diagram" && diagramChanged(tab, get().sessions[id]?.diagrams?.[diagramKey(tab)])) ||
-        pendingIn(tab.id) + changeCount(get().colEdits[tab.id] ?? []) > 0,
-      );
-      const go = () => {
-        for (const [, , tab] of closing) get().closeTab(tab.id, true);
-        if (focus) get().setActiveTab(focus);
-      };
-      if (!unsaved.length) return go();
-      const n = closing.length;
-      const m = unsaved.length;
-      // one unsaved tab: its card; more: a line each
-      const one = m === 1 ? unsaved[0][2] : undefined;
-      get().openModal({
-        kind: "confirm",
-        title: `Close ${n} tab${n === 1 ? "" : "s"}?`,
-        message:
-          n === 1
-            ? "It has unsaved changes. Close it and they're gone."
-            : m === 1
-              ? "One of them has unsaved changes. Close it and they're gone."
-              : `${m === n ? (n === 2 ? "Both" : "All") : m} of them have unsaved changes. Close them and those changes are gone.`,
-        confirmLabel: n === 1 ? "Close" : `Close ${n}`,
-        icon: one ? tabSubject(one).icon : "x",
-        actionIcon: "x",
-        ...(one
-          ? { subject: { ...tabSubject(one), meta: "Unsaved changes", mono: false } }
-          : { effects: unsaved.map(([, , t]): AskEffect => ["off", tabSubject(t).icon ?? "x", tabSubject(t).name, "loses its unsaved changes"]) }),
-        onConfirm: go,
-      });
-    },
-
-    pinTab(tabId, on) {
-      const hit = sessionOfTab(tabId);
-      if (!hit) return;
-      patchSession(hit[0], (s) => {
-        const tab = s.tabs.find((t) => t.id === tabId);
-        if (!tab) return {};
-        const rest = s.tabs.filter((t) => t.id !== tabId);
-        const at = rest.filter((t) => t.pinned).length;
-        const moved = { ...tab, pinned: on || undefined } as Tab;
-        return { tabs: [...rest.slice(0, at), moved, ...rest.slice(at)] };
-      });
-    },
-
-    moveTab(tabId, to) {
-      const hit = sessionOfTab(tabId);
-      if (!hit) return;
-      patchSession(hit[0], (s) => {
-        const from = s.tabs.findIndex((t) => t.id === tabId);
-        if (from < 0) return {};
-        const tab = s.tabs[from];
-        const rest = s.tabs.filter((t) => t.id !== tabId);
-        const pins = rest.filter((t) => t.pinned).length;
-        const at = tab.pinned ? Math.min(Math.max(to, 0), pins) : Math.min(Math.max(to, pins), rest.length);
-        if (at === from) return {};
-        return { tabs: [...rest.slice(0, at), tab, ...rest.slice(at)] };
-      });
-    },
-
     updateTab(tabId, patch) {
       patchTab(tabId, patch);
     },
@@ -1344,63 +809,6 @@ export const useStore = create<State>()((set, get) => {
       patchTab(tabId, { run: { status: "done", runId, outcome: out, sql } });
     },
 
-    async writeDoc(tabId, cmd, what) {
-      const hit = sessionOfTab(tabId);
-      if (!hit) return "The tab is gone";
-      const [connId, , tab] = hit;
-      if (tab.kind !== "table") return "Not a collection";
-      const out = await guardedWrite(connId, { sql: cmd, database: tab.schema, label: `${tab.table} · Save` }, what);
-      if (typeof out !== "object") return out;
-      // an insert lands where the server puts it, often not on this page: say it happened
-      if (/\.insertOne\(/.test(cmd)) get().showToast(out.messages[0]?.text ?? "Inserted 1 document");
-      const now = sessionOfTab(tabId)?.[2];
-      void get().readTable(tabId, { offset: now?.kind === "table" ? now.offset : 0, discard: true });
-      return null;
-    },
-
-    async deleteKey(key, cmd, approval) {
-      const connId = get().currentId;
-      const s = connId ? get().sessions[connId] : undefined;
-      const conn = get().conns.find((c) => c.id === connId);
-      if (!connId || !s || !conn) return;
-      const out = await api.runQuery({ runId: uid(), connId, database: s.database, schema: s.schema, sql: cmd, approval, history: true, label: `${key} · Delete` }).catch(failed);
-      if (out.kind === "ask") {
-        get().openModal({
-          kind: "guard",
-          ask: out,
-          connName: conn.name,
-          write: { help: `It deletes ${key} from ${conn.name}.`, label: "Delete", cmd },
-          onApprove: (a) => void get().deleteKey(key, cmd, a),
-        });
-        return;
-      }
-      if (out.kind === "error") {
-        if (lostRun(out)) patchSession(connId, (x) => ({ tree: {}, columns: {}, ...lostLink(x) }));
-        get().showToast([out.title, out.message].filter(Boolean).join(". "));
-        return;
-      }
-      if (out.kind === "cancelled") return get().showToast(out.timeout ? "Stopped by the statement timeout" : "Cancelled");
-      patchSession(connId, (x) => (x.keys ? { keys: { ...x.keys, keys: x.keys.keys.filter((k) => k.key !== key), total: Math.max(0, x.keys.total - 1) } } : {}));
-      for (const t of get().sessions[connId]?.tabs ?? []) if (t.kind === "key" && t.key === key) get().closeTab(t.id, true);
-      if (get().side === "history") void get().loadHistory();
-      get().showToast(`Deleted ${key}`);
-    },
-
-    async writeKey(tabId, cmd, what) {
-      const hit = sessionOfTab(tabId);
-      if (!hit) return "The tab is gone";
-      const [connId, s, tab] = hit;
-      if (tab.kind !== "key") return "Not a key";
-      const out = await guardedWrite(connId, { sql: cmd, database: s.database, schema: s.schema, label: `${tab.key} · Save` }, what);
-      if (typeof out !== "object") return out;
-      await get().readKey(tabId, { page: tab.page, discard: true });
-      // the sidebar's timer follows the new TTL
-      const now = sessionOfTab(tabId)?.[2];
-      const ttlMs = now?.kind === "key" ? now.data?.ttlMs : undefined;
-      if (ttlMs !== undefined) patchSession(connId, (x) => (x.keys ? { keys: { ...x.keys, keys: x.keys.keys.map((k) => (k.key === tab.key ? { ...k, ttlMs } : k)) } } : {}));
-      return null;
-    },
-
     async loadTableInfo(tabId) {
       const hit = sessionOfTab(tabId);
       if (!hit || hit[2].kind !== "table") return;
@@ -1471,8 +879,7 @@ useStore.subscribe((st, prev) => {
   for (const [id, s] of Object.entries(st.sessions)) {
     const before = prev.sessions[id];
     if (!restored.has(id) || (before && s.tabs === before.tabs && s.activeTabId === before.activeTabId && s.diagrams === before.diagrams)) continue;
-    clearTimeout(saveTimers.get(id));
-    saveTimers.set(id, setTimeout(() => void flushWorkspace(id), WORKSPACE_SAVE_MS));
+    flushSoon(id, () => void flushWorkspace(id, useStore.getState().sessions[id], useStore.getState().showToast));
   }
 });
 
@@ -1494,8 +901,6 @@ export function keysToScan(text: string): string | null {
     .join("\n");
   return hit ? out : null;
 }
-
-export const isDirty = (t: QueryTab) => (t.savedId ? t.sql !== t.savedSql : t.sql.trim() !== "");
 
 /** The open connection and its session, for components. */
 export function useCurrent() {

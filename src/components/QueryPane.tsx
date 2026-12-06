@@ -332,7 +332,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   useEffect(() => setSetIdx(null), [run.runId]);
   // Paging, only on a run ypacapy added the row limit to (o.limit): Next is that run again with an offset.
   // Nothing is counted, so the bar says the page number and Next stays on until a page comes back empty.
-  const limit = o?.kind === "done" && !redis ? o.limit : null;
+  const limit = o?.kind === "done" ? o.limit : null;
   const offset = tab.offset ?? 0;
   const pageRows = shown?.rows.length ?? 0;
   // an empty page: the grid keeps the last page's columns (none come with no rows)
@@ -867,7 +867,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const saved = !!tab.savedId && !isDirty(tab);
   // a run ypacapy added the row limit to (it pages); Redis never does
   const ro = tab.run.outcome;
-  const pagedRun = ro?.kind === "done" && conn?.engine !== "redis" && ro.limit !== null && ro.limit > 0;
+  const pagedRun = ro?.kind === "done" && ro.limit !== null && ro.limit > 0;
   if (!session) return null;
   return (
     <div className="work-body" data-fold={fold}>

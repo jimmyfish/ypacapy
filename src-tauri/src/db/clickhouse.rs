@@ -508,9 +508,10 @@ pub(super) fn run_error(e: &ChErr, conn: &Conn, ms: u64, before: &[Note], timeou
             hint: Some("The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into()),
             ms,
             recover: Some(Recover::Reconnect),
+            messages: before.to_vec(),
             ..Default::default()
         }),
-        ChErr::Other(m) => RunOutcome::Error(RunError { title: "The query did not run".into(), message: m.clone(), ms, ..Default::default() }),
+        ChErr::Other(m) => RunOutcome::Error(RunError { title: "The query did not run".into(), message: m.clone(), ms, messages: before.to_vec(), ..Default::default() }),
         ChErr::Server { code, text } => {
             let mut messages = before.to_vec();
             messages.push(Note::new(NoteKind::Err, text.clone()));
@@ -536,8 +537,8 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 
 /// The console's run: the guard, each statement in turn in one session, the row limit as settings, progress,
 /// KILL QUERY on Cancel and the timeout, history.
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, state, settings, guard_state, store);
+pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Clickhouse);
     if stmts.iter().all(|s| s.trim().is_empty()) {
         return Err("Nothing to run.".into());
@@ -548,7 +549,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     }
     let (token, running) = run.start();
     let mut g = Gathered::new(notes);
-    let open = rest::open::<CHOpen>(state, &conn).await;
+    let open = rest::open::<CHOpen>(cx.db, &conn).await;
     let ran = match &open {
         Ok(o) => run_on(o, &run, &stmts, limit, token, &mut g).await.map_err(Failed::Run),
         Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),

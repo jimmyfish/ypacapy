@@ -61,17 +61,14 @@ pub(in crate::db) struct SqlRun<'a> {
     pub run_id: String,
     approval: Option<Approval>,
     history: bool,
-    state: &'a DbState,
-    settings: &'a SettingsState,
-    guard_state: &'a GuardState,
-    store: &'a LocalStore,
+    cx: Ctx<'a>,
     /// set by `start`: wall clock for History, monotonic for the run's ms
     started_at: i64,
     t: Instant,
 }
 
 impl<'a> SqlRun<'a> {
-    pub fn new(req: RunRequest, engine: Engine, conn: &'a Conn, state: &'a DbState, settings: &'a SettingsState, guard_state: &'a GuardState, store: &'a LocalStore) -> Self {
+    pub fn new(req: RunRequest, engine: Engine, conn: &'a Conn, cx: Ctx<'a>) -> Self {
         let RunRequest { run_id, sql: text, rows, approval, history, database, .. } = req;
         SqlRun {
             engine,
@@ -80,15 +77,12 @@ impl<'a> SqlRun<'a> {
             text,
             rows,
             database: database.unwrap_or_default(),
-            row_limit: rows.limit(conn, settings),
-            timeout_s: conn.timeout_s(settings),
+            row_limit: rows.limit(conn, cx.settings),
+            timeout_s: conn.timeout_s(cx.settings),
             run_id,
             approval,
             history,
-            state,
-            settings,
-            guard_state,
-            store,
+            cx,
             started_at: 0,
             t: Instant::now(),
         }
@@ -98,14 +92,14 @@ impl<'a> SqlRun<'a> {
     /// about size; table tabs and the console's later pages read a page at a time.
     pub async fn ask(&mut self, adds: bool) -> Result<Option<Ask>, String> {
         let added = adds.then_some(self.row_limit as u64);
-        guard::check_sql(&self.c, self.conn, self.settings, self.rows.warns(), added, self.approval.take(), self.guard_state).await
+        guard::check_sql(&self.c, self.conn, self.cx.settings, self.rows.warns(), added, self.approval.take(), self.cx.guard).await
     }
 
     /// The run starts: its cancel token, kept where Cancel finds it until the guard drops, and its clock
     pub fn start(&mut self) -> (CancellationToken, Running<'a>) {
         self.started_at = conns::now_ms();
         self.t = Instant::now();
-        self.state.track(&self.run_id)
+        self.cx.db.track(&self.run_id)
     }
 
     /// After the statements (the guard from `start` dropped): the console history of what was `sent` (None: the
@@ -156,13 +150,13 @@ impl<'a> SqlRun<'a> {
                     Failed::Run(e) => error(&e, ms, &notes),
                 };
                 if out.lost() {
-                    self.state.lose(self.conn).await;
+                    self.cx.db.lose(self.conn).await;
                 }
                 out
             }
         };
-        if self.history && self.conn.keeps_history(self.settings) {
-            remember(self.store, self.conn, self.database, self.text, self.started_at, ms, &outcome, sql_rows).await;
+        if self.history && self.conn.keeps_history(self.cx.settings) {
+            remember(self.cx.store, self.conn, self.database, self.text, self.started_at, ms, &outcome, sql_rows).await;
         }
         outcome
     }

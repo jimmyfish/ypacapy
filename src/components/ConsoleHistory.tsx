@@ -5,7 +5,7 @@ import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
 import { duration, stamp } from "../lib/time";
 import { errText } from "../lib/api";
-import { family } from "../lib/engines";
+import { family, type FamilySpec } from "../lib/engines";
 import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
@@ -33,9 +33,12 @@ const keep = (k: string, v: string) => {
   }
 };
 
+/** how a family's statements show: "sql" coloured as SQL, "rest" as a request line, null as sent */
+type Hist = FamilySpec["history"];
+
 /** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent */
-function Stmt({ text, sql }: { text: string; sql: boolean | "es" }) {
-  if (sql === "es") {
+function Stmt({ text, history }: { text: string; history: Hist }) {
+  if (history === "rest") {
     const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)([\s\S]*)$/i.exec(text);
     if (!m) return <>{text}</>;
     const [path, qs = ""] = m[4].split(/(?=\?)/);
@@ -50,7 +53,7 @@ function Stmt({ text, sql }: { text: string; sql: boolean | "es" }) {
       </>
     );
   }
-  if (!sql) return <>{text}</>;
+  if (!history) return <>{text}</>;
   return (
     <>
       {runs(text).map(([c, t], i) =>
@@ -69,8 +72,8 @@ function Stmt({ text, sql }: { text: string; sql: boolean | "es" }) {
 type Seg = [cls: string, text: string];
 
 /** the opened statement, one array of coloured runs per line: SQL is coloured whole, then cut at the newlines */
-function lineSegs(text: string, sql: boolean | "es"): Seg[][] {
-  if (sql === true) {
+function lineSegs(text: string, history: Hist): Seg[][] {
+  if (history === "sql") {
     const lines: Seg[][] = [[]];
     for (const [c, t] of runs(text)) {
       t.split("\n").forEach((part, i) => {
@@ -81,7 +84,7 @@ function lineSegs(text: string, sql: boolean | "es"): Seg[][] {
     return lines;
   }
   return text.split("\n").map((l) => {
-    if (sql !== "es") return [["", l]];
+    if (history !== "rest") return [["", l]];
     const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)(.*)$/i.exec(l);
     if (!m) return [["", l]];
     const [path, qs = ""] = m[4].split(/(?=\?)/);
@@ -109,8 +112,8 @@ function markErr(lines: Seg[][], error?: string): Seg[][] {
 }
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
-function EntryCard({ e, sql, engine, onCopy, onOpen }: { e: ConsoleEntry; sql: boolean | "es"; engine: Engine; onCopy: () => void; onOpen: () => void }) {
-  const lines = useMemo(() => markErr(lineSegs(e.text, sql), e.error), [e.text, e.error, sql]);
+function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; history: Hist; engine: Engine; onCopy: () => void; onOpen: () => void }) {
+  const lines = useMemo(() => markErr(lineSegs(e.text, history), e.error), [e.text, e.error, history]);
   const { lang, says, name } = caps(engine);
   const [tone, Ico, head, sub] =
     e.flag === "err"
@@ -238,7 +241,6 @@ export function ConsoleHistory() {
   const list = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
   const history = conn ? family(conn.engine).history : null;
-  const sql = history === "rest" ? ("es" as const) : history === "sql";
 
   const toggle = () => setOpen((v) => !v);
   useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);
@@ -334,7 +336,7 @@ export function ConsoleHistory() {
               {last.who}
             </span>
             <code className="ch-sql">
-              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} sql={sql} />
+              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} history={history} />
             </code>
             <span className="ch-res" data-flag={last.flag}>
               {last.result}
@@ -437,14 +439,14 @@ export function ConsoleHistory() {
                       </span>
                       <span className="ch-what">{e.what}</span>
                       <code className="ch-sql">
-                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} sql={sql} />
+                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} history={history} />
                       </code>
                       <span className="ch-tag-slot">{e.flag === "write" && <span className="ch-tag">write</span>}</span>
                       <span className="ch-res">{e.result}</span>
                       <span className="ch-ms">{duration(Math.round(e.ms))}</span>
                     </button>
                     <Fold open={isOpen}>
-                      <EntryCard e={e} sql={sql} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
+                      <EntryCard e={e} history={history} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
                     </Fold>
                   </li>
                 );

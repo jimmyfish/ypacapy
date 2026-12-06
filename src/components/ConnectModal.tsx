@@ -1,4 +1,4 @@
-import "./Modals.css";
+import "./ConnectModal.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";

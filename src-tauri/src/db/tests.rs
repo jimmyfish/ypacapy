@@ -1,0 +1,278 @@
+//! db.rs's tests: the shared outcome shapes, and live runs on the sqlx engines (ignored without a server)
+
+use super::edits::apply;
+use super::*;
+
+/// A failed save keeps the outcome's own shape (kind and fields at the top) and adds the statement's index.
+#[test]
+fn edit_outcome_names_the_statement() {
+    let e = RunOutcome::Error(RunError { title: "t".into(), message: "m".into(), ms: 1, ..Default::default() });
+    let v = serde_json::to_value(EditOutcome { outcome: e, statement: Some(2) }).unwrap();
+    assert_eq!(v["kind"], "error");
+    assert_eq!(v["title"], "t");
+    assert_eq!(v["statement"], 2);
+    let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::Cancelled { ms: 1, timeout: true }, statement: None }).unwrap();
+    assert_eq!(v["kind"], "cancelled");
+    assert!(v.get("statement").is_none());
+}
+
+#[test]
+fn mysql_defaults_read_as_sql() {
+    let d = |v: Option<&str>, ty: &str, extra: &str, maria: bool| mysql_default(v.map(str::to_string), ty, extra, maria);
+    assert_eq!(d(Some("pending"), "varchar", "", false).as_deref(), Some("'pending'"));
+    assert_eq!(d(Some("it's"), "text", "", false).as_deref(), Some("'it''s'"));
+    assert_eq!(d(Some("0"), "int", "", false).as_deref(), Some("0"));
+    assert_eq!(d(Some("CURRENT_TIMESTAMP"), "datetime", "DEFAULT_GENERATED on update CURRENT_TIMESTAMP", false).as_deref(), Some("CURRENT_TIMESTAMP"));
+    assert_eq!(d(Some("rand()"), "double", "DEFAULT_GENERATED", false).as_deref(), Some("(rand())"));
+    assert_eq!(d(None, "int", "", false), None);
+    assert_eq!(d(Some("'pending'"), "varchar", "", true).as_deref(), Some("'pending'"));
+    assert_eq!(d(Some("NULL"), "varchar", "", true), None);
+}
+
+pub(super) fn conn(engine: Engine) -> Conn {
+    Conn {
+        id: String::new(),
+        name: "test".into(),
+        engine,
+        host: Some("localhost".into()),
+        port: None,
+        database: Some("postgres".into()),
+        user: std::env::var("USER").ok(),
+        file: std::env::var("YPACAPY_TEST_SQLITE").ok(),
+        color: 1,
+        group: None,
+        pinned: false,
+        level: Default::default(),
+        guard: None,
+        pass_protect: false,
+        touch_id: false,
+        unlock_window: None,
+        protect: None,
+        row_limit: None,
+        statement_timeout: None,
+        ssl_mode: None,
+        ssl_ca: None,
+        app_name: None,
+        connect_timeout: None,
+        heartbeat: None,
+        keep_history: None,
+        warn_big_limit: None,
+        warn_update_all: None,
+        auth_source: None,
+        srv: false,
+        tls: None,
+        tls_cert: None,
+        tls_key: None,
+        replica_set: None,
+        read_pref: None,
+        direct: false,
+        server_check: None,
+        key_sep: None,
+        scan_count: None,
+        cloud_id: None,
+        auth: None,
+        path_prefix: None,
+        instance: None,
+        read_intent: false,
+        datacenter: None,
+        consistency: None,
+        last_opened: None,
+        created_at: None,
+    }
+}
+
+async fn open(engine: Engine) -> Open {
+    let c = conn(engine);
+    let pool = connect(&c, "", None, false, 2).await.expect("connect");
+    let server = server_version(&pool).await.unwrap();
+    Open { pool, server, heartbeat: None }
+}
+
+pub(super) fn done(e: Exec) -> Collected {
+    match e {
+        Exec::Done(c) => c,
+        Exec::Cancelled { .. } => panic!("cancelled"),
+    }
+}
+
+/// Needs a local PostgreSQL on localhost:5432 that lets $USER in: `cargo test -- --ignored`.
+/// Only selects and session-scoped temp tables.
+#[tokio::test]
+#[ignore]
+async fn postgres_runs() {
+    let o = open(Engine::Postgres).await;
+    assert!(o.server.starts_with("PostgreSQL"), "{}", o.server);
+    let sql = "select 1::int8 as id, 't'::bool as ok, null::text as nothing, now() as at, '{\"a\":1}'::jsonb as j; select 2";
+    let c = done(execute(&o, None, sql, 100, CancellationToken::new(), 10).await.unwrap());
+    assert_eq!(c.sets.len(), 2);
+    let s = &c.sets[0];
+    let types: Vec<&str> = s.columns.iter().map(|c| c.ty.as_str()).collect();
+    assert_eq!(types, ["int8", "bool", "text", "timestamptz", "jsonb"]);
+    assert_eq!(s.rows[0][0].as_deref(), Some("1"));
+    assert_eq!(s.rows[0][1].as_deref(), Some("t"));
+    assert_eq!(s.rows[0][2], None);
+    assert_eq!(s.rows[0][4].as_deref(), Some("{\"a\": 1}"));
+
+    // writes in a temp table report rows affected
+    let c = done(execute(&o, None, "create temp table t (a int); insert into t select generate_series(1, 5)", 100, CancellationToken::new(), 10).await.unwrap());
+    assert_eq!(c.affected(), Some(5));
+
+    // cut at the cap
+    let c = done(execute(&o, None, "select generate_series(1, 50)", 10, CancellationToken::new(), 10).await.unwrap());
+    assert!(c.sets[0].truncated);
+    assert_eq!(c.sets[0].rows.len(), 10);
+
+    // an enum sqlx does not know: named from pg_type, with its labels in order
+    let sql = "create type pg_temp.mood as enum ('sleepy', 'hungry', 'zoomies'); select 'hungry'::pg_temp.mood as m, 1 as n";
+    let c = done(execute(&o, None, sql, 10, CancellationToken::new(), 10).await.unwrap());
+    let m = &c.sets[0].columns[0];
+    assert!(m.ty.ends_with(".mood"), "{}", m.ty);
+    assert_eq!(m.enum_values.as_deref(), Some(&["sleepy".to_string(), "hungry".into(), "zoomies".into()][..]));
+    assert_eq!(c.sets[0].columns[1].enum_values, None);
+
+    // the database's own error, with psql's caret
+    let sql = "select totl from pg_class";
+    let e = execute(&o, None, sql, 10, CancellationToken::new(), 10).await.err().unwrap();
+    let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, Engine::Postgres, sql, &conn(Engine::Postgres), 1) else { panic!() };
+    assert_eq!(recover, None);
+    assert!(title.starts_with("Column \"totl\" does not exist"), "{title}");
+    assert!(says.unwrap().contains("LINE 1: select totl from pg_class\n               ^"));
+
+    // the statement timeout stops a long statement
+    let t = Instant::now();
+    let r = execute(&o, None, "select pg_sleep(30)", 10, CancellationToken::new(), 1).await.unwrap();
+    assert!(matches!(r, Exec::Cancelled { timeout: true }));
+    assert!(t.elapsed() < Duration::from_secs(5));
+    // and a save: the transaction is dropped, nothing kept
+    let t = Instant::now();
+    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut));
+    assert!(t.elapsed() < Duration::from_secs(5));
+
+    // catalog
+    let rows = catalog(&o.pool, "select n.nspname::text from pg_namespace n where n.nspname::text = $1", &["public"]).await.unwrap();
+    assert_eq!(first(&rows), "public");
+}
+
+/// The catalog queries against session temp tables (one pooled connection, so they see them).
+#[tokio::test]
+#[ignore]
+async fn postgres_catalog() {
+    let c = conn(Engine::Postgres);
+    let pool = connect(&c, "", None, false, 1).await.expect("connect");
+    raw_rows(
+        &pool,
+        "create temp table cust (id int8 primary key, email text not null); \
+         create temp table ord (id int8 primary key, customer_id int8 not null references cust (id) on delete restrict, status text default 'pending', at timestamptz); \
+         create index ord_status_at on ord (status, at desc); analyze ord",
+    )
+    .await
+    .unwrap();
+    let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
+    let objs = schema_objects(&pool, &schema).await.unwrap();
+    let names: Vec<&str> = objs.tables.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["cust", "ord"]);
+    assert_eq!(objs.tables[1].estimate, Some(0));
+    let info = table_catalog(&pool, &schema, "ord", false).await.unwrap();
+    let cols: Vec<(&str, &str, bool)> = info.columns.iter().map(|c| (c.name.as_str(), c.ty.as_str(), c.nullable)).collect();
+    assert_eq!(cols[0], ("id", "bigint", false));
+    assert!(info.columns[0].primary);
+    assert_eq!(info.columns[1].references.as_deref(), Some("cust.id"));
+    assert_eq!(info.columns[2].default.as_deref(), Some("'pending'::text"));
+    assert_eq!(info.indexes.iter().map(|i| (i.name.as_str(), i.columns.as_str())).collect::<Vec<_>>(), [("ord_pkey", "id"), ("ord_status_at", "status, at desc")]);
+    assert_eq!(info.foreign_keys[0].on_delete, "restrict");
+    assert_eq!(info.foreign_keys[0].column, "customer_id");
+}
+
+/// The ER diagram's catalog reads against session temp tables: a composite key, a one-to-one key, a view left out, a pick.
+#[tokio::test]
+#[ignore]
+async fn postgres_diagram() {
+    let c = conn(Engine::Postgres);
+    let pool = connect(&c, "", None, false, 1).await.expect("connect");
+    raw_rows(
+        &pool,
+        "create temp table cust (id int8 primary key, email text); \
+         create temp table prof (cust_id int8 not null unique references cust (id), bio text); \
+         create temp table ord (id int8, n int, cust_id int8 references cust (id), primary key (id, n)); \
+         create temp table line (ord_id int8, ord_n int, sku text, foreign key (ord_id, ord_n) references ord (id, n)); \
+         create temp view v as select 1 as one",
+    )
+    .await
+    .unwrap();
+    let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
+    let d = serde_json::to_value(erd::diagram(&pool, &schema, None, true).await.unwrap()).unwrap();
+    // views are left out
+    let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["cust", "line", "ord", "prof"]);
+    let line = d["keys"].as_array().unwrap().iter().find(|k| k["table"] == "line").unwrap();
+    assert_eq!(line["columns"], serde_json::json!(["ord_id", "ord_n"]));
+    assert_eq!(line["refColumns"], serde_json::json!(["id", "n"]));
+    let prof = d["tables"].as_array().unwrap().iter().find(|t| t["name"] == "prof").unwrap();
+    assert_eq!(prof["uniques"], serde_json::json!([["cust_id"]]));
+    assert_eq!(d["tables"][2]["columns"][1]["primary"], true);
+    assert_eq!(d["keys"].as_array().unwrap().len(), 3);
+    // picked tables only: line and ord, the composite key between them, nothing of cust or prof
+    let picked = ["line".to_string(), "ord".to_string()];
+    let d = serde_json::to_value(erd::diagram(&pool, &schema, Some(&picked), true).await.unwrap()).unwrap();
+    let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["line", "ord"]);
+    let mut l = erd::links(&pool, &schema).await.unwrap();
+    l.sort();
+    assert_eq!(l, [["line", "ord"], ["ord", "cust"], ["prof", "cust"]].map(|p| p.map(String::from)));
+}
+
+#[tokio::test]
+async fn sqlite_runs() {
+    let dir = std::env::temp_dir().join(format!("ypacapy-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("t.sqlite");
+    let _ = std::fs::remove_file(&file);
+    {
+        let o = SqliteConnectOptions::new().filename(&file).create_if_missing(true);
+        let p = SqlitePool::connect_with(o).await.unwrap();
+        sqlx::raw_sql("create table t (id integer primary key, name text, price real, blob blob, ok boolean); insert into t values (1, 'a', 1.5, x'00ff', 1), (2, null, 2, null, 0)")
+            .execute(&p)
+            .await
+            .unwrap();
+        p.close().await;
+    }
+    let mut c = conn(Engine::Sqlite);
+    c.file = Some(file.to_string_lossy().into_owned());
+    let pool = connect(&c, "", None, false, 1).await.unwrap();
+    let o = Open { pool, server: String::new(), heartbeat: None };
+    let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
+    let s = &r.sets[0];
+    assert_eq!(s.rows.len(), 2);
+    assert_eq!(s.rows[0][0].as_deref(), Some("1"));
+    assert_eq!(s.rows[0][2].as_deref(), Some("1.5"));
+    assert_eq!(s.rows[0][3].as_deref(), Some("0x00ff"));
+    assert_eq!(s.rows[1][1], None);
+    assert_eq!(s.columns[5].ty, "integer");
+    let r = done(execute(&o, None, "update t set name = 'b' where id = 2", 100, CancellationToken::new(), 10).await.unwrap());
+    assert_eq!(r.affected(), Some(1));
+    // grid edits: one transaction, each statement exactly one row, else nothing is kept
+    let stmts = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert!(matches!(apply(&o, &stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), 10, false).await.unwrap(), Applied::Done(2)));
+    assert_eq!(raw_rows(&o.pool, "select name, (select count(*) from t) from t").await.unwrap(), vec![vec![Some("x".into()), Some("1".into())]]);
+    assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), 10, false).await.unwrap(), Applied::Miss { index: 1, n: 0 }));
+    assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), 10, false).await.unwrap(), Applied::Failed { index: 1, .. }));
+    assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
+    raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
+    raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
+    let objs = schema_objects(&o.pool, "main").await.unwrap();
+    assert_eq!(objs.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["c", "o", "t"]);
+    let info = table_catalog(&o.pool, "main", "o", false).await.unwrap();
+    assert!(info.columns[0].primary);
+    assert_eq!(info.columns[1].references.as_deref(), Some("c.id"));
+    assert_eq!(info.foreign_keys[0].on_delete, "cascade");
+    assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == "s"));
+    // the column editor: DDL changes no rows; one that fails rolls the ones before it back
+    let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
+    assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
+    let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
+    assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+    let bad = stmts(&["ALTER TABLE t RENAME COLUMN label TO title", "ALTER TABLE t DROP COLUMN nope"]);
+    assert!(matches!(apply(&o, &bad, 10, true).await.unwrap(), Applied::Failed { index: 1, .. }));
+    assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -487,11 +487,9 @@ fn suggested(says: &str) -> Option<&str> {
 pub async fn run<C: Console>(
     req: RunRequest,
     conn: &Conn,
-    state: &DbState,
-    settings: &SettingsState,
-    guard_state: &GuardState,
-    store: &LocalStore,
+    cx: Ctx<'_>,
 ) -> Result<RunOutcome, String> {
+    let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let t = Instant::now();
     let ms = |t: &Instant| t.elapsed().as_millis() as u64;
     let reqs = match es_req::parse(&req.sql) {

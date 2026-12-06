@@ -1,7 +1,10 @@
 //! Each engine's module behind one trait: connecting, Test, the query line, the tree, a table's columns, the console's
-//! run, the heartbeat and closing. db.rs's commands ask `driver` for the engine's and never match on engines
-//! themselves. The engines on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB) share one driver, as
-//! Elasticsearch and OpenSearch do.
+//! run, the heartbeat and closing. db.rs's commands ask `driver` for the engine's and don't match on engines
+//! themselves; the grid's edits (edits.rs) and the diagram (erd.rs) still do, as only SQL engines have them. The
+//! engines on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB) share one driver; the REST consoles
+//! (Elasticsearch, OpenSearch, Qdrant) share the generic `Rest`.
+
+use std::marker::PhantomData;
 
 use async_trait::async_trait;
 
@@ -18,7 +21,7 @@ pub(super) trait Driver: Sync {
     /// What the query line's pickers show
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String>;
     /// The console's run, and a table tab's read
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String>;
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String>;
     /// The optional heartbeat, on each open connection of the driver
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>);
     /// One schema of the tree (a database or keyspace, on the engines whose database is the schema). None by
@@ -43,14 +46,16 @@ pub(super) trait Driver: Sync {
 struct Sqlx;
 struct Mongo;
 struct Redis;
-struct Elastic;
-struct Qdrant;
+/// A REST console's driver, one per client type
+struct Rest<C>(PhantomData<C>);
 struct Mssql;
 struct Clickhouse;
 struct Cassandra;
 
 /// Every driver once, for what goes over all of them: the heartbeat and closing. `driver` below names each engine's.
-pub(super) const ALL: [&dyn Driver; 8] = [&Sqlx, &Mongo, &Redis, &Elastic, &Qdrant, &Mssql, &Clickhouse, &Cassandra];
+pub(super) const ALL: [&dyn Driver; 8] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra];
+const ELASTIC: Rest<elastic::EOpen> = Rest(PhantomData);
+const QDRANT: Rest<qdrant::QOpen> = Rest(PhantomData);
 
 /// The engine's driver
 pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
@@ -58,8 +63,8 @@ pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
         Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => &Sqlx,
         Engine::Mongo => &Mongo,
         Engine::Redis => &Redis,
-        Engine::Elasticsearch | Engine::Opensearch => &Elastic,
-        Engine::Qdrant => &Qdrant,
+        Engine::Elasticsearch | Engine::Opensearch => &ELASTIC,
+        Engine::Qdrant => &QDRANT,
         Engine::Mssql => &Mssql,
         Engine::Clickhouse => &Clickhouse,
         Engine::Cassandra => &Cassandra,
@@ -84,8 +89,8 @@ impl Driver for Sqlx {
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         sqlx_open_info(state, conn, database).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        sqlx_run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        sqlx_run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         sqlx_heartbeat(state, global, beat).await;
@@ -116,8 +121,8 @@ impl Driver for Mongo {
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         mongo::open_info(state, conn, database).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        mongo::run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        mongo::run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         mongo::heartbeat(state, global, beat).await;
@@ -148,57 +153,35 @@ impl Driver for Redis {
     async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
         redis::open_info(state, conn).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        redis::run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        redis::run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         redis::heartbeat(state, global, beat).await;
     }
 }
 
-/// Elasticsearch and OpenSearch: Dev Tools text, its own guard kinds and runner
+/// The REST consoles: Elasticsearch and OpenSearch (`EOpen`), Qdrant (`QOpen`). Each reads its console text with
+/// its own guard kinds (es_req, qd_req); connecting, Test, the run and the heartbeat are rest.rs's.
 #[async_trait]
-impl Driver for Elastic {
+impl<C: rest::Console> Driver for Rest<C> {
     async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        rest::open::<elastic::EOpen>(state, conn).await.map(|_| ())
+        rest::open::<C>(state, conn).await.map(|_| ())
     }
     async fn close(&self, state: &DbState, id: &str) {
-        rest::close::<elastic::EOpen>(state, id).await;
+        rest::close::<C>(state, id).await;
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        rest::test::<elastic::EOpen>(conn, password).await
+        rest::test::<C>(conn, password).await
     }
     async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
-        rest::open_info::<elastic::EOpen>(state, conn).await
+        rest::open_info::<C>(state, conn).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        rest::run::<elastic::EOpen>(req, &conn, state, settings, guard_state, store).await
-    }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        rest::heartbeat::<elastic::EOpen>(state, global, beat).await;
-    }
-}
-
-/// Qdrant: the same text as Elasticsearch, read by qd_req's guard kinds
-#[async_trait]
-impl Driver for Qdrant {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        rest::open::<qdrant::QOpen>(state, conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        rest::close::<qdrant::QOpen>(state, id).await;
-    }
-    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        rest::test::<qdrant::QOpen>(conn, password).await
-    }
-    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
-        rest::open_info::<qdrant::QOpen>(state, conn).await
-    }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        rest::run::<qdrant::QOpen>(req, &conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        rest::run::<C>(req, &conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        rest::heartbeat::<qdrant::QOpen>(state, global, beat).await;
+        rest::heartbeat::<C>(state, global, beat).await;
     }
 }
 
@@ -217,8 +200,8 @@ impl Driver for Mssql {
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         mssql::open_info(state, conn, database).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        mssql::run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        mssql::run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         mssql::heartbeat(state, global, beat).await;
@@ -250,8 +233,8 @@ impl Driver for Clickhouse {
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         clickhouse::open_info(state, conn, database).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        clickhouse::run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        clickhouse::run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         rest::heartbeat::<clickhouse::CHOpen>(state, global, beat).await;
@@ -282,8 +265,8 @@ impl Driver for Cassandra {
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         cassandra::open_info(state, conn, database).await
     }
-    async fn run(&self, req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-        cassandra::run(req, conn, state, settings, guard_state, store).await
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        cassandra::run(req, conn, cx).await
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         cassandra::heartbeat(state, global, beat).await;

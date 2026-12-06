@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, errText } from "../lib/api";
 import { kindOf, type Kind } from "../lib/cells";
-import { quoteIdent } from "../lib/sql";
+import { qualified as qualifiedIn } from "../lib/sql";
 import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
 import { toDrawio } from "../lib/diagramExport";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, savedAtLabel } from "../lib/diagramTab";
@@ -303,7 +303,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     }
   };
 
-  const qualified = (t: DiagramTable) => (conn?.engine === "sqlite" && t.schema === "main" ? quoteIdent(conn.engine, t.name) : `${quoteIdent(conn!.engine, t.schema)}.${quoteIdent(conn!.engine, t.name)}`);
+  const qualified = (t: DiagramTable) => qualifiedIn(conn!.engine, t.schema, t.name);
   const reveal = (t: DiagramTable) => {
     const s = useStore.getState();
     const ses = s.currentId ? s.sessions[s.currentId] : undefined;

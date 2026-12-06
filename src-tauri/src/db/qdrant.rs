@@ -36,7 +36,7 @@ async fn connect(conn: &Conn, key: Option<String>) -> Result<QOpen, String> {
         (Some(SearchAuth::None), _) | (_, None) => Sign::None,
         (_, Some(k)) => Sign::Header("api-key", k),
     };
-    let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, 6333)), sign)?;
+    let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign)?;
     let mut open = QOpen { http, server: "Qdrant".into(), peers: 1 };
     let root = open.http.read("GET", "", None).await?;
     let title = root.get("title").and_then(Value::as_str).unwrap_or("");
@@ -150,7 +150,7 @@ fn vectors_of(info: &Value) -> Vec<QdVector> {
 #[tauri::command]
 pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, String> {
     console::scope(&id, Who::App, "Collection tree", async {
-        let (_, open) = rest::open_of::<QOpen>(&state, &id).await?;
+        let open = rest::open_of::<QOpen>(&state, &id).await?;
         // two reads, neither waits on the other
         let (list, aliases) = tokio::join!(open.http.read("GET", "collections", None), open.http.read("GET", "aliases", None));
         let list = list?;
@@ -202,7 +202,7 @@ where
 {
     console::scope(id, Who::App, format!("{collection} · {what}"), async {
         let coll = coll_path(collection)?;
-        let (_, open) = rest::open_of::<QOpen>(state, id).await?;
+        let open = rest::open_of::<QOpen>(state, id).await?;
         read(open, coll).await
     })
     .await
@@ -570,14 +570,11 @@ fn points_of(v: &Value) -> Option<&Vec<Value>> {
 /// What a response shows: points as cards and a table, else the result as a table; and the body as sent for
 /// Response. The note says what isn't plain.
 fn shown(r: &Resp) -> ResultSet {
-    let raw = match r.value() {
-        Some(v) => serde_json::to_string_pretty(&v).unwrap_or_else(|_| r.body.clone()),
-        None => r.body.clone(),
-    };
+    let raw = r.pretty();
     let Some(v) = r.value() else {
         return ResultSet { raw: Some(raw), ..Default::default() };
     };
-    if let Some(points) = points_of(&v) {
+    if let Some(points) = points_of(v) {
         let (columns, rows) = rows_of(&point_rows(points));
         let note = match v.pointer("/result/next_page_offset") {
             Some(Value::Null) => Some("next_page_offset is null: that's the last page.".to_string()),
@@ -671,7 +668,7 @@ impl Console for QOpen {
         let Some(v) = r.value() else {
             return if r.body.is_empty() { r.line() } else { console::count(r.body.len(), "byte") };
         };
-        let res = v.get("result").unwrap_or(&v);
+        let res = v.get("result").unwrap_or(v);
         if let Some(p) = res.get("points").and_then(Value::as_array) {
             return console::count(p.len(), "point");
         }
@@ -732,7 +729,7 @@ mod tests {
     use super::*;
 
     fn resp(status: u16, body: &str) -> Resp {
-        Resp { status, json: body.trim_start().starts_with(['{', '[']), body: body.into() }
+        Resp::new(status, body.into(), body.trim_start().starts_with(['{', '[']))
     }
 
     #[test]
@@ -848,7 +845,7 @@ mod tests {
             let o = &o;
             async move {
                 let r = o.http.send("POST", &path, Some(&body.to_string()), JSON, false).await.expect("answers");
-                (r.status, r.value().unwrap_or_default())
+                (r.status, r.value().cloned().unwrap_or_default())
             }
         };
 

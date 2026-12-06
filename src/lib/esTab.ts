@@ -5,7 +5,7 @@
  */
 
 import { api } from "./api";
-import { esAskWords, esWriteTitle, hitDoc, hitsToSet } from "./esreq";
+import { esAskWords, esWriteTitle, hitDoc } from "./esreq";
 import { ENGINE_NAME } from "./caps";
 import { cursorPages, done, pageError, restTree, type PageRead, type RestSpec } from "./tabPages";
 import type { Conn, TableTab } from "../types";
@@ -32,9 +32,8 @@ function esPage(tabId: string, conn: Conn, tab: TableTab, limit: number, offset:
       api
         .esSearch({ id: conn.id, index: tab.table, query: tab.where, sort: tab.sort, source: tab.project, size: limit, from: offset, after })
         .then((r) => {
-          const last = r.hits[r.hits.length - 1] as { sort?: unknown[] } | undefined;
-          if (Array.isArray(last?.sort)) pages.set(offset + r.hits.length, last.sort);
-          return { outcome: done(hitsToSet(r.hits), r.ms, limit, r.took !== null ? `took ${r.took} ms` : null) };
+          if (r.after) pages.set(offset + r.set.rows.length, r.after);
+          return { outcome: done(r.set, r.ms, limit, r.took !== null ? `took ${r.took} ms` : null) };
         })
         .catch((e) => ({ outcome: pageError(e, conn, t0, "The search did not run") })),
   };

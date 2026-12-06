@@ -430,16 +430,20 @@ fn crdb_kind(s: &[Token]) -> Option<usize> {
     }
 }
 
+/// A token's location (1-based line, 1-based character column) as a byte offset into `sql`; past the end: its length
+pub(crate) fn locator(sql: &str) -> impl Fn(u64, u64) -> usize + '_ {
+    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    move |line, col| {
+        let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
+        sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
+    }
+}
+
 /// Where the statement text ends: before a trailing semicolon and anything after it that is only
 /// whitespace or comments. Used to add the row limit after the query, not after a comment.
 fn statement_end(sql: &str, d: &dyn Dialect) -> usize {
     let Ok(tokens) = Tokenizer::new(d, sql).tokenize_with_location() else { return sql.trim_end().len() };
-    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
-    // locations are 1-based lines and 1-based character columns
-    let offset = |line: u64, col: u64| -> usize {
-        let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
-        sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
-    };
+    let offset = locator(sql);
     let significant = |t: &Token| !matches!(t, Token::Whitespace(_) | Token::SemiColon | Token::EOF);
     let Some(last) = tokens.iter().rposition(|t| significant(&t.token)) else { return 0 };
     // tokens are contiguous (whitespace and comments are tokens too): the last one ends where the next starts
@@ -480,11 +484,7 @@ struct Piece {
 fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
     let d = dialect(engine);
     let tokens = Tokenizer::new(&*d, sql).tokenize_with_location().ok()?;
-    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
-    let offset = |line: u64, col: u64| -> usize {
-        let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
-        sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
-    };
+    let offset = locator(sql);
     // the range without the whitespace at either end
     let trim = |from: usize, to: usize| {
         let part = &sql[from..to];
@@ -596,7 +596,7 @@ pub struct Ask {
     pub warnings: Vec<Warning>,
 }
 
-/// A run that may do more than was meant. SQL only (PostgreSQL, MySQL, SQLite).
+/// A run that may do more than was meant. SQL engines only (each run that goes through `check_sql`).
 #[derive(Serialize, Debug, Clone, PartialEq)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Warning {
@@ -664,7 +664,7 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
         Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Qdrant => crate::qd_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        _ => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
+        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
     }
 }
 

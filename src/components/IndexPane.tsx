@@ -8,7 +8,7 @@ import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box, DocResults, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
 import { Braces, ChevronRight, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
@@ -179,19 +179,6 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   );
 
   const info = tab.es;
-  const fpath = (p: string) => {
-    const parts = p.split(".");
-    return (
-      <>
-        {parts.slice(0, -1).map((x, i) => (
-          <span key={i} className="fp-parent">
-            {x}.
-          </span>
-        ))}
-        {parts[parts.length - 1]}
-      </>
-    );
-  };
   const setting = (k: string) => settings.find(([key]) => key === k)?.[1];
   const created = setting("index.creation_date");
   const shardKeys = new Set(["index.number_of_shards", "index.number_of_replicas", "index.creation_date", "index.provided_name"]);
@@ -215,7 +202,9 @@ export function IndexPane({ tab }: { tab: TableTab }) {
               <tbody>
                 {fields.map((f) => (
                   <tr key={f.path}>
-                    <td className="fpath">{fpath(f.path)}</td>
+                    <td className="fpath">
+                      <FieldPath path={f.path} />
+                    </td>
                     <td className="mono">{f.type}</td>
                     <td>{f.note}</td>
                   </tr>

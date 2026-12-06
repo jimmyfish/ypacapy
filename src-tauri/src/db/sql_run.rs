@@ -45,6 +45,17 @@ pub(in crate::db) struct Finish {
     pub server: Option<String>,
 }
 
+/// Whether ypacapy writes its row limit into the run: a console or page run (`adds`) of one query it can limit
+pub(in crate::db) fn adds_limit(adds: bool, c: &Classified, row_limit: usize) -> bool {
+    adds && c.limitable && row_limit > 0
+}
+
+/// The note for a run that would take the row limit but limits itself: "It has a limit of its own, …". `word`: the
+/// engine's name for it (limit, top).
+pub(in crate::db) fn as_written(adds: bool, c: &Classified, word: &str) -> Option<Note> {
+    (adds && c.count == 1 && c.last_is_query && !c.limits.is_empty()).then(|| Note::new(NoteKind::Note, format!("It has a {word} of its own, so ypacapy sent it as written.")))
+}
+
 pub(in crate::db) struct SqlRun<'a> {
     pub engine: Engine,
     pub conn: &'a Conn,

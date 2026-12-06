@@ -157,12 +157,12 @@ function ReadProgress({ runId }: { runId?: string }) {
   const share = p.total > 0 ? Math.min(p.read / p.total, 1) : 0;
   return (
     <>
-      <span className="ch-read">
+      <span className="chq-read">
         Read {shortCount(p.read)}
         {p.total > 0 ? ` of ${shortCount(p.total)}` : ""} rows, {bytes(p.bytes)}
       </span>
       {p.total > 0 && (
-        <span className="ch-prog" role="progressbar" aria-label="Rows read" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} style={{ "--p": share.toFixed(3) } as React.CSSProperties}>
+        <span className="chq-prog" role="progressbar" aria-label="Rows read" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)} style={{ "--p": share.toFixed(3) } as React.CSSProperties}>
           <i />
         </span>
       )}

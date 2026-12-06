@@ -5,7 +5,7 @@
  */
 import type { Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
-import { pgWire, quoteIdent } from "./sql";
+import { pgWire, qualified, quoteIdent } from "./sql";
 import { caps } from "./caps";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
@@ -180,10 +180,6 @@ function column(cols: TableColumn[], name: string): TableColumn | undefined {
   if (hit) return hit;
   const ci = cols.filter((c) => c.name.toLowerCase() === name.toLowerCase());
   return ci.length === 1 ? ci[0] : undefined;
-}
-
-export function qualified(engine: Engine, schema: string, table: string): string {
-  return engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
 }
 
 /** Ties a result's columns to the table's: every primary key column must be there. */

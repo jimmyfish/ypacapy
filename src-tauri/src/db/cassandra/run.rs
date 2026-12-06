@@ -113,11 +113,8 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
         return Err("Nothing to run.".into());
     }
     // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state
-    let paged = run.rows.adds() && run.c.limitable && run.row_limit > 0;
-    let mut notes = vec![];
-    if run.rows.adds() && !paged && run.c.count == 1 && run.c.last_is_query && !run.c.limits.is_empty() {
-        notes.push(Note::new(NoteKind::Note, "It has a limit of its own, so ypacapy sent it as written."));
-    }
+    let paged = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
+    let notes: Vec<Note> = if paged { vec![] } else { sql_run::as_written(run.rows.adds(), &run.c, "limit").into_iter().collect() };
     if let Some(ask) = run.ask(paged).await? {
         return Ok(RunOutcome::Ask(ask));
     }

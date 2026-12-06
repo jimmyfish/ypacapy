@@ -5,10 +5,9 @@
  * sending are Rust's (es_req.rs, qd_req.rs, db/qdrant.rs).
  */
 
+import { isObj } from "./bson";
 import type { DocFormats, QdCollection, QdPoint, QdTab, QdTree, QdVector, ResultSet, TableTab } from "../types";
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** A vector's kind from its config: "768 × f32", "n × 128 × f32"; sparse, with its values' count once read */
 export function vectorKind(v: QdVector, read?: unknown): string {

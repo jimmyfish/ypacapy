@@ -55,11 +55,21 @@ impl Engine {
             Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra => None,
         }
     }
-    /// The grid can't edit this engine's tables. ClickHouse rewrites whole data parts to change a row; on Cassandra an
-    /// update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one behind.
-    /// src/lib/caps.ts `readOnly` words it for the app, which never offers the edit.
-    pub fn read_only(self) -> bool {
-        matches!(self, Engine::Clickhouse | Engine::Cassandra)
+    /// The port a connection without one goes to (ClickHouse with TLS: 8443, clickhouse.rs). SQLite has none;
+    /// SQL Server's tiberius defaults to 1433 itself, or asks SQL Server Browser for a named instance.
+    pub fn default_port(self) -> u16 {
+        match self {
+            Engine::Postgres | Engine::Sqlite => 5432,
+            Engine::Mysql => 3306,
+            Engine::Mongo => 27017,
+            Engine::Redis => 6379,
+            Engine::Elasticsearch | Engine::Opensearch => 9200,
+            Engine::Mssql => 1433,
+            Engine::Qdrant => 6333,
+            Engine::Cockroach => 26257,
+            Engine::Clickhouse => 8123,
+            Engine::Cassandra => 9042,
+        }
     }
 }
 
@@ -240,7 +250,8 @@ pub struct Conn {
     /// MongoDB: host is a DNS seed list name (mongodb+srv), so there is no port
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub srv: bool,
-    /// MongoDB and Redis TLS; the CA file is ssl_ca. Redis: on is rediss://
+    /// TLS for the engines that aren't on a sqlx pool (MongoDB, Redis, SQL Server, the HTTP engines, Cassandra); the
+    /// CA file is ssl_ca. Redis: on is rediss://. ClickHouse: on moves the default port to 8443.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tls: Option<TlsMode>,
     /// MongoDB: a PEM file with the client certificate and its key, for X.509 sign-in. Redis: the same file,
@@ -312,7 +323,7 @@ impl Conn {
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             Engine::Qdrant => &crate::qd_req::KINDS,
-            _ => &crate::guard::STATEMENTS,
+            Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }

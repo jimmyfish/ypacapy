@@ -177,13 +177,18 @@ export function quoteIdent(engine: Engine, name: string): string {
   }
 }
 
+/** The table as a statement names it, quoted: SQLite's main schema is left out. */
+export function qualified(engine: Engine, schema: string, table: string): string {
+  return engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
+}
+
 /**
  * select * from the table, with the where clause the person typed; no order by they did not choose.
  * SQL Server has no limit: the first page is top (n); later pages are offset … fetch, which needs an order by, so
  * they go by the picked column, else the primary key (`key`), else (select null), SQL Server's "any order".
  */
 export function tableSelect(engine: Engine, schema: string, table: string, where: string, limit: number, offset: number, order?: { col: string; desc?: boolean }, key?: string[]): string {
-  const from = engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
+  const from = qualified(engine, schema, table);
   const w = where.trim();
   if (engine === "mssql") {
     const filter = w ? `\nwhere ${w}` : "";

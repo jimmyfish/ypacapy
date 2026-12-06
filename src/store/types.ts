@@ -152,7 +152,8 @@ export interface State {
   setLevel(level: SecurityLevel, approval?: Approval): Promise<void>;
 
   toggle(path: string): void;
-  loadSchema(schema: string): Promise<void>;
+  /** reads a schema's tree into `connId`'s session (the current one when omitted) */
+  loadSchema(schema: string, connId?: string): Promise<void>;
   refreshTree(id?: string): void;
   /** autocomplete: reads a table's columns once; later calls reuse them until the tree is cleared */
   loadColumns(schema: string, table: string): void;

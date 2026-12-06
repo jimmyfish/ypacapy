@@ -19,7 +19,7 @@ import { AuthDialog, PassphraseDialog, type PassKind } from "./AuthDialog";
 import { heartbeatOn } from "../lib/heartbeat";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, Protection, Warn, WARNINGS, SecuritySection } from "./ConnFields";
+import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, WARNINGS, SecuritySection } from "./ConnFields";
 
 function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {
   return (
@@ -219,29 +219,23 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
           <OptUnit id="cn-timeout" unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={setStmtTimeout} />
         </SetItem>
         <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="cn-hist">
-          <Select
+          <TriSelect
             id="cn-hist"
-            className="field set-choice"
             value={keepHistory}
-            onChange={(e) => {
-              const v = e.target.value as Tri;
+            on={settings.keepHistory !== false}
+            onChange={(v) => {
               setKeepHistory(v);
               save({ keepHistory: fromTri(v) }, { failed: () => setKeepHistory(tri(conn.keepHistory)) });
             }}
-          >
-            <option value="app">Use Global ({settings.keepHistory !== false ? "on" : "off"})</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </Select>
+          />
         </SetItem>
         {!lite && (
           <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="cn-beat">
-            <Select
+            <TriSelect
               id="cn-beat"
-              className="field set-choice"
               value={heartbeat}
-              onChange={(e) => {
-                const v = e.target.value as Tri;
+              on={heartbeatOn(settings)}
+              onChange={(v) => {
                 setHeartbeat(v);
                 // the heartbeat is read when the connection opens: a live one reconnects to pick it up
                 save(
@@ -255,11 +249,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
                   },
                 );
               }}
-            >
-              <option value="app">Use Global ({heartbeatOn(settings) ? "on" : "off"})</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </Select>
+            />
           </SetItem>
         )}
       </div>

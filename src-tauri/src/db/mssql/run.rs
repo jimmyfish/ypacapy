@@ -161,7 +161,7 @@ pub(super) struct Page {
 /// one: Err, there's no next page). A query with a top of its own, or an EXEC, runs as written.
 pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
     let note = |text: String| Note::new(NoteKind::Note, text);
-    let mut p = Page { adds: add_limit && c.limitable && row_limit > 0, ..Default::default() };
+    let mut p = Page { adds: sql_run::adds_limit(add_limit, c, row_limit), ..Default::default() };
     if p.adds {
         let b = &mut batches[0];
         if offset == 0 {
@@ -182,8 +182,8 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
         } else {
             return Err(NoNextPage);
         }
-    } else if add_limit && c.count == 1 && c.last_is_query && !c.limits.is_empty() {
-        p.notes.push(note("It has a top of its own, so ypacapy sent it as written.".into()));
+    } else if let Some(n) = sql_run::as_written(add_limit, c, "top") {
+        p.notes.push(n);
     } else if add_limit && c.kinds.contains(&guard::EXEC) {
         p.notes.push(note(format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
     }

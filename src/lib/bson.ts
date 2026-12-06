@@ -24,8 +24,9 @@ export type BsonType =
   | "maxKey"
   | "other";
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+export type Obj = Record<string, unknown>;
+/** a plain JSON object: not null, not an array */
+export const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
 /** a one-key { $something } wrapper of canonical Extended JSON */
 const wrap = (v: Obj, k: string) => Object.keys(v).length === 1 && k in v;
 

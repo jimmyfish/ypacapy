@@ -189,11 +189,7 @@ impl DbState {
     /// The pool for a connection and database, opened on first use with one client (its version query).
     pub(super) async fn mssql(&self, conn: &Conn, database: &str) -> Result<Arc<SOpen>, TError> {
         // a connection with a Database field opens that database only
-        let database = match pinned(conn) {
-            Some(db) if !database.is_empty() && database != db => return Err(TError::Conversion(outside(db).into())),
-            Some(db) => db,
-            None => database,
-        };
+        let database = pool_db(conn, database).map_err(|e| TError::Conversion(e.into()))?;
         let key = (conn.id.clone(), database.to_string());
         if let Some(o) = self.mssql.lock().await.get(&key) {
             return Ok(o.clone());
@@ -222,11 +218,7 @@ impl DbState {
     }
 
     pub(super) async fn drop_mssql(&self, id: &str) {
-        let gone: Vec<Arc<SOpen>> = {
-            let mut map = self.mssql.lock().await;
-            let keys: Vec<_> = map.keys().filter(|(c, _)| c == id).cloned().collect();
-            keys.into_iter().filter_map(|k| map.remove(&k)).collect()
-        };
+        let gone = take_pools(&mut *self.mssql.lock().await, id);
         // a run still holding a client keeps it until it ends; the idle ones close now
         for o in gone {
             o.slots.close();
@@ -318,16 +310,7 @@ fn r_or(s: String, or: &str) -> String {
 /// doesn't answer is dropped and a fresh one tried, to tell a stale session from a server that's gone. A pool
 /// with every client busy says nothing.
 pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let mut by_conn: Vec<(String, Vec<Arc<SOpen>>)> = vec![];
-    for ((id, _), o) in state.mssql.lock().await.iter() {
-        if !o.heartbeat.unwrap_or(global) {
-            continue;
-        }
-        match by_conn.iter_mut().find(|(x, _)| x == id) {
-            Some((_, v)) => v.push(o.clone()),
-            None => by_conn.push((id.clone(), vec![o.clone()])),
-        }
-    }
+    let by_conn = beating(&*state.mssql.lock().await, |o| o.heartbeat.unwrap_or(global));
     for (id, opens) in by_conn {
         beat.start(&id);
         let mut up = None;

@@ -4,7 +4,8 @@
  * what a request does. A request is a method line (GET orders/_search), then its JSON body; # and // start comments.
  */
 
-import type { DocFormats, ResultSet } from "../types";
+import { isObj } from "./bson";
+import type { DocFormats } from "../types";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)(.*)$/i;
@@ -108,8 +109,6 @@ export function formatEs(src: string): string {
 
 // ---------- hits as a table and as documents ----------
 
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => !!v && typeof v === "object" && !Array.isArray(v);
 
 /** An object's leaves as dotted paths (customer.email); arrays stay whole */
 function flatten(prefix: string, v: unknown, out: [string, unknown][]) {
@@ -118,35 +117,8 @@ function flatten(prefix: string, v: unknown, out: [string, unknown][]) {
   } else out.push([prefix, v]);
 }
 
-/** JSON's own words, as Rust's col_type: the grid reads integer, float and number as numbers */
-const colType = (v: unknown) => (typeof v === "number" ? (Number.isInteger(v) ? "integer" : "float") : typeof v === "boolean" ? "boolean" : v && typeof v === "object" ? "json" : "string");
-
 /** A hit as a document card shows it: its _id, then its _source */
 export const hitDoc = (h: unknown): unknown => (isObj(h) && isObj(h._source) ? { _id: h._id, ...h._source } : h);
-
-/** Hits as a table: _id, then every _source field seen, dotted, in first-seen order (the same as Rust's for the console) */
-export function hitsToSet(hits: unknown[], raw?: string): ResultSet {
-  const flat = hits.map((h) => {
-    const out: [string, unknown][] = [["_id", isObj(h) ? h._id : null]];
-    if (isObj(h) && h._source !== undefined) flatten("", h._source, out);
-    return out;
-  });
-  const cols: [string, string][] = [];
-  for (const row of flat)
-    for (const [k, v] of row) {
-      const c = cols.find(([n]) => n === k);
-      if (!c) cols.push([k, v === null || v === undefined ? "null" : colType(v)]);
-      else if (c[1] === "null" && v !== null && v !== undefined) c[1] = colType(v);
-    }
-  const cell = (v: unknown) => (v === null || v === undefined ? null : typeof v === "string" ? v : JSON.stringify(v));
-  return {
-    columns: cols.map(([name, type]) => ({ name, type: type === "null" ? "string" : type })),
-    rows: flat.map((r) => cols.map(([n]) => cell(r.find(([k]) => k === n)?.[1]))),
-    truncated: false,
-    docs: hits,
-    ...(raw !== undefined ? { raw } : {}),
-  };
-}
 
 /** The write guard's ask for one Elasticsearch request (its op, as es_req.rs names it): what it does, the button's word */
 export function esAskWords(op: string): { sub: string; label?: string } | null {

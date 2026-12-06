@@ -1,3 +1,4 @@
+import "./DocPaneKit.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
@@ -243,6 +244,21 @@ export function PagerTotal({
 }
 
 /** An Info view's place while it reads, or why it couldn't */
+/** A dotted field path (a.b.c) with its parents quieter than the field */
+export function FieldPath({ path }: { path: string }) {
+  const parts = path.split(".");
+  return (
+    <>
+      {parts.slice(0, -1).map((x, i) => (
+        <span key={i} className="fp-parent">
+          {x}.
+        </span>
+      ))}
+      {parts[parts.length - 1]}
+    </>
+  );
+}
+
 export function InfoState({ what, error }: { what: string; error?: string }) {
   return (
     <div className="state">

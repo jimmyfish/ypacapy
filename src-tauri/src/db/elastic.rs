@@ -58,7 +58,7 @@ pub fn cloud_url(id: &str) -> Result<String, String> {
 pub fn base_url(conn: &Conn) -> Result<String, String> {
     let root = match trimmed(&conn.cloud_id) {
         Some(id) if conn.engine == Engine::Elasticsearch => cloud_url(&id)?,
-        _ => rest::address(conn, 9200),
+        _ => rest::address(conn, conn.engine.default_port()),
     };
     Ok(rest::with_prefix(conn, root))
 }
@@ -141,8 +141,15 @@ fn cat_u64(v: &Value) -> Option<u64> {
 #[tauri::command]
 pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, String> {
     console::scope(&id, Who::App, "Index tree", async {
-        let (_, open) = rest::open_of::<EOpen>(&state, &id).await?;
-        let cat = open.http.read("GET", "_cat/indices?format=json&h=index,health,status,docs.count,store.size&expand_wildcards=all&s=index", None).await?;
+        let open = rest::open_of::<EOpen>(&state, &id).await?;
+        // four reads that don't wait on each other; only the index list's failure fails the tree
+        let (cat, streams, alias, health) = tokio::join!(
+            open.http.read("GET", "_cat/indices?format=json&h=index,health,status,docs.count,store.size&expand_wildcards=all&s=index", None),
+            open.http.read("GET", "_data_stream", None),
+            open.http.read("GET", "_alias", None),
+            open.http.read("GET", "_cluster/health", None),
+        );
+        let cat = cat?;
         let mut indices: Vec<EsIndex> = cat
             .as_array()
             .map(|a| {
@@ -163,7 +170,7 @@ pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, St
             .unwrap_or_default();
         indices.sort_by(|a, b| a.name.cmp(&b.name));
         // older clusters and some OpenSearch setups have no data streams: an error there is none
-        let streams = match open.http.read("GET", "_data_stream", None).await {
+        let streams = match streams {
             Ok(v) => v
                 .get("data_streams")
                 .and_then(Value::as_array)
@@ -182,7 +189,7 @@ pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, St
             Err(_) => vec![],
         };
         let mut aliases: Vec<EsAlias> = vec![];
-        if let Ok(Value::Object(m)) = open.http.read("GET", "_alias", None).await {
+        if let Ok(Value::Object(m)) = alias {
             for (index, v) in m {
                 for name in v.get("aliases").and_then(Value::as_object).map(|a| a.keys().cloned().collect::<Vec<_>>()).unwrap_or_default() {
                     match aliases.iter_mut().find(|a| a.name == name) {
@@ -196,7 +203,7 @@ pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, St
         for a in aliases.iter_mut() {
             a.indices.sort();
         }
-        let health = open.http.read("GET", "_cluster/health", None).await.ok();
+        let health = health.ok();
         Ok(EsTree {
             indices,
             streams,
@@ -233,8 +240,11 @@ pub struct SearchRequest {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SearchPage {
-    /// the hits as the server sent them: _index, _id, _score, _source, sort
-    hits: Vec<Value>,
+    /// the hits as a table (hits_table), with the hits as the server sent them as its docs: _index, _id, _score,
+    /// _source, sort
+    set: ResultSet,
+    /// the last hit's sort values: where the next page starts past max_result_window (search_after)
+    after: Option<Value>,
     took: Option<u64>,
     ms: u64,
 }
@@ -286,11 +296,14 @@ pub async fn es_search(req: SearchRequest, state: State<'_, DbState>) -> Result<
     console::scope(&id, Who::App, label, async move {
         let index = index_path(&req.index)?;
         let body = search_body(&req)?;
-        let (_, open) = rest::open_of::<EOpen>(&state, &req.id).await?;
+        let open = rest::open_of::<EOpen>(&state, &req.id).await?;
         let t = Instant::now();
         let v = open.http.read("POST", &format!("{index}/_search"), Some(body)).await?;
+        let hits = v.pointer("/hits/hits").and_then(Value::as_array).cloned().unwrap_or_default();
+        let (columns, rows) = hits_table(&hits);
         Ok(SearchPage {
-            hits: v.pointer("/hits/hits").and_then(Value::as_array).cloned().unwrap_or_default(),
+            after: hits.last().and_then(|h| h.get("sort")).filter(|s| s.is_array()).cloned(),
+            set: ResultSet { columns, rows, docs: Some(hits), ..Default::default() },
             took: v.get("took").and_then(Value::as_u64),
             ms: t.elapsed().as_millis() as u64,
         })
@@ -305,7 +318,7 @@ pub async fn es_count(id: String, index: String, query: Option<String>, state: S
     let scope = id.clone();
     console::scope(&scope, Who::App, label, async move {
         let index = index_path(&index)?;
-        let (_, open) = rest::open_of::<EOpen>(&state, &id).await?;
+        let open = rest::open_of::<EOpen>(&state, &id).await?;
         let v = open.http.read("POST", &format!("{index}/_count"), Some(json!({ "query": query_of(&query)? }))).await?;
         v.get("count").and_then(Value::as_u64).ok_or_else(|| PageErr::server("The answer had no count"))
     })
@@ -323,7 +336,7 @@ pub async fn es_index_info(id: String, index: String, what: String, state: State
     let scope = id.clone();
     console::scope(&scope, Who::App, format!("{index} · {label}"), async move {
         let index = index_path(&index)?;
-        let (_, open) = rest::open_of::<EOpen>(&state, &id).await?;
+        let open = rest::open_of::<EOpen>(&state, &id).await?;
         open.http.read("GET", &format!("{index}/{path}"), None).await
     })
     .await
@@ -353,13 +366,26 @@ fn cat_table(text: &str, header: bool) -> (Vec<ColMeta>, Vec<Vec<Option<String>>
     (cols, rows)
 }
 
+/// Hits as a table: _id, then every _source field seen, dotted, in first-seen order. The console and an index tab
+/// both read hits this way.
+fn hits_table(hits: &[Value]) -> (Vec<ColMeta>, Vec<Vec<Option<String>>>) {
+    let flat: Vec<Vec<(String, Value)>> = hits
+        .iter()
+        .map(|h| {
+            let mut out = vec![("_id".to_string(), h.get("_id").cloned().unwrap_or(Value::Null))];
+            if let Some(s) = h.get("_source") {
+                flatten("", s, &mut out);
+            }
+            out
+        })
+        .collect();
+    rows_of(&flat)
+}
+
 /// What a response shows: hits as documents, else an aggregation's buckets, else the body itself; the same as a
 /// table; and the body as sent for Response. The note says which, when it isn't plain.
 fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
-    let raw = match r.value() {
-        Some(v) => serde_json::to_string_pretty(&v).unwrap_or_else(|_| r.body.clone()),
-        None => r.body.clone(),
-    };
+    let raw = r.pretty();
     let set = |docs: Vec<Value>, (columns, rows): (Vec<ColMeta>, Vec<Vec<Option<String>>>)| ResultSet { columns, rows, truncated: false, docs: Some(docs), raw: Some(raw.clone()), note: None };
     let Some(v) = r.value() else {
         if r.body.trim().is_empty() {
@@ -371,7 +397,7 @@ fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
     };
     if let Some(hits) = v.pointer("/hits/hits").and_then(Value::as_array) {
         if hits.is_empty() {
-            if let Some((name, b)) = buckets(&v) {
+            if let Some((name, b)) = buckets(v) {
                 let flat: Vec<Vec<(String, Value)>> = b
                     .iter()
                     .map(|x| {
@@ -392,20 +418,10 @@ fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
                 return (set(b.clone(), rows_of(&flat)), Some(note));
             }
         }
-        let flat: Vec<Vec<(String, Value)>> = hits
-            .iter()
-            .map(|h| {
-                let mut out = vec![("_id".to_string(), h.get("_id").cloned().unwrap_or(Value::Null))];
-                if let Some(s) = h.get("_source") {
-                    flatten("", s, &mut out);
-                }
-                out
-            })
-            .collect();
         let note = v.get("aggregations").map(|_| "The response has aggregations too: Response shows them.".to_string());
-        return (set(hits.clone(), rows_of(&flat)), note);
+        return (set(hits.clone(), hits_table(hits)), note);
     }
-    match &v {
+    match v {
         Value::Array(items) if items.iter().all(Value::is_object) => {
             let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| { let mut out = vec![]; flatten("", x, &mut out); out }).collect();
             (set(items.clone(), rows_of(&flat)), None)
@@ -430,8 +446,8 @@ fn titled(reason: &str, product: &str) -> String {
 }
 
 /// "unknown query [match_phrse] did you mean [match_phrase]?", or "did you mean any of [match_phrase, match_none]?":
-/// the request with the server's first suggestion in place of the typo
-fn suggested(src: &str, reason: &str) -> Option<String> {
+/// the request with the server's first suggestion in place of the typo, and that suggestion
+fn suggested(src: &str, reason: &str) -> Option<(String, String)> {
     let after = reason.split("did you mean ").nth(1)?;
     let mean = after.strip_prefix("any of ").unwrap_or(after).strip_prefix('[')?.split(']').next()?;
     let wrong = reason.split('[').nth(1)?.split(']').next()?;
@@ -439,7 +455,7 @@ fn suggested(src: &str, reason: &str) -> Option<String> {
         return None;
     }
     let mean = mean.split(',').next()?.trim();
-    Some(src.replacen(&format!("\"{wrong}\""), &format!("\"{mean}\""), 1))
+    Some((src.replacen(&format!("\"{wrong}\""), &format!("\"{mean}\""), 1), mean.to_string()))
 }
 
 impl RestClient for EOpen {
@@ -520,7 +536,7 @@ impl Console for EOpen {
         };
         if let Some(h) = v.pointer("/hits/hits").and_then(Value::as_array) {
             if h.is_empty() {
-                if let Some((_, b)) = buckets(&v) {
+                if let Some((_, b)) = buckets(v) {
                     return console::count(b.len(), "bucket");
                 }
             }
@@ -596,7 +612,7 @@ mod tests {
     }
 
     fn resp(status: u16, body: &str) -> Resp {
-        Resp { status, json: body.trim_start().starts_with(['{', '[']), body: body.into() }
+        Resp::new(status, body.into(), body.trim_start().starts_with(['{', '[']))
     }
 
     #[test]
@@ -605,7 +621,7 @@ mod tests {
         assert_eq!(EOpen::says(&r).text, "400 parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?");
         assert_eq!(EOpen::says(&r).reason, "unknown query [match_phrse] did you mean [match_phrase]?");
         let src = "GET customers/_search\n{ \"query\": { \"match_phrse\": { \"a\": \"b\" } } }";
-        assert_eq!(suggested(src, "unknown query [match_phrse] did you mean [match_phrase]?").unwrap(), src.replace("match_phrse", "match_phrase"));
+        assert_eq!(suggested(src, "unknown query [match_phrse] did you mean [match_phrase]?").unwrap(), (src.replace("match_phrse", "match_phrase"), "match_phrase".into()));
         assert_eq!(titled("unknown query [match_phrse] did you mean any of [match_phrase, match_none]?", "OpenSearch"), "OpenSearch doesn't know the query match_phrse");
         assert_eq!(titled("index [nope] missing", "Elasticsearch"), "Index [nope] missing");
         assert_eq!(EOpen::says(&resp(404, "")).text, "404");
@@ -686,7 +702,7 @@ mod tests {
         let (_, resp) = one(&o, src).await;
         assert_eq!(resp.status, 400);
         let s = EOpen::says(&resp);
-        assert!(suggested(src, &s.reason).unwrap().contains("\"match_phrase\""), "{}", s.text);
+        assert!(suggested(src, &s.reason).unwrap().0.contains("\"match_phrase\""), "{}", s.text);
 
         // paging past 10,000: from and size refuse; search_after from the last hit's sort goes on
         let page = |from: u64, after: Option<Value>| SearchRequest { id: "t".into(), index: "capy_events".into(), query: None, sort: Some(r#"[{ "seq": "asc" }]"#.into()), source: None, size: 1000, from, after, label: None };

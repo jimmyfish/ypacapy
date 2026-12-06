@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore, type SideView } from "../store";
 import { api, errText } from "../lib/api";
 import { estimate } from "../lib/cells";
-import { quoteIdent } from "../lib/sql";
+import { qualified } from "../lib/sql";
 import { clockOf, dayLabel, startOfDay } from "../lib/time";
 import { ttlLeft } from "../lib/time";
 import type { Engine, Saved, ScanKey, TreeTable } from "../types";
@@ -73,7 +73,6 @@ function SchemaSide() {
   const engine = conn.engine;
   const schemas = session.info?.schemas ?? [];
   const hits = (name: string) => !q || name.toLowerCase().includes(q);
-  const qualified = (schema: string, name: string) => (engine === "sqlite" && schema === "main" ? quoteIdent(engine, name) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, name)}`);
   const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`));
 
   const mongo = engine === "mongo";
@@ -96,14 +95,14 @@ function SchemaSide() {
   ];
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
-    { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(schema, name)}\n`) },
+    { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(engine, schema, name)}\n`) },
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     { label: "sep", sep: true, run: () => {} },
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard
-    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(schema, name)};\n`, "Truncate " + name) }]),
-    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(schema, name)};\n`, "Drop " + name) },
+    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, "Truncate " + name) }]),
+    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, "Drop " + name) },
   ];
 
   let anyLeaf = false;

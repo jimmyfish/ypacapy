@@ -1,7 +1,7 @@
 import { api } from "../lib/api";
 import { family } from "../lib/engines";
 import { lostRun, type Approval, type RunOutcome } from "../types";
-import { failed, lostLink, uid } from "./kit";
+import { failed, lostRunLink, uid } from "./kit";
 import type { Ctx, State, WriteWhat } from "./types";
 
 /** The writes ypacapy builds for you (a document's, a key's, a REST engine's), each through the write guard. */
@@ -27,7 +27,7 @@ export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRe
         }),
       );
     if (out.kind === "error") {
-      if (lostRun(out)) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
+      if (lostRun(out)) patchSession(connId, lostRunLink);
       return [out.title, out.message].filter(Boolean).join(". ");
     }
     if (out.kind === "cancelled") return out.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled";

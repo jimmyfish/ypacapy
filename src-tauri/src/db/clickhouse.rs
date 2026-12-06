@@ -339,7 +339,7 @@ impl RestClient for CHOpen {
     async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, String> {
         let tls = conn.tls.unwrap_or(crate::conns::TlsMode::Off) != crate::conns::TlsMode::Off;
         let user = trimmed(&conn.user).unwrap_or_else(|| "default".into());
-        let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { 8123 }), Sign::Basic(user, secret.filter(|p| !p.is_empty())))?;
+        let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }), Sign::Basic(user, secret.filter(|p| !p.is_empty())))?;
         let mut open = CHOpen { http, database: trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
         open.server = version(&open).await.map_err(|e| connect_err(&e))?;
         Ok(open)
@@ -484,7 +484,7 @@ pub(super) fn size(b: u64) -> String {
 /// What the row limit does to a run: the `limit` setting on the one query without a limit of its own
 pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit: usize) -> (Option<(usize, u64)>, Vec<Note>) {
     let mut notes = vec![];
-    if add_limit && c.limitable && row_limit > 0 {
+    if sql_run::adds_limit(add_limit, c, row_limit) {
         let text = if offset == 0 {
             format!("No limit of its own, so ypacapy asked ClickHouse for {row_limit} rows (the limit setting).")
         } else {
@@ -493,9 +493,7 @@ pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit
         notes.push(Note::new(NoteKind::Note, text));
         return (Some((row_limit, offset)), notes);
     }
-    if add_limit && c.count == 1 && c.last_is_query && !c.limits.is_empty() {
-        notes.push(Note::new(NoteKind::Note, "It has a limit of its own, so ypacapy sent it as written."));
-    }
+    notes.extend(sql_run::as_written(add_limit, c, "limit"));
     (None, notes)
 }
 

@@ -10,7 +10,7 @@ import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
-import { Box, DocResults, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, InfoState, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
 import { Braces, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
@@ -195,16 +195,10 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
               <tbody>
                 {fields.map((f) => {
                   const ix = info?.indexes.find((i) => new RegExp(`^\\{ "?${f.path.replace(/[.$]/g, "\\$&")}"?:`).test(i.columns));
-                  const parts = f.path.split(".");
                   return (
                     <tr key={f.path}>
                       <td className="fpath">
-                        {parts.slice(0, -1).map((p, i) => (
-                          <span key={i} className="fp-parent">
-                            {p}.
-                          </span>
-                        ))}
-                        {parts[parts.length - 1]}
+                        <FieldPath path={f.path} />
                       </td>
                       <td>{f.types}</td>
                       <td className="num">{f.count === n ? `all ${n}` : `${f.count} of ${n}`}</td>
@@ -227,19 +221,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
         )}
       </div>
     ) : !info ? (
-      <div className="state">
-        {tab.infoError ? (
-          <div className="error-box">
-            <strong>Could not read the indexes</strong>
-            <span className="msg">{tab.infoError}</span>
-          </div>
-        ) : (
-          <div className="empty">
-            <span className="spinner" />
-            <strong>Reading the indexes</strong>
-          </div>
-        )}
-      </div>
+      <InfoState what="indexes" error={tab.infoError} />
     ) : (
       <div className="structure">
         <h3>Indexes</h3>

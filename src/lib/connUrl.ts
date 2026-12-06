@@ -9,6 +9,9 @@ import { PORTS } from "./caps";
 /** The port a connection reaches: its own, else its engine's default */
 export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
 
+/** an engine's default port as a URL field holds it */
+const defaultPort = (e: Engine) => String(PORTS[e] ?? "");
+
 /** SQL Server: `host\instance` when a named instance stands where the port would (SQL Server Browser gives it) */
 export function namedInstance(c: Conn): string | null {
   return c.engine === "mssql" && c.instance?.trim() && !c.port ? `${c.host || "localhost"}\\${c.instance.trim()}` : null;
@@ -61,7 +64,7 @@ function parseAdo(t: string): Partial<UrlParts> & { password?: string } {
     engine: "mssql",
     host: sv[1] || "",
     instance: sv[2] || "",
-    port: sv[3] || (sv[2] ? "" : "1433"),
+    port: sv[3] || (sv[2] ? "" : defaultPort("mssql")),
     database: kv.database || kv["initial catalog"] || "",
     user: kv["user id"] || kv.uid || kv.user || "",
     password: kv.password ?? kv.pwd,
@@ -151,7 +154,7 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
       user: dec(mg[2]),
       password: mg[3] === undefined ? undefined : dec(mg[3]),
       host: one ? one[1] : hosts,
-      port: one?.[2] ?? (mg[1] ? "" : "27017"),
+      port: one?.[2] ?? (mg[1] ? "" : defaultPort("mongo")),
       database: dec(mg[5]),
       authSource: q.get("authSource") ?? "",
       replicaSet: q.get("replicaSet") ?? "",
@@ -166,14 +169,14 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
     if (current === "clickhouse" || hs[5] === "8123" || hs[5] === "8443" || /\.clickhouse\.cloud$/i.test(hs[4])) {
       const tls = /s$/i.test(hs[1]);
       const q = new URLSearchParams(t.split("?")[1] ?? "");
-      return { engine: "clickhouse", tls, user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (tls ? "8443" : "8123"), database: q.get("database") ?? "" };
+      return { engine: "clickhouse", tls, user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? "" };
     }
     const qd = hs[5] === "6333" || /\.cloud\.qdrant\.io$/i.test(hs[4]);
-    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (qd ? "6333" : "9200"), prefix: hs[6] ?? "" };
+    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || defaultPort(qd ? "qdrant" : "elasticsearch"), prefix: hs[6] ?? "" };
   }
   const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
   if (rd) {
-    return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || "6379", database: rd[6] ?? "" };
+    return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || defaultPort("redis"), database: rd[6] ?? "" };
   }
   const m = t.match(/^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
   if (!m) return null;

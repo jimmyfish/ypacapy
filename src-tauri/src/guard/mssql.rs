@@ -9,7 +9,7 @@ use sqlparser::dialect::MsSqlDialect;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
-use super::{classify_one, keywords, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::{classify_one, keywords, locator, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
 use crate::conns::Engine;
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
@@ -287,11 +287,7 @@ pub fn go_batches(sql: &str) -> Vec<Batch> {
 /// The first SELECT outside parentheses: a CTE's own selects are inside them.
 pub fn top_at(sql: &str) -> Option<usize> {
     let tokens = Tokenizer::new(&MsSqlDialect {}, sql).tokenize_with_location().ok()?;
-    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
-    let offset = |line: u64, col: u64| -> usize {
-        let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
-        sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
-    };
+    let offset = locator(sql);
     let end_of = |i: usize| tokens.get(i + 1).map_or(sql.len(), |n| offset(n.span.start.line, n.span.start.column));
     let mut depth = 0i32;
     for (i, t) in tokens.iter().enumerate() {

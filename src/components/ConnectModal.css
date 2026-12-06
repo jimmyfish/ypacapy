@@ -1,5 +1,19 @@
 /* ConnectModal.tsx and ConnFields.tsx: the Connect dialog's own rules, moved out of Modals.css in their original order.
- * The sub-heads (.cx-h, .cx-h-note, .cx-protect-head) stay in SettingsModal.css: Settings › Connection uses them too. */
+ * The settings rows and sub-heads it shares with Settings (.set-list, .set-item, .cx-h, .cx-h-note) are in src/styles.css;
+ * What to protect (.cx-protect-head) is in ConnFields.css. */
+/* the Test line and the field with a button beside it, moved out of SettingsModal.css in their original order */
+.with-btn { display: flex; gap: var(--space-xs); }
+.with-btn .field { flex: 1; }
+.test-line { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-xs) 0 0; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
+.test-line[hidden] { display: none; }
+.test-line.ok { background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper)); }
+.test-line.fail { background: color-mix(in srgb, var(--color-error) 10%, var(--color-paper)); }
+.dialog .test-line + footer { margin-top: var(--space-md); }
+.test-line.ok { color: var(--color-ok); }
+.test-line.fail { color: var(--color-error); }
+/* Elasticsearch: connected, but to OpenSearch (or the other way round); the line offers to switch */
+.test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
+.test-line .link { margin-left: auto; }
 /* New connection, data-source layout: name and colour on top, tabs, then right-aligned labels with fields to their right.
    Four columns: label, field, side label (Port), side field. Wrapper spans use display: contents so rows can hide as one. */
 .dialog.cx { width: 640px; }

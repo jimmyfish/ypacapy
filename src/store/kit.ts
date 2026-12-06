@@ -9,6 +9,9 @@ export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().to
 /** a run that lost the connection: Disconnected, from now unless it already was */
 export const lostLink = (s: Session): Partial<Session> => ({ link: "disconnected", downAt: s.downAt ?? Date.now() });
 
+/** a console run or write that lost the connection: Disconnected, and the tree cleared so it reads again on the way back */
+export const lostRunLink = (s: Session): Partial<Session> => ({ tree: {}, columns: {}, ...lostLink(s) });
+
 /** a call that threw, as a run's error */
 export const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, ms: 0 });
 

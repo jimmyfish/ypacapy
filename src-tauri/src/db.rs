@@ -217,16 +217,7 @@ fn host_of(conn: &Conn) -> String {
 }
 
 fn port_of(conn: &Conn) -> u16 {
-    conn.port.unwrap_or(match conn.engine {
-        Engine::Mysql => 3306,
-        Engine::Mongo => 27017,
-        Engine::Redis => 6379,
-        Engine::Mssql => 1433,
-        Engine::Cockroach => 26257,
-        Engine::Clickhouse => 8123,
-        Engine::Cassandra => 9042,
-        _ => 5432,
-    })
+    conn.port.unwrap_or(conn.engine.default_port())
 }
 
 /// The field trimmed; None when it is empty
@@ -260,6 +251,34 @@ fn pinned(conn: &Conn) -> Option<&str> {
 
 fn outside(db: &str) -> String {
     format!("This connection is limited to the database {db}.")
+}
+
+/// The database a pool opens: the one asked for, or the connection's own when it is limited to one (Err: asked for
+/// another)
+fn pool_db<'a>(conn: &'a Conn, database: &'a str) -> Result<&'a str, String> {
+    match pinned(conn) {
+        Some(db) if !database.is_empty() && database != db => Err(outside(db)),
+        Some(db) => Ok(db),
+        None => Ok(database),
+    }
+}
+
+/// Pools kept per (connection, database): a connection's pools, taken off the map
+fn take_pools<V>(map: &mut HashMap<(String, String), V>, id: &str) -> Vec<V> {
+    let keys: Vec<_> = map.keys().filter(|(c, _)| c == id).cloned().collect();
+    keys.into_iter().filter_map(|k| map.remove(&k)).collect()
+}
+
+/// Pools kept per (connection, database) that `beats`, grouped by connection for the heartbeat
+fn beating<V>(map: &HashMap<(String, String), Arc<V>>, beats: impl Fn(&V) -> bool) -> Vec<(String, Vec<Arc<V>>)> {
+    let mut by_conn: Vec<(String, Vec<Arc<V>>)> = vec![];
+    for ((id, _), o) in map.iter().filter(|(_, o)| beats(o)) {
+        match by_conn.iter_mut().find(|(x, _)| x == id) {
+            Some((_, v)) => v.push(o.clone()),
+            None => by_conn.push((id.clone(), vec![o.clone()])),
+        }
+    }
+    by_conn
 }
 
 /// MySQL: a schema is a database, so a connection limited to one database reads only that schema.
@@ -314,11 +333,7 @@ impl DbState {
 
     async fn get(&self, conn: &Conn, database: &str) -> Result<Arc<Open>, sqlx::Error> {
         // a connection with a Database field opens that database only
-        let database = match pinned(conn) {
-            Some(db) if !database.is_empty() && database != db => return Err(sqlx::Error::Configuration(outside(db).into())),
-            Some(db) => db,
-            None => database,
-        };
+        let database = pool_db(conn, database).map_err(|e| sqlx::Error::Configuration(e.into()))?;
         let key = (conn.id.clone(), database.to_string());
         if let Some(o) = self.open.lock().await.get(&key) {
             return Ok(o.clone());
@@ -355,11 +370,7 @@ impl DbState {
     }
     /// The sqlx pools of a connection, one per database
     pub(super) async fn drop_pools(&self, id: &str) {
-        let gone: Vec<Arc<Open>> = {
-            let mut map = self.open.lock().await;
-            let keys: Vec<_> = map.keys().filter(|(c, _)| c == id).cloned().collect();
-            keys.into_iter().filter_map(|k| map.remove(&k)).collect()
-        };
+        let gone = take_pools(&mut *self.open.lock().await, id);
         // close() waits for every checked-out connection (a query still running) to come back:
         // the closing tab doesn't wait for that. Off the map already, so reopening gets a fresh pool.
         if !gone.is_empty() {
@@ -390,19 +401,20 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         Some(p) => Some(p),
         None => password_for(&conn).await?,
     };
-    let token = CancellationToken::new();
-    if let (Some(id), Ok(mut runs)) = (&test_id, state.runs.lock()) {
-        runs.insert(id.clone(), token.clone());
-    }
+    // with an id, Stop can reach the test until it ends
+    let (token, _running) = match test_id.as_deref() {
+        Some(id) => {
+            let (t, r) = state.track(id);
+            (t, Some(r))
+        }
+        None => (CancellationToken::new(), None),
+    };
     let work = console::scope(&conn.id, Who::App, "Test", driver(conn.engine).test(&conn, password));
     // dropping the attempt closes whatever it had opened
     let out = tokio::select! {
         r = work => r,
         _ = token.cancelled() => Err("Stopped the test. Nothing was saved.".into()),
     };
-    if let (Some(id), Ok(mut runs)) = (&test_id, state.runs.lock()) {
-        runs.remove(id);
-    }
     out
 }
 

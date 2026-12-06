@@ -1,4 +1,4 @@
-import "./SettingsModal.css";
+import "./ConnFields.css";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";
@@ -37,6 +37,19 @@ export type Tri = "app" | "on" | "off";
 export const tri = (b?: boolean): Tri => (b === undefined ? "app" : b ? "on" : "off");
 
 export const fromTri = (t: Tri) => (t === "app" ? undefined : t === "on");
+
+/** A three-way field: follow `follow` (saying what that is now), On or Off. */
+export function TriSelect({ id, value, onChange, on, follow = "Global" }: { id: string; value: Tri; onChange: (v: Tri) => void; on: boolean; follow?: string }) {
+  return (
+    <Select id={id} className="field set-choice" value={value} onChange={(e) => onChange(e.target.value as Tri)}>
+      <option value="app">
+        Use {follow} ({on ? "on" : "off"})
+      </option>
+      <option value="on">On</option>
+      <option value="off">Off</option>
+    </Select>
+  );
+}
 
 export function SetItem({ label, desc, htmlFor, children, sub }: { label: ReactNode; desc?: string; htmlFor?: string; children: ReactNode; sub?: boolean }) {
   return (
@@ -229,13 +242,7 @@ export function SecuritySection({
             {/* not behind the passphrase: a locked Strict connection can still change them */}
             {WARNINGS.map(([k, key, label, desc]) => (
               <SetItem key={k} label={label} desc={desc} htmlFor={`c-warn-${k}`}>
-                <Select id={`c-warn-${k}`} className="field set-choice" value={warn[k]} onChange={(e) => onWarn({ ...warn, [k]: e.target.value as Tri })}>
-                  <option value="app">
-                    Use {follow} ({settings[key] !== false ? "on" : "off"})
-                  </option>
-                  <option value="on">On</option>
-                  <option value="off">Off</option>
-                </Select>
+                <TriSelect id={`c-warn-${k}`} value={warn[k]} onChange={(v) => onWarn({ ...warn, [k]: v })} on={settings[key] !== false} follow={follow} />
               </SetItem>
             ))}
           </div>

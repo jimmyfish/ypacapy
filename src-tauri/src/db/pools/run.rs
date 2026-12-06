@@ -190,7 +190,7 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
     let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let c = guard::classify(&req.sql, conn.engine);
     let row_limit = req.rows.limit(&conn, settings);
-    let adds_limit = req.rows.adds() && c.limitable && row_limit > 0;
+    let adds_limit = sql_run::adds_limit(req.rows.adds(), &c, row_limit);
     if let Some(ask) = guard::check_sql(&c, &conn, settings, req.rows.warns(), adds_limit.then_some(row_limit as u64), req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }

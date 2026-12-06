@@ -10,7 +10,7 @@ import { family } from "./lib/engines";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
 import type { Ctx, State } from "./store/types";
-import { failed, lostLink, tabSubject, uid } from "./store/kit";
+import { failed, lostLink, lostRunLink, tabSubject, uid } from "./store/kit";
 import { flushSoon, flushWorkspace, forgetWritten, readWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
@@ -300,7 +300,7 @@ export const useStore = create<State>()((set, get) => {
         // Elasticsearch and Qdrant read their own tree; their server stands in for a schema and has none
         const rest = family(engine).rest;
         if (rest) loadRestTree(id, rest);
-        else if (schema) void get().loadSchema(schema);
+        else if (schema) void get().loadSchema(schema, id);
         // Redis: the tree's first SCAN
         if (engine === "redis") void get().scanKeys({ connId: id });
         // pinned table tabs kept from last time read their rows and columns now that the pool is open
@@ -352,7 +352,7 @@ export const useStore = create<State>()((set, get) => {
       const rest = family(engineOf(id)).rest;
       if (rest) {
         if (!rest.tree.loaded(s)) loadRestTree(id, rest);
-      } else if (s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema);
+      } else if (s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema, id);
     },
 
     async setDatabase(db) {
@@ -365,7 +365,7 @@ export const useStore = create<State>()((set, get) => {
         // MySQL and ClickHouse: a database is a schema, so the picked one becomes the open schema too
         const schema = caps(conn?.engine).dbIsSchema ? db : info.defaultSchema;
         patchSession(id, () => ({ info, database: info.database || db, schema, tree: {}, columns: {}, expanded: { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } }));
-        if (schema) void get().loadSchema(schema);
+        if (schema) void get().loadSchema(schema, id);
       } catch (e) {
         get().showToast(errText(e));
       }
@@ -373,8 +373,9 @@ export const useStore = create<State>()((set, get) => {
 
     setSchema(schema) {
       const id = get().currentId;
-      if (id) patchSession(id, (s) => ({ schema, expanded: { ...s.expanded, [schema]: true, [`${schema}/tables`]: true } }));
-      if (!get().sessions[id ?? ""]?.tree[schema]) void get().loadSchema(schema);
+      if (!id) return;
+      patchSession(id, (s) => ({ schema, expanded: { ...s.expanded, [schema]: true, [`${schema}/tables`]: true } }));
+      if (!get().sessions[id]?.tree[schema]) void get().loadSchema(schema, id);
     },
 
     async setLevel(level, approval) {
@@ -413,11 +414,11 @@ export const useStore = create<State>()((set, get) => {
       const s = get().sessions[id];
       const open = !s.expanded[path];
       patchSession(id, (x) => ({ expanded: { ...x.expanded, [path]: open } }));
-      if (open && !path.includes("/") && !s.tree[path]) void get().loadSchema(path);
+      if (open && !path.includes("/") && !s.tree[path]) void get().loadSchema(path, id);
     },
 
-    async loadSchema(schema) {
-      const id = get().currentId;
+    async loadSchema(schema, connId) {
+      const id = connId ?? get().currentId;
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
@@ -474,7 +475,7 @@ export const useStore = create<State>()((set, get) => {
           (info) => patchSession(id, () => ({ info })),
           () => {},
         );
-      if (id === get().currentId) for (const schema of open) void get().loadSchema(schema);
+      for (const schema of open) void get().loadSchema(schema, id);
     },
 
     async readTreeRow(connId, name) {
@@ -601,7 +602,7 @@ export const useStore = create<State>()((set, get) => {
         void get().readDiagram(t.id);
         return;
       }
-      if (!s.tree[schema]) void get().loadSchema(schema);
+      if (!s.tree[schema]) void get().loadSchema(schema, id);
       // a table's diagram ticks the table and the tables one key away (one catalog read of the schema's keys)
       if (origin)
         void api
@@ -618,7 +619,7 @@ export const useStore = create<State>()((set, get) => {
     pickDiagramTables(tabId, tables) {
       const hit = sessionOfTab(tabId);
       if (!hit || hit[2].kind !== "diagram") return;
-      const [id, s, tab] = hit;
+      const [, s, tab] = hit;
       if (tables === null) {
         patchTab(tabId, { picking: false });
         return;
@@ -633,7 +634,6 @@ export const useStore = create<State>()((set, get) => {
         ...(changedPicks ? { view: undefined } : {}),
         ...(!saved && !tab.baseline ? { baseline: { tables, detail: tab.detail } } : {}),
       });
-      void id;
       void get().readDiagram(tabId);
     },
 
@@ -712,7 +712,7 @@ export const useStore = create<State>()((set, get) => {
       // a new run starts on the first page; a page keeps the columns of the last page that had rows
       patchTab(tabId, { run: { status: "done", runId, outcome: out, sql }, offset: opts.offset ?? 0, ...(opts.page ? {} : { pageCols: undefined }) });
       if (out.kind === "done" && out.ddl) get().refreshTree(connId);
-      if (lostRun(out)) patchSession(connId, (s) => ({ tree: {}, columns: {}, ...lostLink(s) }));
+      if (lostRun(out)) patchSession(connId, lostRunLink);
       if (out.kind === "done") patchSession(connId, (s) => (s.link && s.link !== "connected" ? { link: "connected", downAt: undefined } : {}));
       if (get().side === "history") void get().loadHistory();
     },

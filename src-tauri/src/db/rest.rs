@@ -1,5 +1,6 @@
-//! What Elasticsearch, OpenSearch and Qdrant share. All three speak JSON over HTTP (reqwest, rustls), and their
-//! consoles take the same text (es_req parses it: a method line, then a JSON body). This holds:
+//! What the HTTP engines share. Elasticsearch, OpenSearch and Qdrant speak JSON over HTTP (reqwest, rustls), and
+//! their consoles take the same text (es_req parses it: a method line, then a JSON body). ClickHouse uses the client,
+//! the sign-in and the open/cache/heartbeat here, with a console run of its own (clickhouse.rs). This holds:
 //! - the HTTP client for a connection, one request recorded in the console history, and its answer (Resp)
 //! - a JSON answer as a table: objects flattened to dotted paths, columns in first-seen order
 //! - the console's run: parse, the write guard, each request in order under Cancel and the request timeout,
@@ -17,19 +18,28 @@ use crate::es_req::{self, Kind, Req};
 
 // ---------- HTTP ----------
 
-/// One answer: the status, and the body as text
+/// One answer: the status, the body as text, and the body read as JSON once (None: not JSON, by content type)
 pub struct Resp {
     pub status: u16,
-    pub json: bool,
     pub body: String,
+    value: Option<Value>,
 }
 
 impl Resp {
+    /// `json`: the server said it sent JSON
+    pub fn new(status: u16, body: String, json: bool) -> Self {
+        let value = if json { serde_json::from_str(&body).ok() } else { None };
+        Resp { status, body, value }
+    }
     pub fn ok(&self) -> bool {
         self.status < 400
     }
-    pub fn value(&self) -> Option<Value> {
-        if self.json { serde_json::from_str(&self.body).ok() } else { None }
+    pub fn value(&self) -> Option<&Value> {
+        self.value.as_ref()
+    }
+    /// The body for Response: JSON pretty printed, anything else as sent
+    pub fn pretty(&self) -> String {
+        self.value.as_ref().and_then(|v| serde_json::to_string_pretty(v).ok()).unwrap_or_else(|| self.body.clone())
     }
     /// "200 OK"
     pub fn line(&self) -> String {
@@ -163,7 +173,7 @@ impl<C: Console> Http<C> {
         if !r.ok() {
             return Err(PageErr::server(C::says(&r).text));
         }
-        r.value().map(C::result).ok_or_else(|| PageErr::server(format!("The answer to {method} {path} isn't JSON")))
+        r.value().cloned().map(C::result).ok_or_else(|| PageErr::server(format!("The answer to {method} {path} isn't JSON")))
     }
 }
 
@@ -179,14 +189,13 @@ pub(super) async fn open<C: RestClient>(state: &DbState, conn: &Conn) -> Result<
 }
 
 /// A connection's open client, for a tab's read. One that fails to open is lost: opening is part of connecting.
-pub(super) async fn open_of<C: RestClient>(state: &DbState, id: &str) -> Result<(Conn, Arc<C>), PageErr> {
+pub(super) async fn open_of<C: RestClient>(state: &DbState, id: &str) -> Result<Arc<C>, PageErr> {
     let conn = conns::find(id).map_err(PageErr::server)?;
     if !C::ENGINES.contains(&conn.engine) {
         let names: Vec<&str> = C::ENGINES.iter().map(|e| e.label()).collect();
         return Err(PageErr::server(format!("This connection isn't {}", names.join(" or "))));
     }
-    let open = open::<C>(state, &conn).await.map_err(|message| PageErr::Lost { message })?;
-    Ok((conn, open))
+    open::<C>(state, &conn).await.map_err(|message| PageErr::Lost { message })
 }
 
 /// New connection > Test: a client of its own (not kept), the engine's own read, timed together
@@ -249,7 +258,7 @@ async fn send<C: Console>(rq: RequestBuilder, text: String, write: bool) -> Resu
         let status = r.status().as_u16();
         let json = r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("json"));
         let body = r.text().await?;
-        Ok::<_, reqwest::Error>(Resp { status, json, body })
+        Ok::<_, reqwest::Error>(Resp::new(status, body, json))
     };
     console::sent(text)
         .run_with(call, |l, r| match r {
@@ -405,7 +414,8 @@ pub struct Reply {
 pub struct Refused {
     pub title: String,
     pub hint: Option<String>,
-    pub fix: Option<String>,
+    /// the request with the server's suggestion in place, and the word it put in (the button: Use <word> and run)
+    pub fix: Option<(String, String)>,
 }
 
 /// How a REST engine's client opens, is kept for the session and is read: what the tabs and the heartbeat need
@@ -476,13 +486,6 @@ enum Step {
     Cancelled(bool),
 }
 
-/// The word the server suggests: Elasticsearch's "… did you mean [match]?" or "did you mean any of [a, b]?" (the first)
-fn suggested(says: &str) -> Option<&str> {
-    let at = says.find("did you mean ")? + "did you mean ".len();
-    let rest = says[at..].strip_prefix("any of ").unwrap_or(&says[at..]).strip_prefix('[')?;
-    rest.split([']', ',']).next().filter(|w| !w.is_empty())
-}
-
 /// A console run on a REST engine. The engine's client opens only once the guard let the run through.
 pub async fn run<C: Console>(
     req: RunRequest,
@@ -520,7 +523,7 @@ pub async fn run<C: Console>(
     let open = match open::<C>(state, conn).await {
         Ok(o) => o,
         Err(e) => {
-            return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
+            return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
         }
     };
     let work = async {
@@ -566,7 +569,7 @@ pub async fn run<C: Console>(
                     let said = C::says(&resp);
                     let Refused { title, hint, fix } = open.refused(&req.sql, &said.reason);
                     let hint = ran.or(hint).or_else(|| (resp.status == 404).then(|| format!("{} answered 404 to {}.", open.product(), reqs[i].head())));
-                    let recover = fix.map(|command| Recover::use_and_run(command, suggested(&said.text)));
+                    let recover = fix.map(|(command, word)| Recover::use_and_run(command, Some(&word)));
                     RunOutcome::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, ms: elapsed, recover, ..Default::default() })
                 }
             }
@@ -600,10 +603,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_suggested_word_names_the_fix() {
-        assert_eq!(suggested("[1:12] unknown query [matc] did you mean [match]?"), Some("match"));
-        assert_eq!(suggested("unknown field [siz] did you mean any of [size, sort]?"), Some("size"));
-        assert_eq!(suggested("no such index"), None);
+    fn the_fix_button_names_the_command() {
         let Recover::Fix { label, .. } = Recover::use_and_run("HGETALL k".into(), None) else { panic!() };
         assert_eq!(label, "Use HGETALL and run");
     }

@@ -98,18 +98,16 @@ async fn apply_edits_in(
     store: State<'_, LocalStore>,
 ) -> Result<EditOutcome, String> {
     let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
-    if conn.engine == Engine::Redis {
-        return Err("Editing values in the grid is not available for Redis yet.".into());
-    }
-    if conn.engine == Engine::Mongo {
-        return Err("Editing documents in the grid is not available for MongoDB yet.".into());
-    }
-    // ClickHouse and Cassandra: the grid stays read only (the app says why and never sends one)
-    if conn.engine.read_only() {
-        return Err(format!("{} tables are read only here.", conn.engine.label()));
-    }
-    if conn.engine == Engine::Mssql {
-        return mssql::apply_edits(req, &conn, cx).await;
+    match conn.engine {
+        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => {}
+        Engine::Mssql => return mssql::apply_edits(req, &conn, cx).await,
+        Engine::Redis => return Err("Editing values in the grid is not available for Redis yet.".into()),
+        Engine::Mongo => return Err("Editing documents in the grid is not available for MongoDB yet.".into()),
+        // ClickHouse rewrites whole data parts to change a row; on Cassandra an update is an upsert and a delete
+        // writes a tombstone, so an edit could bring back a row or leave one behind. The grid stays read only:
+        // src/lib/caps.ts `readOnly` words it for the app, which never sends one.
+        Engine::Clickhouse | Engine::Cassandra => return Err(format!("{} tables are read only here.", conn.engine.label())),
+        Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => return Err(format!("Editing in the grid is not available for {} yet.", conn.engine.label())),
     }
     let mut req = req;
     let approval = req.approval.take();

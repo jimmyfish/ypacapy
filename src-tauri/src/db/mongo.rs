@@ -39,7 +39,7 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
         format!("mongodb+srv://{host}/")
     } else {
         // a seed list stays as typed: h1:27017,h2:27017; a host without a port takes the Port field
-        let port = conn.port.unwrap_or(27017);
+        let port = port_of(conn);
         let hosts: Vec<String> = host.split(',').map(str::trim).filter(|h| !h.is_empty()).map(|h| if h.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) && !h.ends_with(']') { h.to_string() } else { format!("{h}:{port}") }).collect();
         format!("mongodb://{}/", hosts.join(","))
     };
@@ -976,7 +976,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
             }
             out
         }
-        Got::NoConn(msg) => RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: msg, ms, recover: Some(Recover::Reconnect), ..Default::default() }),
+        Got::NoConn(msg) => RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: msg, ms, recover: Some(Recover::Reconnect), ..Default::default() }),
         Got::Refused(msg) => RunOutcome::Error(RunError { title: msg.clone(), message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), ms, ..Default::default() }),
         Got::Done(out, server) => {
             let docs = out.docs;
@@ -1123,7 +1123,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         Ok(Err(e)) => {
             if let ErrorKind::Custom(c) = e.kind.as_ref() {
                 if let Some(s) = c.downcast_ref::<String>() {
-                    return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: s.clone(), ms, recover: Some(Recover::Reconnect), ..Default::default() }));
+                    return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: s.clone(), ms, recover: Some(Recover::Reconnect), ..Default::default() }));
                 }
             }
             if lost(&e) {

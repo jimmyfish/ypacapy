@@ -15,7 +15,7 @@ import { ConnTile } from "./ConnTile";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
 import { CircleAlert, CircleCheck, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, ico } from "./Icon";
-import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, Protection, Warn, SecuritySection } from "./ConnFields";
+import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection } from "./ConnFields";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
@@ -106,7 +106,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const [sslCa, setSslCa] = useState(conn?.sslCa ?? "");
   const [appName, setAppName] = useState(conn?.appName ?? "");
   const [connectTimeout, setConnectTimeout] = useState(conn?.connectTimeout ? String(conn.connectTimeout) : "");
-  const [heartbeat, setHeartbeat] = useState<"app" | "on" | "off">(conn?.heartbeat === undefined ? "app" : conn.heartbeat ? "on" : "off");
+  const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn?.heartbeat));
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn?.keepHistory));
   // SQL: the warnings that ask at any security level; a new connection follows Settings
   const [warn, setWarn] = useState<Warn>({ limit: tri(conn?.warnBigLimit), update: tri(conn?.warnUpdateAll) });
@@ -310,7 +310,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     unlockWindow: level === "strict" && protection.window ? protection.window : undefined,
     rowLimit: optNum(rowLimit),
     statementTimeout: optNum(stmtTimeout),
-    heartbeat: lite || heartbeat === "app" ? undefined : heartbeat === "on",
+    heartbeat: lite ? undefined : fromTri(heartbeat),
     keepHistory: fromTri(keepHistory),
     warnBigLimit: sql ? fromTri(warn.limit) : undefined,
     warnUpdateAll: sql ? fromTri(warn.update) : undefined,
@@ -674,11 +674,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
               </SetItem>
               {!lite && (
                 <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="c-beat">
-                  <Select id="c-beat" className="field set-choice" value={heartbeat} onChange={(e) => setHeartbeat(e.target.value as "app" | "on" | "off")}>
-                    <option value="app">Use Global ({heartbeatOn(settings) ? "on" : "off"})</option>
-                    <option value="on">On</option>
-                    <option value="off">Off</option>
-                  </Select>
+                  <TriSelect id="c-beat" value={heartbeat} onChange={setHeartbeat} on={heartbeatOn(settings)} />
                 </SetItem>
               )}
               {cass && (
@@ -693,11 +689,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 </SetItem>
               )}
               <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="c-hist">
-                <Select id="c-hist" className="field set-choice" value={keepHistory} onChange={(e) => setKeepHistory(e.target.value as Tri)}>
-                  <option value="app">Use Global ({settings.keepHistory !== false ? "on" : "off"})</option>
-                  <option value="on">On</option>
-                  <option value="off">Off</option>
-                </Select>
+                <TriSelect id="c-hist" value={keepHistory} onChange={setKeepHistory} on={settings.keepHistory !== false} />
               </SetItem>
             </div>
           </div>

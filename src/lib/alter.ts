@@ -11,7 +11,7 @@
  *   with its own name, which the catalog doesn't give: changing or dropping one finds it by its column first.
  */
 import type { Engine, TableColumn, TableInfo } from "../types";
-import { pgWire, quoteIdent } from "./sql";
+import { pgWire, qualified, quoteIdent } from "./sql";
 import { caps } from "./caps";
 
 export interface ColDraft {
@@ -94,10 +94,6 @@ export function problems(engine: Engine, ds: ColDraft[]): Problem[] {
 
 // ---------- the SQL ----------
 
-/** the table as a statement names it: SQLite's main schema is left out, as tableSelect does */
-const tableRef = (engine: Engine, schema: string, table: string) =>
-  engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
-
 const mysqlStr = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 const TEXTY = /^\s*(var)?char\b|^\s*(tiny|medium|long)?text\b|^\s*enum\b|^\s*set\b/i;
 
@@ -135,7 +131,7 @@ function dropDefault(t: string, col: string, n: number): string {
 
 function mssqlStatements(schema: string, table: string, live: ColDraft[]): string[] {
   const e: Engine = "mssql";
-  const t = tableRef(e, schema, table);
+  const t = qualified(e, schema, table);
   const q = (n: string) => quoteIdent(e, n);
   const out: string[] = [];
   let n = 0;
@@ -161,7 +157,7 @@ function mssqlStatements(schema: string, table: string, live: ColDraft[]): strin
 export function alterStatements(engine: Engine, schema: string, table: string, ds: ColDraft[]): string[] {
   const live = ds.filter(touched);
   if (engine === "mssql") return mssqlStatements(schema, table, live);
-  const t = tableRef(engine, schema, table);
+  const t = qualified(engine, schema, table);
   const q = (n: string) => quoteIdent(engine, n);
   if (pgWire(engine)) {
     const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);

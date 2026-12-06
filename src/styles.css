@@ -765,9 +765,6 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .mq-actions .btn--quiet .ico { margin-right: var(--space-3xs); }
 .structure td.mono { font-family: var(--font-table); }
 .structure .grid th[scope="row"] { width: 120px; text-align: left; font-weight: 500; color: var(--color-muted); }
-/* DocPaneKit's KvTable (an index's Settings, a Qdrant collection's Info): a key can be long
-   (routing.allocation.include._tier_preference), so the head column takes what it needs */
-.structure .grid.el-kv th[scope="row"] { width: 40%; min-width: 120px; overflow-wrap: anywhere; }
 .structure > .code { margin: 0; }
 /* MongoDB values in mongosh's words (ResultGrid ShellText): numbers, constructors, punctuation */
 .jnum { color: var(--j-num); }
@@ -874,3 +871,22 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .mq-actions .mq-ico-btn { gap: 0; min-width: 32px; padding-inline: var(--space-xs); justify-content: center; }
 .mq-actions .mq-ico-btn .ico { margin-right: 0; }
 .mq-more.mq-ico-btn[aria-expanded="true"] { background: var(--color-paper-2); color: var(--color-ink); }
+
+/* ---- settings rows and sub-heads: Settings, ConnFields and the Connect dialog (what it is on the left, the control on the right) ---- */
+/* settings rows: what it is on the left, the control on the right, hairlines between */
+.set-list { border: 1px solid var(--color-rule); border-radius: 10px; margin-bottom: var(--space-sm); }
+.set-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); min-height: 48px; padding: var(--space-xs) var(--space-md); }
+.set-item + .set-item, .set-item + .set-sample { border-top: 1px solid var(--color-rule); }
+.set-text { display: grid; gap: var(--space-3xs); min-width: 0; }
+.set-label { color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
+/* the theme switch: the compact segmented control at field height */
+.seg--lg button { min-height: 28px; min-width: 64px; padding: 0 var(--space-sm); font-size: var(--text-md); }
+.set-text .desc { color: var(--color-muted); font-size: var(--text-sm); }
+.set-ctl { display: flex; align-items: center; gap: var(--space-xs); flex-shrink: 0; }
+.unit-field { position: relative; display: inline-flex; }
+.unit-field .field { width: 128px; padding-right: var(--space-xl); text-align: right; font-variant-numeric: tabular-nums; }
+.unit-field .unit { position: absolute; right: var(--space-sm); top: 50%; transform: translateY(-50%); color: var(--color-muted); font-size: var(--text-sm); pointer-events: none; }
+.set-item .set-text .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dialog .cx-h { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0 0 var(--space-xs); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
+.cx-h-note { color: var(--color-muted); font-weight: 400; white-space: nowrap; }
+.set-ctl .btn { white-space: nowrap; }

@@ -1,6 +1,5 @@
-/* SettingsModal.tsx: its own rules, moved out of Modals.css in their original order. ConnFields.tsx and the Connect dialog
- * use its rows (.set-list, .set-item, .unit-field, .test-line) and sub-heads (.cx-h), so ConnFields loads this file too.
- * Shared rules (used by more than one component) stay in src/styles.css. */
+/* SettingsModal.tsx: its own rules, moved out of Modals.css in their original order. The settings rows and sub-heads
+ * it shares with ConnFields and the Connect dialog (.set-list, .set-item, .unit-field, .cx-h) are in src/styles.css. */
 .modes { display: flex; flex-wrap: wrap; gap: var(--space-2xs); }
 .vars.settings li.group .cx-h-note { font-weight: 400; }
 /* Settings › Connection: sub-heads between lists, as in the Connect dialog's Options */
@@ -15,22 +14,9 @@
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .stats .stat-text > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* settings rows: what it is on the left, the control on the right, hairlines between */
-.set-list { border: 1px solid var(--color-rule); border-radius: 10px; margin-bottom: var(--space-sm); }
-.set-item { display: flex; align-items: center; justify-content: space-between; gap: var(--space-lg); min-height: 48px; padding: var(--space-xs) var(--space-md); }
-.set-item + .set-item, .set-item + .set-sample { border-top: 1px solid var(--color-rule); }
-.set-text { display: grid; gap: var(--space-3xs); min-width: 0; }
-.set-label { color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
-/* the theme switch: the compact segmented control at field height */
-.seg--lg button { min-height: 28px; min-width: 64px; padding: 0 var(--space-sm); font-size: var(--text-md); }
-.set-text .desc { color: var(--color-muted); font-size: var(--text-sm); }
-.set-ctl { display: flex; align-items: center; gap: var(--space-xs); flex-shrink: 0; }
 .set-font { width: 180px; }
 .set-size { width: 76px; }
 .scheme-dots { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--color-rule); }
-.unit-field { position: relative; display: inline-flex; }
-.unit-field .field { width: 128px; padding-right: var(--space-xl); text-align: right; font-variant-numeric: tabular-nums; }
-.unit-field .unit { position: absolute; right: var(--space-sm); top: 50%; transform: translateY(-50%); color: var(--color-muted); font-size: var(--text-sm); pointer-events: none; }
 .set-sample { display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); background: var(--color-paper-3); border-radius: 0 0 9px 9px; }
 .set-sample-ui { color: var(--color-ink); }
 .set-sample-ui .muted { color: var(--color-muted); margin-left: var(--space-xs); }
@@ -38,26 +24,11 @@
 .set-sample .m { margin-right: var(--space-2xs); }
 .set-reset { font-size: var(--text-sm); }
 .dialog .engine .set-label { display: block; margin-bottom: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
-.with-btn { display: flex; gap: var(--space-xs); }
-.with-btn .field { flex: 1; }
-.test-line { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-xs) 0 0; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
-.test-line[hidden] { display: none; }
-.test-line.ok { background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper)); }
-.test-line.fail { background: color-mix(in srgb, var(--color-error) 10%, var(--color-paper)); }
-.dialog .test-line + footer { margin-top: var(--space-md); }
-.test-line.ok { color: var(--color-ok); }
-.test-line.fail { color: var(--color-error); }
-/* Elasticsearch: connected, but to OpenSearch (or the other way round); the line offers to switch */
-.test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
-.test-line .link { margin-left: auto; }
 /* Settings > Data on this Mac */
 .set-path { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
-/* ---- from voidHTTP src/styles.css line 1306: a setting that only exists while its switch is on ---- */
-.set-item--sub { padding-left: calc(var(--space-md) * 2); }
 /* font fields: Chromium draws a list arrow on an input with a datalist; WKWebView (the app) never does, and only suggests while typing */
 .set-font::-webkit-calendar-picker-indicator { display: none !important; }
 .set-pane h3 + .set-list + h3 { margin-top: var(--space-lg); }
-.set-item .set-text .desc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Settings > Console history: a signed count; a value that is not -1, 0 or above 0 turns the field and its line red */
 .set-num { width: 128px; text-align: right; font-variant-numeric: tabular-nums; }
 .set-item:has(.set-num[aria-invalid="true"]) .desc { color: var(--color-error); }
@@ -66,15 +37,7 @@
 .pane-note { margin-bottom: var(--space-sm); color: var(--color-muted); max-width: 64ch; }
 .set-ctl[data-pass="set"] { gap: var(--space-xs); }
 .protect-lock .set-label { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-/* What to protect: a heading with its lock beside it, then one statement per row */
-.protect-head { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-lg); margin-bottom: var(--space-sm); }
-.protect-head h3 { margin: 0; }
-.protect-head[hidden], .stmts[hidden] { display: none; }
-.stmts .set-item { min-height: 40px; }
-.stmts .tag { color: var(--color-muted); font: var(--text-sm) var(--font-ui); }
 /* ---- ypacapy app-only: the tree's loading and error rows ---- */
-.dialog .cx-h { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0 0 var(--space-xs); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
-.cx-h-note { color: var(--color-muted); font-weight: 400; white-space: nowrap; }
 /* Security: the Passphrase row's text wraps (it carries the status, a reset note and Forgot passphrase?),
    so the buttons beside it never squeeze it into an ellipsis */
 .set-item--pass .set-text { flex: 1; }
@@ -84,10 +47,7 @@
 .pass-forgot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
 .pass-reset { color: var(--color-warn); }
 .set-pane h3 .cx-h-note { margin-left: var(--space-2xs); font-size: var(--text-sm); }
-.cx-protect-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--space-xs); }
-.cx-protect-head .cx-h { margin: 0; }
 /* Settings > Updates */
-.set-ctl .btn { white-space: nowrap; }
 /* Settings > Updates, as an onsen: the capy soaking big in the middle, the version under it, the state as a pill, the action below */
 .upd-hero {
   position: relative; display: grid; justify-items: center; gap: var(--space-2xs); margin-bottom: var(--space-md);

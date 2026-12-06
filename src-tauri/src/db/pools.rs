@@ -374,16 +374,7 @@ pub(in crate::db) fn select_1(_: &()) -> String {
 /// The heartbeat on the sqlx pools (PostgreSQL, MySQL, CockroachDB): every pool of a connection (one per database)
 /// has to answer
 pub(in crate::db) async fn sqlx_heartbeat(state: &DbState, global: bool, beat: &mut Beat<'_>) {
-    let mut pools: Vec<(String, Vec<Arc<Open>>)> = vec![];
-    for ((id, _), o) in state.open.lock().await.iter() {
-        if !o.heartbeat.unwrap_or(global) || matches!(o.pool, Pool::Lite(_)) {
-            continue;
-        }
-        match pools.iter_mut().find(|(x, _)| x == id) {
-            Some((_, v)) => v.push(o.clone()),
-            None => pools.push((id.clone(), vec![o.clone()])),
-        }
-    }
+    let pools = beating(&*state.open.lock().await, |o| o.heartbeat.unwrap_or(global) && !matches!(o.pool, Pool::Lite(_)));
     for (id, opens) in pools {
         beat.start(&id);
         let mut up = None;

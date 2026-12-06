@@ -47,7 +47,7 @@ pub fn db_of(conn: &Conn) -> Result<i64, String> {
 
 fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
-    let port = conn.port.unwrap_or(6379);
+    let port = port_of(conn);
     let tls = conn.tls.unwrap_or(TlsMode::Off);
     let addr = match tls {
         TlsMode::Off => ConnectionAddr::Tcp(host, port),
@@ -890,7 +890,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let open = match state.redis(&conn).await {
         Ok(o) => o,
         Err(e) => {
-            return Ok(RunOutcome::Error(RunError { title: format!("Could not open {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
+            return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
         }
     };
     // console history: one entry per command, as each replies; the one in flight when Cancel or the timeout

@@ -1,3 +1,4 @@
+import "./RestSide.css";
 import { useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";

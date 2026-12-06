@@ -26,6 +26,9 @@ psql -d capy -f dev/seed/postgres.sql
 # MySQL / MariaDB
 mysql -u root -p < dev/seed/mysql.sql
 
+# MariaDB in Docker (a local one: docker run -d --name capy-maria -e MARIADB_ROOT_PASSWORD=capy -p 3307:3306 mariadb:11.8)
+docker exec -i capy-maria mariadb -uroot -pcapy < dev/seed/mysql.sql
+
 # SQLite
 sqlite3 ~/capy.sqlite < dev/seed/sqlite.sql
 

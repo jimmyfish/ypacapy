@@ -37,6 +37,17 @@ function Mysql() {
   );
 }
 
+/** MariaDB's seal, from openidea (src/ui/openidea/database/mariadb.svg, Apache-2.0). It has no _dark file: a lighter
+ *  copper in dark, and the eye goes dark against it */
+function Mariadb() {
+  return (
+    <>
+      <path d="M14.5 2.5C13 2.6 12.4 3.6 11.4 4.4C9.6 5.8 7.4 5.4 5.6 6.6C3.6 7.9 3 10.4 1.5 12.6C3.4 11.6 4.4 12.4 6.4 11.3C8.1 10.3 8.8 8.4 10.4 7.4C11.9 6.4 13.9 5.9 14.5 2.5Z" style={fill("#c0765a", "#e0a084")} />
+      <circle cx="12.4" cy="4.5" r="0.6" style={fill("#ffffff", "#2b1a13")} />
+    </>
+  );
+}
+
 function Sqlite() {
   return (
     <>
@@ -148,7 +159,7 @@ function Cassandra() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse, cassandra: Cassandra };
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, mariadb: Mariadb, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse, cassandra: Cassandra };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

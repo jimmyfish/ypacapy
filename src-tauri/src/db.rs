@@ -244,7 +244,7 @@ fn first(rows: &[Vec<Option<String>>]) -> String {
 fn pinned(conn: &Conn) -> Option<&str> {
     match conn.engine {
         // SQLite has no databases; a MongoDB or SQL Server connection's Database is where it starts, not a limit
-        Engine::Postgres | Engine::Mysql | Engine::Cockroach => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Cockroach => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
         _ => None,
     }
 }
@@ -281,10 +281,10 @@ fn beating<V>(map: &HashMap<(String, String), Arc<V>>, beats: impl Fn(&V) -> boo
     by_conn
 }
 
-/// MySQL: a schema is a database, so a connection limited to one database reads only that schema.
+/// MySQL and MariaDB: a schema is a database, so a connection limited to one database reads only that schema.
 fn check_schema(conn: &Conn, schema: &str) -> Result<(), String> {
     match (conn.engine, pinned(conn)) {
-        (Engine::Mysql, Some(db)) if schema != db => Err(outside(db)),
+        (e, Some(db)) if e.my() && schema != db => Err(outside(db)),
         _ => Ok(()),
     }
 }
@@ -472,7 +472,7 @@ pub struct SchemaObjects {
 
 fn quote_ident(engine: Engine, s: &str) -> String {
     match engine {
-        Engine::Mysql => format!("`{}`", s.replace('`', "``")),
+        Engine::Mysql | Engine::Mariadb => format!("`{}`", s.replace('`', "``")),
         _ => format!("\"{}\"", s.replace('"', "\"\"")),
     }
 }

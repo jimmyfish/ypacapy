@@ -5,7 +5,7 @@
  */
 import type { Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
-import { pgWire, qualified, quoteIdent } from "./sql";
+import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 import { caps } from "./caps";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
@@ -211,7 +211,7 @@ export function literal(engine: Engine, v: string | null): string {
   if (v === null) return "null";
   let s = v.replace(/'/g, "''");
   // MySQL reads backslash escapes in strings unless NO_BACKSLASH_ESCAPES is set
-  if (engine === "mysql") s = s.replace(/\\/g, "\\\\");
+  if (myWire(engine)) s = s.replace(/\\/g, "\\\\");
   // SQL Server: N'…' keeps text outside the database's code page
   return engine === "mssql" ? `N'${s}'` : `'${s}'`;
 }

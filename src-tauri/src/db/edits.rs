@@ -99,7 +99,7 @@ async fn apply_edits_in(
 ) -> Result<EditOutcome, String> {
     let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
     match conn.engine {
-        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => {}
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach => {}
         Engine::Mssql => return mssql::apply_edits(req, &conn, cx).await,
         Engine::Redis => return Err("Editing values in the grid is not available for Redis yet.".into()),
         Engine::Mongo => return Err("Editing documents in the grid is not available for MongoDB yet.".into()),

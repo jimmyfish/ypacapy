@@ -73,12 +73,13 @@ const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSch
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
 const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
+const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
 const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
 const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up waiting and grabs a fresh connection for the next one.";
 
 /** The engines by group, in list order: the engine field's groups, and the order engines are listed anywhere */
 export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "sqlite", "mssql", "cockroach"]],
+  ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach"]],
   ["Document", ["mongo"]],
   ["Key-value", ["redis"]],
   ["Search", ["elasticsearch", "opensearch"]],
@@ -90,7 +91,9 @@ export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => li
 
 const CAPS: Record<Engine, EngineCaps> = {
   postgres: { ...SQL, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
-  mysql: { ...SQL, name: "MySQL", fullName: "MySQL / MariaDB", label: "MYSQL", words: "mysql mariadb", port: 3306, dialect: "mysql", columnTypes: ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"], dbIsSchema: true, quote: "backtick" },
+  mysql: { ...SQL, name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
+  mariadb: { ...SQL, name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   sqlite: { ...SQL, name: "SQLite", label: "SQLITE", words: "sqlite file", port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   mssql: {
     ...SQL,

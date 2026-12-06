@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra";
+export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**

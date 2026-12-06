@@ -3,7 +3,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type Modal } from "../store";
 import { api, errText } from "../lib/api";
 import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
-import { caps } from "../lib/caps";
+import { ENGINE_NAME, caps } from "../lib/caps";
+import { myWire } from "../lib/sql";
 import { lostRun, type Approval, type Ask, type Engine, type RunOutcome, type TableTab } from "../types";
 import { Actions, FinalLine, Shell } from "./Ask";
 import { Caps, Err, PassField } from "./AuthDialog";
@@ -295,7 +296,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
       return;
     }
     if (out.kind === "cancelled")
-      setErr(engine === "mysql" ? "Stopped by the statement timeout. MySQL may still finish the ALTER, so refresh the columns to see where it ended up." : "Stopped by the statement timeout. It was rolled back, so nothing changed.");
+      setErr(myWire(engine) ? `Stopped by the statement timeout. ${ENGINE_NAME[engine]} may still finish the ALTER, so refresh the columns to see where it ended up.` : "Stopped by the statement timeout. It was rolled back, so nothing changed.");
     else if (out.kind === "error") setErr(lostRun(out) ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
   };
 
@@ -303,7 +304,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
   return (
     <Shell
       title={`Change ${table.table} on ${conn.name}?`}
-      sub={`${plural(n, "change")} to ${where}. ${engine === "mysql" ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing."}`}
+      sub={`${plural(n, "change")} to ${where}. ${myWire(engine) ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing."}`}
       tone={strict ? undefined : "warn"}
       badge={strict ? <Lock {...ico} /> : <Shield {...ico} />}
       onClose={onClose}

@@ -87,7 +87,7 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         // CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't
         // parse goes to classify_tokens, which knows those
         Engine::Postgres | Engine::Cockroach => Box::new(PostgreSqlDialect {}),
-        Engine::Mysql => Box::new(MySqlDialect {}),
+        Engine::Mysql | Engine::Mariadb => Box::new(MySqlDialect {}),
         Engine::Sqlite => Box::new(SQLiteDialect {}),
         Engine::Mssql => Box::new(MsSqlDialect {}),
         // ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE):
@@ -664,7 +664,7 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
         Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Qdrant => crate::qd_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
     }
 }
 

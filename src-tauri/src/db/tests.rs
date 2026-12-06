@@ -276,3 +276,71 @@ async fn sqlite_runs() {
     assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Needs a local MariaDB: `docker run -d --name capy-maria -e MARIADB_ROOT_PASSWORD=capy -p 3307:3306 mariadb:11.8`
+/// (YPACAPY_TEST_MARIA=host:port, default localhost:3307), as root with password capy, in the database ypacapy_test.
+/// `cargo test mariadb -- --ignored`
+#[tokio::test]
+#[ignore]
+async fn mariadb_runs() {
+    let mut c = conn(Engine::Mariadb);
+    let at = std::env::var("YPACAPY_TEST_MARIA").unwrap_or_else(|_| "localhost:3307".into());
+    let (h, p) = at.split_once(':').unwrap_or((&at, "3307"));
+    c.host = Some(h.into());
+    c.port = p.parse().ok();
+    c.user = Some("root".into());
+    c.ssl_mode = Some(SslMode::Disable);
+    c.database = None;
+    let pw = || Some("capy".to_string());
+    // the MySQL driver, and the server says which of the two it is
+    let setup = connect(&c, "", pw(), false, 1).await.expect("connect");
+    assert_eq!(setup.kind(), Sqlx::Mysql);
+    fetch_raw(&setup, "create database if not exists ypacapy_test").await.unwrap();
+    c.database = Some("ypacapy_test".into());
+    let pool = connect(&c, "", pw(), false, 3).await.expect("connect");
+    let o = Open { server: server_version(&pool).await.unwrap(), pool, heartbeat: None };
+    assert!(o.server.starts_with("MariaDB 11."), "{}", o.server);
+
+    // a database is the schema, and a connection limited to one reads no other
+    assert!(check_schema(&c, "ypacapy_test").is_ok());
+    assert!(check_schema(&c, "mysql").is_err());
+    assert_eq!(quote_ident(Engine::Mariadb, "a`b"), "`a``b`");
+
+    let ddl = "drop table if exists capy_items, capy_orders; \
+               create table capy_orders (id int primary key auto_increment, note varchar(20) not null default 'pending', at datetime default current_timestamp()); \
+               create table capy_items (order_id int, sku varchar(10), primary key (order_id, sku), foreign key (order_id) references capy_orders(id)); \
+               insert into capy_orders (note) values ('a'), ('b')";
+    done(execute(&o, None, ddl, 10, CancellationToken::new(), 30).await.unwrap());
+    let r = done(execute(&o, None, "select id, note from capy_orders order by id", 10, CancellationToken::new(), 10).await.unwrap());
+    assert_eq!(r.sets[0].rows.len(), 2);
+    assert_eq!(r.sets[0].rows[1][1].as_deref(), Some("b"));
+
+    // the tree and the column editor: MariaDB's defaults are SQL already
+    let objs = schema_objects(&o.pool, "ypacapy_test").await.unwrap();
+    assert!(objs.tables.iter().any(|t| t.name == "capy_orders"));
+    let info = table_catalog(&o.pool, "ypacapy_test", "capy_orders", o.server.starts_with("MariaDB")).await.unwrap();
+    let note = info.columns.iter().find(|c| c.name == "note").unwrap();
+    assert_eq!(note.default.as_deref(), Some("'pending'"));
+    assert!(note.mysql.is_some());
+
+    // the diagram
+    let d = erd::diagram(&o.pool, "ypacapy_test", None, false).await.unwrap();
+    assert_eq!(serde_json::to_value(&d).unwrap()["keys"].as_array().map(Vec::len), Some(1));
+
+    // Cancel: KILL QUERY from another connection
+    let token = CancellationToken::new();
+    let t2 = token.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        t2.cancel();
+    });
+    let t = Instant::now();
+    assert!(matches!(execute(&o, None, "select sleep(30)", 10, token, 60).await.unwrap(), Exec::Cancelled { timeout: false }));
+    assert!(t.elapsed() < Duration::from_secs(5));
+
+    // read only: a write fails at the server
+    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), heartbeat: None };
+    assert!(execute(&ro, None, "insert into capy_orders (note) values ('c')", 10, CancellationToken::new(), 10).await.is_err());
+
+    done(execute(&o, None, "drop table capy_items, capy_orders", 10, CancellationToken::new(), 30).await.unwrap());
+}

@@ -4,6 +4,7 @@
 import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
 import { family } from "./engines";
 import { PORTS } from "./caps";
+import { myWire } from "./sql";
 
 
 /** The port a connection reaches: its own, else its engine's default */
@@ -103,7 +104,7 @@ const SSL_ALIASES: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
 };
 
-/** The connection as a URL: postgresql://user@host:port/db (CockroachDB's too), mysql://…, sqlite:path. Never carries the password. */
+/** The connection as a URL: postgresql://user@host:port/db (CockroachDB's too), mysql://… or mariadb://…, sqlite:path. Never carries the password. */
 export function connUrl(p: UrlParts): string {
   if (p.engine === "sqlite") return `sqlite:${p.file}`;
   if (p.engine === "mssql") return adoString(p);
@@ -123,14 +124,16 @@ export function connUrl(p: UrlParts): string {
     const port = p.srv || p.host.includes(",") || !p.port ? "" : ":" + p.port;
     return `mongodb${p.srv ? "+srv" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${port}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
   }
-  const q = p.sslMode === "prefer" ? "" : p.engine === "mysql" ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
-  return `${p.engine === "mysql" ? "mysql" : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
+  const q = p.sslMode === "prefer" ? "" : myWire(p.engine) ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
+  return `${myWire(p.engine) ? p.engine : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
 }
 
 /** The SQL engine a URL is for. CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
- * CockroachDB Cloud host tells it apart. */
-function sqlEngine(scheme: string, host: string, port: string | undefined): Engine {
-  if (/^(mysql|mariadb)$/i.test(scheme)) return "mysql";
+ * CockroachDB Cloud host tells it apart. mariadb:// is MariaDB; mysql:// is MySQL, unless MariaDB is picked: MariaDB
+ * takes mysql:// URLs too, so one doesn't switch it. */
+function sqlEngine(scheme: string, host: string, port: string | undefined, current: Engine): Engine {
+  if (/^mariadb$/i.test(scheme)) return "mariadb";
+  if (/^mysql$/i.test(scheme)) return current === "mariadb" ? "mariadb" : "mysql";
   return /^cockroachdb$/i.test(scheme) || port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : "postgres";
 }
 
@@ -183,7 +186,7 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
   const q = new URLSearchParams(m[7] ?? "");
   const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
   return {
-    engine: sqlEngine(m[1], m[4], m[5]),
+    engine: sqlEngine(m[1], m[4], m[5], current),
     user: dec(m[2]),
     password: m[3] === undefined ? undefined : dec(m[3]),
     host: m[4],

@@ -11,7 +11,7 @@
  *   with its own name, which the catalog doesn't give: changing or dropping one finds it by its column first.
  */
 import type { Engine, TableColumn, TableInfo } from "../types";
-import { pgWire, qualified, quoteIdent } from "./sql";
+import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 import { caps } from "./caps";
 
 export interface ColDraft {
@@ -48,7 +48,7 @@ export function locked(engine: Engine, d: ColDraft, f: ColField): string | null 
   const ro = caps(engine).readOnly;
   if (ro) return ro;
   if (engine === "sqlite" && f !== "name") return "SQLite can't change this without rebuilding the table. Do that one in a console.";
-  if (engine === "mysql" && generated(d.from)) return "It's a generated column. Change it in a console.";
+  if (myWire(engine) && generated(d.from)) return "It's a generated column. Change it in a console.";
   return null;
 }
 
@@ -60,9 +60,9 @@ export function noDrop(engine: Engine, d: ColDraft, info: TableInfo): string | n
   if (ro) return ro;
   const indexed = info.indexes.some((i) => i.columns.split(", ").includes(c.name));
   if (engine === "sqlite" && (c.primary || c.references || indexed)) return "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console.";
-  if (engine === "mysql" && c.references) {
+  if (myWire(engine) && c.references) {
     const fk = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name));
-    return `MySQL won't drop it while ${fk?.name ?? "a foreign key"} uses it. Drop the key first.`;
+    return `${caps(engine).name} won't drop it while ${fk?.name ?? "a foreign key"} uses it. Drop the key first.`;
   }
   if (engine === "mssql" && (c.references || indexed)) {
     const by = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name))?.name ?? info.indexes.find((i) => i.columns.split(", ").includes(c.name))?.name;
@@ -101,7 +101,7 @@ const TEXTY = /^\s*(var)?char\b|^\s*(tiny|medium|long)?text\b|^\s*enum\b|^\s*set
 function colDef(engine: Engine, d: ColDraft): string {
   const q = (n: string) => quoteIdent(engine, n);
   const type = d.type.trim(), def = d.def.trim();
-  if (engine !== "mysql") return `${q(d.name.trim())} ${type}${d.nullable ? "" : " NOT NULL"}${def ? ` DEFAULT ${def}` : ""}`;
+  if (!myWire(engine)) return `${q(d.name.trim())} ${type}${d.nullable ? "" : " NOT NULL"}${def ? ` DEFAULT ${def}` : ""}`;
   const my = d.from?.mysql;
   const extra = my?.extra ?? "";
   // COLUMN_TYPE carries no charset: say the column's own again while it stays a text type
@@ -175,7 +175,7 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
     if (cl.length) out.push(`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`);
     return out;
   }
-  if (engine === "mysql") {
+  if (myWire(engine)) {
     // CHANGE renames (any MySQL or MariaDB has it; RENAME COLUMN needs 8.0 or 10.5)
     const cl = live.map((d) =>
       d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${colDef(engine, d)}` : changed(d, "name") ? `CHANGE COLUMN ${q(d.from.name)} ${colDef(engine, d)}` : `MODIFY COLUMN ${colDef(engine, d)}`,
@@ -190,7 +190,7 @@ export function alterText(engine: Engine, statements: string[]): string {
   const body = statements.map((s) => `${s};`).join("\n");
   if (engine === "mssql") return `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`;
   // CockroachDB runs schema changes as jobs and won't take some of them (ALTER COLUMN TYPE) inside a transaction
-  return engine === "mysql" || engine === "cockroach" ? body : `BEGIN;\n${body}\nCOMMIT;`;
+  return myWire(engine) || engine === "cockroach" ? body : `BEGIN;\n${body}\nCOMMIT;`;
 }
 
 /** What may go wrong or take a while: amber rows in Review. Drops get the shredder line there instead. */
@@ -215,7 +215,7 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
             ? `${n} changes type. CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.`
           : engine === "mssql"
             ? `${n} changes type. SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`
-            : `${n} changes type. MySQL copies ${table} for that and blocks writes till it's done.`,
+            : `${n} changes type. ${caps(engine).name} copies ${table} for that and blocks writes till it's done.`,
       );
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
     if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);

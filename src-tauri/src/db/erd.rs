@@ -88,7 +88,7 @@ pub async fn schema_diagram(id: String, database: Option<String>, schema: String
             (_, Source::Mssql(open)) => sqlserver::diagram(&open, &schema, tables.as_deref()).await,
             (conn, Source::Sql(open)) => {
                 // MySQL: a schema is a database, and a connection limited to one database reads no other
-                let cross = !(conn.engine == Engine::Mysql && pinned(&conn).is_some());
+                let cross = !(conn.engine.my() && pinned(&conn).is_some());
                 diagram(&open.pool, &schema, tables.as_deref(), cross).await.map_err(|e| err_text(&e))
             }
         }

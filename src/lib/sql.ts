@@ -214,5 +214,8 @@ export function homeSchema(engine: Engine, s: { database: string; schema: string
   return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : "public");
 }
 
+/** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */
+export const myWire = (e: Engine | undefined): boolean => e === "mysql" || e === "mariadb";
+
 /** PostgreSQL's wire protocol and SQL: PostgreSQL itself, and CockroachDB on the same driver */
 export const pgWire = (e: Engine | undefined): boolean => e === "postgres" || e === "cockroach";

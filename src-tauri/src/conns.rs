@@ -13,6 +13,8 @@ use crate::paths::{config_dir, write_atomic};
 pub enum Engine {
     Postgres,
     Mysql,
+    /// MySQL's wire protocol, so the same sqlx driver and the same catalog reads; its own name and glyph
+    Mariadb,
     Sqlite,
     Mongo,
     Redis,
@@ -33,6 +35,7 @@ impl Engine {
         match self {
             Engine::Postgres => "PostgreSQL",
             Engine::Mysql => "MySQL",
+            Engine::Mariadb => "MariaDB",
             Engine::Sqlite => "SQLite",
             Engine::Mongo => "MongoDB",
             Engine::Redis => "Redis",
@@ -45,11 +48,15 @@ impl Engine {
             Engine::Cassandra => "Cassandra",
         }
     }
+    /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
+    pub fn my(self) -> bool {
+        matches!(self, Engine::Mysql | Engine::Mariadb)
+    }
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
     pub fn sqlx(self) -> Option<Sqlx> {
         match self {
             Engine::Postgres => Some(Sqlx::Postgres),
-            Engine::Mysql => Some(Sqlx::Mysql),
+            Engine::Mysql | Engine::Mariadb => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
             Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra => None,
@@ -60,7 +67,7 @@ impl Engine {
     pub fn default_port(self) -> u16 {
         match self {
             Engine::Postgres | Engine::Sqlite => 5432,
-            Engine::Mysql => 3306,
+            Engine::Mysql | Engine::Mariadb => 3306,
             Engine::Mongo => 27017,
             Engine::Redis => 6379,
             Engine::Elasticsearch | Engine::Opensearch => 9200,
@@ -323,7 +330,7 @@ impl Conn {
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             Engine::Qdrant => &crate::qd_req::KINDS,
-            Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => &crate::guard::STATEMENTS,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }

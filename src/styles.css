@@ -466,6 +466,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .e { font: 700 var(--text-xs)/1 var(--font-body); flex-shrink: 0; }
 .e-postgres { color: var(--e-postgres); }
 .e-mysql { color: var(--e-mysql); }
+.e-mariadb { color: var(--e-mariadb); }
 .e-sqlite { color: var(--e-sqlite); }
 .e-mongo { color: var(--e-mongo); }
 .e-redis { color: var(--e-redis); }

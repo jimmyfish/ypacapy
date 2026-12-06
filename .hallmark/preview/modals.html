@@ -1072,60 +1072,28 @@
                 <div class="set-ctl"><input id="cn-prot-2" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-3"><code class="stmt">REPLACE</code> <span class="tag">MySQL</span></label></div>
+                <div class="set-text"><label for="cn-prot-3"><code class="stmt">ALTER</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-3" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-4"><code class="stmt">EXEC</code> <span class="tag">SQL Server</span></label></div>
+                <div class="set-text"><label for="cn-prot-4"><code class="stmt">DROP</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-4" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-5"><code class="stmt">SET CLUSTER SETTING</code> <span class="tag">CockroachDB</span></label></div>
+                <div class="set-text"><label for="cn-prot-5"><code class="stmt">TRUNCATE</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-5" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-6"><code class="stmt">OPTIMIZE</code> <span class="tag">ClickHouse</span></label></div>
+                <div class="set-text"><label for="cn-prot-6"><code class="stmt">CREATE</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-6" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-7"><code class="stmt">SYSTEM</code> <span class="tag">ClickHouse</span></label></div>
+                <div class="set-text"><label for="cn-prot-7"><code class="stmt">GRANT</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-7" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="cn-prot-8"><code class="stmt">COPY … TO</code> <span class="tag">DuckDB</span></label></div>
+                <div class="set-text"><label for="cn-prot-8"><code class="stmt">REVOKE</code></label></div>
                 <div class="set-ctl"><input id="cn-prot-8" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-9"><code class="stmt">INSTALL</code> <span class="tag">DuckDB</span></label></div>
-                <div class="set-ctl"><input id="cn-prot-9" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-10"><code class="stmt">LOAD</code> <span class="tag">DuckDB</span></label></div>
-                <div class="set-ctl"><input id="cn-prot-10" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-11"><code class="stmt">ALTER</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-11" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-12"><code class="stmt">DROP</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-12" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-13"><code class="stmt">TRUNCATE</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-13" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-14"><code class="stmt">CREATE</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-14" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-15"><code class="stmt">GRANT</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-15" class="switch" type="checkbox" role="switch" checked></div>
-              </div>
-              <div class="set-item">
-                <div class="set-text"><label for="cn-prot-16"><code class="stmt">REVOKE</code></label></div>
-                <div class="set-ctl"><input id="cn-prot-16" class="switch" type="checkbox" role="switch" checked></div>
               </div>
         </div>
         </div>
@@ -1660,36 +1628,36 @@
                 <div class="set-text"><label for="prot-2"><code class="stmt">DELETE</code></label></div>
                 <div class="set-ctl"><input id="prot-2" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code> <span class="tag">MySQL</span></label></div>
+              <div class="set-item" data-for="sql" data-only="mysql mariadb clickhouse">
+                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code></label></div>
                 <div class="set-ctl"><input id="prot-3" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-4"><code class="stmt">EXEC</code> <span class="tag">SQL Server</span></label></div>
+              <div class="set-item" data-for="sql" data-only="mssql">
+                <div class="set-text"><label for="prot-4"><code class="stmt">EXEC</code></label></div>
                 <div class="set-ctl"><input id="prot-4" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-5"><code class="stmt">SET CLUSTER SETTING</code> <span class="tag">CockroachDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="cockroach">
+                <div class="set-text"><label for="prot-5"><code class="stmt">SET CLUSTER SETTING</code></label></div>
                 <div class="set-ctl"><input id="prot-5" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-6"><code class="stmt">OPTIMIZE</code> <span class="tag">ClickHouse</span></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-6"><code class="stmt">OPTIMIZE</code></label></div>
                 <div class="set-ctl"><input id="prot-6" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-7"><code class="stmt">SYSTEM</code> <span class="tag">ClickHouse</span></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-7"><code class="stmt">SYSTEM</code></label></div>
                 <div class="set-ctl"><input id="prot-7" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-8"><code class="stmt">COPY … TO</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-8"><code class="stmt">COPY … TO</code></label></div>
                 <div class="set-ctl"><input id="prot-8" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-9"><code class="stmt">INSTALL</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-9"><code class="stmt">INSTALL</code></label></div>
                 <div class="set-ctl"><input id="prot-9" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-10"><code class="stmt">LOAD</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-10"><code class="stmt">LOAD</code></label></div>
                 <div class="set-ctl"><input id="prot-10" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item" data-for="sql">
@@ -1700,7 +1668,7 @@
                 <div class="set-text"><label for="prot-12"><code class="stmt">DROP</code></label></div>
                 <div class="set-ctl"><input id="prot-12" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite">
                 <div class="set-text"><label for="prot-13"><code class="stmt">TRUNCATE</code></label></div>
                 <div class="set-ctl"><input id="prot-13" class="switch" type="checkbox" role="switch" checked></div>
               </div>
@@ -1708,11 +1676,11 @@
                 <div class="set-text"><label for="prot-14"><code class="stmt">CREATE</code></label></div>
                 <div class="set-ctl"><input id="prot-14" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
                 <div class="set-text"><label for="prot-15"><code class="stmt">GRANT</code></label></div>
                 <div class="set-ctl"><input id="prot-15" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
                 <div class="set-text"><label for="prot-16"><code class="stmt">REVOKE</code></label></div>
                 <div class="set-ctl"><input id="prot-16" class="switch" type="checkbox" role="switch" checked></div>
               </div>

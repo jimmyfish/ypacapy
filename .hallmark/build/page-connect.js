@@ -33,7 +33,11 @@
     showFor("dk", dk); showFor("lite-only", e === "sqlite");
     f("c-file").placeholder = dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite";
     f("c-none-ssl").textContent = `${dk ? "DuckDB" : "SQLite"} opens a file on this Mac. There is no network to secure.`; showFor("fields", !lite && !urlOnly && !cloud); showFor("db-fields", !lite && !urlOnly && !el && !qd);
-    showFor("sql-server", !lite && !mongo && !redis && !el && !ms && !qd && !ch && !ca); showFor("sql", !mongo && !redis && !el && !qd); showFor("sql-only", !mongo && !redis && !el && !qd && !ch && !ca); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
+    showFor("sql-server", !lite && !mongo && !redis && !el && !ms && !qd && !ch && !ca); showFor("sql", !mongo && !redis && !el && !qd);
+    // What to protect: a statement only its engines have, or one this engine lacks, is gone from the list
+    $$("[data-only]").forEach((x) => { x.hidden ||= !x.dataset.only.split(" ").includes(e); });
+    $$("[data-not]").forEach((x) => { x.hidden ||= x.dataset.not.split(" ").includes(e); });
+    showFor("sql-only", !mongo && !redis && !el && !qd && !ch && !ca); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
     showFor("redis", redis); showFor("no-redis", !redis && !el && !qd); showFor("qd", qd); showFor("redis-fields", redis && !urlOnly);
     // Elasticsearch and OpenSearch: sign in with a password, an API key or nothing; Elastic Cloud by its Cloud ID
     // SQL Server: a named instance, a SQL login only, its own Encrypt choice and read-only intent

@@ -159,7 +159,37 @@ export interface Settings {
   autoUpdateCheck?: boolean;
 }
 
-export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["COPY … TO", "DuckDB"], ["INSTALL", "DuckDB"], ["LOAD", "DuckDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+/**
+ * The SQL guard's statement kinds (guard::STATEMENTS in Rust, same order), each with where it applies: `only` the
+ * engines that have it, or every SQL engine `not` one that lacks it; neither = every SQL engine. What to protect
+ * shows a connection only its own engine's. A kind it hides keeps its saved state: an engine's text that lands on
+ * one anyway (a stray REPLACE on PostgreSQL) asks as before.
+ */
+export const STATEMENTS: [string, { only?: Engine[]; not?: Engine[] }?][] = [
+  ["INSERT"],
+  ["UPDATE"],
+  ["DELETE"],
+  // MySQL and MariaDB's REPLACE INTO, ClickHouse's REPLACE TABLE
+  ["REPLACE", { only: ["mysql", "mariadb", "clickhouse"] }],
+  ["EXEC", { only: ["mssql"] }],
+  ["SET CLUSTER SETTING", { only: ["cockroach"] }],
+  ["OPTIMIZE", { only: ["clickhouse"] }],
+  ["SYSTEM", { only: ["clickhouse"] }],
+  ["COPY … TO", { only: ["duckdb"] }],
+  ["INSTALL", { only: ["duckdb"] }],
+  ["LOAD", { only: ["duckdb"] }],
+  ["ALTER"],
+  ["DROP"],
+  // SQLite empties a table with DELETE; it has no TRUNCATE
+  ["TRUNCATE", { not: ["sqlite"] }],
+  ["CREATE"],
+  // a file has no users to grant to
+  ["GRANT", { not: ["sqlite", "duckdb"] }],
+  ["REVOKE", { not: ["sqlite", "duckdb"] }],
+];
+
+/** A SQL statement kind applies to an engine: What to protect lists it there */
+export const stmtOn = (e: Engine, w?: { only?: Engine[]; not?: Engine[] }) => (w?.only ? w.only.includes(e) : !w?.not?.includes(e));
 /**
  * MongoDB's guard kinds (guard::MONGO_KINDS in Rust), each with the methods it covers and a tag. An aggregate
  * that ends in $out or $merge writes, so it is one; a plain aggregate is a read.

@@ -404,36 +404,36 @@
                 <div class="set-text"><label for="prot-2"><code class="stmt">DELETE</code></label></div>
                 <div class="set-ctl"><input id="prot-2" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code> <span class="tag">MySQL</span></label></div>
+              <div class="set-item" data-for="sql" data-only="mysql mariadb clickhouse">
+                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code></label></div>
                 <div class="set-ctl"><input id="prot-3" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-4"><code class="stmt">EXEC</code> <span class="tag">SQL Server</span></label></div>
+              <div class="set-item" data-for="sql" data-only="mssql">
+                <div class="set-text"><label for="prot-4"><code class="stmt">EXEC</code></label></div>
                 <div class="set-ctl"><input id="prot-4" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-5"><code class="stmt">SET CLUSTER SETTING</code> <span class="tag">CockroachDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="cockroach">
+                <div class="set-text"><label for="prot-5"><code class="stmt">SET CLUSTER SETTING</code></label></div>
                 <div class="set-ctl"><input id="prot-5" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-6"><code class="stmt">OPTIMIZE</code> <span class="tag">ClickHouse</span></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-6"><code class="stmt">OPTIMIZE</code></label></div>
                 <div class="set-ctl"><input id="prot-6" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-7"><code class="stmt">SYSTEM</code> <span class="tag">ClickHouse</span></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-7"><code class="stmt">SYSTEM</code></label></div>
                 <div class="set-ctl"><input id="prot-7" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-8"><code class="stmt">COPY … TO</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-8"><code class="stmt">COPY … TO</code></label></div>
                 <div class="set-ctl"><input id="prot-8" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-9"><code class="stmt">INSTALL</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-9"><code class="stmt">INSTALL</code></label></div>
                 <div class="set-ctl"><input id="prot-9" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-10"><code class="stmt">LOAD</code> <span class="tag">DuckDB</span></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-10"><code class="stmt">LOAD</code></label></div>
                 <div class="set-ctl"><input id="prot-10" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item" data-for="sql">
@@ -444,7 +444,7 @@
                 <div class="set-text"><label for="prot-12"><code class="stmt">DROP</code></label></div>
                 <div class="set-ctl"><input id="prot-12" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite">
                 <div class="set-text"><label for="prot-13"><code class="stmt">TRUNCATE</code></label></div>
                 <div class="set-ctl"><input id="prot-13" class="switch" type="checkbox" role="switch" checked></div>
               </div>
@@ -452,11 +452,11 @@
                 <div class="set-text"><label for="prot-14"><code class="stmt">CREATE</code></label></div>
                 <div class="set-ctl"><input id="prot-14" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
                 <div class="set-text"><label for="prot-15"><code class="stmt">GRANT</code></label></div>
                 <div class="set-ctl"><input id="prot-15" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
                 <div class="set-text"><label for="prot-16"><code class="stmt">REVOKE</code></label></div>
                 <div class="set-ctl"><input id="prot-16" class="switch" type="checkbox" role="switch" checked></div>
               </div>
@@ -1477,7 +1477,11 @@
     showFor("dk", dk); showFor("lite-only", e === "sqlite");
     f("c-file").placeholder = dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite";
     f("c-none-ssl").textContent = `${dk ? "DuckDB" : "SQLite"} opens a file on this Mac. There is no network to secure.`; showFor("fields", !lite && !urlOnly && !cloud); showFor("db-fields", !lite && !urlOnly && !el && !qd);
-    showFor("sql-server", !lite && !mongo && !redis && !el && !ms && !qd && !ch && !ca); showFor("sql", !mongo && !redis && !el && !qd); showFor("sql-only", !mongo && !redis && !el && !qd && !ch && !ca); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
+    showFor("sql-server", !lite && !mongo && !redis && !el && !ms && !qd && !ch && !ca); showFor("sql", !mongo && !redis && !el && !qd);
+    // What to protect: a statement only its engines have, or one this engine lacks, is gone from the list
+    $$("[data-only]").forEach((x) => { x.hidden ||= !x.dataset.only.split(" ").includes(e); });
+    $$("[data-not]").forEach((x) => { x.hidden ||= x.dataset.not.split(" ").includes(e); });
+    showFor("sql-only", !mongo && !redis && !el && !qd && !ch && !ca); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
     showFor("redis", redis); showFor("no-redis", !redis && !el && !qd); showFor("qd", qd); showFor("redis-fields", redis && !urlOnly);
     // Elasticsearch and OpenSearch: sign in with a password, an API key or nothing; Elastic Cloud by its Cloud ID
     // SQL Server: a named instance, a SQL login only, its own Encrypt choice and read-only intent

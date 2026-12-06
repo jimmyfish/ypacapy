@@ -3,7 +3,7 @@ import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "../store";
 import { api } from "../lib/api";
-import { LEVELS, STATEMENTS, type Approval, type Engine, type SecurityLevel } from "../types";
+import { LEVELS, STATEMENTS, stmtOn, type Approval, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, kindsOf } from "../lib/engines";
@@ -137,7 +137,7 @@ export function SecuritySection({
   const { guard: { rows: kindRows, all: kinds }, unit } = family(engine);
   const rows: [string, ReactNode, string?][] = kindRows
     ? kindRows.map(([k, methods, tag]) => [k, methods.map((m) => <code key={m} className="stmt">{m}</code>), tag])
-    : STATEMENTS.map(([k, tag]) => [k, <code className="stmt">{k}</code>, tag]);
+    : STATEMENTS.filter(([, w]) => stmtOn(engine, w)).map(([k]) => [k, <code className="stmt">{k}</code>]);
   const pass = useStore((st) => st.pass);
   // Touch ID opens it for changes only when the connection, as saved, allows Touch ID
   const savedTouch = useStore((st) => !!st.conns.find((c) => c.id === connId)?.touchId);

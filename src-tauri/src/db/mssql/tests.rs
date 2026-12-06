@@ -17,7 +17,7 @@ fn values_read_as_ssms_shows_them() {
 
 #[test]
 fn notes_close_sets_and_count_writes() {
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     let mut cur = Some(ResultSet::default());
     g.take(
         vec![
@@ -97,7 +97,7 @@ async fn runs_against_a_server() {
     let script = "set nocount off\nprint 'one'\nselect 1 as a union all select 2\ngo\nselect cast('2026-11-01T10:20:30.5' as datetime2(3)) as d, cast(1 as bit) as b, newid() as g\ngo 2";
     let batches = guard::go_batches(script);
     assert_eq!(batches.len(), 2);
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     run_batches(&mut cl, &batches, 100, &mut g).await.unwrap();
     assert_eq!(g.col.sets.len(), 3);
     assert_eq!(g.col.sets[0].rows.len(), 2);
@@ -105,17 +105,17 @@ async fn runs_against_a_server() {
     assert_eq!(g.col.sets[1].columns[1].ty, "bit");
     assert!(g.notes.iter().any(|n| n.kind == NoteKind::Print && n.text == "one"));
     // the cap cuts a set short, and attention stops the rest
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     let many = guard::go_batches("select top (5000) a.object_id from sys.all_objects a cross join sys.all_objects b");
     run_batches(&mut cl, &many, 10, &mut g).await.unwrap();
-    assert!(g.cut && g.col.sets[0].truncated && g.col.sets[0].rows.len() == 10);
+    assert!(g.own.cut && g.col.sets[0].truncated && g.col.sets[0].rows.len() == 10);
     tokio::time::timeout(ATTENTION_WAIT, cl.cancel_query()).await.unwrap().unwrap();
     assert!(ping(&mut cl, Duration::from_secs(5)).await, "the client runs again after attention");
     // an error says where, in SQL Server's words
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     let bad = guard::go_batches("select 1\ngo\n\nselect * from dbo.no_such_table");
     let e = run_batches(&mut cl, &bad, 10, &mut g).await.unwrap_err();
-    let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.batch).map(|b| (g.batch, b)), bad.len()) else { panic!() };
+    let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.own.batch).map(|b| (g.own.batch, b)), bad.len()) else { panic!() };
     assert!(says.unwrap().contains("Msg 208, Level 16, State 1, Line 1"));
     assert_eq!(hint.as_deref(), Some("SQL Server stopped at line 4 of the script, in batch 2."));
 }
@@ -126,7 +126,7 @@ async fn attention_stops_a_running_batch() {
     let c = conn();
     let mut cl = dial(&config(&c, "", pw()), false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     let slow = guard::go_batches("print 'napping'\nwaitfor delay '00:00:20'\nselect 1");
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     let t = Instant::now();
     {
         let fut = run_batches(&mut cl, &slow, 10, &mut g);
@@ -152,10 +152,10 @@ async fn seed_script_runs() {
     let mut cl = dial(&config(&c, "", pw()), false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../dev/seed/mssql.sql")).unwrap();
     let batches = guard::go_batches(&text);
-    let mut g = Gathered { col: Collected::new(), notes: vec![], batch: 0, cut: false };
+    let mut g = Gathered::new(vec![]);
     if let Err(e) = run_batches(&mut cl, &batches, HARD_CAP, &mut g).await {
-        let b = &batches[g.batch];
-        panic!("batch {} (line {}): {}\n{}", g.batch + 1, b.line, ms_err(&e), b.text);
+        let b = &batches[g.own.batch];
+        panic!("batch {} (line {}): {}\n{}", g.own.batch + 1, b.line, ms_err(&e), b.text);
     }
     assert!(g.notes.iter().any(|n| n.text.starts_with("capy is ready")));
 }

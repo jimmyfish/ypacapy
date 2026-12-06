@@ -15,6 +15,9 @@ export function kindOf(type: string): Kind {
   if (/^(int|integer|smallint|bigint|tinyint|mediumint|serial|bigserial|smallserial|numeric|decimal|real|float|double|money|oid|year)/.test(t)) return "num";
   // Elasticsearch: a _cat column of numbers
   if (t === "number") return "num";
+  // Cassandra: varint and counter are numbers; its collections and tuples come as JSON
+  if (/^(varint|counter)$/.test(t)) return "num";
+  if (/^(map|set|list|frozen|tuple|vector)</.test(t)) return "json";
   if (/^(timestamp|datetime|date|time)/.test(t)) return "ts";
   if (/^json/.test(t)) return "json";
   if (/^(bytea|blob|binary|varbinary|longblob|mediumblob|tinyblob)/.test(t)) return "bytes";

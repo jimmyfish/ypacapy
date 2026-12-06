@@ -103,9 +103,9 @@ async fn apply_edits_in(
     if conn.engine == Engine::Mongo {
         return Err("Editing documents in the grid is not available for MongoDB yet.".into());
     }
-    // ClickHouse changes rows by rewriting whole parts (a mutation): the grid stays read only (caps.ts says the same)
-    if conn.engine == Engine::Clickhouse {
-        return Err("ClickHouse changes rows by rewriting whole data parts, so its tables are read only here. Write ALTER TABLE … in a query if you mean it.".into());
+    // ClickHouse and Cassandra: the grid stays read only (the app says why and never sends one)
+    if conn.engine.read_only() {
+        return Err(format!("{} tables are read only here.", conn.engine.label()));
     }
     if conn.engine == Engine::Mssql {
         return mssql::apply_edits(req, &conn, &state, &settings, &guard_state, &store).await;

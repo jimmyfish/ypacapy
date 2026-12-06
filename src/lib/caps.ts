@@ -37,8 +37,27 @@ export interface EngineCaps {
   /** a database is the schema, with no schemas inside it: the query line's database picks the tree's schema, and
    *  an unqualified name means the database's */
   dbIsSchema: boolean;
-  /** what the tree's top level is called: the sidebar's heading and its Refresh */
-  treeTop: "Schema" | "Databases";
+  /** what the tree's top level is: the database's schemas, or the databases (keyspaces) themselves. The sidebar's
+   *  heading, its Refresh and its filter's words follow it, in `db`'s words */
+  tree: "schema" | "db";
+  /** a database, in its own words: the tree's Refresh, the query line's picker, the connection's field */
+  db: "Database" | "Keyspace";
+  /** its own databases or keyspaces: listed last in the tree, folded under System databases (or keyspaces) */
+  system: readonly string[];
+  /** where the tree lists a materialized view: with the tables (it holds rows of its own: PostgreSQL, ClickHouse),
+   *  or as a view (Cassandra's only kind of view) */
+  matviewsIn: "tables" | "views";
+  /** how a later page is reached: an offset written into the text, or the paging state the server gave back
+   *  (Cassandra). By state a table tab's text has no limit or order by, and there's no sorting by a column head; the
+   *  run says whether a next page follows (RunOutcome's `more`) */
+  paging: "offset" | "state";
+  /** the connection has a URL: the dialog's URL card and its URL only (CQL's native protocol has none) */
+  url: boolean;
+  /** what the connection dialog's encryption tab is called */
+  tlsTab: "SSL" | "TLS";
+  /** the connection dialog's help under Host, Password (not with URL only) and the database field, where the engine
+   *  has something to say there */
+  help: { host?: string; password?: string; db?: string };
   /** how it quotes a name */
   quote: "double" | "backtick" | "bracket";
   /** what DROP calls a materialized view */
@@ -50,9 +69,9 @@ export interface EngineCaps {
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, treeTop: "Schema", quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
-const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [] } as const;
+const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
 const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
 const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up waiting and grabs a fresh connection for the next one.";
@@ -65,6 +84,7 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
   ["Search", ["elasticsearch", "opensearch"]],
   ["Vector", ["qdrant"]],
   ["Columnar", ["clickhouse"]],
+  ["Wide-column", ["cassandra"]],
 ];
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
@@ -80,6 +100,11 @@ const CAPS: Record<Engine, EngineCaps> = {
     port: 1433,
     dialect: "transactsql",
     lang: "T-SQL",
+    tlsTab: "TLS",
+    help: {
+      password: "User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.",
+      db: "Empty opens the login's default database, usually master. Switch databases from the query line.",
+    },
    
     columnTypes: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
     quote: "bracket",
@@ -110,12 +135,44 @@ const CAPS: Record<Engine, EngineCaps> = {
     readOnly: "ClickHouse changes rows by rewriting whole data parts, so its tables are read only here. Write ALTER TABLE … in a query if you mean it.",
     diagram: false,
     dbIsSchema: true,
-    treeTop: "Databases",
+    tree: "db",
+    tlsTab: "TLS",
+    help: { db: "Empty uses default. Switch databases from the query line." },
     quote: "backtick",
     cancelled: "Capy sent KILL QUERY for this query's id on a second request. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.",
   },
-  mongo: { ...OWN, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", treeTop: "Databases" },
-  redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP },
+  cassandra: {
+    ...SQL,
+    name: "Cassandra",
+    fullName: "Cassandra / ScyllaDB",
+    label: "CA",
+    words: "cassandra cql scylla scylladb wide column",
+    port: 9042,
+    dialect: "sql",
+    lang: "CQL",
+    columnTypes: [],
+    queries: ["Row limit", "Added to a select that has no limit of its own. On Cassandra it's the page size: Next page sends the paging state", "Statement timeout", "0 lets a statement run as long as it takes. ypacapy stops waiting then. Cassandra's own read and write timeouts apply first", "Keeps idle connections open with select release_version from system.local"],
+    readOnly: "Cassandra tables are read only here: an update is an upsert, so an edit could bring a deleted row back. Write the UPDATE or INSERT in a query, where the guard reads it.",
+    diagram: false,
+    dbIsSchema: true,
+    tree: "db",
+    db: "Keyspace",
+    system: ["system", "system_auth", "system_distributed", "system_schema", "system_traces", "system_views", "system_virtual_schema"],
+    matviewsIn: "views",
+    paging: "state",
+    url: false,
+    tlsTab: "TLS",
+    help: {
+      host: "One node is enough. ypacapy finds the rest of the cluster from it.",
+      password: "User and Password are a Cassandra role. Leave both empty when the cluster has no sign-in.",
+      db: "Where the query line starts. Empty starts in the first keyspace that isn't Cassandra's own. Switch keyspaces from the query line.",
+    },
+    matview: "materialized view",
+    cancelled: "Cassandra has no way to stop a request it started, so Capy stopped waiting for this one. The coordinator may still finish it. A select leaves nothing behind, but a write you stop can still land.",
+    timedOut: "Cassandra has no way to stop a request it started, so Capy stopped waiting at the statement timeout. A write may still land.",
+  },
+  mongo: { ...OWN, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"] },
+  redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },
   elasticsearch: { ...OWN, family: "es", name: "Elasticsearch", label: "ES", words: "elasticsearch elastic search es", port: 9200, lang: "Query DSL" },
   opensearch: { ...OWN, family: "es", name: "OpenSearch", label: "OS", words: "opensearch search os", port: 9200, lang: "Query DSL" },
   qdrant: { ...OWN, family: "qd", name: "Qdrant", label: "QD", words: "qdrant vector embeddings similarity", port: 6333, lang: "Request" },

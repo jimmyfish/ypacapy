@@ -3,21 +3,23 @@
 
 use super::schema::{refine, row_cells, type_name};
 use super::*;
+use crate::db::sql_run::{self, Failed, Ran};
 
 /// "(1 row affected)", as SQL Server's clients print a DONE count
 pub(super) fn affected_line(n: u64) -> String {
     format!("({n} row{} affected)", if n == 1 { "" } else { "s" })
 }
 
-/// What a run gathered, kept outside its future so a failed or stopped run still has it
-pub(super) struct Gathered {
-    pub(super) col: Collected,
-    pub(super) notes: Vec<Note>,
+/// SQL Server's own part of what a run gathered
+#[derive(Default)]
+pub(super) struct Batches {
     /// the batch running (index into the run's batches)
     pub(super) batch: usize,
     /// rows were left unread when a result set reached the cap
     pub(super) cut: bool,
 }
+
+pub(super) type Gathered = sql_run::Gathered<Batches>;
 
 impl Gathered {
     /// SQL Server's messages and counts, in the order they came. A count closes the open result set (its rows
@@ -47,7 +49,7 @@ fn columns_of(cols: &[tiberius::Column]) -> Vec<ColMeta> {
 /// The batches in turn, each GO count times. Stops at the first error, or when a result set reaches `cap`.
 pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize, g: &mut Gathered) -> Result<(), TError> {
     for (i, b) in batches.iter().enumerate() {
-        g.batch = i;
+        g.own.batch = i;
         if batches.len() > 1 {
             g.notes.push(Note::new(NoteKind::Note, format!("Batch {} of {}", i + 1, batches.len())));
         }
@@ -68,7 +70,7 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
                         let set = cur.get_or_insert_with(|| ResultSet { columns: columns_of(r.columns()), ..Default::default() });
                         if set.rows.len() >= cap {
                             set.truncated = true;
-                            g.cut = true;
+                            g.own.cut = true;
                             drop(stream);
                             if let Some(set) = cur.take() {
                                 g.col.finish_set(set);
@@ -194,7 +196,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     if batches.is_empty() {
         return Err("Nothing to run.".into());
     }
-    let page = match plan_page(&run.c, &mut batches, run.add_limit, run.offset, run.row_limit) {
+    let page = match plan_page(&run.c, &mut batches, run.rows.adds(), run.rows.offset(), run.row_limit) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
@@ -203,32 +205,30 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     }
     let Page { limit, no_paging, notes, .. } = page;
     let (token, running) = run.start();
-    let mut g = Gathered { col: Collected::new(), notes, batch: 0, cut: false };
+    let mut g = Gathered::new(notes);
     let ran = run_on(state, &conn, &run.database, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await;
     drop(running);
     if batches.len() > 1 && ran.is_ok() {
         g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
     }
-    let server = state.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone()).unwrap_or_else(|| "SQL Server".into());
+    let server = state.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone());
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
-    let at = batches.get(g.batch).map(|b| (g.batch, b));
-    let error = |(e, connecting): &(TError, bool), ms: u64, before: &[Note]| {
-        if *connecting {
-            RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: connect_err(e), ms, recover: is_lost(e).then_some(Recover::Reconnect), ..Default::default() })
-        } else {
-            run_error(e, &conn, ms, before, at, batches.len())
-        }
-    };
-    let f = Finish { notes: g.notes, limit, no_paging, server, ..Default::default() };
-    Ok(run.finish(Some(&sent), ran, g.col, f, |(e, _)| ms_err(e), error).await)
+    let at = batches.get(g.own.batch).map(|b| (g.own.batch, b));
+    let f = Finish { limit, no_paging, server, ..Default::default() };
+    Ok(run.finish(Some(&sent), ran, g, f, ms_err, |e, ms, before| run_error(e, &conn, ms, before, at, batches.len())).await)
+}
+
+/// Signing in or leasing a client failed: the run never sent a batch
+fn connect_failed(e: TError) -> Failed<TError> {
+    Failed::Connect { message: connect_err(&e), lost: is_lost(&e) }
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(timeout)): Cancel (false) or the timeout
-/// (true) stopped it; Err((error, while connecting)).
+/// (true) stopped it.
 #[allow(clippy::too_many_arguments)]
-async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Result<Option<bool>, (TError, bool)> {
-    let open = state.mssql(conn, database).await.map_err(|e| (e, true))?;
-    let mut lease = open.lease().await.map_err(|e| (e, true))?;
+async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
+    let open = state.mssql(conn, database).await.map_err(connect_failed)?;
+    let mut lease = open.lease().await.map_err(connect_failed)?;
     g.col.mark = console::start();
     let outcome = race(run_batches(lease.client(), batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {
@@ -237,7 +237,7 @@ async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch],
     match outcome {
         Ok(Ok(())) => {
             // rows left unread: attention stops the rest, so the client can run again
-            if g.cut && !attention(&mut lease).await {
+            if g.own.cut && !attention(&mut lease).await {
                 lease.keep = false;
             }
             Ok(None)
@@ -246,7 +246,7 @@ async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch],
             if is_lost(&e) {
                 lease.keep = false;
             }
-            Err((e, false))
+            Err(Failed::Run(e))
         }
         Err(timeout) => {
             let stopped = console::again("Cancel", console::sent("-- attention (TDS cancel)").flag(Flag::Cancel).run_with(attention(&mut lease), |l, ok| if *ok { l } else { l.err("No answer: closed the connection, which ends the batch") })).await;

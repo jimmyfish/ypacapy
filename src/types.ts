@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse";
+export type Engine = "postgres" | "mysql" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -22,7 +22,15 @@ export type SslMode = "disable" | "prefer" | "require" | "verify-ca" | "verify-f
  * Redis: on = rediss://. SQL Server: Encrypt; missing = on; off still encrypts the sign-in.
  */
 export type TlsMode = "off" | "on" | "insecure";
+/** Cassandra's consistency level for every request, as CQL names it; missing = LOCAL_ONE */
+export type Consistency = "LOCAL_ONE" | "LOCAL_QUORUM" | "ONE" | "QUORUM" | "ALL";
 export type ReadPref = "primary" | "primaryPreferred" | "secondary" | "secondaryPreferred" | "nearest";
+/**
+ * How a run reads rows; missing: the text as written (a table tab's own select, a delete, a count).
+ * console: the row limit added to a query without one, `offset` rows on (Next and Previous; only offset 0 warns about
+ * size). page: a table tab whose text has no limit (Cassandra's, paged by paging state), `size` rows from `offset`.
+ */
+export type Rows = { kind: "console"; offset: number } | { kind: "page"; offset: number; size: number };
 
 /** connections.toml: one connection, never its password (that is in the keychain). */
 export interface Conn {
@@ -99,6 +107,10 @@ export interface Conn {
   instance?: string;
   /** SQL Server: ApplicationIntent=ReadOnly, for an Always On readable secondary */
   readIntent?: boolean;
+  /** Cassandra: the datacenter requests stay in; missing = the one the first node that answers is in */
+  datacenter?: string;
+  /** Cassandra: the consistency level every statement runs at; missing = LOCAL_ONE */
+  consistency?: Consistency;
   lastOpened?: number;
   /** ms since the epoch; missing on connections saved before it was recorded */
   createdAt?: number;
@@ -543,6 +555,8 @@ export type RunOutcome =
       server: string;
       /** why Next has no page after this one (SQL Server without an order by) */
       noPaging?: string;
+      /** whether a page follows, when the engine knows (Cassandra's paging state); missing: Next goes by the page's rows */
+      more?: boolean;
       /** rows and bytes the server read to answer (ClickHouse), over the run's statements */
       read?: { rows: number; bytes: number };
     }
@@ -551,9 +565,10 @@ export type RunOutcome =
   | { kind: "cancelled"; ms: number; timeout: boolean };
 
 /** The one way on the app offers under an error: Reconnect when the connection is gone, Run again after CockroachDB's
- * 40001 (rolled back, safe to run again by hand), or a command that does what was meant (Redis: HGETALL for a hash
- * read with LRANGE; Elasticsearch: the word the server suggests) */
-export type Recover = { kind: "reconnect" } | { kind: "runAgain" } | { kind: "fix"; command: string };
+ * 40001 (rolled back, safe to run again by hand), or a command that does what was meant on a button worded by Rust
+ * (Redis: HGETALL for a hash read with LRANGE; Elasticsearch: the word the server suggests; Cassandra: allow
+ * filtering) */
+export type Recover = { kind: "reconnect" } | { kind: "runAgain" } | { kind: "fix"; command: string; label: string };
 
 /** The run failed because the connection is gone */
 export const lostRun = (o: RunOutcome | undefined): boolean => o?.kind === "error" && o.recover?.kind === "reconnect";

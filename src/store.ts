@@ -441,7 +441,7 @@ export const useStore = create<State>()((set, get) => {
   const guardedWrite = async (connId: string, req: { sql: string; label: string; database?: string; schema?: string }, what: WriteWhat, approval?: Approval): Promise<Extract<RunOutcome, { kind: "done" }> | string | undefined> => {
     const conn = get().conns.find((c) => c.id === connId);
     if (!conn) return "The connection is gone";
-    const out = await api.runQuery({ runId: uid(), connId, addLimit: false, approval, history: true, ...req }).catch(failed);
+    const out = await api.runQuery({ runId: uid(), connId, approval, history: true, ...req }).catch(failed);
     if (out.kind === "ask")
       return new Promise((resolve) =>
         get().openModal({
@@ -1221,7 +1221,7 @@ export const useStore = create<State>()((set, get) => {
       const prev = tab.run;
       patchTab(tabId, { run: { status: "running", runId, startedAt: Date.now(), outcome: prev.outcome, text: sql } });
       const out = await api
-        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, addLimit: true, offset: opts.offset ?? 0, approval: opts.approval, history: !opts.page, label: tab.title })
+        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset: opts.offset ?? 0 }, approval: opts.approval, history: !opts.page, label: tab.title })
         .catch(failed);
       const now = sessionOfTab(tabId)?.[2];
       if (!now || now.run.runId !== runId) return;
@@ -1318,7 +1318,19 @@ export const useStore = create<State>()((set, get) => {
       // MongoDB: find on the collection (its "schema" is its database); the boxes are read in Rust before anything is sent
       const out = await (mongo
         ? api.mongoFind({ runId, connId, database: tab.schema, collection: tab.table, filter: tab.where, projection: tab.project ?? "", sort: tab.sort ?? "", skip: offset, limit })
-        : api.runQuery({ runId, connId, database: s.database, schema: s.schema, sql, addLimit: false, approval: opts.approval, history: false, label: `${tab.table} · Rows` })
+        : api.runQuery({
+            runId,
+            connId,
+            database: s.database,
+            schema: s.schema,
+            sql,
+            // paged by state (Cassandra): the text has no limit, so Rust reads a page of the tab's size at this offset;
+            // every other engine's text carries its own
+            rows: caps(conn.engine).paging === "state" ? { kind: "page", offset, size: limit } : undefined,
+            approval: opts.approval,
+            history: false,
+            label: `${tab.table} · Rows`,
+          })
       ).catch(failed);
       const now = sessionOfTab(tabId)?.[2];
       if (!now || now.run.runId !== runId) return;
@@ -1351,7 +1363,7 @@ export const useStore = create<State>()((set, get) => {
       const s = connId ? get().sessions[connId] : undefined;
       const conn = get().conns.find((c) => c.id === connId);
       if (!connId || !s || !conn) return;
-      const out = await api.runQuery({ runId: uid(), connId, database: s.database, schema: s.schema, sql: cmd, addLimit: false, approval, history: true, label: `${key} · Delete` }).catch(failed);
+      const out = await api.runQuery({ runId: uid(), connId, database: s.database, schema: s.schema, sql: cmd, approval, history: true, label: `${key} · Delete` }).catch(failed);
       if (out.kind === "ask") {
         get().openModal({
           kind: "guard",

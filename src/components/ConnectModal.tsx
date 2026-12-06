@@ -4,9 +4,9 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";
 import { api, errText } from "../lib/api";
 import { READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
-import { ENGINE_FULL_NAME, PORTS } from "../lib/caps";
+import { caps, ENGINE_FULL_NAME, PORTS } from "../lib/caps";
 import { pgWire } from "../lib/sql";
-import { DEFAULT_LEVEL, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
+import { DEFAULT_LEVEL, type Consistency, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
 import { Select } from "./Select";
 import { family, kindsOf, queryWords } from "../lib/engines";
 import { GroupSelect } from "./GroupPicker";
@@ -24,6 +24,8 @@ const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Pref
 /** A REST engine's form; null for any other */
 const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
 
+/** Cassandra's consistency levels, as the Options list them; Local one is what a connection without one runs at */
+const CASS_CONSISTENCY: [Consistency, string][] = [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]];
 const TLS_CHOICES: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
 
 /** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
@@ -130,6 +132,9 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   // SQL Server
   const [instance, setInstance] = useState(conn?.instance ?? "");
   const [readIntent, setReadIntent] = useState(!!conn?.readIntent);
+  // Cassandra
+  const [datacenter, setDatacenter] = useState(conn?.datacenter ?? "");
+  const [consistency, setConsistency] = useState<Consistency>(conn?.consistency ?? "LOCAL_ONE");
   // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch
   const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine } | null>(null);
   // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
@@ -154,24 +159,33 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const crdb = engine === "cockroach";
   // ClickHouse: over its HTTP interface, http on 8123 or https on 8443
   const ch = engine === "clickhouse";
+  const cass = engine === "cassandra";
+  const can = caps(engine);
+  // the help under Host, Password and the database field, where the engine has some
+  const { help } = can;
+  // a URL card and URL only, where the engine has a URL (Cassandra's CQL has none)
+  const hasUrl = can.url;
   // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
   const cloudOn = cloud && engine === "elasticsearch";
   // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
-  // its own for a new connection; a saved one without it is off. Redis: off (redis://). MongoDB and the rest: on
-  // with an SRV record or a certificate.
+  // its own for a new connection; a saved one without it is off. Redis and Cassandra: off until picked (redis://; a
+  // CA file doesn't turn Cassandra's on). MongoDB and the rest: on with an SRV record or a certificate.
   const tlsUnset = (): TlsMode => {
     if (ms) return "on";
     if (rest) return conn && restForm(conn.engine) ? "off" : rest.newTls;
-    return !redis && (srv || sslCa || tlsCert) ? "on" : "off";
+    if (redis || cass) return "off";
+    return srv || sslCa || tlsCert ? "on" : "off";
   };
   const tlsNow: TlsMode = tls || tlsUnset();
-  const url = urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent });
+  // only an engine with a URL shows one (caps `url`)
+  const url = !hasUrl ? "" : urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent });
   const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(engine);
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
     if (family(e).family !== family(engine).family) setProtection((p) => ({ ...p, list: kindsOf(e) }));
     setEngine(e);
+    if (!caps(e).url) setUrlOnly(false);
     // Qdrant signs in with an API key or nothing
     if (restForm(e)?.password === false && auth === "basic") setAuth("key");
     if (e !== "sqlite" && (!port || Object.values(PORTS).includes(Number(port)))) setPort(String(PORTS[e]));
@@ -275,6 +289,12 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     mssql: () => ({ instance: optStr(instance), tls: tlsNow, readIntent: readIntent || undefined }),
     cockroach: () => ({ tlsCert: optStr(tlsCert), tlsKey: optStr(tlsKey) }),
     clickhouse: () => ({ tls: tlsNow }),
+    cassandra: () => ({
+      tls: tlsNow === "off" ? undefined : tlsNow,
+      tlsCert: optStr(tlsCert),
+      datacenter: optStr(datacenter),
+      consistency: consistency === "LOCAL_ONE" ? undefined : consistency,
+    }),
   };
 
   const build = (): Conn => ({
@@ -452,7 +472,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 onKeyDown={(e) => tabKey(e, i)}
               >
                 <TabIcon {...ico} />
-                {k === "ssl" && (mongo || redis || rest || ms || ch) ? "TLS" : label}
+                {k === "ssl" ? can.tlsTab : label}
               </button>
             ))}
           </div>
@@ -476,24 +496,28 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 </>
               ) : (
                 <>
-                  <span className="cx-label" id="c-type-l">
-                    Connection type
-                  </span>
-                  <span className="cx-full">
-                    <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
-                      <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => (setUrlOnly(false), setCloud(false))}>
-                        Default
-                      </button>
-                      <button type="button" aria-pressed={urlOnly && !cloudOn} onClick={() => (setUrlOnly(true), setCloud(false))}>
-                        URL only
-                      </button>
-                      {engine === "elasticsearch" && (
-                        <button type="button" aria-pressed={cloudOn} onClick={() => (setCloud(true), setUrlOnly(false))}>
-                          Cloud ID
-                        </button>
-                      )}
+                  {hasUrl && (
+                    <>
+                    <span className="cx-label" id="c-type-l">
+                      Connection type
                     </span>
-                  </span>
+                    <span className="cx-full">
+                      <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
+                        <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => (setUrlOnly(false), setCloud(false))}>
+                          Default
+                        </button>
+                        <button type="button" aria-pressed={urlOnly && !cloudOn} onClick={() => (setUrlOnly(true), setCloud(false))}>
+                          URL only
+                        </button>
+                        {engine === "elasticsearch" && (
+                          <button type="button" aria-pressed={cloudOn} onClick={() => (setCloud(true), setUrlOnly(false))}>
+                            Cloud ID
+                          </button>
+                        )}
+                      </span>
+                    </span>
+                    </>
+                  )}
                   {cloudOn && (
                     <>
                       <label htmlFor="c-cloud">Cloud ID</label>
@@ -535,6 +559,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                           <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null))} />
                         </>
                       )}
+                      {help.host && <span className="help cx-full cx-under">{help.host}</span>}
                       {ms && (
                         <>
                           <label htmlFor="c-inst">Instance</label>
@@ -556,7 +581,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                     <>
                       <label htmlFor="c-pass">Password</label>
                       <input className="field cx-full" id="c-pass" type="password" autoComplete="current-password" aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
-                      {ms && !urlOnly && <span className="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span>}
+                      {help.password && !urlOnly && <span className="help cx-full cx-under">{help.password}</span>}
                     </>
                   )}
                   {rest && auth === "key" && (
@@ -570,11 +595,18 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   )}
                   {!urlOnly && !rest && (
                     <>
-                      <label htmlFor="c-db">Database</label>
+                      <label htmlFor="c-db">{can.db}</label>
                       <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
-                      {redis && <span className="help cx-full cx-under">A number, 0 to 15. Empty uses 0. Capy only peeks at this one.</span>}
-                      {ms && <span className="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span>}
-                      {ch && <span className="help cx-full cx-under">Empty uses default. Switch databases from the query line.</span>}
+                      {help.db && <span className="help cx-full cx-under">{help.db}</span>}
+                      {cass && (
+                        <>
+                          <label htmlFor="c-dc">Datacenter</label>
+                          <input className="field mono cx-full" id="c-dc" autoComplete="off" spellCheck={false} aria-describedby="c-dc-h" value={datacenter} onChange={(e) => setDatacenter(e.target.value)} />
+                          <span className="help cx-full cx-under" id="c-dc-h">
+                            Reads and writes go to this datacenter's nodes. Empty uses the one Host is in.
+                          </span>
+                        </>
+                      )}
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
@@ -601,7 +633,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
               )}
             </div>
             {/* the URL, in its own card under the fields; a Cloud ID stands in for it */}
-            {!cloudOn && (
+            {!cloudOn && hasUrl && (
               <div className="cx-grid cxn-url">
                 <label htmlFor="c-url">{ms ? "Connection string" : "URL"}</label>
                 <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setUrlDraft(null)} />
@@ -649,6 +681,17 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   </Select>
                 </SetItem>
               )}
+              {cass && (
+                <SetItem label="Consistency" desc="For every read and write on this connection. Local quorum waits for most replicas in the datacenter" htmlFor="c-cl">
+                  <Select id="c-cl" className="field set-choice" value={consistency} onChange={(e) => setConsistency(e.target.value as Consistency)}>
+                    {CASS_CONSISTENCY.map(([v, t]) => (
+                      <option key={v} value={v}>
+                        {t}
+                      </option>
+                    ))}
+                  </Select>
+                </SetItem>
+              )}
               <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="c-hist">
                 <Select id="c-hist" className="field set-choice" value={keepHistory} onChange={(e) => setKeepHistory(e.target.value as Tri)}>
                   <option value="app">Use Global ({settings.keepHistory !== false ? "on" : "off"})</option>
@@ -692,6 +735,13 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 help: "An SRV record turns TLS on. Atlas requires it.",
                 ca: { placeholder: "~/certs/ca.pem" },
                 cert: { help: "For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." },
+              })
+            ) : cass ? (
+              tlsGrid({
+                onChange: (v) => setTls(v),
+                help: "On when the cluster has client_encryption_options enabled. Same port, 9042. Astra DB's secure connect bundle isn't in yet.",
+                ca: { placeholder: "~/certs/cassandra-ca.pem", disabled: tlsNow === "off" },
+                cert: { help: "A file with the certificate and its key. Needed only when the cluster asks for one." },
               })
             ) : ch ? (
               tlsGrid({

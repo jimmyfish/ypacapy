@@ -12,11 +12,9 @@ import { family, type Family } from "../lib/engines";
 import { Row, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
-import { Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
+import { Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Layers, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
-/** MongoDB's own databases: listed, but folded under one group at the end */
-const MONGO_SYSTEM = ["admin", "config", "local"];
 /** db.<name> when the name allows it, db.getCollection("…") otherwise */
 export const mongoColl = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) && !["getCollection", "runCommand"].includes(name) ? `db.${name}` : `db.getCollection(${JSON.stringify(name)})`);
 
@@ -79,9 +77,14 @@ function SchemaSide() {
   const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`));
 
   const mongo = engine === "mongo";
-  // ClickHouse: databases are the tree's top level, as MongoDB's are; no foreign keys, so no diagram
+  // ClickHouse: databases are the tree's top level, as MongoDB's are; no foreign keys, so no diagram. Cassandra's
+  // keyspaces are, the same way.
   const can = caps(engine);
-  const dbs = can.treeTop === "Databases";
+  const dbs = can.tree === "db";
+  // a database or keyspace, in the tree's words
+  const top = can.db.toLowerCase();
+  // the engine's own databases (MongoDB) or keyspaces (Cassandra): last, folded
+  const { system } = can;
   // MongoDB: a collection's menu. Drop opens db.x.drop() in a query tab, behind the write guard, never run here.
   const collMenu = (db: string, name: string, view: boolean): MenuItem[] => [
     { label: "Open documents", icon: <Braces {...ico} />, run: () => st.openTable(db, name) },
@@ -104,23 +107,24 @@ function SchemaSide() {
   ];
 
   let anyLeaf = false;
-  // MongoDB: admin, config and local go last, under System databases, folded until opened
+  // MongoDB: admin, config and local go last, under System databases, folded until opened; Cassandra's system_*
   const sysOpen = !!session.expanded["~system/"] || !!q;
-  const ordered = mongo ? [...schemas.filter((x) => !MONGO_SYSTEM.includes(x)), ...schemas.filter((x) => MONGO_SYSTEM.includes(x))] : schemas;
   // what the filter searches, in the tree's words
   const [objects, names] = mongo ? ["collections and views", "collection and view names"] : engine === "mssql" ? ["tables, views, procedures and functions", "table, view, procedure and function names"] : ["tables, views and functions", "table, view and function names"];
   const renderSchema = (schema: string) => {
-    const base = mongo && MONGO_SYSTEM.includes(schema) ? 16 : 0;
+    const base = system.includes(schema) ? 16 : 0;
     const node = session.tree[schema];
     const open = !!session.expanded[schema] || (!!q && node?.state === "loaded");
-    const tables = node?.data?.tables.filter((t) => t.kind !== "view") ?? [];
-    const views = node?.data?.tables.filter((t) => t.kind === "view") ?? [];
+    // a materialized view is listed with the tables unless the engine has no other kind of view (Cassandra)
+    const isView = (k: TreeKind) => k === "view" || (k === "matview" && can.matviewsIn === "views");
+    const tables = node?.data?.tables.filter((t) => !isView(t.kind)) ?? [];
+    const views = node?.data?.tables.filter((t) => isView(t.kind)) ?? [];
     const fns = node?.data?.functions ?? [];
     const procs = node?.data?.procedures;
     type Group = [string, string, { name: string; est?: number | null; kind: TreeKind | "function" | "procedure" }[]];
     const groups: Group[] = [
       ["tables", mongo ? "Collections" : "Tables", tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
-      ["views", "Views", views.map((t) => ({ name: t.name, kind: "view" }))],
+      ["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))],
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
       ...(engine === "sqlite" || mongo ? [] : [["functions", "Functions", fns.map((f) => ({ name: f, kind: "function" }))] as Group]),
@@ -136,7 +140,7 @@ function SchemaSide() {
           indent={base || undefined}
           name={schema}
           items={[
-            { label: dbs ? "Refresh database" : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
+            { label: dbs ? `Refresh ${top}` : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
             { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(schema) },
             // ER diagram: engines with foreign keys
             ...(can.diagram ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }] : []),
@@ -177,7 +181,7 @@ function SchemaSide() {
                     const kind = it.kind;
                     const isFn = kind === "function" || kind === "procedure";
                     const cur = activeTab?.kind === "table" && activeTab.schema === schema && activeTab.table === it.name;
-                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : mongo ? Braces : Table2;
+                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : isView(kind) ? Layers : mongo ? Braces : Table2;
                     return (
                       <Row
                         key={it.name}
@@ -204,8 +208,8 @@ function SchemaSide() {
       </div>
     );
   };
-  const userDbs = ordered.filter((x) => !(mongo && MONGO_SYSTEM.includes(x)));
-  const sysDbs = mongo ? ordered.filter((x) => MONGO_SYSTEM.includes(x)) : [];
+  const userDbs = schemas.filter((x) => !system.includes(x));
+  const sysDbs = schemas.filter((x) => system.includes(x));
   const body = (
     <>
       {userDbs.map(renderSchema)}
@@ -215,7 +219,7 @@ function SchemaSide() {
             <button type="button" className="row-main" aria-expanded={sysOpen} onClick={() => st.toggle("~system/")}>
               {sysOpen ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
               <Database {...icoC("folder")} />
-              <span className="name">System databases</span>
+              <span className="name">System {top}s</span>
               <span className="count">({sysDbs.length})</span>
             </button>
           </Row>
@@ -228,7 +232,7 @@ function SchemaSide() {
   return (
     <>
       <div className="side-head">
-        <h2>{dbs ? "Databases" : "Schema"}</h2>
+        <h2>{dbs ? `${can.db}s` : "Schema"}</h2>
       </div>
       <div className="side-tools">
         <div className="search">
@@ -243,7 +247,7 @@ function SchemaSide() {
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <button type="button" className="icon-btn icon-btn--outline" title={dbs ? "Refresh databases" : "Refresh schema"} aria-label={dbs ? "Refresh databases" : "Refresh schema"} onClick={() => st.refreshTree()}>
+        <button type="button" className="icon-btn icon-btn--outline" title={dbs ? `Refresh ${top}s` : "Refresh schema"} aria-label={dbs ? `Refresh ${top}s` : "Refresh schema"} onClick={() => st.refreshTree()}>
           <RefreshCw {...ico} />
         </button>
       </div>
@@ -260,7 +264,7 @@ function SchemaSide() {
                 Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
               </>
             }
-            line={`Searches ${names} in the ${mongo ? "databases" : "schemas"} loaded so far.`}
+            line={`Searches ${names} in the ${dbs ? `${top}s` : "schemas"} loaded so far.`}
           />
         )}
       </div>

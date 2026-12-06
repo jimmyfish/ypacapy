@@ -10,6 +10,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | SQL Server 2019+ / Azure SQL Edge | `mssql.sql` | database `capy` with schemas `sanctuary`, `shop`, `lab` |
 | CockroachDB 24.1+ | `cockroach.sql` | schemas `sanctuary`, `shop` and the enum `public.capy_mood` in the database you pick |
 | ClickHouse 24.8+ | `clickhouse.sql` | databases `capy_sanctuary` (2M sightings, a dictionary, a materialized view) and `capy_lab` |
+| Cassandra 4.1+ / ScyllaDB | `cassandra.cql` | keyspaces `capy_sanctuary` (a user type, collections, a static column, a counter table, 24 sightings in one partition for paging) and `capy_lab` |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
 | Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
@@ -37,6 +38,10 @@ psql "postgresql://root@localhost:26257/capy?sslmode=disable" -f dev/seed/cockro
 
 # ClickHouse (a local one: docker run -d --name capy-ch -p 8123:8123 -e CLICKHOUSE_PASSWORD=capy clickhouse/clickhouse-server:25.8)
 docker exec -i capy-ch clickhouse-client --password capy --multiquery < dev/seed/clickhouse.sql
+
+# Cassandra (a local one: docker run -d --name capy-cass -p 9042:9042 cassandra:5.0; sign-in is off unless
+# cassandra.yaml sets authenticator: PasswordAuthenticator, then the role is cassandra / cassandra)
+docker exec -i capy-cass cqlsh -u cassandra -p cassandra < dev/seed/cassandra.cql
 
 # MongoDB
 mongosh "mongodb://localhost:27017" dev/seed/mongo.js

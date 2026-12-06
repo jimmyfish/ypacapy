@@ -18,6 +18,7 @@ use tauri::State;
 
 use crate::conns::{Conn, Engine, SecurityLevel};
 
+mod cassandra;
 mod clickhouse;
 mod mssql;
 pub use mssql::{go_batches, top_at, Batch};
@@ -93,7 +94,8 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         // guard/clickhouse.rs reads those by their words
         Engine::Clickhouse => Box::new(ClickHouseDialect {}),
         // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => Box::new(sqlparser::dialect::GenericDialect {}),
+        // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant | Engine::Cassandra => Box::new(sqlparser::dialect::GenericDialect {}),
     }
 }
 
@@ -101,6 +103,7 @@ pub fn classify(sql: &str, engine: Engine) -> Classified {
     match engine {
         Engine::Mssql => mssql::classify(sql),
         Engine::Clickhouse => clickhouse::classify(sql),
+        Engine::Cassandra => cassandra::classify(sql),
         _ => classify_one(sql, engine),
     }
 }
@@ -442,44 +445,70 @@ fn statement_end(sql: &str, d: &dyn Dialect) -> usize {
 
 // ---------- console history ----------
 
-/// The statements of a run as the person wrote them, cut at top-level semicolons (a semicolon in a string,
-/// identifier or comment is inside its own token; one inside parentheses is no cut, as in `statements`), trimmed,
-/// empty ones dropped. For the console history only:
-/// the run itself still goes to the server as one text. Untokenizable text stays one piece.
+/// The statements of a run as the person wrote them, trimmed, empty ones dropped. A Cassandra batch
+/// (BEGIN … APPLY BATCH) is one statement, semicolons and all; every other engine's run is cut by `split_plain`.
 pub fn split(sql: &str, engine: Engine) -> Vec<String> {
+    match engine {
+        Engine::Cassandra => cassandra::split(sql),
+        _ => split_plain(sql, engine),
+    }
+}
+
+/// The run cut at top-level semicolons (a semicolon in a string, identifier or comment is inside its own token; one
+/// inside parentheses is no cut, as in `statements`). Untokenizable text stays one piece.
+fn split_plain(sql: &str, engine: Engine) -> Vec<String> {
+    match pieces(sql, engine) {
+        Some(p) if !p.is_empty() => p.iter().map(|p| sql[p.text.clone()].to_string()).collect(),
+        _ => vec![sql.trim().to_string()],
+    }
+}
+
+/// One statement of a run: where it sits in the text, trimmed, and its tokens, without whitespace and comments
+struct Piece {
+    text: std::ops::Range<usize>,
+    tokens: Vec<Token>,
+}
+
+/// The run's statements, cut at top-level semicolons as `split_plain` cuts them, each with its tokens as `statements`
+/// gives them: one tokenizing for both the text and what the guard reads. None when the text doesn't tokenize.
+fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
     let d = dialect(engine);
-    let Ok(tokens) = Tokenizer::new(&*d, sql).tokenize_with_location() else { return vec![sql.trim().to_string()] };
+    let tokens = Tokenizer::new(&*d, sql).tokenize_with_location().ok()?;
     let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
     let offset = |line: u64, col: u64| -> usize {
         let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
         sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
     };
+    // the range without the whitespace at either end
+    let trim = |from: usize, to: usize| {
+        let part = &sql[from..to];
+        let start = from + (part.len() - part.trim_start().len());
+        start..start + part.trim().len()
+    };
     let mut out = vec![];
-    let (mut from, mut significant, mut depth) = (0, false, 0i32);
-    for t in &tokens {
+    let (mut from, mut depth, mut cur) = (0, 0i32, vec![]);
+    for t in tokens {
         match &t.token {
-            Token::LParen => (depth, significant) = (depth + 1, true),
-            Token::RParen => (depth, significant) = (depth - 1, true),
             Token::SemiColon if depth <= 0 => {
                 let at = offset(t.span.start.line, t.span.start.column);
-                if significant {
-                    out.push(sql[from..at.max(from)].trim().to_string());
+                if !cur.is_empty() {
+                    out.push(Piece { text: trim(from, at.max(from)), tokens: std::mem::take(&mut cur) });
                 }
                 from = (at + 1).min(sql.len());
-                significant = false;
+                continue;
             }
-            Token::Whitespace(_) => {}
-            _ => significant = true,
+            Token::Whitespace(_) => continue,
+            Token::LParen => depth += 1,
+            Token::RParen => depth -= 1,
+            _ => {}
         }
+        cur.push(t.token);
     }
     // the last statement, when no semicolon ends it (the tokenizer gives no EOF token)
-    if significant {
-        out.push(sql[from..].trim().to_string());
+    if !cur.is_empty() {
+        out.push(Piece { text: trim(from, sql.len()), tokens: cur });
     }
-    if out.is_empty() {
-        out.push(sql.trim().to_string());
-    }
-    out
+    Some(out)
 }
 
 /// The statement changes data or structure (any kind the guard knows as a write)

@@ -16,7 +16,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::rest::{self, flatten, json_box, rows_of, trimmed, Console, RestClient, Http, PageErr, Refused, Reply, Resp, Said, Sign, JSON};
+use super::rest::{self, flatten, json_box, rows_of, Console, RestClient, Http, PageErr, Refused, Reply, Resp, Said, Sign, JSON};
 use super::*;
 use crate::conns::SearchAuth;
 use crate::es_req::{self, Kind, Req};

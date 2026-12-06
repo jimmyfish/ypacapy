@@ -17,7 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::Value;
 
 use super::rest::{Http, RestClient, Sign};
-use super::sql_run::Ran;
+use super::sql_run::{self, Failed, Ran};
 use super::*;
 use crate::guard::Classified;
 
@@ -338,9 +338,9 @@ impl RestClient for CHOpen {
     /// The client, signed in with HTTP basic auth, and the server's version: reading it is the sign-in check
     async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, String> {
         let tls = conn.tls.unwrap_or(crate::conns::TlsMode::Off) != crate::conns::TlsMode::Off;
-        let user = rest::trimmed(&conn.user).unwrap_or_else(|| "default".into());
+        let user = trimmed(&conn.user).unwrap_or_else(|| "default".into());
         let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { 8123 }), Sign::Basic(user, secret.filter(|p| !p.is_empty())))?;
-        let mut open = CHOpen { http, database: rest::trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
+        let mut open = CHOpen { http, database: trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
         open.server = version(&open).await.map_err(|e| connect_err(&e))?;
         Ok(open)
     }
@@ -363,7 +363,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
         .map_err(|e| e.text())?;
     let dbs: Vec<String> = rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
     // the database picked in the query line, else the connection's own, else the user's default
-    let cur = match Some(database.trim()).filter(|d| !d.is_empty()).map(String::from).or_else(|| rest::trimmed(&conn.database)) {
+    let cur = match Some(database.trim()).filter(|d| !d.is_empty()).map(String::from).or_else(|| trimmed(&conn.database)) {
         Some(d) => d,
         None => o.rows("select currentDatabase()", &[]).await.map_err(|e| e.text())?.first().map(|r| col(r, 0)).unwrap_or_else(|| "default".into()),
     };
@@ -531,13 +531,8 @@ pub(super) fn run_error(e: &ChErr, conn: &Conn, ms: u64, before: &[Note], timeou
     }
 }
 
-/// What a run gathered, kept outside its future so a stopped or failed run still has it
-struct Gathered {
-    col: Collected,
-    notes: Vec<Note>,
-    /// rows and bytes the statements read, summed
-    read: Option<ReadStats>,
-}
+/// What a run gathered; its own part is the rows and bytes the statements read, summed
+type Gathered = sql_run::Gathered<Option<ReadStats>>;
 
 /// The console's run: the guard, each statement in turn in one session, the row limit as settings, progress,
 /// KILL QUERY on Cancel and the timeout, history.
@@ -547,26 +542,21 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     if stmts.iter().all(|s| s.trim().is_empty()) {
         return Err("Nothing to run.".into());
     }
-    let (limit, notes) = plan_limit(&run.c, run.add_limit, run.offset, run.row_limit);
+    let (limit, notes) = plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit);
     if let Some(ask) = run.ask(limit.is_some()).await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let (token, running) = run.start();
-    let mut g = Gathered { col: Collected::new(), notes, read: None };
+    let mut g = Gathered::new(notes);
     let open = rest::open::<CHOpen>(state, &conn).await;
     let ran = match &open {
-        Ok(o) => run_on(o, &run, &stmts, limit, token, &mut g).await,
-        Err(e) => Err(ChErr::Other(e.clone())),
+        Ok(o) => run_on(o, &run, &stmts, limit, token, &mut g).await.map_err(Failed::Run),
+        Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),
     };
     drop(running);
     let timeout_s = run.timeout_s;
-    let error = |e: &ChErr, ms: u64, before: &[Note]| match &open {
-        Err(m) => RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: m.clone(), ms, ..Default::default() }),
-        Ok(_) => run_error(e, &conn, ms, before, timeout_s),
-    };
-    let server = open.as_ref().map(|o| o.server.clone()).unwrap_or_else(|_| "ClickHouse".into());
-    let f = Finish { notes: g.notes, limit: limit.map(|l| l.0), read: g.read, server, ..Default::default() };
-    Ok(run.finish(None, ran, g.col, f, ChErr::text, error).await)
+    let f = Finish { limit: limit.map(|l| l.0), read: g.own.take(), server: open.ok().map(|o| o.server.clone()), ..Default::default() };
+    Ok(run.finish(None, ran, g, f, ChErr::text, |e, ms, before| run_error(e, &conn, ms, before, timeout_s)).await)
 }
 
 /// The statements in turn, in one session, each with its own query id: progress to the window, what each read to
@@ -593,7 +583,7 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(u
         };
         if let Some(r) = a.read.filter(|r| r.rows > 0) {
             g.notes.push(Note::new(NoteKind::Info, read_words(r)));
-            let sum = g.read.get_or_insert_with(ReadStats::default);
+            let sum = g.own.get_or_insert_with(ReadStats::default);
             sum.rows += r.rows;
             sum.bytes += r.bytes;
         }

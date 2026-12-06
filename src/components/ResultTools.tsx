@@ -1,6 +1,7 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ico } from "./Icon";
+import type { RunOutcome } from "../types";
 
 /** The pane's subtabs line, where its results' toolbar goes; null until it is mounted. Absent: in place. */
 const Slot = createContext<HTMLElement | null | undefined>(undefined);
@@ -25,9 +26,13 @@ export function Toolbar({ children }: { children: ReactNode }) {
   return el && createPortal(children, el);
 }
 
+/** Whether Next has a page to go to: not after an empty page, not when the run says there's no paging (SQL Server
+ *  without an order by), not when the engine knows none follows (Cassandra's paging state) */
+export const hasNextPage = (o: RunOutcome | undefined, rows: number) => rows > 0 && !(o?.kind === "done" && (!!o.noPaging || o.more === false));
+
 /**
  * Paging: what comes first (a hint, the rows per page), the range on screen, Previous and Next. Nothing is counted,
- * so Next stays on until a page comes back empty. No onPrev / onNext: that button is off.
+ * so Next stays on until a page comes back empty (hasNextPage). No onPrev / onNext: that button is off.
  */
 export function Pager({ lead, range, onPrev, onNext }: { lead?: ReactNode; range: ReactNode; onPrev?: () => void; onNext?: () => void }) {
   return (

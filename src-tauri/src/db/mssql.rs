@@ -100,10 +100,6 @@ async fn ping(c: &mut MsClient, wait: Duration) -> bool {
     matches!(tokio::time::timeout(wait, check).await, Ok(Ok(_)))
 }
 
-fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
-}
-
 /// The driver's settings from a connection's fields. Encrypt: on (missing) checks the certificate, with the
 /// connection's CA file when it has one; insecure skips the check (TrustServerCertificate); off still
 /// encrypts the sign-in, as SQL Server's own clients do, without checking the certificate.
@@ -164,10 +160,6 @@ async fn dial(cfg: &Config, named: bool, wait: Duration) -> Result<MsClient, TEr
     tokio::time::timeout(wait, go).await.map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("{} didn't answer in {} s.", cfg.get_addr(), wait.as_secs())))?
 }
 
-fn wait_of(conn: &Conn) -> Duration {
-    Duration::from_secs(conn.connect_timeout.filter(|s| *s > 0).unwrap_or(15) as u64)
-}
-
 /// "SQL Server 2022 (16.0.4135.4)" and its edition. Azure SQL says so in place of the year.
 async fn version(c: &mut MsClient) -> Result<(String, String), TError> {
     let sql = "select cast(serverproperty('ProductVersion') as nvarchar(128)), cast(serverproperty('Edition') as nvarchar(128)), \
@@ -208,7 +200,7 @@ impl DbState {
         let password = password_for(conn).await.map_err(|e| TError::Conversion(e.into()))?;
         let cfg = config(conn, database, password);
         let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
-        let wait = wait_of(conn);
+        let wait = conn.connect_wait();
         // whatever asked for the pool, signing in and its version query are part of connecting
         let (client, server) = console::again("Connect", async {
             let mut c = dial(&cfg, named, wait).await?;
@@ -288,7 +280,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let t = Instant::now();
     let cfg = config(conn, "", password);
     let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
-    let mut c = dial(&cfg, named, wait_of(conn)).await.map_err(|e| connect_err(&e))?;
+    let mut c = dial(&cfg, named, conn.connect_wait()).await.map_err(|e| connect_err(&e))?;
     let (server, edition) = version(&mut c).await.map_err(|e| connect_err(&e))?;
     let ms = t.elapsed().as_millis() as u64;
     let _ = c.close().await;

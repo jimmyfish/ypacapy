@@ -48,6 +48,13 @@ base64 = "0.22"
 tiberius = { path = "vendor/tiberius", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio"] }
 # chrono's formatting (alloc) for SQL Server's date and time values; tiberius builds chrono without it
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+# Cassandra: ScyllaDB's driver, which speaks CQL's native protocol to Apache Cassandra 4 and 5 (and ScyllaDB), on
+# tokio with rustls. chrono-04 for the date and time types.
+scylla = { version = "1.10", default-features = false, features = ["rustls-023", "chrono-04"] }
+# Cassandra's TLS: the macOS roots, for the chain check its rustls config does itself
+rustls-native-certs = "0.8"
+# the scylla driver's AddressTranslator is an async_trait
+async-trait = "0.1"
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

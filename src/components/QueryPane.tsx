@@ -15,7 +15,7 @@ import { lostRun, type Note, type QueryTab, type ResultSet, type RunOutcome, typ
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { ShellText } from "./ResultCells";
 import { DocsActions } from "./ResultExport";
-import { Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
+import { hasNextPage, Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { useDismiss } from "./useDismiss";
 import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
@@ -70,7 +70,7 @@ export function QueryContext() {
       {!ctx && conn.engine !== "sqlite" && info && (
         <>
           <span className="sep">/</span>
-          <CtxSelect label="Database" value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
+          <CtxSelect label={caps(conn.engine).db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
         </>
       )}
       {pgWire(conn.engine) && info && (
@@ -215,11 +215,12 @@ export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Ext
   const [first, ...rest] = (o.says ?? o.message).split("\n");
   const r = o.recover;
   // Redis: the command that reads the key's real type; Elasticsearch: the request with the word it suggests.
+  // Cassandra: the select with allow filtering added, which ypacapy never adds on its own. Rust words the button.
   // CockroachDB's 40001: the transaction was rolled back; running it again is the person's call.
   const way =
     r?.kind === "fix" && onFix ? (
       <button type="button" className="btn" onClick={() => onFix(r.command)}>
-        Use {/did you mean (?:any of )?\[([^\],]+)/.exec(o.says ?? "")?.[1] ?? r.command.split(" ")[0]} and run
+        {r.label}
       </button>
     ) : r?.kind === "runAgain" && onRetry ? (
       <button type="button" className="btn" onClick={onRetry}>
@@ -343,6 +344,9 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   const shift = mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages";
   // SQL Server: pages need the query's own order by, so without one there's only the first page
   const noPaging = o?.kind === "done" ? o.noPaging : undefined;
+  // paged by state (Cassandra): a partition's rows come in clustering order and the paging state keeps its place, so
+  // nothing shifts
+  const byState = caps(conn?.engine).paging === "state";
   const pager =
     limit !== null && limit > 0 && run.status !== "running" ? (
       <Pager
@@ -352,7 +356,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
               {noPaging}
             </span>
           ) : (
-            !ordered && (
+            !ordered && !byState && (
               <span className="pager-hint" title={shift}>
                 {shift}
               </span>
@@ -361,7 +365,7 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
         }
         range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : mongo ? "No more documents" : "No more rows"}
         onPrev={offset === 0 ? undefined : () => void st.page(tab.id, offset - limit)}
-        onNext={pageRows === 0 || noPaging ? undefined : () => void st.page(tab.id, offset + limit)}
+        onNext={!hasNextPage(o, pageRows) ? undefined : () => void st.page(tab.id, offset + limit)}
       />
     ) : undefined;
   const target = useEditTarget(tab, mongo || redis || rest ? undefined : shown, shownIdx);

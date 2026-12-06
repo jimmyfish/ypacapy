@@ -9,7 +9,7 @@ import { duration } from "../lib/time";
 import type { ColMeta, ResultSet, TableTab } from "../types";
 import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
-import { Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
+import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
 import { ChevronDown, KeyRound, Link, Rows3, SearchX, ico } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
@@ -92,7 +92,9 @@ export function TablePane({ tab }: { tab: TableTab }) {
   });
 
   if (!conn || !session) return null;
-  const path = [conn.name, session.database, caps(conn.engine).dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
+  const can = caps(conn.engine);
+  const path = [conn.name, session.database, can.dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
+  const byState = can.paging === "state";
   const rows = set?.rows.length ?? 0;
   const from = tab.offset + 1;
   const to = tab.offset + rows;
@@ -140,7 +142,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
           keys={keys}
           edit={rows > 0 ? edit : undefined}
           orderBy={tab.order}
-          onOrderBy={(col) => {
+          // paged by state (Cassandra): rows come in the partition's clustering order, so no sorting by a head
+          onOrderBy={byState ? undefined : (col) => {
             // ascending, then descending, then the table's own order; a new order reads from the first page
             const cur = tab.order?.col === col ? tab.order : undefined;
             void st.readTable(tab.id, { offset: 0, order: !cur ? { col } : !cur.desc ? { col, desc: true } : null });
@@ -152,7 +155,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
               lead={<RowPick tab={tab} rowLimit={rowLimit} label="Rows" />}
               range={rows > 0 ? `${from} – ${to}` : "No more rows"}
               onPrev={tab.offset === 0 ? undefined : () => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}
-              onNext={rows === 0 ? undefined : () => void st.readTable(tab.id, { offset: tab.offset + limit })}
+              onNext={!hasNextPage(o, rows) ? undefined : () => void st.readTable(tab.id, { offset: tab.offset + limit })}
             />
           }
         />

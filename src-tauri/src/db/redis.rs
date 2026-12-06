@@ -37,10 +37,6 @@ pub struct ROpen {
     name: String,
 }
 
-fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
-}
-
 /// The connection's database number; empty is 0
 pub fn db_of(conn: &Conn) -> Result<i64, String> {
     match trimmed(&conn.database) {
@@ -960,7 +956,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
                         hint = Some(format!("Redis checked the key's type and read nothing.{}{}", fix.as_ref().map(|f| format!(" {} reads {words} whole.", f.split(' ').next().unwrap_or(""))).unwrap_or_default(), ran.map(|r| format!(" {r}")).unwrap_or_default()));
                     }
                 }
-                RunOutcome::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, ms: elapsed, recover: fix.map(|command| Recover::Fix { command }), ..Default::default() })
+                RunOutcome::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, ms: elapsed, recover: fix.map(|command| Recover::use_and_run(command, None)), ..Default::default() })
             }
         }
         Step::Done(replies) => {

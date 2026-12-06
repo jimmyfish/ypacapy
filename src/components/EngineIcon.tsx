@@ -135,7 +135,20 @@ function Clickhouse() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse };
+/** Drawn for ypacapy (openidea has no Cassandra mark): an eye with rays, in Cassandra's blue; lighter in dark */
+function Cassandra() {
+  const blue = stroke("#1287b1", "#5bb8dc");
+  return (
+    <>
+      <path d="M1.6 9.2C3.3 6.3 5.5 4.9 8 4.9C10.5 4.9 12.7 6.3 14.4 9.2C12.7 12.1 10.5 13.5 8 13.5C5.5 13.5 3.3 12.1 1.6 9.2Z" style={blue} strokeWidth="1.3" strokeLinejoin="round" />
+      <circle cx="8" cy="9.2" r="2.4" style={fill("#1287b1", "#5bb8dc")} />
+      <circle cx="8.8" cy="8.4" r="0.7" style={fill("#ffffff", "#10222b")} />
+      <path d="M8 1.2V3M4.2 2L5 3.6M11.8 2L11 3.6" style={blue} strokeWidth="1.3" strokeLinecap="round" />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse, cassandra: Cassandra };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

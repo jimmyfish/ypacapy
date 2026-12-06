@@ -24,6 +24,8 @@ pub enum Engine {
     Cockroach,
     /// Over ClickHouse's HTTP interface (8123, or 8443 with TLS): its own module, not a sqlx pool
     Clickhouse,
+    /// CQL's native protocol (9042) through the scylla driver: its own module, not a sqlx pool
+    Cassandra,
 }
 
 impl Engine {
@@ -40,6 +42,7 @@ impl Engine {
             Engine::Qdrant => "Qdrant",
             Engine::Cockroach => "CockroachDB",
             Engine::Clickhouse => "ClickHouse",
+            Engine::Cassandra => "Cassandra",
         }
     }
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
@@ -49,8 +52,14 @@ impl Engine {
             Engine::Mysql => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra => None,
         }
+    }
+    /// The grid can't edit this engine's tables. ClickHouse rewrites whole data parts to change a row; on Cassandra an
+    /// update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one behind.
+    /// src/lib/caps.ts `readOnly` words it for the app, which never offers the edit.
+    pub fn read_only(self) -> bool {
+        matches!(self, Engine::Clickhouse | Engine::Cassandra)
     }
 }
 
@@ -103,6 +112,18 @@ pub enum TlsMode {
     On,
     /// on, without checking the server's certificate or host name
     Insecure,
+}
+
+/// Cassandra: the consistency level of every request, as CQL names it. Missing = LocalOne.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum Consistency {
+    #[default]
+    LocalOne,
+    LocalQuorum,
+    One,
+    Quorum,
+    All,
 }
 
 /// A connection's security level, picked in its Options or the tabs bar. None runs every statement;
@@ -264,6 +285,12 @@ pub struct Conn {
     /// SQL Server: ApplicationIntent=ReadOnly, so an Always On listener sends the connection to a readable secondary
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_intent: bool,
+    /// Cassandra: the datacenter reads and writes go to; missing = the one the first node is in
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub datacenter: Option<String>,
+    /// Cassandra: the consistency level of every request; missing = LOCAL_ONE
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub consistency: Option<Consistency>,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<i64>,
@@ -293,6 +320,11 @@ impl Conn {
     /// Whether this connection's runs go to history: its own choice, else Settings > Queries > Keep query history.
     pub fn keeps_history(&self, settings: &crate::settings::SettingsState) -> bool {
         self.keep_history.unwrap_or_else(|| settings.bool("keepHistory", true))
+    }
+
+    /// How long connecting may take: its own Connect timeout, else 15 s
+    pub fn connect_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(self.connect_timeout.filter(|s| *s > 0).map(u64::from).unwrap_or(15))
     }
 
     /// Rows a run reads at most where ypacapy adds the limit: its own Row limit, else Settings > Queries (100).

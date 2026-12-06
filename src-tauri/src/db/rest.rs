@@ -38,10 +38,6 @@ impl Resp {
     }
 }
 
-pub fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
-}
-
 /// http(s)://host:port, from the connection's host, port (the engine's own without one) and TLS
 pub fn address(conn: &Conn, default_port: u16) -> String {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
@@ -61,7 +57,7 @@ pub fn with_prefix(conn: &Conn, root: String) -> String {
 pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
     // reqwest's rustls-no-provider panics on build without one; an Err means another part of the app installed it first
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let wait = Duration::from_secs(conn.connect_timeout.filter(|s| *s > 0).map(u64::from).unwrap_or(15));
+    let wait = conn.connect_wait();
     let mut b = Client::builder().connect_timeout(wait).user_agent(format!("ypacapy/{}", env!("CARGO_PKG_VERSION")));
     let read = |f: &Option<String>| -> Result<Option<Vec<u8>>, String> {
         trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
@@ -480,6 +476,13 @@ enum Step {
     Cancelled(bool),
 }
 
+/// The word the server suggests: Elasticsearch's "… did you mean [match]?" or "did you mean any of [a, b]?" (the first)
+fn suggested(says: &str) -> Option<&str> {
+    let at = says.find("did you mean ")? + "did you mean ".len();
+    let rest = says[at..].strip_prefix("any of ").unwrap_or(&says[at..]).strip_prefix('[')?;
+    rest.split([']', ',']).next().filter(|w| !w.is_empty())
+}
+
 /// A console run on a REST engine. The engine's client opens only once the guard let the run through.
 pub async fn run<C: Console>(
     req: RunRequest,
@@ -565,7 +568,8 @@ pub async fn run<C: Console>(
                     let said = C::says(&resp);
                     let Refused { title, hint, fix } = open.refused(&req.sql, &said.reason);
                     let hint = ran.or(hint).or_else(|| (resp.status == 404).then(|| format!("{} answered 404 to {}.", open.product(), reqs[i].head())));
-                    RunOutcome::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, ms: elapsed, recover: fix.map(|command| Recover::Fix { command }), ..Default::default() })
+                    let recover = fix.map(|command| Recover::use_and_run(command, suggested(&said.text)));
+                    RunOutcome::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, ms: elapsed, recover, ..Default::default() })
                 }
             }
         }
@@ -591,4 +595,18 @@ pub async fn run<C: Console>(
         remember(store, conn, open.history_db(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.docs.as_ref().map_or(s.rows.len(), Vec::len) as i64))).await;
     }
     Ok(outcome)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_suggested_word_names_the_fix() {
+        assert_eq!(suggested("[1:12] unknown query [matc] did you mean [match]?"), Some("match"));
+        assert_eq!(suggested("unknown field [siz] did you mean any of [size, sort]?"), Some("size"));
+        assert_eq!(suggested("no such index"), None);
+        let Recover::Fix { label, .. } = Recover::use_and_run("HGETALL k".into(), None) else { panic!() };
+        assert_eq!(label, "Use HGETALL and run");
+    }
 }

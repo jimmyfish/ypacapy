@@ -2669,3 +2669,6 @@ body.cards-dragging .group-drop-new { display: flex; }
 .ch-prog { display: block; width: min(280px, 100%); height: 4px; border-radius: 2px; background: var(--color-paper-3); overflow: hidden; }
 .ch-prog > i { display: block; height: 100%; background: var(--color-accent); transform-origin: left center; transform: scaleX(var(--p, 0)); transition: transform var(--dur-short) linear; }
 @media (prefers-reduced-motion: reduce) { .ch-prog > i { transition: none; } }
+
+/* Cassandra (proposed): its badge, in Cassandra's blue */
+.e-cassandra { color: var(--e-cassandra, var(--tag-river)); }

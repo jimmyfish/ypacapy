@@ -191,6 +191,9 @@ export function tableSelect(engine: Engine, schema: string, table: string, where
     const by = order ? `${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : key?.length ? key.map((k) => quoteIdent(engine, k)).join(", ") : "(select null)";
     return `select * from ${from}${filter}\norder by ${by}\noffset ${offset} rows fetch next ${limit} rows only`;
   }
+  // paged by state (Cassandra): no offset and no order by off the partition; the page size and the paging state
+  // the server gave back page it (Rust)
+  if (caps(engine).paging === "state") return `select * from ${from}${w ? `\nwhere ${w}` : ""}`;
   const by = order ? `\norder by ${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : "";
   return `select * from ${from}${w ? `\nwhere ${w}` : ""}${by}\nlimit ${limit}${offset ? ` offset ${offset}` : ""}`;
 }

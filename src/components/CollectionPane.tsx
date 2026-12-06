@@ -51,7 +51,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
 
   if (!conn || !session) return null;
   const countDocs = async () => {
-    const out = await api.runQuery({ runId: uid(), connId: conn.id, database: tab.schema, sql: `${mongoColl(tab.table)}.countDocuments(${filterText})`, addLimit: false, history: false });
+    const out = await api.runQuery({ runId: uid(), connId: conn.id, database: tab.schema, sql: `${mongoColl(tab.table)}.countDocuments(${filterText})`, history: false });
     const v = out.kind === "done" ? (out.sets[out.sets.length - 1]?.docs?.[0] as { count?: unknown } | undefined)?.count : undefined;
     const num = typeof v === "number" ? v : v && typeof v === "object" ? Number(Object.values(v)[0]) : NaN;
     if (!Number.isFinite(num)) throw new Error(out.kind === "error" ? out.title : "The count did not come back");

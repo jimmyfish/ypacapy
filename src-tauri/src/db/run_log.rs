@@ -13,6 +13,8 @@ pub enum Outcome {
     /// a result set; `more`: rows were left unread
     Rows { n: usize, more: bool },
     Affected(u64),
+    /// a write the server doesn't count rows for (Cassandra): it finished, that's all
+    Done,
 }
 
 impl Outcome {
@@ -22,6 +24,7 @@ impl Outcome {
             Outcome::Rows { n, more: true } => format!("{n}+ rows"),
             Outcome::Rows { n, .. } => console::count(n, "row"),
             Outcome::Affected(n) => format!("{n} affected"),
+            Outcome::Done => "ok".into(),
         }
     }
     /// The run's message: "20 rows returned", "1 row affected"
@@ -29,6 +32,7 @@ impl Outcome {
         match self {
             Outcome::Rows { n, more } => format!("{} returned{}", console::count(n, "row"), if more { ", more were left unread" } else { "" }),
             Outcome::Affected(n) => format!("{} affected", console::count(n as usize, "row")),
+            Outcome::Done => "Done".into(),
         }
     }
 }
@@ -91,7 +95,7 @@ pub fn entries(engine: Engine, sql: &str, c: &Collected, end: End) -> Vec<Log> {
             [.., last] => format!("{} statements, last {}", done.len(), last.what.word()),
             [] => "ok".into(),
         };
-        let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_))) && guard::writes(text, engine);
+        let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_) | Outcome::Done)) && guard::writes(text, engine);
         console::log(started, text).result(result).took(done.iter().map(|f| f.ms).sum()).flag_if(wrote, Flag::Write)
     };
     let stop_on = |text: &str, started: &Started| match &end {

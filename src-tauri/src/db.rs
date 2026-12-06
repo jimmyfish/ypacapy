@@ -40,6 +40,10 @@ pub mod qdrant;
 pub mod mssql;
 /// ClickHouse, over its HTTP interface: progress while it reads, the row limit as settings, KILL QUERY for Cancel
 pub mod clickhouse;
+/// Cassandra and ScyllaDB, over CQL through the scylla driver: a session per keyspace, paging states, read-only grids
+pub mod cassandra;
+/// Each engine's module behind one trait, so the commands never match on engines
+mod driver;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
 mod crdb;
@@ -54,6 +58,7 @@ pub use outcome::{Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutc
 use outcome::infos;
 use run_log::{Collected, End, Outcome};
 use sql_run::{Finish, SqlRun};
+use driver::driver;
 use edits::{Applied, EditOutcome, EditRequest};
 
 /// Rows kept from one result set when no row limit could be added to the query itself.
@@ -118,6 +123,8 @@ pub struct DbState {
     mssql: tokio::sync::Mutex<HashMap<(String, String), Arc<mssql::SOpen>>>,
     /// ClickHouse: one HTTP client per connection, the database picked per request
     clickhouse: tokio::sync::Mutex<HashMap<String, Arc<clickhouse::CHOpen>>>,
+    /// Cassandra: one entry per connection, a driver session per keyspace inside
+    cassandra: tokio::sync::Mutex<HashMap<String, Arc<cassandra::COpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -327,19 +334,25 @@ fn port_of(conn: &Conn) -> u16 {
         Engine::Mssql => 1433,
         Engine::Cockroach => 26257,
         Engine::Clickhouse => 8123,
+        Engine::Cassandra => 9042,
         _ => 5432,
     })
 }
 
+/// The field trimmed; None when it is empty
+fn trimmed(s: &Option<String>) -> Option<String> {
+    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
+}
+
 /// A file a connection names (CA, client certificate, key), with ~ expanded; None when the field is empty
 fn file(f: &Option<String>) -> Option<std::path::PathBuf> {
-    rest::trimmed(f).map(|f| crate::paths::expand_tilde(&f))
+    trimmed(f).map(|f| crate::paths::expand_tilde(&f))
 }
 
 async fn connect(conn: &Conn, database: &str, password: Option<String>, read_only: bool, max: u32) -> Result<Pool, sqlx::Error> {
     let db = Some(database).filter(|d| !d.is_empty()).or(conn.database.as_deref().filter(|d| !d.trim().is_empty()));
     let user = conn.user.clone().filter(|u| !u.trim().is_empty());
-    let acquire = Duration::from_secs(conn.connect_timeout.filter(|s| *s > 0).unwrap_or(15) as u64);
+    let acquire = conn.connect_wait();
     let ssl = conn.ssl_mode.unwrap_or_default();
     let ca = file(&conn.ssl_ca);
     Ok(match conn.engine.sqlx() {
@@ -571,21 +584,19 @@ impl DbState {
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {
-        match conn.engine {
-            Engine::Mongo => self.mongo(conn).await.map(|_| ()),
-            Engine::Redis => self.redis(conn).await.map(|_| ()),
-            Engine::Elasticsearch | Engine::Opensearch => rest::open::<elastic::EOpen>(self, conn).await.map(|_| ()),
-            Engine::Qdrant => rest::open::<qdrant::QOpen>(self, conn).await.map(|_| ()),
-            Engine::Mssql => self.mssql(conn, "").await.map(|_| ()).map_err(|e| mssql::ms_err(&e)),
-            Engine::Clickhouse => rest::open::<clickhouse::CHOpen>(self, conn).await.map(|_| ()),
-            Engine::Sqlite => Ok(()),
-            _ => self.get(conn, "").await.map(|_| ()).map_err(|e| err_text(&e)),
-        }
+        driver(conn.engine).reopen(self, conn).await
     }
+    /// Drop everything the connection has open, on every engine (only its own has anything)
     async fn drop_conn(&self, id: &str) {
         if let Ok(mut l) = self.lost.lock() {
             l.remove(id);
         }
+        for d in driver::ALL {
+            d.close(self, id).await;
+        }
+    }
+    /// The sqlx pools of a connection, one per database
+    pub(super) async fn drop_pools(&self, id: &str) {
         let gone: Vec<Arc<Open>> = {
             let mut map = self.open.lock().await;
             let keys: Vec<_> = map.keys().filter(|(c, _)| c == id).cloned().collect();
@@ -600,12 +611,6 @@ impl DbState {
                 }
             });
         }
-        self.drop_mongo(id).await;
-        self.drop_redis(id).await;
-        rest::close::<elastic::EOpen>(self, id).await;
-        rest::close::<qdrant::QOpen>(self, id).await;
-        self.drop_mssql(id).await;
-        rest::close::<clickhouse::CHOpen>(self, id).await;
     }
 }
 
@@ -641,24 +646,7 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
     if let (Some(id), Ok(mut runs)) = (&test_id, state.runs.lock()) {
         runs.insert(id.clone(), token.clone());
     }
-    let work = async {
-        match conn.engine {
-            Engine::Mongo => return mongo::test(&conn, password).await,
-            Engine::Redis => return redis::test(&conn, password).await,
-            Engine::Elasticsearch | Engine::Opensearch => return rest::test::<elastic::EOpen>(&conn, password).await,
-            Engine::Qdrant => return rest::test::<qdrant::QOpen>(&conn, password).await,
-            Engine::Mssql => return mssql::test(&conn, password).await,
-            Engine::Clickhouse => return rest::test::<clickhouse::CHOpen>(&conn, password).await,
-            Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => {}
-        }
-        let t = Instant::now();
-        let pool = connect(&conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
-        let server = server_version(&pool).await.map_err(|e| err_text(&e));
-        let ms = t.elapsed().as_millis() as u64;
-        on_pool!(&pool, p => p.close().await);
-        Ok(TestResult { server: server?, ms, note: None })
-    };
-    let work = console::scope(&conn.id, Who::App, "Test", work);
+    let work = console::scope(&conn.id, Who::App, "Test", driver(conn.engine).test(&conn, password));
     // dropping the attempt closes whatever it had opened
     let out = tokio::select! {
         r = work => r,
@@ -668,6 +656,16 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         runs.remove(id);
     }
     out
+}
+
+/// Test on a sqlx pool: one connection, the server's version, closed again
+async fn sqlx_test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+    let t = Instant::now();
+    let pool = connect(conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
+    let server = server_version(&pool).await.map_err(|e| err_text(&e));
+    let ms = t.elapsed().as_millis() as u64;
+    on_pool!(&pool, p => p.close().await);
+    Ok(TestResult { server: server?, ms, note: None })
 }
 
 #[derive(Serialize)]
@@ -690,17 +688,12 @@ pub async fn open_connection(id: String, database: Option<String>, state: State<
 
 async fn open_connection_in(id: &str, database: Option<String>, state: &DbState) -> Result<OpenInfo, String> {
     let conn = conns::find(id)?;
-    let database = database.unwrap_or_default();
-    match conn.engine {
-        Engine::Mongo => return mongo::open_info(state, &conn, &database).await,
-        Engine::Redis => return redis::open_info(state, &conn).await,
-        Engine::Elasticsearch | Engine::Opensearch => return rest::open_info::<elastic::EOpen>(state, &conn).await,
-        Engine::Qdrant => return rest::open_info::<qdrant::QOpen>(state, &conn).await,
-        Engine::Mssql => return mssql::open_info(state, &conn, &database).await,
-        Engine::Clickhouse => return clickhouse::open_info(state, &conn, &database).await,
-        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => {}
-    }
-    let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
+    driver(conn.engine).open_info(state, &conn, &database.unwrap_or_default()).await
+}
+
+/// What the query line shows on a sqlx pool: the databases, the schemas, where it starts
+async fn sqlx_open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
     let pool = &open.pool;
     let r = async {
         Ok::<_, sqlx::Error>(match open.pool.kind() {
@@ -718,7 +711,7 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
                 .await?;
                 OpenInfo {
                     server: open.server.clone(),
-                    databases: match pinned(&conn) {
+                    databases: match pinned(conn) {
                         Some(db) => vec![db.to_string()],
                         None => databases.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
                     },
@@ -727,8 +720,8 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
                     default_schema: def,
                 }
             }
-            Sqlx::Mysql if pinned(&conn).is_some() => {
-                let db = pinned(&conn).unwrap_or_default().to_string();
+            Sqlx::Mysql if pinned(conn).is_some() => {
+                let db = pinned(conn).unwrap_or_default().to_string();
                 OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db }
             }
             Sqlx::Mysql => {
@@ -788,22 +781,14 @@ fn quote_ident(engine: Engine, s: &str) -> String {
 pub async fn load_schema(id: String, database: Option<String>, schema: String, state: State<'_, DbState>) -> Result<SchemaObjects, String> {
     let conn = conns::find(&id)?;
     let database = database.unwrap_or_default();
-    console::scope(&id, Who::App, format!("Schema tree · {schema}"), async {
-        match conn.engine {
-            // MongoDB and ClickHouse: the tree's "schema" is a database
-            Engine::Mongo => mongo::collections(&state, &conn, &schema).await,
-            Engine::Clickhouse => clickhouse::schema_objects(&state, &conn, &schema).await,
-            // Redis: the tree reads keys with redis_scan
-            Engine::Redis => Ok(SchemaObjects { tables: vec![], functions: vec![], procedures: None }),
-            Engine::Mssql => mssql::schema_objects(&state, &conn, &database, &schema).await,
-            _ => {
-                check_schema(&conn, &schema)?;
-                let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
-                schema_objects(&open.pool, &schema).await
-            }
-        }
-    })
-    .await
+    console::scope(&id, Who::App, format!("Schema tree · {schema}"), driver(conn.engine).schema_objects(&state, &conn, &database, &schema)).await
+}
+
+/// One schema of the tree on a sqlx pool
+async fn sqlx_schema_objects(state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
+    check_schema(conn, schema)?;
+    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+    schema_objects(&open.pool, schema).await
 }
 
 /// A schema's functions and procedures, by name (PostgreSQL and CockroachDB)
@@ -965,22 +950,14 @@ pub async fn table_columns(
     state: State<'_, DbState>,
 ) -> Result<Vec<ColumnBrief>, String> {
     let conn = conns::find(&id)?;
-    // MongoDB: no autocomplete of fields (documents have no declared columns)
-    if matches!(conn.engine, Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant) {
-        return Ok(vec![]);
-    }
-    check_schema(&conn, &schema)?;
-    console::scope(&id, Who::App, format!("Autocomplete · {table}"), table_columns_in(&conn, database, &schema, &table, &state)).await
+    let database = database.unwrap_or_default();
+    console::scope(&id, Who::App, format!("Autocomplete · {table}"), driver(conn.engine).table_columns(&state, &conn, &database, &schema, &table)).await
 }
 
-async fn table_columns_in(conn: &Conn, database: Option<String>, schema: &str, table: &str, state: &DbState) -> Result<Vec<ColumnBrief>, String> {
-    let database = database.unwrap_or_default();
-    match conn.engine {
-        Engine::Mssql => return mssql::table_columns(state, conn, &database, schema, table).await,
-        Engine::Clickhouse => return clickhouse::table_columns(state, conn, schema, table).await,
-        _ => {}
-    }
-    let open = state.get(conn, &database).await.map_err(|e| err_text(&e))?;
+/// Autocomplete's columns on a sqlx pool
+async fn sqlx_table_columns(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+    check_schema(conn, schema)?;
+    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
     let (s, t) = (schema, table);
     let rows = match open.pool.kind() {
         Sqlx::Postgres | Sqlx::Cockroach => {
@@ -1019,24 +996,16 @@ pub async fn table_info(
     state: State<'_, DbState>,
 ) -> Result<TableInfo, String> {
     let conn = conns::find(&id)?;
-    match conn.engine {
-        // MongoDB: a collection's indexes (schema is its database)
-        Engine::Mongo => return console::scope(&id, Who::App, format!("{table} · Indexes"), mongo::indexes(&state, &conn, &schema, &table)).await,
-        Engine::Redis => return Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![] }),
-        _ => check_schema(&conn, &schema)?,
-    }
     let database = database.unwrap_or_default();
-    console::scope(&id, Who::App, format!("{table} · Columns"), async {
-        match conn.engine {
-            Engine::Mssql => mssql::table_info(&state, &conn, &database, &schema, &table).await,
-            Engine::Clickhouse => clickhouse::table_info(&state, &conn, &schema, &table).await,
-            _ => {
-                let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
-                table_catalog(&open.pool, &schema, &table, open.server.starts_with("MariaDB")).await
-            }
-        }
-    })
-    .await
+    let d = driver(conn.engine);
+    console::scope(&id, Who::App, format!("{table} · {}", d.info_label()), d.table_info(&state, &conn, &database, &schema, &table)).await
+}
+
+/// A table's columns, indexes and foreign keys on a sqlx pool
+async fn sqlx_table_info(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+    check_schema(conn, schema)?;
+    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+    table_catalog(&open.pool, schema, table, open.server.starts_with("MariaDB")).await
 }
 
 async fn table_catalog(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, String> {
@@ -1200,18 +1169,55 @@ pub struct RunRequest {
     /// PostgreSQL: the schema picked in the query line (search_path for this run)
     schema: Option<String>,
     sql: String,
-    /// add Settings > Queries > Row limit to a query without a limit of its own
-    add_limit: bool,
-    /// the console's Next and Previous: rows to skip before the page, used only where ypacapy adds the row limit.
-    /// A page is the same query run again; it neither warns about size again nor goes into history.
+    /// how the run reads rows; missing: as written
     #[serde(default)]
-    offset: u64,
+    rows: Rows,
     approval: Option<Approval>,
     /// record the run in history (the console does; table reads do not)
     history: bool,
     /// the console history's label for this run ("orders · Rows" from a table tab); "Console" or "Query" when absent
     #[serde(default)]
     label: Option<String>,
+}
+
+/// How a run reads rows. A later page is the same query run again: it neither warns about size again nor goes into
+/// history.
+#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Rows {
+    /// the text as written: a table tab's own select (its limit in the text), a delete, a count
+    #[default]
+    AsWritten,
+    /// the console: Settings > Queries > Row limit added to a query without a limit of its own, `offset` rows on
+    /// (its Next and Previous)
+    Console { offset: u64 },
+    /// a table tab whose text has no limit (Cassandra's, paged by paging state): `size` rows from `offset`
+    Page { offset: u64, size: u32 },
+}
+
+impl Rows {
+    /// ypacapy adds the row limit, where the query has none of its own
+    pub fn adds(self) -> bool {
+        self != Rows::AsWritten
+    }
+    /// rows to skip before the page
+    pub fn offset(self) -> u64 {
+        match self {
+            Rows::AsWritten => 0,
+            Rows::Console { offset } | Rows::Page { offset, .. } => offset,
+        }
+    }
+    /// the console's first page: the one run that warns about size
+    pub fn warns(self) -> bool {
+        self == Rows::Console { offset: 0 }
+    }
+    /// rows per page: a page's own size, else the connection's row limit
+    pub fn limit(self, conn: &Conn, settings: &SettingsState) -> usize {
+        match self {
+            Rows::Page { size, .. } if size > 0 => size as usize,
+            _ => conn.row_limit(settings) as usize,
+        }
+    }
 }
 
 impl RunRequest {
@@ -1434,31 +1440,23 @@ async fn run_query_in(
     store: State<'_, LocalStore>,
 ) -> Result<RunOutcome, String> {
     let conn = conns::find(&req.conn_id)?;
-    match conn.engine {
-        // MongoDB: mongosh text, its own guard kinds and runner
-        Engine::Mongo => return mongo::run(req, conn, &state, &settings, &guard_state, &store).await,
-        // Redis: redis-cli text, its own guard kinds and runner
-        Engine::Redis => return redis::run(req, conn, &state, &settings, &guard_state, &store).await,
-        // Elasticsearch and OpenSearch: Dev Tools text, its own guard kinds and runner
-        Engine::Elasticsearch | Engine::Opensearch => return rest::run::<elastic::EOpen>(req, &conn, &state, &settings, &guard_state, &store).await,
-        // Qdrant: the same text, read by qd_req's guard kinds
-        Engine::Qdrant => return rest::run::<qdrant::QOpen>(req, &conn, &state, &settings, &guard_state, &store).await,
-        // SQL Server: GO batches, top/offset and attention
-        Engine::Mssql => return mssql::run(req, conn, &state, &settings, &guard_state, &store).await,
-        // ClickHouse: one request per statement, the row limit as settings, progress (to the window) and KILL QUERY
-        Engine::Clickhouse => return clickhouse::run(req, conn, &state, &settings, &guard_state, &store).await,
-        Engine::Postgres | Engine::Mysql | Engine::Sqlite | Engine::Cockroach => {}
-    }
+    driver(conn.engine).run(req, conn, &state, &settings, &guard_state, &store).await
+}
+
+/// A run on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB): the row limit written into the text, one statement
+/// stream, the server asked to stop the statement on Cancel
+async fn sqlx_run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
     let c = guard::classify(&req.sql, conn.engine);
-    let row_limit = conn.row_limit(&settings) as usize;
-    let adds_limit = req.add_limit && c.limitable && row_limit > 0;
-    // the console's runs (add_limit) warn about size; table tabs and the console's later pages read a page at a time
-    let console = req.add_limit && req.offset == 0;
-    if let Some(ask) = guard::check_sql(&c, &conn, &settings, console, adds_limit.then_some(row_limit as u64), req.approval, &guard_state).await? {
+    let row_limit = req.rows.limit(&conn, settings);
+    let adds_limit = req.rows.adds() && c.limitable && row_limit > 0;
+    if let Some(ask) = guard::check_sql(&c, &conn, settings, req.rows.warns(), adds_limit.then_some(row_limit as u64), req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let (sql, limit) = if adds_limit {
-        let offset = if req.offset > 0 { format!(" offset {}", req.offset) } else { String::new() };
+        let offset = match req.rows.offset() {
+            0 => String::new(),
+            n => format!(" offset {n}"),
+        };
         (format!("{}\nlimit {row_limit}{offset}", &req.sql[..c.end]), Some(row_limit))
     } else {
         (req.sql.clone(), None)
@@ -1469,7 +1467,7 @@ async fn run_query_in(
     let t = Instant::now();
     let database = req.database.clone().unwrap_or_default();
     let res = match state.get(&conn, &database).await {
-        Ok(open) => execute(&open, req.schema.as_deref(), &sql, cap, token, conn.timeout_s(&settings)).await.map(|e| (e, open.server.clone())),
+        Ok(open) => execute(&open, req.schema.as_deref(), &sql, cap, token, conn.timeout_s(settings)).await.map(|e| (e, open.server.clone())),
         Err(e) => Err(e),
     };
     drop(running);
@@ -1495,8 +1493,8 @@ async fn run_query_in(
             out
         }
     };
-    if req.history && conn.keeps_history(&settings) {
-        remember(&store, &conn, database, req.sql.clone(), started_at, ms, &outcome, sql_rows).await;
+    if req.history && conn.keeps_history(settings) {
+        remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, sql_rows).await;
     }
     Ok(outcome)
 }
@@ -1594,6 +1592,45 @@ fn select_1(_: &()) -> String {
     "1 row".into()
 }
 
+/// The heartbeat on the sqlx pools (PostgreSQL, MySQL, CockroachDB): every pool of a connection (one per database)
+/// has to answer
+async fn sqlx_heartbeat(state: &DbState, global: bool, beat: &mut Beat<'_>) {
+    let mut pools: Vec<(String, Vec<Arc<Open>>)> = vec![];
+    for ((id, _), o) in state.open.lock().await.iter() {
+        if !o.heartbeat.unwrap_or(global) || matches!(o.pool, Pool::Lite(_)) {
+            continue;
+        }
+        match pools.iter_mut().find(|(x, _)| x == id) {
+            Some((_, v)) => v.push(o.clone()),
+            None => pools.push((id.clone(), vec![o.clone()])),
+        }
+    }
+    for (id, opens) in pools {
+        beat.start(&id);
+        let mut up = None;
+        for o in opens {
+            let r = console::scope(&id, Who::App, "Heartbeat", async {
+                match &o.pool {
+                    Pool::Pg(p) => beat_pool!(p),
+                    Pool::My(p) => beat_pool!(p),
+                    Pool::Crdb(p) => beat_pool!(p),
+                    Pool::Lite(_) => None,
+                }
+            })
+            .await;
+            match r {
+                Some(false) => {
+                    up = Some(false);
+                    break;
+                }
+                Some(true) => up = Some(true),
+                None => {}
+            }
+        }
+        beat.done(&id, up);
+    }
+}
+
 /// Settings > Queries > Connection heartbeat (on by default; missing = on): every interval, `select 1` on each idle
 /// pooled connection of every open PostgreSQL and MySQL connection, for servers that drop idle sessions.
 /// A connection's own Heartbeat choice (Advanced tab) overrides the setting for that connection.
@@ -1623,47 +1660,9 @@ pub fn start_heartbeat(app: AppHandle) {
                 }
                 beat.done(&c.id, Some(up));
             }
-            // PostgreSQL and MySQL: every pool of a connection (one per database) has to answer
-            let mut pools: Vec<(String, Vec<Arc<Open>>)> = vec![];
-            for ((id, _), o) in state.open.lock().await.iter() {
-                if !o.heartbeat.unwrap_or(global) || matches!(o.pool, Pool::Lite(_)) {
-                    continue;
-                }
-                match pools.iter_mut().find(|(x, _)| x == id) {
-                    Some((_, v)) => v.push(o.clone()),
-                    None => pools.push((id.clone(), vec![o.clone()])),
-                }
+            for d in driver::ALL {
+                d.heartbeat(&state, global, &mut beat).await;
             }
-            for (id, opens) in pools {
-                beat.start(&id);
-                let mut up = None;
-                for o in opens {
-                    let r = console::scope(&id, Who::App, "Heartbeat", async {
-                        match &o.pool {
-                            Pool::Pg(p) => beat_pool!(p),
-                            Pool::My(p) => beat_pool!(p),
-                            Pool::Crdb(p) => beat_pool!(p),
-                            Pool::Lite(_) => None,
-                        }
-                    })
-                    .await;
-                    match r {
-                        Some(false) => {
-                            up = Some(false);
-                            break;
-                        }
-                        Some(true) => up = Some(true),
-                        None => {}
-                    }
-                }
-                beat.done(&id, up);
-            }
-            mongo::heartbeat(&state, global, &mut beat).await;
-            mssql::heartbeat(&state, global, &mut beat).await;
-            rest::heartbeat::<clickhouse::CHOpen>(&state, global, &mut beat).await;
-            redis::heartbeat(&state, global, &mut beat).await;
-            rest::heartbeat::<elastic::EOpen>(&state, global, &mut beat).await;
-            rest::heartbeat::<qdrant::QOpen>(&state, global, &mut beat).await;
         }
     });
 }
@@ -1744,6 +1743,8 @@ mod tests {
             path_prefix: None,
             instance: None,
             read_intent: false,
+            datacenter: None,
+            consistency: None,
             last_opened: None,
             created_at: None,
         }

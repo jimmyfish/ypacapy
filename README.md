@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -29,6 +29,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, MongoDB,
 [![CockroachDB](https://img.shields.io/badge/CockroachDB-supported-6933ff?style=flat-square)](#cockroachdb)
 [![Qdrant](https://img.shields.io/badge/Qdrant-supported-9b59b6?style=flat-square)](#qdrant)
 [![ClickHouse](https://img.shields.io/badge/ClickHouse-supported-f1c40f?style=flat-square&logo=clickhouse&logoColor=black)](#clickhouse)
+[![Cassandra](https://img.shields.io/badge/Cassandra%20%2F%20ScyllaDB-supported-1287b1?style=flat-square&logo=apachecassandra&logoColor=white)](#cassandra)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
 [![Capybara](https://img.shields.io/badge/capybara-unbothered-9b59b6?style=flat-square)](#why-another-database-client)
@@ -74,6 +75,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
 - **CockroachDB** on the PostgreSQL driver, with its own catalog reads, Cancel and retry error. See [CockroachDB](#cockroachdb) below.
 - **ClickHouse** over its HTTP interface, with read progress, `KILL QUERY` for Cancel and a read-only grid. See [ClickHouse](#clickhouse) below.
+- **Cassandra** (and ScyllaDB) over CQL's native protocol, with pages by paging state, keyspaces in the tree and a read-only grid. See [Cassandra](#cassandra) below.
 - **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
 - **MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis), [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) and [Qdrant](#qdrant) below.
 - **Home** shows connections as coloured tiles, in named groups you can fold, rename or ungroup. Pin one to the top (Pin to top in its menu, or drag it onto Pinned) and it sits above every group while staying in its own. `⌘F` finds one, `Enter` opens it.
@@ -133,6 +135,20 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Read only in the grid.** ClickHouse changes rows by rewriting whole data parts, so table rows and columns are read only here. Write `ALTER TABLE … UPDATE` or `ALTER TABLE … ADD COLUMN` in a query if you mean it. No ER diagrams: ClickHouse has no foreign keys.
 - **Errors** keep ClickHouse's code (`Code: 60`), with plain words for the common ones: memory cap (241), timeout (159) and a read-only user (164).
 
+### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> Cassandra
+
+- **Connect** over CQL's native protocol (9042) with one or more nodes in Host (`10.0.0.5, 10.0.0.6:9043`), a role's user and password (or none), the keyspace the query line starts in, and a datacenter. An empty Datacenter is the one the first node that answers is in; one the cluster doesn't have says which it does have. Test says the version, cluster, datacenter and its nodes. TLS off, on, or on without checking the certificate, with a CA file and a client certificate. ScyllaDB speaks the same protocol and connects the same way.
+- **Behind Docker, a port-forward or an SSH tunnel**, a node advertises an address you can't reach. With one node in Host, a node whose own address doesn't answer is reached through it.
+- **Keyspaces are the tree's top level**: tables, materialized views, functions and aggregates. Cassandra's own keyspaces fold into System keyspaces at the end. No row counts (Cassandra has none to read without scanning) and no ER diagrams (no foreign keys).
+- **Pages by paging state.** A select with no `LIMIT` of its own reads one page of the row limit, and Next page sends back the paging state Cassandra gave, not an offset. A table tab pages the same way. A page whose state ypacapy no longer has is reached by reading the pages before it again.
+- **`ALLOW FILTERING` is yours to add.** A filter off the partition key fails with Cassandra's own error, and the error offers Add allow filtering and run. ypacapy never adds it on its own.
+- **Consistency** is per connection (Local one unless its Options say otherwise). Unavailable, read and write timeouts say how many replicas answered of how many it needed.
+- **Lightweight transactions** (`IF NOT EXISTS`, `IF …`) show `[applied]` and the row already there. Server warnings (tombstones, big batches) land in Messages. Writes say Done: Cassandra doesn't count rows.
+- **Every digit kept.** `decimal` and `varint` come over as text; maps, sets, lists, tuples and user types show as compact JSON; timestamps in UTC.
+- **Cancel only stops waiting.** CQL can't stop a request once it's sent, so Cancel and the statement timeout stop ypacapy waiting; a write may still land.
+- **`USE ks`** in the console moves the rest of that run to ks. Each keyspace has its own driver session, so tabs on different keyspaces don't fight over one.
+- **Read only in the grid.** An update is an upsert and a delete writes a tombstone, so an edit could bring a deleted row back. Write the `UPDATE` or `INSERT` in a query.
+
 ### <img src="docs/assets/icons/leaf.svg" width="20" height="20" align="top" alt="" /> MongoDB
 
 - **Connect** with a host and port, a seed list, an SRV record (`mongodb+srv`), or by pasting a `mongodb://` URL. Auth database, TLS (CA file, or a client certificate for X.509), replica set, read preference and direct connection are all there.
@@ -184,7 +200,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Light or dark**, each with its own colour scheme: ypacapy Light / Dark, plus 34 more from the Ayu, Atom One, Xcode, Everforest, Gruvbox, Monokai, Dracula, Darcula and Solarized families.
 - **Fonts:** pick the UI, table and code fonts from what's installed on your Mac, each with its own size.
 - **Compact mode** for small screens and big result sets.
-- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant and a `GET /ping` on ClickHouse, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
+- **Connection heartbeat** (on by default): every 30 s, a `select 1` on idle PostgreSQL, MySQL and SQL Server connections, a `ping` on MongoDB, a `PING` on Redis and a `HEAD /` on Elasticsearch and OpenSearch and a `GET /healthz` on Qdrant, a `GET /ping` on ClickHouse and a `select release_version from system.local` on Cassandra, for servers or VPNs that drop idle sessions. Each connection can override it. With it on, the connection's tab and the sidebar show whether the server answers, and a connection that dropped is opened again on its own once it does.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> The write guard
 
@@ -198,6 +214,7 @@ Every connection has a **security level**. Set it in the connection's Options or
 
 **What to protect** picks the statement kinds a level cares about: `INSERT`, `UPDATE`, `DELETE`, `REPLACE` (MySQL), `EXEC` (SQL Server), `SET CLUSTER SETTING` (CockroachDB), `OPTIMIZE` and `SYSTEM` (ClickHouse), `ALTER`, `DROP`, `TRUNCATE`, `CREATE`, `GRANT`, `REVOKE`. `SELECT` never asks. On SQL Server, a batch that opens with a procedure's name (`sp_rename 'a', 'b'`, no `EXEC` needed there) asks as `EXEC`, `OUTPUT … INTO` a real table asks as `INSERT`, and `DENY` asks as `GRANT`. A write to a `#temp` table or a `@table` variable never asks, and the body of a `CREATE PROCEDURE`, `FUNCTION` or `TRIGGER` is read as the create it is, not as the statements inside it.
 
+- **Cassandra:** CQL is read by its words, not parsed as SQL. A `BEGIN BATCH … APPLY BATCH` is one statement, and the guard asks about each statement inside it (a `DELETE` in a batch asks as `DELETE`).
 - **ClickHouse:** `ALTER TABLE … DELETE WHERE` and `… UPDATE` are mutations and ask as `DELETE` and `UPDATE` besides `ALTER`. `DETACH` asks as `DROP`, `ATTACH` as `CREATE` and `EXCHANGE TABLES` as `ALTER`. `OPTIMIZE` and `SYSTEM` are kinds of their own. Queries the parser can't read still get checked by their leading words.
 - **MongoDB:** kinds of write method (insert, update, delete, findAndModify, `$out` and `$merge` in an aggregate, drop, create, rename, users). The ask shows the method that will run. A `runCommand` ypacapy doesn't know asks too.
 - **Elasticsearch and OpenSearch:** kinds of request by endpoint (index a document, update, delete, `_bulk`, `_reindex`, delete an index, create, settings, security, snapshots). A search or a `_count` never asks; a `POST`, `PUT` or `DELETE` ypacapy doesn't know asks too.
@@ -297,6 +314,7 @@ src-tauri/src/db/redis.rs  Redis: SCAN tree, key tabs, console runs, key Info
 src-tauri/src/db/elastic.rs  Elasticsearch and OpenSearch: HTTP client, index tree, index tabs, console runs
 src-tauri/src/db/qdrant.rs  Qdrant: REST client, collection tree, points, Info, console runs
 src-tauri/src/db/clickhouse.rs  ClickHouse: HTTP client, streamed results and progress, KILL QUERY, catalog reads
+src-tauri/src/db/cassandra.rs  Cassandra: scylla driver sessions per keyspace, paging states, TLS, address reach, catalog reads
 src-tauri/src/db/mssql.rs  SQL Server: tiberius clients and pool, errors, heartbeat; mssql/ holds schema, run, edits
 src-tauri/vendor/tiberius  tiberius 0.13 with ypacapy's patches (PRINT and row-count notes, attention); see YPACAPY-PATCH.md
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls (never run as JavaScript)
@@ -307,6 +325,7 @@ src-tauri/src/console.rs   console history: each statement sent, told to the win
 src-tauri/src/guard.rs     write guard: statement classification, security levels, passphrase, Touch ID
 src-tauri/src/guard/mssql.rs  the guard's SQL Server part: GO batches, EXEC, #temp tables, where top goes
 src-tauri/src/guard/clickhouse.rs  the guard's ClickHouse part: OPTIMIZE, SYSTEM, mutations, the row limit by tokens
+src-tauri/src/guard/cassandra.rs  the guard's Cassandra part: CQL by its words, statements inside a BATCH
 src-tauri/src/conns.rs     connections.toml, security level changes, groups
 src-tauri/src/store.rs     ypacapy.db: history, saved queries, open tabs, saved diagrams
 src-tauri/src/keychain.rs  connection passwords and the passphrase hash in the macOS Keychain

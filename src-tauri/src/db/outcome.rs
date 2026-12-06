@@ -62,6 +62,10 @@ pub struct RunDone {
     /// why Next has no page after this one (SQL Server without an order by)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_paging: Option<String>,
+    /// whether there's a page after this one, when the engine knows (Cassandra's paging state); None: Next guesses
+    /// from the page's rows
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub more: Option<bool>,
     /// rows and bytes the server read to answer (ClickHouse's progress), summed over the run's statements
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<ReadStats>,
@@ -118,7 +122,15 @@ pub enum Recover {
     /// CockroachDB's 40001: the server rolled the transaction back and asks for it to be run again. The app offers
     /// Run again; ypacapy never re-runs a write on its own
     RunAgain,
-    /// Redis and Elasticsearch: a command that does what was meant (HGETALL for a hash read with LRANGE); the app
-    /// offers it
-    Fix { command: String },
+    /// Redis and Elasticsearch: a command that does what was meant (HGETALL for a hash read with LRANGE); Cassandra:
+    /// the statement with allow filtering added. The app offers it on a button that says `label`
+    Fix { command: String, label: String },
+}
+
+impl Recover {
+    /// The command on a button that says "Use <word> and run"; `word` None: the command's first word
+    pub fn use_and_run(command: String, word: Option<&str>) -> Recover {
+        let label = format!("Use {} and run", word.unwrap_or_else(|| command.split(' ').next().unwrap_or("")));
+        Recover::Fix { command, label }
+    }
 }

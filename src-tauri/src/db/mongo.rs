@@ -32,10 +32,6 @@ fn secs(n: Option<u32>, default: u64) -> Duration {
     Duration::from_secs(n.filter(|s| *s > 0).map(u64::from).unwrap_or(default))
 }
 
-fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
-}
-
 /// The driver's options from a connection's fields. The password never goes into a URI.
 async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientOptions, String> {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
@@ -49,7 +45,7 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
     };
     let mut o = ClientOptions::parse(&uri).await.map_err(|e| err_text(&e))?;
     o.app_name = Some(trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()));
-    let wait = secs(conn.connect_timeout, 15);
+    let wait = conn.connect_wait();
     o.connect_timeout = Some(wait);
     o.server_selection_timeout = Some(wait);
     o.heartbeat_freq = Some(secs(conn.server_check, 60));
@@ -944,7 +940,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
     if let Some(ask) = guard::check_kinds(writes, unreadable, Some(ops), &conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let row_limit = if req.add_limit { conn.row_limit(settings) as usize } else { 0 };
+    let row_limit = if req.rows.adds() { req.rows.limit(&conn, settings) } else { 0 };
     let timeout_s = conn.timeout_s(settings);
     let database = database_of(&conn, req.database.as_deref());
     let (token, running) = state.track(&req.run_id);
@@ -955,7 +951,7 @@ pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &Settin
             let db = open.client.database(&database);
             // the server stops at maxTimeMS; the wait here stops a little later, or on Cancel
             let max_time = Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 });
-            let fut = exec(&db, &open.client, &cmd, row_limit, req.offset, max_time);
+            let fut = exec(&db, &open.client, &cmd, row_limit, req.rows.offset(), max_time);
             match race(fut, &token, if timeout_s > 0 { timeout_s + 2 } else { 0 }).await {
                 Ok(Ok(Ok(out))) => Got::Done(out, open.server.clone()),
                 Ok(Ok(Err(msg))) => Got::Refused(msg),

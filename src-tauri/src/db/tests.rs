@@ -76,6 +76,8 @@ pub(super) fn conn(engine: Engine) -> Conn {
         read_intent: false,
         datacenter: None,
         consistency: None,
+        read_only: false,
+        extensions: false,
         last_opened: None,
         created_at: None,
     }

@@ -271,7 +271,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let (open, n) = connect(conn, password).await?;
     let ms = t.elapsed().as_millis() as u64;
     let note = format!("cluster {}, datacenter {} ({})", open.cluster, open.dc, console::count(n, "node"));
-    Ok(TestResult { server: open.server.clone(), ms, note: Some(note) })
+    Ok(TestResult { server: open.server.clone(), ms, note: Some(note), mismatch: None })
 }
 
 /// The optional heartbeat: `select release_version from system.local` on each open Cassandra connection that has

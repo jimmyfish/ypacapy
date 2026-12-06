@@ -1,6 +1,6 @@
 //! Saving changes on any SQL engine: grid edits and the column editor's ALTERs. The request, the write guard, the
 //! statement timeout, the outcome and History, around each driver's own `apply` (sqlx here, SQL Server in
-//! mssql/edits.rs).
+//! mssql/edits.rs, DuckDB in duckdb/edits.rs).
 
 use super::*;
 
@@ -101,6 +101,7 @@ async fn apply_edits_in(
     match conn.engine {
         Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach => {}
         Engine::Mssql => return mssql::apply_edits(req, &conn, cx).await,
+        Engine::Duckdb => return duckdb::apply_edits(req, &conn, cx).await,
         Engine::Redis => return Err("Editing values in the grid is not available for Redis yet.".into()),
         Engine::Mongo => return Err("Editing documents in the grid is not available for MongoDB yet.".into()),
         // ClickHouse rewrites whole data parts to change a row; on Cassandra an update is an upsert and a delete

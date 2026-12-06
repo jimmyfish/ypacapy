@@ -7,7 +7,7 @@
 **A database client with the temperament of a capybara.**
 
 Calm. Local. Unbothered. Sits in the hot spring with your databases and asks nothing of you.
-PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
+PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, DuckDB, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant, on a small Rust core.
 
 <sub><i>Read it backwards. Still ypacapy. Still a capybara.</i></sub>
 
@@ -29,6 +29,7 @@ PostgreSQL, MySQL/MariaDB, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandr
 [![CockroachDB](https://img.shields.io/badge/CockroachDB-supported-6933ff?style=flat-square)](#cockroachdb)
 [![Qdrant](https://img.shields.io/badge/Qdrant-supported-9b59b6?style=flat-square)](#qdrant)
 [![ClickHouse](https://img.shields.io/badge/ClickHouse-supported-f1c40f?style=flat-square&logo=clickhouse&logoColor=black)](#clickhouse)
+[![DuckDB](https://img.shields.io/badge/DuckDB-supported-fff100?style=flat-square&logo=duckdb&logoColor=black)](#duckdb)
 [![Cassandra](https://img.shields.io/badge/Cassandra%20%2F%20ScyllaDB-supported-1287b1?style=flat-square&logo=apachecassandra&logoColor=white)](#cassandra)
 [![Telemetry](https://img.shields.io/badge/telemetry-none-2ecc71?style=flat-square)](#why-another-database-client)
 [![count(*)](https://img.shields.io/badge/count(*)-never%20on%20its%20own-e67e22?style=flat-square)](#why-another-database-client)
@@ -75,6 +76,7 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **PostgreSQL, MySQL/MariaDB and SQLite**, one async driver family (`sqlx`). Column types come from each driver's own result metadata.
 - **CockroachDB** on the PostgreSQL driver, with its own catalog reads, Cancel and retry error. See [CockroachDB](#cockroachdb) below.
 - **ClickHouse** over its HTTP interface, with read progress, `KILL QUERY` for Cancel and a read-only grid. See [ClickHouse](#clickhouse) below.
+- **DuckDB** files on this Mac, opened in-process, with grid edits, the column editor, ER diagrams, a progress estimate, an interrupt for Cancel and extensions only when asked. See [DuckDB](#duckdb) below.
 - **Cassandra** (and ScyllaDB) over CQL's native protocol, with pages by paging state, keyspaces in the tree and a read-only grid. See [Cassandra](#cassandra) below.
 - **SQL Server** (and Azure SQL) through its own TDS driver (`tiberius`), with the same tree, tabs, grid and console as the other SQL engines. See [SQL Server](#sql-server) below.
 - **MongoDB, Redis, Elasticsearch, OpenSearch and Qdrant** too, each with its own sidebar, tabs and console. See [MongoDB](#mongodb), [Redis](#redis), [Elasticsearch and OpenSearch](#elasticsearch-and-opensearch) and [Qdrant](#qdrant) below.
@@ -134,6 +136,19 @@ After that, the app updates itself. A little chip shows up in the title strip wh
 - **Sessions.** One run is one ClickHouse session, so a `SET` holds for the statements after it in the same run.
 - **Read only in the grid.** ClickHouse changes rows by rewriting whole data parts, so table rows and columns are read only here. Write `ALTER TABLE … UPDATE` or `ALTER TABLE … ADD COLUMN` in a query if you mean it. No ER diagrams: ClickHouse has no foreign keys.
 - **Errors** keep ClickHouse's code (`Code: 60`), with plain words for the common ones: memory cap (241), timeout (159) and a read-only user (164).
+
+### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> DuckDB
+
+- **A file on this Mac.** Pick a `.duckdb` file, or paste a `duckdb:~/data/funnels.duckdb` URL. ypacapy opens it in-process with the bundled DuckDB (v2.0.1), so there's no server, password or network. A file that isn't there yet is made when you connect; Test never makes it. Point it at an SQLite file and Test says so and offers to switch.
+- **Read only** opens the file with `access_mode=read_only`, so other programs that only read it can open it too. Read-write takes DuckDB's write lock: when another program holds it, the error names that program and its PID.
+- **Extensions only when asked.** Parquet and JSON are built in. Anything else (`httpfs`, `spatial`) is never downloaded on its own: a query that needs one fails with DuckDB's error and offers Install. Turn on Extensions in the connection's Advanced tab to let DuckDB install the ones a query needs.
+- **The tree** lists the file's schemas, main first, with tables (DuckDB's own row estimate, marked `~`), views and macros.
+- **DuckDB's SQL as written**: `FROM`-first queries, `SUMMARIZE`, `DESCRIBE`, `PIVOT`, and files queried in place (`select * from 'events/*.parquet'`). A select with no `LIMIT` of its own gets the row limit. `HUGEINT` and `DECIMAL` keep every digit; lists, structs and maps show as DuckDB writes them; `TIMESTAMPTZ` in UTC.
+- **Progress** while a statement runs is DuckDB's own estimate, in percent. Cancel and the statement timeout interrupt it, and DuckDB rolls back what the statement changed.
+- **The write guard** asks about `COPY … TO` and `EXPORT DATABASE` (they write files on this Mac), `INSTALL` (it downloads an extension) and `LOAD` (it runs one inside ypacapy), each a kind of its own.
+- **Grid edits** save in one transaction, keyed by the primary key, as on PostgreSQL. A file opened Read only stays read only in the grid and the column editor too.
+- **The column editor** sends one `ALTER TABLE` per change, all in one transaction. DuckDB is pickier than PostgreSQL here, and the editor says so up front: a table with an index made by `CREATE INDEX` only takes new columns; a key's columns keep their type and can't be dropped, and neither can a column before one; a foreign key's columns keep their names.
+- **ER diagrams** come from DuckDB's own catalog: tables, primary and unique keys, and the foreign keys the file declares.
 
 ### <img src="docs/assets/icons/database.svg" width="20" height="20" align="top" alt="" /> Cassandra
 

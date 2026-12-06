@@ -55,6 +55,9 @@ scylla = { version = "1.10", default-features = false, features = ["rustls-023",
 rustls-native-certs = "0.8"
 # the scylla driver's AddressTranslator is an async_trait
 async-trait = "0.1"
+# DuckDB: the engine itself, compiled in (bundled, so nothing to install), with Parquet and JSON built in so reading those
+# files never needs a download. A .duckdb file is opened in-process, like SQLite; extensions install only when asked.
+duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "parquet", "json"] }
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

@@ -1,0 +1,1098 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ypacapy preview, DuckDB</title>
+<meta name="description" content="Design preview of a DuckDB file in ypacapy: PostgreSQL's query tab on a .duckdb file, DuckDB's types kept as sent, queries straight over Parquet files, progress while it runs, Cancel as an interrupt, the read-only open, extensions never downloaded on their own, and the guard on COPY TO and INSTALL.">
+<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./preview.css">
+<script src="./themes.js"></script>
+</head>
+<body>
+<!-- icons: Lucide v1.75.0 (ISC), inlined from lucide-react's icon nodes -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plug-zap" viewBox="0 0 24 24"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+  <symbol id="i-list-tree" viewBox="0 0 24 24"><path d="M8 5h13"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="M3 10a2 2 0 0 0 2 2h3"/><path d="M3 5v12a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-ellipsis-vertical" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+  <symbol id="i-shredder" viewBox="0 0 24 24"><path d="M4 13V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 22v-5"/><path d="M14 19v-2"/><path d="M18 20v-3"/><path d="M2 13h20"/><path d="M6 20v-3"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-square-function" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3"/><path d="M9 11.2h5.7"/></symbol>
+  <symbol id="i-table-2" viewBox="0 0 24 24"><path d="M3 9h18"/><path d="M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-square-code" viewBox="0 0 24 24"><path d="m10 9-3 3 3 3"/><path d="m14 15 3-3-3-3"/><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+  <symbol id="i-columns-2" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="m2 21 9.6-9.6"/><path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"/><circle cx="15.5" cy="7.5" r="5.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></symbol>
+  <symbol id="i-calendar-clock" viewBox="0 0 24 24"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338"/><path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/></symbol>
+  <symbol id="i-toggle-left" viewBox="0 0 24 24"><circle cx="9" cy="12" r="3"/><rect width="20" height="14" x="2" y="5" rx="7"/></symbol>
+  <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></symbol>
+  <symbol id="i-arrow-up-down" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-columns-3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-shield-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/></symbol>
+  <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-wand-sparkles" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></symbol>
+  <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-folder-input" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/></symbol>
+  <symbol id="i-folder-minus" viewBox="0 0 24 24"><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-pin-off" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></symbol>
+  <symbol id="i-circle-arrow-down" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/></symbol>
+  <symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
+  <symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20a10 10 0 0010-10 25.9 25.9 0 00-1.04-7.281 1 1 0 00-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0011 20"/><path d="M2 21a5 5 0 012.911-4.544C7.613 15.212 8.351 15.24 11 13"/></symbol>
+  <symbol id="i-brackets" viewBox="0 0 24 24"><path d="M16 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-3"/><path d="M8 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-id-card" viewBox="0 0 24 24"><path d="M13 19a4 4 0 00-8 0"/><path d="M16 10h2"/><path d="M16 14h2"/><circle cx="9" cy="12" r="3"/><rect x="2" y="5" width="20" height="14" rx="2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-table-properties" viewBox="0 0 24 24"><path d="M15 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/></symbol>
+  <symbol id="i-file-check" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m9 15 2 2 4-4"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></symbol>
+  <symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-chevrons-down-up" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></symbol>
+  <symbol id="i-circle-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
+  <symbol id="i-copy-plus" viewBox="0 0 24 24"><line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-funnel" viewBox="0 0 24 24"><path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="m19 5 3-3"/><path d="m2 22 3-3"/><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></symbol>
+  <symbol id="i-search-x" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-timer-off" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7"/><path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2"/><path d="m2 2 20 20"/><path d="M12 12v-2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-circle-slash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="9" x2="15" y1="15" y2="9"/></symbol>
+  <symbol id="i-message-square-text" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></symbol>
+  <symbol id="i-chevrons-left" viewBox="0 0 24 24"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></symbol>
+  <symbol id="i-rows-3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/></symbol>
+  <symbol id="i-unlink" viewBox="0 0 24 24"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/></symbol>
+  <symbol id="i-circle-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+  <symbol id="i-copy-x" viewBox="0 0 24 24"><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/><rect x="8" y="8" width="14" height="14" rx="2"/><path d="m12.5 12.5 5 5"/><path d="m12.5 17.5 5-5"/></symbol>
+  <symbol id="i-arrow-right-to-line" viewBox="0 0 24 24"><path d="M17 12H3"/><path d="m11 18 6-6-6-6"/><path d="M21 5v14"/></symbol>
+  <symbol id="i-arrow-left-to-line" viewBox="0 0 24 24"><path d="M3 19V5"/><path d="m13 6-6 6 6 6"/><path d="M7 12h14"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-scan-search" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></symbol>
+  <symbol id="i-move-up-right" viewBox="0 0 24 24"><path d="M13 5H19V11"/><path d="M19 5L5 19"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></symbol>
+</svg>
+
+<header class="pv-bar">
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./clickhouse.html">ClickHouse</option>
+    <option value="./duckdb.html" selected>DuckDB</option>
+    <option value="./cassandra.html">Cassandra</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html">Settings</option>
+    <option value="./connect.html">New connection</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html">Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+  </select></label>
+  <div class="pv-states" role="group" aria-label="States">
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="results">Results, limit added</option>
+      <option value="messages">Messages</option>
+      <option value="parquet">Query over Parquet files</option>
+      <option value="running">Running, with progress</option>
+      <option value="cancelled">Cancelled</option>
+      <option value="readonly">Read only: UPDATE refused</option>
+      <option value="extension">Needs an extension</option>
+      <option value="guard-confirm">Low: COPY TO a file</option>
+      <option value="guard-pass">Strict: INSTALL</option>
+      <option value="history">History</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
+  </div>
+  <div class="pv-fonts">
+    <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Density">
+    <button type="button" data-density-set="" aria-pressed="true">Default</button>
+    <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
+    <button type="button" data-os-set="light" aria-pressed="true">Light</button>
+    <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
+  </div>
+</header>
+<div class="pv-stage">
+<div class="app">
+  <!-- title strip: the native macOS traffic lights sit in the empty 84px on the left (not drawn here) -->
+  <!-- a connection tab carries its colour (--fg/--bg) on the tab itself; the tile inside inherits it, so tab, ring and
+       tile are always one colour. The tile shows the engine glyph, as on the Home cards. -->
+  <div class="app-strip" data-tauri-drag-region>
+    <nav class="ptabs" aria-label="Connections">
+      <button type="button" class="ptab" data-href="./home.html"><svg aria-hidden="true" class="ico"><use href="#i-house"/></svg>Home</button>
+      <span class="ptab-sep" aria-hidden="true"></span>
+      <div class="ptab ptab--project" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)">
+        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:light-dark(#336791, #4c82b5);stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span>shop_prod<span class="cs-mark cs-tab" data-cs="connected" data-cs-conn="shop_prod" role="img" aria-label="shop_prod: Connected" title="Connected"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span></button>
+        <button type="button" class="icon-btn ptab-close" aria-label="Close shop_prod"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="ptab ptab--project" style="--fg: var(--proj-5-fg); --bg: var(--proj-5-bg)" aria-current="page">
+        <button type="button" class="ptab-main" data-href="./duckdb.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="7.4" style="fill:light-dark(#1c1c1c, #fff100)"/><circle cx="6.3" cy="8" r="3.3" style="fill:light-dark(#fff100, #1c1c1c)"/><rect x="9.3" y="6.8" width="4.5" height="2.4" rx="1.2" style="fill:light-dark(#fff100, #1c1c1c)"/></svg></span>funnels.duckdb</button>
+        <button type="button" class="icon-btn ptab-close" aria-label="Close funnels.duckdb"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
+      </div>
+    </nav>
+    <div class="strip-end">
+      <button type="button" class="icon-btn strip-settings" title="Settings  ⌘," aria-label="Settings" data-href="./settings.html"><svg aria-hidden="true" class="ico"><use href="#i-settings-2"/></svg></button>
+    </div>
+  </div>
+  <nav class="rail" aria-label="Sections">
+    <div class="rail-mark" aria-hidden="true"><svg aria-hidden="true" class="ico"><use href="#i-database"/></svg></div>
+    <button type="button" class="rail-item" data-rail="schema" aria-label="Schema" title="Schema" aria-current="page"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-list-tree"/></svg></button>
+    <button type="button" class="rail-item" data-rail="history" aria-label="History" title="History"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-history"/></svg></button>
+    <button type="button" class="rail-item" data-rail="saved" aria-label="Saved queries" title="Saved queries"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-bookmark"/></svg></button>
+  </nav>
+  <div class="panel">
+    <aside class="sidebar" data-side="schema">
+      <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
+      <div class="side-head"><h2>Schema</h2></div>
+      <div class="side-tools">
+        <div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="tree-filter" placeholder="Filter tables" aria-label="Filter tables, views and functions" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--outline" title="Refresh schema" aria-label="Refresh schema"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg></button>
+      </div>
+      <div class="tree" id="tree">
+        <div class="row collection" data-row-menu="schema-menu" data-path="main"><button type="button" class="row-main" data-group="main" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">main</span><span class="count">(9)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for main" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="main/tables"><button type="button" class="row-main" data-group="main/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(5)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Tables" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="main/tables/events"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">events</span><span class="count est" title="Estimate from table statistics">~12.4M</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for events" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="main/tables/sessions"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">sessions</span><span class="count est" title="Estimate from table statistics">~3.1M</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for sessions" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="main/tables/daily_traffic"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">daily_traffic</span><span class="count est" title="Estimate from table statistics">~41k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for daily_traffic" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="main/tables/users"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">users</span><span class="count est" title="Estimate from table statistics">~210k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for users" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="main/tables/countries"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">countries</span><span class="count est" title="Estimate from table statistics">~250</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for countries" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="main/views"><button type="button" class="row-main" data-group="main/views" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Views</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Views" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="main/views/v_funnel"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">v_funnel</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for v_funnel" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="main/views/v_weekly"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">v_weekly</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for v_weekly" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="main/macros"><button type="button" class="row-main" data-group="main/macros" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Macros</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Macros" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="main/macros/revenue_idr"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">revenue_idr</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for revenue_idr" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="main/macros/week_of"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">week_of</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for week_of" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row collection" data-row-menu="schema-menu" data-path="staging"><button type="button" class="row-main" data-group="staging" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">staging</span><span class="count">(3)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for staging" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches table, view and function names in the schemas loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
+          <button type="button" role="menuitem" data-erd-open="table" data-href="./diagram.html?show=table"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">Truncate</button>
+          <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="schema-menu" role="menu" aria-label="Schema actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh schema</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+          <button type="button" role="menuitem" data-erd-open="schema" data-href="./diagram.html"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram</button>
+        </div>
+      </div>
+    </aside>
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" placeholder="Search funnels.duckdb history" aria-label="Search funnels.duckdb history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+        <div class="row"><button type="button" class="row-main" title="funnels.duckdb / main&#10;select day, country, sum(sessions) as sessions, sum(revenue) as revenue from daily_traffic where day >= current_date - 7 group by all"><span class="name hq">select day, country, sum(sessions) as sessions, sum(revenue) as revenue from daily_traffic where day >= current_date - 7 group by all</span><span class="htime">16:12</span><span class="hstatus rows">20</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="funnels.duckdb / main&#10;select event, count(*) as events from read_parquet('~/data/events/2026-12-*.parquet') group by event"><span class="name hq">select event, count(*) as events from read_parquet('~/data/events/2026-12-*.parquet') group by event</span><span class="htime">16:04</span><span class="hstatus rows">8</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="funnels.duckdb / main&#10;copy (select * from daily_traffic where day >= '2026-12-01') to '~/Desktop/dec_traffic.csv' (header)"><span class="name hq">copy (select * from daily_traffic where day >= '2026-12-01') to '~/Desktop/dec_traffic.csv' (header)</span><span class="htime">15:40</span><span class="hstatus rows">186</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="funnels.duckdb / staging&#10;summarize users"><span class="hdb">staging</span><span class="name hq">summarize users</span><span class="htime">11:02</span><span class="hstatus rows">9</span></button></div>
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="empty"><strong>No queries on funnels.duckdb yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+      </div>
+    </aside>
+    <aside class="sidebar" data-side="saved" hidden>
+      <div class="side-head"><h2>Saved queries</h2></div>
+      <div class="side-tools"><div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" placeholder="Search saved queries" aria-label="Search saved queries" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--filled" title="New folder" aria-label="New folder"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg></button></div>
+      <div class="tree">
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Reports</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Reports" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px" aria-current="page"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Refunds by customer</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Refunds by customer" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Daily revenue</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Daily revenue" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Ops</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Ops" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Stuck shipments</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Stuck shipments" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Long-running queries</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Long-running queries" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+      </div>
+    </aside>
+    <main class="work">
+      <div class="tabsbar">
+        <button type="button" class="icon-btn side-toggle" aria-label="Hide sidebar" title="Hide sidebar  ⌘\"><svg aria-hidden="true" class="ico"><use href="#i-panel-left-close"/></svg></button>
+        <div class="tabs">
+          <div class="tab" data-tab="q1" aria-current="page"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 1</span></button><button type="button" class="icon-btn close" aria-label="Close Query 1"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 1" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q2"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 2</span><span class="dirty" role="img" aria-label="Unsaved changes"></span></button><button type="button" class="icon-btn close" aria-label="Close Query 2"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 2" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q3"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 3</span></button><button type="button" class="icon-btn close" aria-label="Close Query 3"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 3" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q4"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 4</span></button><button type="button" class="icon-btn close" aria-label="Close Query 4"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 4" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q5"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 5</span></button><button type="button" class="icon-btn close" aria-label="Close Query 5"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 5" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q6"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 6</span></button><button type="button" class="icon-btn close" aria-label="Close Query 6"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 6" title="Pinned to funnels.duckdb. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <button type="button" class="icon-btn tab-add" aria-label="New query tab"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="menu-anchor env-group guard">
+          <button type="button" class="env-picker" id="guard-btn" data-menu="guard-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Security level for funnels.duckdb: Low" title="Security level for funnels.duckdb"><svg aria-hidden="true" class="ico guard-ico"><use href="#i-shield"/></svg><span class="env-name" id="guard-name">Low</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+          <div class="menu guard-menu" id="guard-menu" role="menu" aria-label="Security level for funnels.duckdb" hidden>
+            <p class="menu-note">Security level for funnels.duckdb</p>
+            <button type="button" role="menuitemradio" aria-checked="false" data-guard="none" data-icon="shield-off"><svg aria-hidden="true" class="ico"><use href="#i-shield-off"/></svg><span class="gm-text"><span>None</span><small>Every statement runs</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+            <button type="button" role="menuitemradio" aria-checked="true" data-guard="low" data-icon="shield"><svg aria-hidden="true" class="ico"><use href="#i-shield"/></svg><span class="gm-text"><span>Low</span><small>Confirm the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-guard="strict" data-icon="lock"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span class="gm-text"><span>Strict</span><small>Passphrase for the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-duckdb">DUCK</span><strong>funnels.duckdb</strong><span class="tag" id="dk-ro" title="Opened read only: other programs can read the file too, and nothing here writes to it" hidden>Read only</span><span class="sep">/</span><span class="ctx-select"><select aria-label="Schema"><option>main</option><option>staging</option></select><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></span></div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S"><svg aria-hidden="true" class="ico save-ico"><use href="#i-circle-check"/></svg><span class="save-label">Save</span></button>
+          <button type="button" class="btn btn--primary btn--run" id="run" title="Run  ⌘↵"><svg aria-hidden="true" class="ico run-ico"><use href="#i-play"/></svg><svg aria-hidden="true" class="ico run-spin"><use href="#i-loader-circle"/></svg><span class="btn-label">Run</span><span class="run-kbd" aria-hidden="true">⌘↵</span></button>
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Last week by country</button><span class="path" id="q-path">Saved queries / Traffic</span><button type="button" class="icon-btn fold-btn" data-fold-btn="editor" aria-expanded="true" aria-controls="q-editor" title="Hide editor" aria-label="Hide editor"><svg aria-hidden="true" class="ico"><use href="#i-chevron-up"/></svg></button></div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-wand-sparkles"/></svg>Format</button></div>
+<pre class="code" id="code-q1" tabindex="0" aria-label="SQL editor, Query 1"><span class="l"><span class="q-c">-- Last week's traffic, by day and country</span></span><span class="l"><span class="q-k">select</span> day, country, sum(sessions) <span class="q-k">as</span> sessions, sum(revenue) <span class="q-k">as</span> revenue,</span><span class="l"><span class="ind">  </span><span class="q-f">list</span>(path <span class="q-k">order by</span> views <span class="q-k">desc</span>)[<span class="q-n">1</span>:<span class="q-n">3</span>] <span class="q-k">as</span> top_paths, <span class="q-f">any_value</span>(device) <span class="q-k">as</span> device</span><span class="l"><span class="q-k">from</span> <span class="q-tb">daily_traffic</span></span><span class="l"><span class="q-k">where</span> day &gt;= <span class="q-f">current_date</span> - <span class="q-n">7</span></span><span class="l cur"><span class="q-k">group by</span> <span class="q-k">all</span> <span class="q-k">order by</span> day <span class="q-k">desc</span>, sessions <span class="q-k">desc</span>;</span></pre>
+<pre class="code" id="code-q2" tabindex="0" aria-label="SQL editor, Query 2" hidden><span class="l"><span class="q-c">-- Straight from the Parquet files, nothing imported</span></span><span class="l"><span class="q-k">select</span> event, <span class="q-f">count</span>(*) <span class="q-k">as</span> events, <span class="q-f">count</span>(<span class="q-k">distinct</span> user_id) <span class="q-k">as</span> users</span><span class="l"><span class="q-k">from</span> <span class="q-f">read_parquet</span>(<span class="q-s">'~/data/events/2026-12-*.parquet'</span>)</span><span class="l cur"><span class="q-k">group by</span> event <span class="q-k">order by</span> events <span class="q-k">desc</span>;</span></pre>
+<pre class="code" id="code-q3" tabindex="0" aria-label="SQL editor, Query 3" hidden><span class="l"><span class="q-c">-- December for the finance sheet</span></span><span class="l"><span class="q-k">copy</span> (<span class="q-k">select</span> * <span class="q-k">from</span> <span class="q-tb">daily_traffic</span> <span class="q-k">where</span> day &gt;= <span class="q-s">'2026-12-01'</span>)</span><span class="l cur"><span class="ind">  </span><span class="q-k">to</span> <span class="q-s">'~/Desktop/dec_traffic.csv'</span> (<span class="q-k">header</span>);</span></pre>
+<pre class="code" id="code-q4" tabindex="0" aria-label="SQL editor, Query 4" hidden><span class="l"><span class="q-k">install</span> httpfs;</span><span class="l cur"><span class="q-k">load</span> httpfs;</span></pre>
+<pre class="code" id="code-q5" tabindex="0" aria-label="SQL editor, Query 5" hidden><span class="l cur"><span class="q-k">update</span> <span class="q-tb">users</span> <span class="q-k">set</span> plan = <span class="q-s">'pro'</span> <span class="q-k">where</span> id = <span class="q-n">4182</span>;</span></pre>
+<pre class="code" id="code-q6" tabindex="0" aria-label="SQL editor, Query 6" hidden><span class="l cur"><span class="q-k">select</span> * <span class="q-k">from</span> <span class="q-s">'https://data.capy.id/exports/signups.parquet'</span> <span class="q-k">limit</span> <span class="q-n">100</span>;</span></pre>
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">38&nbsp;ms</span></span>
+            <div class="res-tools sub-tools"><div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="q-cols"><svg aria-hidden="true" class="ico"><use href="#i-columns-3"/></svg></button><div class="menu cols-menu" id="q-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Copy" aria-label="Copy rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button><div class="menu" id="q-copy" role="menu" aria-label="Copy as" hidden><p class="menu-note">Copy as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Export" aria-label="Export rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-export"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg></button><div class="menu" id="q-export" role="menu" aria-label="Export as" hidden><p class="menu-note">Export as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div></div></div><button type="button" class="icon-btn fold-btn" data-fold-btn="results" aria-expanded="true" title="Hide results" aria-label="Hide results"><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+          </nav>
+          <div class="state" data-when="full" data-for="q1" hidden>
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 1">
+              <table class="grid"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-calendar-clock"/></svg><span class="col-name">day</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">date</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">country</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">varchar</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">sessions</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">hugeint</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">revenue</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">decimal(38,2)</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-brackets"/></svg><span class="col-name">top_paths</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">varchar[]</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-braces"/></svg><span class="col-name">device</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">struct(mobile bigint, desktop bigint)</span></th></tr></thead><tbody>
+<tr><td class="ts" data-full="2026-12-06"><span class="d">2026-12-06</span></td><td>ID</td><td class="num">48,211</td><td class="num">164,399.51</td><td class="json" data-full="[&quot;/&quot;,&quot;/signup&quot;,&quot;/changelog&quot;]">[ <span class="js">'/'</span>, <span class="js">'/signup'</span>, <span class="js">'/changelog'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:34230,&quot;desktop&quot;:13981}">{ <span class="jk">"mobile"</span>: <span class="jn">34230</span>, <span class="jk">"desktop"</span>: <span class="jn">13981</span> }</td></tr>
+<tr aria-selected="true"><td class="ts" data-full="2026-12-06"><span class="d">2026-12-06</span></td><td>PH</td><td class="num">12,593</td><td class="num">74,550.56</td><td class="json" data-full="[&quot;/pricing&quot;,&quot;/blog/capy-at-home&quot;,&quot;/docs/install&quot;]">[ <span class="js">'/pricing'</span>, <span class="js">'/blog/capy-at-home'</span>, <span class="js">'/docs/install'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:8941,&quot;desktop&quot;:3652}">{ <span class="jk">"mobile"</span>: <span class="jn">8941</span>, <span class="jk">"desktop"</span>: <span class="jn">3652</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-06"><span class="d">2026-12-06</span></td><td>VN</td><td class="num">9,255</td><td class="num">37,667.85</td><td class="json" data-full="[&quot;/docs&quot;,&quot;/changelog&quot;,&quot;/login&quot;]">[ <span class="js">'/docs'</span>, <span class="js">'/changelog'</span>, <span class="js">'/login'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:6571,&quot;desktop&quot;:2684}">{ <span class="jk">"mobile"</span>: <span class="jn">6571</span>, <span class="jk">"desktop"</span>: <span class="jn">2684</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-06"><span class="d">2026-12-06</span></td><td>TH</td><td class="num">5,487</td><td class="num">14,595.42</td><td class="json" data-full="[&quot;/signup&quot;,&quot;/docs/install&quot;,&quot;/&quot;]">[ <span class="js">'/signup'</span>, <span class="js">'/docs/install'</span>, <span class="js">'/'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:3896,&quot;desktop&quot;:1591}">{ <span class="jk">"mobile"</span>: <span class="jn">3896</span>, <span class="jk">"desktop"</span>: <span class="jn">1591</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-05"><span class="d">2026-12-05</span></td><td>MY</td><td class="num">46,967</td><td class="num">160,157.47</td><td class="json" data-full="[&quot;/blog/capy-at-home&quot;,&quot;/login&quot;,&quot;/pricing&quot;]">[ <span class="js">'/blog/capy-at-home'</span>, <span class="js">'/login'</span>, <span class="js">'/pricing'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:33347,&quot;desktop&quot;:13620}">{ <span class="jk">"mobile"</span>: <span class="jn">33347</span>, <span class="jk">"desktop"</span>: <span class="jn">13620</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-05"><span class="d">2026-12-05</span></td><td>SG</td><td class="num">11,349</td><td class="num">67,186.08</td><td class="json" data-full="[&quot;/changelog&quot;,&quot;/&quot;,&quot;/docs&quot;]">[ <span class="js">'/changelog'</span>, <span class="js">'/'</span>, <span class="js">'/docs'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:8058,&quot;desktop&quot;:3291}">{ <span class="jk">"mobile"</span>: <span class="jn">8058</span>, <span class="jk">"desktop"</span>: <span class="jn">3291</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-05"><span class="d">2026-12-05</span></td><td>ID</td><td class="num">8,011</td><td class="num">32,604.77</td><td class="json" data-full="[&quot;/docs/install&quot;,&quot;/pricing&quot;,&quot;/signup&quot;]">[ <span class="js">'/docs/install'</span>, <span class="js">'/pricing'</span>, <span class="js">'/signup'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:5688,&quot;desktop&quot;:2323}">{ <span class="jk">"mobile"</span>: <span class="jn">5688</span>, <span class="jk">"desktop"</span>: <span class="jn">2323</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-05"><span class="d">2026-12-05</span></td><td>PH</td><td class="num">4,243</td><td class="num">11,286.38</td><td class="json" data-full="[&quot;/login&quot;,&quot;/docs&quot;,&quot;/blog/capy-at-home&quot;]">[ <span class="js">'/login'</span>, <span class="js">'/docs'</span>, <span class="js">'/blog/capy-at-home'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:3013,&quot;desktop&quot;:1230}">{ <span class="jk">"mobile"</span>: <span class="jn">3013</span>, <span class="jk">"desktop"</span>: <span class="jn">1230</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-04"><span class="d">2026-12-04</span></td><td>VN</td><td class="num">45,723</td><td class="num">155,915.43</td><td class="json" data-full="[&quot;/&quot;,&quot;/signup&quot;,&quot;/changelog&quot;]">[ <span class="js">'/'</span>, <span class="js">'/signup'</span>, <span class="js">'/changelog'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:32463,&quot;desktop&quot;:13260}">{ <span class="jk">"mobile"</span>: <span class="jn">32463</span>, <span class="jk">"desktop"</span>: <span class="jn">13260</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-04"><span class="d">2026-12-04</span></td><td>TH</td><td class="num">10,105</td><td class="num">59,821.60</td><td class="json" data-full="[&quot;/pricing&quot;,&quot;/blog/capy-at-home&quot;,&quot;/docs/install&quot;]">[ <span class="js">'/pricing'</span>, <span class="js">'/blog/capy-at-home'</span>, <span class="js">'/docs/install'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:7175,&quot;desktop&quot;:2930}">{ <span class="jk">"mobile"</span>: <span class="jn">7175</span>, <span class="jk">"desktop"</span>: <span class="jn">2930</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-04"><span class="d">2026-12-04</span></td><td>MY</td><td class="num">6,767</td><td class="num">27,541.69</td><td class="json" data-full="[&quot;/docs&quot;,&quot;/changelog&quot;,&quot;/login&quot;]">[ <span class="js">'/docs'</span>, <span class="js">'/changelog'</span>, <span class="js">'/login'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:4805,&quot;desktop&quot;:1962}">{ <span class="jk">"mobile"</span>: <span class="jn">4805</span>, <span class="jk">"desktop"</span>: <span class="jn">1962</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-04"><span class="d">2026-12-04</span></td><td>SG</td><td class="num">2,999</td><td class="num">7,977.34</td><td class="json" data-full="[&quot;/signup&quot;,&quot;/docs/install&quot;,&quot;/&quot;]">[ <span class="js">'/signup'</span>, <span class="js">'/docs/install'</span>, <span class="js">'/'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:2129,&quot;desktop&quot;:870}">{ <span class="jk">"mobile"</span>: <span class="jn">2129</span>, <span class="jk">"desktop"</span>: <span class="jn">870</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-03"><span class="d">2026-12-03</span></td><td>ID</td><td class="num">44,479</td><td class="num">151,673.39</td><td class="json" data-full="[&quot;/blog/capy-at-home&quot;,&quot;/login&quot;,&quot;/pricing&quot;]">[ <span class="js">'/blog/capy-at-home'</span>, <span class="js">'/login'</span>, <span class="js">'/pricing'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:31580,&quot;desktop&quot;:12899}">{ <span class="jk">"mobile"</span>: <span class="jn">31580</span>, <span class="jk">"desktop"</span>: <span class="jn">12899</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-03"><span class="d">2026-12-03</span></td><td>PH</td><td class="num">8,861</td><td class="num">52,457.12</td><td class="json" data-full="[&quot;/changelog&quot;,&quot;/&quot;,&quot;/docs&quot;]">[ <span class="js">'/changelog'</span>, <span class="js">'/'</span>, <span class="js">'/docs'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:6291,&quot;desktop&quot;:2570}">{ <span class="jk">"mobile"</span>: <span class="jn">6291</span>, <span class="jk">"desktop"</span>: <span class="jn">2570</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-03"><span class="d">2026-12-03</span></td><td>VN</td><td class="num">5,523</td><td class="num">22,478.61</td><td class="json" data-full="[&quot;/docs/install&quot;,&quot;/pricing&quot;,&quot;/signup&quot;]">[ <span class="js">'/docs/install'</span>, <span class="js">'/pricing'</span>, <span class="js">'/signup'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:3921,&quot;desktop&quot;:1602}">{ <span class="jk">"mobile"</span>: <span class="jn">3921</span>, <span class="jk">"desktop"</span>: <span class="jn">1602</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-03"><span class="d">2026-12-03</span></td><td>TH</td><td class="num">1,755</td><td class="num">4,668.30</td><td class="json" data-full="[&quot;/login&quot;,&quot;/docs&quot;,&quot;/blog/capy-at-home&quot;]">[ <span class="js">'/login'</span>, <span class="js">'/docs'</span>, <span class="js">'/blog/capy-at-home'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:1246,&quot;desktop&quot;:509}">{ <span class="jk">"mobile"</span>: <span class="jn">1246</span>, <span class="jk">"desktop"</span>: <span class="jn">509</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-02"><span class="d">2026-12-02</span></td><td>MY</td><td class="num">43,235</td><td class="num">147,431.35</td><td class="json" data-full="[&quot;/&quot;,&quot;/signup&quot;,&quot;/changelog&quot;]">[ <span class="js">'/'</span>, <span class="js">'/signup'</span>, <span class="js">'/changelog'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:30697,&quot;desktop&quot;:12538}">{ <span class="jk">"mobile"</span>: <span class="jn">30697</span>, <span class="jk">"desktop"</span>: <span class="jn">12538</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-02"><span class="d">2026-12-02</span></td><td>SG</td><td class="num">7,617</td><td class="num">45,092.64</td><td class="json" data-full="[&quot;/pricing&quot;,&quot;/blog/capy-at-home&quot;,&quot;/docs/install&quot;]">[ <span class="js">'/pricing'</span>, <span class="js">'/blog/capy-at-home'</span>, <span class="js">'/docs/install'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:5408,&quot;desktop&quot;:2209}">{ <span class="jk">"mobile"</span>: <span class="jn">5408</span>, <span class="jk">"desktop"</span>: <span class="jn">2209</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-02"><span class="d">2026-12-02</span></td><td>ID</td><td class="num">4,279</td><td class="num">17,415.53</td><td class="json" data-full="[&quot;/docs&quot;,&quot;/changelog&quot;,&quot;/login&quot;]">[ <span class="js">'/docs'</span>, <span class="js">'/changelog'</span>, <span class="js">'/login'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:3038,&quot;desktop&quot;:1241}">{ <span class="jk">"mobile"</span>: <span class="jn">3038</span>, <span class="jk">"desktop"</span>: <span class="jn">1241</span> }</td></tr>
+<tr><td class="ts" data-full="2026-12-02"><span class="d">2026-12-02</span></td><td>PH</td><td class="num">511</td><td class="num">1,359.26</td><td class="json" data-full="[&quot;/signup&quot;,&quot;/docs/install&quot;,&quot;/&quot;]">[ <span class="js">'/signup'</span>, <span class="js">'/docs/install'</span>, <span class="js">'/'</span> ]</td><td class="json" data-full="{&quot;mobile&quot;:363,&quot;desktop&quot;:148}">{ <span class="jk">"mobile"</span>: <span class="jn">363</span>, <span class="jk">"desktop"</span>: <span class="jn">148</span> }</td></tr>
+              </tbody></table>
+            </div>
+            <div class="inspector" aria-live="polite">
+              <div class="ins-where"><span class="ins-col">sessions</span><span class="ins-type">hugeint</span><span class="ins-row">row 2</span></div>
+              <div class="ins-value">12,593</div>
+              <button type="button" class="icon-btn ins-copy" title="Copy value" aria-label="Copy value"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button>
+            </div></div>
+          <div class="state" data-when="full" data-for="q2" hidden>
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 2">
+              <table class="grid"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">event</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">varchar</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">events</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">bigint</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">users</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">bigint</span></th></tr></thead><tbody>
+<tr><td>page_view</td><td class="num">18,204,511</td><td class="num">412,880</td></tr>
+<tr><td>click</td><td class="num">6,120,944</td><td class="num">301,225</td></tr>
+<tr><td>session_start</td><td class="num">2,410,377</td><td class="num">398,112</td></tr>
+<tr><td>search</td><td class="num">911,204</td><td class="num">120,554</td></tr>
+<tr><td>add_to_cart</td><td class="num">402,118</td><td class="num">88,410</td></tr>
+<tr><td>signup</td><td class="num">61,207</td><td class="num">61,207</td></tr>
+<tr><td>checkout</td><td class="num">38,411</td><td class="num">30,122</td></tr>
+<tr><td>refund</td><td class="num">1,204</td><td class="num">1,180</td></tr>
+              </tbody></table>
+            </div></div>
+          <div class="state" data-when="full" data-for="q3" hidden><div class="empty"><strong>Wrote 186 rows to ~/Desktop/dec_traffic.csv</strong><span>A CSV with a header line. funnels.duckdb didn't change.</span></div></div>
+          <div class="state" data-when="full" data-for="q4" hidden><div class="empty"><strong>httpfs installed and loaded</strong><span>Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions.</span></div></div>
+          <div class="state" data-when="full" data-for="q6" hidden><div class="empty"><strong>100 rows read over https</strong><span>httpfs is loaded, so this works now. The preview has no rows to show for it.</span></div></div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on funnels.duckdb</strong><span class="ch-read" id="dk-read">38% done, by DuckDB's own estimate</span><span class="ch-prog" role="progressbar" aria-label="Done, by DuckDB's estimate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" id="dk-prog" style="--p: 0.38"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="readonly" hidden><div class="error-box">
+            <strong>This connection opens the file read only</strong>
+            <span class="hint-line">So nothing here writes to funnels.duckdb. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it.</span>
+<pre class="db-says"><span class="bad">Invalid Input Error: Cannot execute statement of type "UPDATE" on database "funnels"</span>
+which is attached in read-only mode!</pre>
+            <div class="actions"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-settings"/></svg>Edit connection</button></div>
+          </div></div>
+          <div class="state" data-when="extension" hidden><div class="error-box">
+            <strong>This query needs the httpfs extension</strong>
+            <span class="hint-line">ypacapy never downloads an extension on its own. Run install httpfs; once (the guard asks first), or let this connection install the ones a query needs, in its Advanced tab.</span>
+<pre class="db-says"><span class="bad">Missing Extension Error: File https://data.capy.id/exports/signups.parquet requires the extension httpfs to be loaded</span></pre>
+            <div class="actions"><button type="button" class="btn" id="dk-install">Install httpfs</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="dk-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div><div class="backdrop" id="guard-confirm-dlg" hidden><div class="dialog auth ask" role="dialog" aria-modal="true" aria-label="Run this on funnels.duckdb?">
+    <div class="auth-head"><span class="auth-badge auth-badge--warn"><svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg></span><div class="auth-head-text"><h2>Run this on funnels.duckdb?</h2><p>It writes a file on this Mac: ~/Desktop/dec_traffic.csv. A file already there is replaced.</p></div></div>
+    <div class="ask-what"><div class="ask-kinds"><code class="ask-chip">COPY … TO</code></div><pre class="ask-cmd">copy (select * from daily_traffic where day >= '2026-12-01')
+  to '~/Desktop/dec_traffic.csv' (header);</pre></div>
+    <form>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-guard-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--danger"><svg aria-hidden="true" class="ico"><use href="#i-play"/></svg>Run</button></footer>
+    </form>
+  </div></div><div class="backdrop" id="guard-pass-dlg" hidden><div class="dialog auth ask" role="dialog" aria-modal="true" aria-label="Run this on funnels.duckdb?">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg></span><div class="auth-head-text"><h2>Run this on funnels.duckdb?</h2><p>It downloads httpfs from extensions.duckdb.org and loads it into ypacapy, where it runs with ypacapy's access to this Mac.</p></div></div>
+    <div class="ask-what"><div class="ask-kinds"><code class="ask-chip">INSTALL</code><code class="ask-chip">LOAD</code></div><pre class="ask-cmd">install httpfs;
+load httpfs;</pre></div>
+    <p class="auth-note"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span>funnels.duckdb is Strict, so it needs the passphrase.</span></p>
+    <form>
+      <label class="auth-field">Passphrase
+        <span class="auth-input"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg><input class="field" type="password" value="" placeholder="Capy's passphrase" autocomplete="off" spellcheck="false"><button type="button" class="auth-eye" aria-label="Show passphrase" aria-pressed="false" data-auth-eye><svg aria-hidden="true" class="ico"><use href="#i-eye"/></svg></button></span>
+      </label>
+      <div class="auth-or" aria-hidden="true"><span>or</span></div><button type="button" class="btn auth-btn auth-touch-btn"><svg aria-hidden="true" class="ico"><use href="#i-fingerprint"/></svg>Use Touch ID</button>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-guard-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--danger"><svg aria-hidden="true" class="ico"><use href="#i-lock-open"/></svg>Run</button></footer>
+    </form>
+  </div></div>
+</div>
+<script>
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const root = document.documentElement;
+  const q = new URLSearchParams(location.search);
+
+  // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
+  const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "" };
+  const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
+  // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
+  const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
+  const fonts = {};
+
+  // every link between screens carries the theme, density and fonts, so a pick survives the jump
+  function writeUrl() {
+    const u = new URL(location);
+    for (const k of Object.keys(DEF)) st[k] !== DEF[k] ? u.searchParams.set(k, st[k]) : u.searchParams.delete(k);
+    for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
+    history.replaceState(null, "", u);
+    const carry = new URLSearchParams(u.search); carry.delete("show");
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
+      const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
+      const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
+      a.setAttribute(attr, t.href);
+    });
+  }
+
+  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
+  // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const ico = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+  const ALL = [
+    ...Object.entries(BUILTIN).map(([id, b]) => ({ id, name: b.name, family: "ypacapy", dark: b.dark })),
+    ...SCHEMES.map((x) => ({ id: x.id, name: x.name, family: x.family, dark: isDark(x) })),
+  ];
+  const byId = (id) => ALL.find((x) => x.id === id) ?? ALL[0];
+  const pk = { open: null, q: "", active: 0, peek: null };
+  const pool = () => ALL.filter((x) => x.dark === (pk.open === "dark") || x.id === st[pk.open]);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const matches = () => {
+    const words = pk.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pool().filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  };
+  const hl = (name) => {
+    const w = pk.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function menuHtml() {
+    const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
+    const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
+    if (!list.length) return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-empty">No scheme matches</div></div>`;
+    let html = "", fam = null;
+    list.forEach((x, i) => {
+      if (x.family !== fam) { if (fam !== null) html += "</div>"; fam = x.family; html += `<div role="group" aria-label="${esc(fam)}"><div class="ths-group">${esc(fam)}</div>`; }
+      const cur = x.id === st[slot];
+      html += `<button type="button" role="option" id="ths-opt-${i}" data-ths-pick="${x.id}" data-i="${i}" aria-selected="${cur}" class="${i === pk.active ? "active" : ""}">${cur ? ico("check") : '<span class="tick-gap"></span>'}${dotsHtml(x.id)}<span class="name">${hl(x.name)}</span></button>`;
+    });
+    return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-list" id="ths-list" role="listbox" aria-label="${tone === "dark" ? "Dark" : "Light"} schemes">${html}</div></div></div>`;
+  }
+  function renderMenu() {
+    const caret = $("#ths-q")?.selectionStart;
+    $$(".ths-menu").forEach((m) => m.remove());
+    $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
+    if (!pk.open) return;
+    $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
+    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+    const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#ths-q");
+    q.focus(); if (caret != null) q.setSelectionRange(caret, caret);
+    keepActiveInView();
+  }
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along
+  function keepActiveInView() {
+    const l = $(".ths-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  // opening puts the highlight on the saved scheme; nothing previews until the highlight moves
+  function openThs(slot) {
+    pk.open = slot; pk.q = ""; pk.peek = null;
+    pk.active = Math.max(0, pool().findIndex((x) => x.id === st[slot]));
+    renderMenu(); apply();
+  }
+  function closeThs(refocus = true, pick) {
+    const slot = pk.open; if (!slot) return;
+    if (pick) st[slot] = pick;
+    pk.open = null; pk.peek = null; pk.q = "";
+    renderMenu(); apply();
+    if (refocus) $(`[data-ths-open="${slot}"]`)?.focus();
+  }
+  const peekActive = () => { const x = matches()[pk.active]; pk.peek = x ? x.id : null; };
+  document.addEventListener("mousedown", (e) => {
+    if (!pk.open) return;
+    if (!e.target.closest(".ths")) { closeThs(false); return; }
+    // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+    if (e.target.closest(".ths-list")) e.preventDefault();
+  });
+  // the menu stays where it opened, so the page moving under it (scroll, resize) closes it; its own list may scroll
+  const drift = (e) => { if (pk.open && !(e.target instanceof Node && e.target.closest?.(".ths-menu"))) closeThs(false); };
+  window.addEventListener("scroll", drift, true);
+  window.addEventListener("resize", drift);
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-ths-pick]"); if (p) { closeThs(true, p.dataset.thsPick); return; }
+    const o = e.target.closest("[data-ths-open]"); if (o) pk.open === o.dataset.thsOpen ? closeThs() : openThs(o.dataset.thsOpen);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".ths-list [data-i]");
+    if (b && Number(b.dataset.i) !== pk.active) setActive(Number(b.dataset.i));
+  });
+  // move the highlight in place (no rebuild, so the list keeps its scroll) and show that scheme on the page
+  function setActive(i) {
+    pk.active = i;
+    $(".ths-list .active")?.classList.remove("active");
+    $(`#ths-opt-${i}`)?.classList.add("active");
+    $("#ths-q")?.setAttribute("aria-activedescendant", `ths-opt-${i}`);
+    keepActiveInView(); peekActive(); apply();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "ths-q") return;
+    pk.q = e.target.value; pk.active = 0; pk.peek = null; renderMenu(); apply();
+  });
+  // capture phase, ahead of the page's own Escape (which closes Settings): Esc here only closes the menu
+  document.addEventListener("keydown", (e) => {
+    if (!pk.open) return;
+    const n = matches().length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeThs(); return; }
+    if (e.key === "Tab") { e.preventDefault(); closeThs(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const x = matches()[pk.active]; if (x) closeThs(true, x.id); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); if (!n) return;
+      setActive((pk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  }, true);
+
+  let set = [];
+  function apply() {
+    const id = pk.peek ?? st[st.mode === "auto" ? st.os : st.mode];
+    set.forEach((k) => root.style.removeProperty(k)); set = [];
+    const sc = findScheme(id);
+    root.dataset.theme = sc ? (isDark(sc) ? "dark" : "light") : BUILTIN[id]?.dark ? "dark" : "light";
+    if (sc) Object.entries(schemeTokens(sc)).forEach(([k, v]) => { root.style.setProperty(k, v); set.push(k); });
+    if (st.density) root.dataset.density = st.density; else delete root.dataset.density;
+    // rows: both slots under Auto, one under Light or Dark
+    const auto = st.mode === "auto";
+    $$("[data-scheme-row]").forEach((row) => {
+      const slot = row.dataset.schemeRow;
+      row.hidden = !auto && slot !== st.mode;
+      if (row.hidden) return;
+      $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
+      $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
+      const [bg, ...dots] = schemeSwatch(st[slot]);
+      const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
+    });
+    $$("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === st.mode)));
+    $$("[data-os-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.osSet === st.os)));
+    $$("[data-density-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.densitySet === st.density)));
+    const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
+    writeUrl();
+  }
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
+  $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
+  $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
+  $("#set-compact")?.addEventListener("change", (e) => { st.density = e.target.checked ? "compact" : ""; apply(); });
+
+  // a font named in Settings gets its kind of fallback; the bar's selects carry whole stacks
+  const FALLBACK = { "--font-ui": "ui-sans-serif, system-ui, sans-serif", "--font-table": "ui-monospace, monospace", "--font-mono": "ui-monospace, monospace" };
+  function setFont(prop, v) {
+    fonts[prop] = v;
+    if (v) root.style.setProperty(prop, v); else root.style.removeProperty(prop);
+    $$(`select[data-font="${prop}"], select[data-size="${prop}"]`).forEach((s) => { s.value = [...s.options].some((o) => o.value === v) ? v : ""; });
+    writeUrl();
+  }
+  for (const [prop, k] of Object.entries(FONT)) if (q.get(k)) setFont(prop, q.get(k));
+  $$("select[data-font], select[data-size]").forEach((sel) => sel.addEventListener("change", () => setFont(sel.dataset.font || sel.dataset.size, sel.value)));
+  $$("input[data-font-name]").forEach((inp) => inp.addEventListener("input", () => {
+    const prop = inp.dataset.fontName, v = inp.value.trim();
+    setFont(prop, v ? `"${v}", ${FALLBACK[prop]}` : "");
+  }));
+  $("#set-reset")?.addEventListener("click", () => {
+    Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
+    Object.keys(FONT).forEach((p) => setFont(p, ""));
+    $$("input[data-font-name]").forEach((i) => { i.value = ""; });
+    $(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); }));
+  apply();
+  });
+
+  // Screens and states
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-href]"); if (t && !t.disabled) { location.href = t.dataset.href; return; }
+    const b = e.target.closest("[data-close]"); if (b && e.target === b) location.href = b.dataset.close;
+  });
+  document.addEventListener("keydown", (e) => {
+    const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
+    if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
+  });
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
+  window.pvShow = () => {};
+  function show(k) {
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
+    window.pvShow(k);
+    const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
+  }
+  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+  });
+  // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
+  function tabColor(n) {
+    const tab = $(".ptab--project");
+    if (tab) { tab.style.setProperty("--fg", `var(--proj-${n}-fg)`); tab.style.setProperty("--bg", `var(--proj-${n}-bg)`); }
+  }
+  $$("select[data-tabc]").forEach((sel) => {
+    const n = q.get("tabc"); if (n) { sel.value = n; tabColor(n); }
+    sel.addEventListener("change", () => {
+      tabColor(sel.value);
+      const u = new URL(location); sel.value === "6" ? u.searchParams.delete("tabc") : u.searchParams.set("tabc", sel.value);
+      history.replaceState(null, "", u); writeUrl();
+    });
+  });
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
+
+  // ---------- the app itself (shipped behaviour) ----------
+  // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it
+  {
+    const panel = $(".panel");
+    $$(".rail-item[data-rail]").forEach((r) => r.addEventListener("click", () => {
+      $$(".rail-item[data-rail]").forEach((x) => x.toggleAttribute("aria-current", x === r) || x.removeAttribute("aria-current"));
+      r.setAttribute("aria-current", "page");
+      $$("[data-side]").forEach((s) => { s.hidden = s.dataset.side !== r.dataset.rail; });
+      panel?.classList.remove("no-side");
+    }));
+    const tgl = $(".side-toggle");
+    tgl?.addEventListener("click", () => {
+      const off = panel.classList.toggle("no-side");
+      tgl.setAttribute("aria-label", off ? "Show sidebar" : "Hide sidebar");
+      tgl.title = off ? "Show sidebar  ⌘\\" : "Hide sidebar  ⌘\\";
+    });
+  }
+  // Schema tree: groups open and close; the filter narrows by name and says when nothing matches
+  {
+    const rows = $$('#tree .row[data-path]');
+    const shown = (row) => { const parts = row.dataset.path.split("/"); for (let i = 1; i < parts.length; i++) { const g = rows.find((r) => r.dataset.path === parts.slice(0, i).join("/")); if (g && $(".row-main", g).getAttribute("aria-expanded") === "false") return false; } return true; };
+    const layout = (filter = "") => {
+      let any = false;
+      rows.forEach((r) => {
+        const leaf = !$(".row-main", r).hasAttribute("aria-expanded");
+        const hit = !filter || !leaf || $(".name", r).textContent.toLowerCase().includes(filter);
+        r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
+        if (leaf && !r.hidden) any = true;
+      });
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+    };
+    $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
+      const open = g.getAttribute("aria-expanded") !== "true";
+      g.setAttribute("aria-expanded", String(open));
+      $("use", g).setAttribute("href", open ? "#i-chevron-down" : "#i-chevron-right");
+      layout($("#tree-filter").value.trim().toLowerCase());
+    }));
+    const f = $("#tree-filter");
+    f?.addEventListener("input", () => layout(f.value.trim().toLowerCase()));
+    $("#tree-clear")?.addEventListener("click", () => { f.value = ""; layout(); f.focus(); });
+  }
+  function fillCols(m) {
+    const wrap = $(".grid-wrap[tabindex]").find((w) => w.offsetParent !== null); if (!wrap) return;
+    const heads = $("thead th", wrap).filter((h) => !h.classList.contains("rownum"));
+    m.innerHTML = `<p class="menu-note">${heads.length} columns</p>` + heads.map((h, i) => `<button type="button" role="menuitem" data-col="${i + 1}"><span>${$(".col-name", h).textContent}</span><span class="col-t">${$(".col-type", h).textContent}</span></button>`).join("");
+    $("[data-col]", m).forEach((b) => b.addEventListener("click", () => {
+      const cell = $(`tbody tr td:nth-child(${+b.dataset.col + 1})`, wrap);
+      heads[+b.dataset.col - 1].scrollIntoView({ block: "nearest", inline: "center" });
+      if (cell) cell.click();
+      m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); wrap.focus();
+    }));
+  }
+  // Security level pickers in dialogs: the menu sets the hidden select; the select's value and disabled options draw the button and menu
+  $$("[data-level-pick]").forEach((wrap) => {
+    const sel = $("select", wrap), btn = $(".level-btn", wrap), menu = $(".menu", wrap);
+    const draw = () => {
+      const v = sel.value, item = $(`[data-pick="${v}"]`, menu);
+      $(".env-name", btn).textContent = $(".gm-text > span", item).textContent;
+      $(".guard-ico use", btn).setAttribute("href", `#i-${item.dataset.icon}`);
+      btn.dataset.level = v;
+      btn.setAttribute("aria-label", `Security level: ${$(".env-name", btn).textContent}`);
+      $$("[data-pick]", menu).forEach((b) => {
+        const opt = $(`option[value="${b.dataset.pick}"]`, sel), small = $("small", b);
+        b.setAttribute("aria-checked", String(b.dataset.pick === v));
+        b.disabled = opt.disabled;
+        small.textContent = opt.disabled && b.dataset.pick === "strict" ? "Set a passphrase in Settings first" : small.dataset.desc;
+      });
+    };
+    sel.addEventListener("change", draw);
+    $$("[data-pick]", menu).forEach((b) => b.addEventListener("click", () => {
+      menu.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus();
+      if (sel.value === b.dataset.pick) return;
+      sel.value = b.dataset.pick; sel.dispatchEvent(new Event("change"));
+    }));
+    draw();
+  });
+  // Menus: the row "…" menu and Run's menu; Escape or a click elsewhere closes them
+  {
+    const rowMenu = $("#row-menu");
+    const closeAll = () => {
+      $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+      $$(".row.menu-open").forEach((r) => r.classList.remove("menu-open"));
+      $$('[aria-haspopup="menu"][aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
+    };
+    $$(".row-more").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = b.closest(".row"), open = !row.classList.contains("menu-open");
+      closeAll(); if (!open || !rowMenu) return;
+      // a row can name its own menu (a schema's); table rows share #row-menu
+      const m = row.dataset.rowMenu ? $(`#${row.dataset.rowMenu}`) : rowMenu;
+      row.append(m); m.hidden = false; row.classList.add("menu-open"); b.setAttribute("aria-expanded", "true");
+      m.querySelector("button").focus();
+    }));
+    $$("[data-menu]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const m = $(`#${b.dataset.menu}`), open = m.hidden;
+      if (open && m.hasAttribute("data-cols")) fillCols(m);
+      closeAll(); if (!open) return;
+      m.hidden = false; b.setAttribute("aria-expanded", "true"); m.querySelector("button").focus();
+    }));
+    // Right-click on a tree row opens the same menu as its "…"
+    $$(".row").forEach((row) => row.addEventListener("contextmenu", (e) => {
+      const b = $(".row-more", row); if (!b) return;
+      e.preventDefault(); closeAll(); b.click();
+    }));
+    document.addEventListener("mousedown", (e) => { if (!e.target.closest(".menu, .row-more, [data-menu]")) closeAll(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
+  }
+  // Right-click on a result cell: copy its value, or its row in the Copy button's formats. Opens at the pointer.
+  const cellMenu = document.createElement("div");
+  cellMenu.className = "menu ctx-menu"; cellMenu.id = "cell-menu"; cellMenu.hidden = true;
+  cellMenu.setAttribute("role", "menu"); cellMenu.setAttribute("aria-label", "Cell");
+  cellMenu.innerHTML = `<button type="button" role="menuitem" data-ctx="value">Copy value<kbd>⌘C</kbd></button><hr><p class="menu-note">Copy row as</p>${["Plain text", "JSON", "Markdown table", "CSV"].map((f) => `<button type="button" role="menuitem">${f}</button>`).join("")}`;
+  document.body.append(cellMenu);
+  $$("button", cellMenu).forEach((b) => b.addEventListener("click", () => { cellMenu.hidden = true; }));
+  const openCellMenu = (x, y, isNull) => {
+    $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+    $('[data-ctx="value"]', cellMenu).disabled = isNull;
+    cellMenu.hidden = false;
+    const r = cellMenu.getBoundingClientRect();
+    cellMenu.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+    cellMenu.style.top = `${y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y}px`;
+    $("button:not(:disabled)", cellMenu).focus();
+  };
+  // Grid: a cell is the unit. Click or arrow to a cell; the inspector under the grid shows its column, type, row and full value.
+  // A head sorts the rows already on screen (no new query); the row numbers keep the order the database returned.
+  $$(".grid-wrap[tabindex]").forEach((wrap) => {
+    const ins = wrap.parentElement.querySelector(".inspector");
+    const heads = () => $$("thead th", wrap);
+    let cur = null;
+    const pick = (td, scroll = true) => {
+      if (!td || td.classList.contains("rownum")) return;
+      $$("td.cell-sel", wrap).forEach((x) => x.classList.remove("cell-sel"));
+      $$('tbody tr[aria-selected="true"]', wrap).forEach((r) => r.removeAttribute("aria-selected"));
+      td.classList.add("cell-sel"); td.parentElement.setAttribute("aria-selected", "true"); cur = td;
+      if (ins) {
+        const th = heads()[td.cellIndex];
+        $(".ins-col", ins).textContent = $(".col-name", th).textContent;
+        $(".ins-type", ins).textContent = $(".col-type", th).textContent;
+        $(".ins-row", ins).textContent = `row ${td.parentElement.sectionRowIndex + 1}`;
+        // MongoDB: a missing field is not null; the document has no such field
+        const v = $(".ins-value", ins), isNull = td.classList.contains("null"), isMissing = td.classList.contains("missing");
+        v.textContent = isMissing ? "missing, this document has no such field" : isNull ? "null, no value" : td.dataset.full ?? td.textContent;
+        v.classList.toggle("is-null", isNull || isMissing);
+      }
+      if (scroll) td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    wrap.addEventListener("click", (e) => {
+      const td = e.target.closest("tbody td"); if (!td) return;
+      pick(td.classList.contains("rownum") ? td.nextElementSibling : td);
+    });
+    wrap.addEventListener("contextmenu", (e) => {
+      let td = e.target.closest("tbody td"); if (!td) return;
+      e.preventDefault();
+      if (td.classList.contains("rownum")) td = td.nextElementSibling;
+      pick(td, false);
+      openCellMenu(e.clientX, e.clientY, td.classList.contains("null") || td.classList.contains("missing"));
+    });
+    wrap.addEventListener("keydown", (e) => {
+      const d = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+      if (!d || !cur) return;
+      e.preventDefault();
+      const rows = $$("tbody tr", wrap), row = rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(cur.parentElement) + d[0]))];
+      pick(row.cells[Math.max(1, Math.min(row.cells.length - 1, cur.cellIndex + d[1]))]);
+    });
+    ins && $(".ins-copy", ins).addEventListener("click", () => { navigator.clipboard?.writeText($(".ins-value", ins).textContent).catch(() => {}); });
+    $$("thead .th-btn", wrap).forEach((b) => b.addEventListener("click", () => {
+      const th = b.closest("th"), i = th.cellIndex, dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      heads().forEach((h) => { if (h.hasAttribute("aria-sort")) { h.setAttribute("aria-sort", "none"); const u = $(".sort-ico use", h); if (u) u.setAttribute("href", "#i-arrow-up-down"); } });
+      th.setAttribute("aria-sort", dir); $(".sort-ico use", th).setAttribute("href", dir === "ascending" ? "#i-arrow-up" : "#i-arrow-down");
+      const key = (tr) => {
+        const td = tr.cells[i]; if (td.classList.contains("null") || td.classList.contains("missing")) return null;
+        const v = td.dataset.full ?? td.textContent, n = Number(v.replace(/,/g, ""));
+        return th.classList.contains("num") && !Number.isNaN(n) ? n : v;
+      };
+      const tb = $("tbody", wrap);
+      $$("tr", tb).sort((x, y) => { const p = key(x), q = key(y); if (p === null) return 1; if (q === null) return -1; const r = p < q ? -1 : p > q ? 1 : 0; return dir === "ascending" ? r : -r; }).forEach((r) => tb.append(r));
+    }));
+    const start = $('tbody tr[aria-selected="true"] td:not(.rownum)', wrap); if (start) pick(start, false);
+  });
+  // The divider between query and results, by pointer and arrow keys
+  {
+    const d = $(".divider"), top = $("#req-pane");
+    if (d && top) {
+      let ratio = 1;
+      const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
+      d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
+        d.setPointerCapture(e.pointerId);
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
+        d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
+      });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
+    }
+  }
+
+  apply();
+  // many tabs: the row scrolls sideways with no scrollbar; the edge with tabs past it fades, and a mouse wheel scrolls the row
+  $$(".tabs").forEach((el) => {
+    const edges = () => { el.dataset.fadeStart = String(el.scrollLeft > 1); el.dataset.fadeEnd = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1); };
+    new ResizeObserver(edges).observe(el);
+    el.addEventListener("scroll", edges, { passive: true });
+    el.addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }, { passive: true });
+    edges();
+  });
+  // Tabs: right-click for Pin tab / Unpin tab, Close tab, and Close other tabs / to the right / to the left (never a
+  // pinned tab; greyed out when there's none to close; in the app one ask covers the tabs with unsaved work). A pinned tab joins the pinned ones at the left, keeps its
+  // width, and shows a pin where its close button was (click the pin to unpin). It stays open: Close and ⌘W skip it.
+  // In the app a pinned tab is kept with its connection, across a restart and a reconnect. A tab marked
+  // data-unpinnable (a diagram) has no Pin tab: once saved, Show diagram reopens it as saved.
+  {
+    const tabsEl = $(".tabs");
+    if (tabsEl) {
+      const icon = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+      const menu = document.createElement("div");
+      menu.className = "menu ctx-menu"; menu.id = "tab-menu"; menu.hidden = true;
+      menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Tab");
+      menu.innerHTML = `<button type="button" role="menuitem" data-tm="pin"></button><hr><button type="button" role="menuitem" data-tm="close">${icon("x")}Close tab<kbd>⌘W</kbd></button><button type="button" role="menuitem" data-tm="others">${icon("copy-x")}Close other tabs</button><button type="button" role="menuitem" data-tm="right">${icon("arrow-right-to-line")}Close tabs to the right</button><button type="button" role="menuitem" data-tm="left">${icon("arrow-left-to-line")}Close tabs to the left</button><p class="menu-note" data-tm-note hidden>Unpin the tab to close it</p><p class="menu-note tm-wrap" data-tm-unpin hidden>Diagrams are not pinned. Once saved, Show diagram reopens this one as saved.</p>`;
+      document.body.append(menu);
+      let cur = null;
+      // the tabs each bulk close takes: shown, unpinned, not the tab itself
+      const bulk = (t) => {
+        const all = $$(".tab", tabsEl).filter((x) => !x.hidden);
+        const i = all.indexOf(t);
+        const ids = (list) => list.filter((x) => x !== t && !x.hasAttribute("data-pinned"));
+        return { others: ids(all), right: ids(all.slice(i + 1)), left: ids(all.slice(0, i)) };
+      };
+      const pinned = () => $$(".tab[data-pinned]", tabsEl);
+      const setPinned = (t, on) => {
+        t.toggleAttribute("data-pinned", on);
+        const last = pinned().filter((x) => x !== t).pop();
+        last ? last.after(t) : tabsEl.prepend(t);
+        t.scrollIntoView({ block: "nearest", inline: "nearest" });
+      };
+      $$(".tab .pin", tabsEl).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); setPinned(b.closest(".tab"), false); }));
+      $$(".tab", tabsEl).forEach((t) => t.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+        cur = t;
+        const on = t.hasAttribute("data-pinned"), fixed = t.hasAttribute("data-unpinnable");
+        $('[data-tm="pin"]', menu).hidden = fixed; $("hr", menu).hidden = fixed; $("[data-tm-unpin]", menu).hidden = !fixed;
+        $('[data-tm="pin"]', menu).innerHTML = on ? `${icon("pin-off")}Unpin tab` : `${icon("pin")}Pin tab`;
+        $('[data-tm="close"]', menu).disabled = on;
+        $("[data-tm-note]", menu).hidden = !on;
+        for (const [k, list] of Object.entries(bulk(t))) $(`[data-tm="${k}"]`, menu).disabled = !list.length;
+        menu.hidden = false;
+        const r = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(8, Math.min(e.clientX, innerWidth - r.width - 8))}px`;
+        menu.style.top = `${e.clientY + r.height > innerHeight - 8 ? Math.max(8, e.clientY - r.height) : e.clientY}px`;
+        $("button:not([hidden])", menu).focus();
+      }));
+      $('[data-tm="pin"]', menu).addEventListener("click", () => { menu.hidden = true; if (cur) setPinned(cur, !cur.hasAttribute("data-pinned")); });
+      $('[data-tm="close"]', menu).addEventListener("click", () => { menu.hidden = true; if (cur && !cur.hasAttribute("data-pinned")) cur.hidden = true; });
+      for (const k of ["others", "right", "left"]) $(`[data-tm="${k}"]`, menu).addEventListener("click", () => { menu.hidden = true; if (cur) bulk(cur)[k].forEach((x) => (x.hidden = true)); });
+    }
+  }
+  // Security level of the open connection: None, Low or Strict; lowering from Strict asks for the passphrase first (in the app)
+  {
+    const btn = $("#guard-btn");
+    if (btn) {
+      const LABEL = { none: "None", low: "Low", strict: "Strict" };
+      const setLevel = (lvl) => {
+        $$("[data-guard]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.guard === lvl)));
+        btn.dataset.level = lvl;
+        $("#guard-name").textContent = LABEL[lvl];
+        $(".guard-ico use", btn).setAttribute("href", `#i-${$(`[data-guard="${lvl}"]`).dataset.icon}`);
+        btn.setAttribute("aria-label", `Security level for shop_prod: ${LABEL[lvl]}`);
+      };
+      $$("[data-guard]").forEach((b) => b.addEventListener("click", () => { setLevel(b.dataset.guard); $("#guard-menu").hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus(); }));
+      setLevel("low");
+    }
+  }
+
+  // Modal exit, preview flavour of src/lib/modalExit.ts: pages close a dialog by setting `hidden`, so a hidden
+  // .backdrop gets an inert copy beside it that plays .closing and removes itself.
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const d = r.target;
+      if (r.oldValue !== null || !d.hidden || !d.classList.contains("backdrop") || d.classList.contains("closing")) continue;
+      const g = d.cloneNode(true);
+      g.removeAttribute("id"); g.hidden = false; g.inert = true; g.classList.add("closing");
+      d.after(g);
+      const rm = () => g.remove();
+      g.addEventListener("animationend", (e) => e.target === g && rm());
+      setTimeout(rm, 600);
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true, subtree: true });
+
+// DuckDB (proposed): Query 1 to 6 are tabs on this page. The same query tab as PostgreSQL, on a .duckdb file opened
+  // in-process. What differs: DuckDB's types (HUGEINT, DECIMAL, lists, structs) as DuckDB sends them, queries straight over
+  // Parquet files, progress while it runs (DuckDB's own estimate), Cancel as an interrupt, the read-only open, extensions
+  // never downloaded on their own, and the guard asking about COPY … TO and INSTALL/LOAD.
+  const run = $("#run");
+  let tab = "q1", state = "full", sub = "results", ro = false, installed = false;
+  const NAMES = { q1: ["Last week by country", "Saved queries / Traffic"], q2: ["December events", "Saved queries / Traffic"], q3: ["Query 3", "Not saved"], q4: ["Query 4", "Not saved"], q5: ["Query 5", "Not saved"], q6: ["Query 6", "Not saved"] };
+  const MS = { q1: "38 ms", q2: "1.4 s", q3: "22 ms", q4: "2.1 s", q5: "1 ms", q6: "640 ms" };
+  const ROWS = { q1: "20", q2: "8" };
+  const FROM = "from funnels.duckdb (DuckDB v2.0.1), schema main";
+  // [kind, text]: info is what DuckDB says, note is ypacapy's, err an error
+  const MSGS = {
+    q1: () => [["note", `20 rows in 38 ms, ${FROM}`], ["note", "No limit of its own, so ypacapy added limit 20."], ["note", "sessions is HUGEINT (sum of a BIGINT). It comes through as text, so every digit is kept."]],
+    q2: () => [["note", `8 rows in 1.4 s, ${FROM}`], ["note", "A group by returns 8 rows here, so the limit ypacapy added changed nothing."]],
+    q3: () => [["info", "186 rows copied"], ["note", `Done in 22 ms, ${FROM}`], ["note", "Wrote ~/Desktop/dec_traffic.csv."]],
+    q4: () => [["info", "httpfs installed from extensions.duckdb.org (v2.0.1, signed)"], ["info", "httpfs loaded"], ["note", `Done in 2.1 s, ${FROM}`]],
+    q5: () => [["err", 'Invalid Input Error: Cannot execute statement of type "UPDATE" on database "funnels" which is attached in read-only mode!'], ["note", "This connection opens the file read only."]],
+    q6: () => (installed
+      ? [["note", `100 rows in 640 ms, ${FROM}`], ["info", "Read over https with httpfs"]]
+      : [["err", "Missing Extension Error: File https://data.capy.id/exports/signups.parquet requires the extension httpfs to be loaded"], ["note", "Extensions aren't installed on their own on this connection."]]),
+  };
+  const rest = (t) => (t === "q5" ? "readonly" : t === "q6" && !installed ? "extension" : "full");
+  function render() {
+    $$(".tab[data-tab]").forEach((t) => (t.dataset.tab === tab ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current")));
+    ["q1", "q2", "q3", "q4", "q5", "q6"].forEach((q) => { $(`#code-${q}`).hidden = tab !== q; });
+    $("#q-name").textContent = NAMES[tab][0]; $("#q-path").textContent = NAMES[tab][1];
+    { const saved = tab === "q1" || tab === "q2", sv = $("#save"); sv.disabled = saved; sv.dataset.saved = String(saved); $(".save-label", sv).textContent = saved ? "Saved" : "Save"; sv.title = saved ? "No changes since the last save" : "Save  ⌘S"; }
+    $("#dk-ro").hidden = !ro;
+    $$(".subtab[data-sub]").forEach((s) => s.setAttribute("aria-pressed", String(s.dataset.sub === sub)));
+    $$(".response .state").forEach((s) => {
+      const w = s.dataset.when;
+      s.hidden = sub === "messages" ? w !== "messages" : !(w === state && (!s.dataset.for || s.dataset.for === tab));
+    });
+    $(".res-tools").hidden = sub === "messages" || state !== "full" || !ROWS[tab];
+    const busy = state === "loading";
+    run.toggleAttribute("aria-busy", busy); run.disabled = busy;
+    const meta = { full: ["ok", "OK", MS[tab]], readonly: ["fail", "Read only", "1 ms"], extension: ["fail", "Extension", "4 ms"], loading: ["dim", "Running", ""], idle: ["dim", "Not run yet", ""], cancelled: ["dim", "Stopped", "3.2 s"] }[state];
+    const lim = (tab === "q1" || tab === "q2") && state === "full" ? "limit 20" : "";
+    $("#r-meta").innerHTML = `<span class="${meta[0]}">${meta[1]}</span>${meta[2] ? `<span class="dim">${meta[2]}</span>` : ""}${lim ? `<span class="dim">${lim}</span>` : ""}`;
+    $("#r-n").textContent = state === "full" ? ROWS[tab] || "" : "";
+    $("#r-n").hidden = !$("#r-n").textContent;
+    $("#dk-msgs").innerHTML = MSGS[tab]().map(([k, t]) => `<span class="l msg-${k}">${t.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`).join("");
+  }
+  // progress is DuckDB's own estimate, read about every 100 ms while the query runs; it can stall, so it's never a timer
+  let timer, tick;
+  const prog = $("#dk-prog"), read = $("#dk-read");
+  function setProg(p) { prog.style.setProperty("--p", String(p / 100)); prog.setAttribute("aria-valuenow", String(p)); read.textContent = `${p}% done, by DuckDB's own estimate`; }
+  function go(next, ms = 1600) {
+    if (state === "loading") return;
+    sub = "results"; state = "loading"; render();
+    let p = 0; setProg(0); clearInterval(tick);
+    tick = setInterval(() => { p = Math.min(96, p + 7); setProg(p); }, 110);
+    timer = setTimeout(() => { clearInterval(tick); state = next(); render(); }, ms);
+  }
+  function runQuery() { go(() => rest(tab)); }
+  run.addEventListener("click", runQuery);
+  document.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") { e.preventDefault(); runQuery(); } });
+  $$(".tab[data-tab] .tab-main").forEach((b) => b.addEventListener("click", () => { tab = b.closest(".tab").dataset.tab; ro = tab === "q5"; state = rest(tab); render(); }));
+  $$(".subtab[data-sub]").forEach((s) => s.addEventListener("click", () => { sub = s.dataset.sub; render(); }));
+  // Cancel: an interrupt on the connection; DuckDB checks it between chunks, so it stops within milliseconds
+  $("#cancel").addEventListener("click", () => { clearTimeout(timer); clearInterval(tick); state = "cancelled"; render(); });
+  $$("[data-rerun]").forEach((b) => b.addEventListener("click", runQuery));
+  // Install httpfs from the error: it goes through the guard like a typed INSTALL
+  $("#dk-install").addEventListener("click", () => { $("#guard-pass-dlg").hidden = false; });
+  $$("[data-guard-close]").forEach((b) => b.addEventListener("click", () => { b.closest(".backdrop").hidden = true; }));
+  $$("#guard-confirm-dlg form, #guard-pass-dlg form").forEach((f) => f.addEventListener("submit", (e) => {
+    e.preventDefault(); f.closest(".backdrop").hidden = true;
+    if (f.closest("#guard-pass-dlg") && tab === "q6") { installed = true; state = "idle"; render(); return; }
+    runQuery();
+  }));
+
+  window.pvShow = (k) => {
+    clearTimeout(timer); clearInterval(tick);
+    $(`.rail-item[data-rail="${k === "history" ? "history" : "schema"}"]`).click();
+    tab = { parquet: "q2", "guard-confirm": "q3", "guard-pass": "q4", readonly: "q5", extension: "q6" }[k] || "q1";
+    ro = k === "readonly"; installed = false;
+    sub = k === "messages" ? "messages" : "results";
+    // a guard ask comes before the run, so nothing shows under it yet
+    state = { running: "loading", cancelled: "cancelled", readonly: "readonly", extension: "extension", "guard-confirm": "idle", "guard-pass": "idle" }[k] || "full";
+    const dlg = { "guard-confirm": "guard-confirm-dlg", "guard-pass": "guard-pass-dlg" }[k];
+    $$("#guard-confirm-dlg, #guard-pass-dlg").forEach((d) => { d.hidden = d.id !== dlg; });
+    render();
+    if (k === "running") setProg(38);
+  };
+pvStart();
+</script>
+</body>
+</html>

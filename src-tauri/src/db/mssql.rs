@@ -281,7 +281,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let (server, edition) = version(&mut c).await.map_err(|e| connect_err(&e))?;
     let ms = t.elapsed().as_millis() as u64;
     let _ = c.close().await;
-    Ok(TestResult { server: if edition.is_empty() { server } else { format!("{server}, {edition}") }, ms, note: None })
+    Ok(TestResult { server: if edition.is_empty() { server } else { format!("{server}, {edition}") }, ms, note: None, mismatch: None })
 }
 
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {

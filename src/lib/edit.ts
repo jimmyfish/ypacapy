@@ -3,10 +3,10 @@
  * A result is editable only when it reads one table plainly (no join, group, union or distinct) and has
  * every primary key column of that table among its columns, unrenamed.
  */
-import type { Engine, ResultSet, TableColumn } from "../types";
+import type { Conn, Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
 import { myWire, pgWire, qualified, quoteIdent } from "./sql";
-import { caps } from "./caps";
+import { editLock } from "./caps";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -183,9 +183,10 @@ function column(cols: TableColumn[], name: string): TableColumn | undefined {
 }
 
 /** Ties a result's columns to the table's: every primary key column must be there. */
-export function targetOf(engine: Engine, schema: string, table: string, items: Source["items"], set: ResultSet, columns: TableColumn[]): EditTarget | string {
-  const ro = caps(engine).readOnly;
+export function targetOf(conn: Conn, schema: string, table: string, items: Source["items"], set: ResultSet, columns: TableColumn[]): EditTarget | string {
+  const ro = editLock(conn);
   if (ro) return ro;
+  const engine = conn.engine;
   if (!columns.length) return `Could not read the columns of ${table}.`;
   const pkCols = columns.filter((c) => c.primary);
   if (!pkCols.length) return `${table} has no primary key, so a row cannot be picked out to change.`;

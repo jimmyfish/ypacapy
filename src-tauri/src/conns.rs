@@ -28,6 +28,8 @@ pub enum Engine {
     Clickhouse,
     /// CQL's native protocol (9042) through the scylla driver: its own module, not a sqlx pool
     Cassandra,
+    /// A .duckdb file on this Mac, opened in-process through the bundled duckdb crate: its own module
+    Duckdb,
 }
 
 impl Engine {
@@ -46,6 +48,7 @@ impl Engine {
             Engine::Cockroach => "CockroachDB",
             Engine::Clickhouse => "ClickHouse",
             Engine::Cassandra => "Cassandra",
+            Engine::Duckdb => "DuckDB",
         }
     }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
@@ -59,14 +62,14 @@ impl Engine {
             Engine::Mysql | Engine::Mariadb => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => None,
         }
     }
-    /// The port a connection without one goes to (ClickHouse with TLS: 8443, clickhouse.rs). SQLite has none;
+    /// The port a connection without one goes to (ClickHouse with TLS: 8443, clickhouse.rs). SQLite and DuckDB have none;
     /// SQL Server's tiberius defaults to 1433 itself, or asks SQL Server Browser for a named instance.
     pub fn default_port(self) -> u16 {
         match self {
-            Engine::Postgres | Engine::Sqlite => 5432,
+            Engine::Postgres | Engine::Sqlite | Engine::Duckdb => 5432,
             Engine::Mysql | Engine::Mariadb => 3306,
             Engine::Mongo => 27017,
             Engine::Redis => 6379,
@@ -309,6 +312,13 @@ pub struct Conn {
     /// Cassandra: the consistency level of every request; missing = LOCAL_ONE
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub consistency: Option<Consistency>,
+    /// DuckDB: open the file read only (access_mode=read_only), so another process may hold it too
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_only: bool,
+    /// DuckDB: let DuckDB download and load the extensions a query needs on its own (autoinstall and autoload of
+    /// known extensions); off = an INSTALL or LOAD typed and asked about by the guard, nothing else
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub extensions: bool,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<i64>,
@@ -330,7 +340,7 @@ impl Conn {
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             Engine::Qdrant => &crate::qd_req::KINDS,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => &crate::guard::STATEMENTS,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }
@@ -479,7 +489,7 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
     if conn.name.is_empty() {
         return Err("Give the connection a name so you can find it again".into());
     }
-    if conn.engine == Engine::Sqlite && conn.file.as_deref().is_none_or(|f| f.trim().is_empty()) {
+    if matches!(conn.engine, Engine::Sqlite | Engine::Duckdb) && conn.file.as_deref().is_none_or(|f| f.trim().is_empty()) {
         return Err("Choose the database file".into());
     }
     let is_new = conn.id.is_empty();

@@ -8,6 +8,7 @@ import { highlightInline } from "../lib/sql";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
 import { DEFAULT_LEVEL, type Conn, type SecurityLevel, type Settings } from "../types";
+import { isFile } from "../lib/caps";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, kindsOf, queryWords } from "../lib/engines";
@@ -184,7 +185,7 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
 function ConnQueriesPane({ conn }: { conn: Conn }) {
   const settings = useStore((s) => s.settings);
   const [save, err] = useConnSave(conn.id);
-  const lite = conn.engine === "sqlite";
+  const lite = isFile(conn.engine);
   const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(conn.engine);
   const [rowLimit, setRowLimit] = useState(conn.rowLimit ? String(conn.rowLimit) : "");
   const [stmtTimeout, setStmtTimeout] = useState(conn.statementTimeout ? String(conn.statementTimeout) : "");

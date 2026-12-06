@@ -28,7 +28,7 @@ impl Outcome {
         }
     }
     /// The run's message: "20 rows returned", "1 row affected"
-    fn message(self) -> String {
+    pub(in crate::db) fn message(self) -> String {
         match self {
             Outcome::Rows { n, more } => format!("{} returned{}", console::count(n, "row"), if more { ", more were left unread" } else { "" }),
             Outcome::Affected(n) => format!("{} affected", console::count(n as usize, "row")),

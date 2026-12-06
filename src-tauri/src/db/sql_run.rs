@@ -50,6 +50,13 @@ pub(in crate::db) fn adds_limit(adds: bool, c: &Classified, row_limit: usize) ->
     adds && c.limitable && row_limit > 0
 }
 
+/// The text with ypacapy's row limit written in, after the statement's own end (its trailing semicolon and comments
+/// cut): "… \nlimit 100 offset 200". PostgreSQL's way, which MySQL, SQLite and DuckDB read too.
+pub(in crate::db) fn limited(sql: &str, c: &Classified, row_limit: usize, offset: u64) -> String {
+    let tail = if offset > 0 { format!(" offset {offset}") } else { String::new() };
+    format!("{}\nlimit {row_limit}{tail}", &sql[..c.end])
+}
+
 /// The note for a run that would take the row limit but limits itself: "It has a limit of its own, …". `word`: the
 /// engine's name for it (limit, top).
 pub(in crate::db) fn as_written(adds: bool, c: &Classified, word: &str) -> Option<Note> {

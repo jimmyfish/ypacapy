@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra";
+export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra" | "duckdb";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -111,6 +111,10 @@ export interface Conn {
   datacenter?: string;
   /** Cassandra: the consistency level every statement runs at; missing = LOCAL_ONE */
   consistency?: Consistency;
+  /** DuckDB: open the file read only, so other programs can read it too */
+  readOnly?: boolean;
+  /** DuckDB: let it download and load the extensions a query needs on its own; missing = never */
+  extensions?: boolean;
   lastOpened?: number;
   /** ms since the epoch; missing on connections saved before it was recorded */
   createdAt?: number;
@@ -155,7 +159,7 @@ export interface Settings {
   autoUpdateCheck?: boolean;
 }
 
-export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+export const STATEMENTS: [string, string?][] = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["COPY … TO", "DuckDB"], ["INSTALL", "DuckDB"], ["LOAD", "DuckDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 /**
  * MongoDB's guard kinds (guard::MONGO_KINDS in Rust), each with the methods it covers and a tag. An aggregate
  * that ends in $out or $merge writes, so it is one; a plain aggregate is a read.
@@ -399,6 +403,15 @@ export interface KeyInfo {
   idle: number | null;
   readAt: number;
 }
+/** New connection > Test's answer (db.rs TestResult). `mismatch`: it went through, but the dialog shows a mismatch
+ *  line with the note as its text: a DuckDB file not made yet, or a file of another engine's (Switch to) */
+export interface TestResult {
+  server: string;
+  ms: number;
+  note?: string;
+  mismatch?: { kind: "noFile" } | { kind: "engine"; engine: Engine };
+}
+
 export interface OpenInfo {
   server: string;
   databases: string[];

@@ -195,11 +195,7 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
         return Ok(RunOutcome::Ask(ask));
     }
     let (sql, limit) = if adds_limit {
-        let offset = match req.rows.offset() {
-            0 => String::new(),
-            n => format!(" offset {n}"),
-        };
-        (format!("{}\nlimit {row_limit}{offset}", &req.sql[..c.end]), Some(row_limit))
+        (sql_run::limited(&req.sql, &c, row_limit, req.rows.offset()), Some(row_limit))
     } else {
         (req.sql.clone(), None)
     };

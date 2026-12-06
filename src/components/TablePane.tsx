@@ -90,11 +90,11 @@ export function TablePane({ tab }: { tab: TableTab }) {
 
   const engine = conn?.engine;
   const target = useMemo(() => {
-    if (!engine || !set) return null;
+    if (!conn || !set) return null;
     if (tab.infoError) return `Could not read the columns of ${tab.table}: ${tab.infoError}`;
     if (!tab.info) return null;
-    return targetOf(engine, tab.schema, tab.table, "*", set, tab.info.columns);
-  }, [engine, set, tab.info, tab.infoError, tab.schema, tab.table]);
+    return targetOf(conn, tab.schema, tab.table, "*", set, tab.info.columns);
+  }, [engine, set, tab.info, tab.infoError, tab.schema, tab.table, conn?.readOnly]);
 
   // ⌘↵ re-reads the rows
   useEffect(() => {
@@ -231,7 +231,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
         )}
       </div>
     ) : view === "columns" ? (
-      <ColumnEditor tab={tab} engine={conn.engine} />
+      <ColumnEditor tab={tab} conn={conn} />
     ) : (
       <div className="structure">
         <h3>Indexes</h3>

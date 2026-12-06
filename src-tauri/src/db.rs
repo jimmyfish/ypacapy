@@ -42,6 +42,8 @@ pub mod mssql;
 pub mod clickhouse;
 /// Cassandra and ScyllaDB, over CQL through the scylla driver: a session per keyspace, paging states, read-only grids
 pub mod cassandra;
+/// DuckDB, a .duckdb file opened in-process: one database per file, progress from DuckDB's estimate, interrupt for Cancel
+pub mod duckdb;
 /// Each engine's module behind one trait, so the commands never match on engines
 mod driver;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
@@ -137,6 +139,8 @@ pub struct DbState {
     clickhouse: tokio::sync::Mutex<HashMap<String, Arc<clickhouse::CHOpen>>>,
     /// Cassandra: one entry per connection, a driver session per keyspace inside
     cassandra: tokio::sync::Mutex<HashMap<String, Arc<cassandra::COpen>>>,
+    /// DuckDB: one entry per connection, on the database open on its file (shared by connections on the same file)
+    duckdb: tokio::sync::Mutex<HashMap<String, Arc<duckdb::DkOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -205,7 +209,7 @@ impl ResultSet {
 // ---------- connecting ----------
 
 async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
-    if conn.engine == Engine::Sqlite || conn.id.is_empty() {
+    if matches!(conn.engine, Engine::Sqlite | Engine::Duckdb) || conn.id.is_empty() {
         return Ok(None);
     }
     let account = crate::keychain::conn_account(&conn.id);
@@ -391,6 +395,19 @@ pub struct TestResult {
     /// what else Test read, after the timing: "4 collections"
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    /// Test went through, but the dialog shows a mismatch line (the note is its text), not an ok one
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mismatch: Option<Mismatch>,
+}
+
+/// What a Test found that isn't quite the connection asked for
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase", tag = "kind")]
+pub enum Mismatch {
+    /// a DuckDB file that isn't there yet: Connect makes it, Test never does
+    NoFile,
+    /// the file is another engine's (an SQLite file picked as DuckDB): the dialog offers Switch to
+    Engine { engine: Engine },
 }
 
 /// New connection > Test: one connection, the server's version, closed again. With `test_id`, Stop test

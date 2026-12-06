@@ -1,9 +1,9 @@
 import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
-import { homeSchema, pgWire } from "../lib/sql";
+import { homeSchema } from "../lib/sql";
 import { family } from "../lib/engines";
-import { caps, ENGINE_LABEL, ENGINE_NAME } from "../lib/caps";
+import { caps, ENGINE_LABEL, ENGINE_NAME, isFile } from "../lib/caps";
 import { bytes, shortCount } from "../lib/cells";
 import { useProgress } from "../lib/progress";
 import { docsToSet, shellPretty } from "../lib/bson";
@@ -67,13 +67,13 @@ export function QueryContext() {
           </span>
         </>
       )}
-      {!ctx && conn.engine !== "sqlite" && info && (
+      {!ctx && !isFile(conn.engine) && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label={caps(conn.engine).db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
         </>
       )}
-      {pgWire(conn.engine) && info && (
+      {caps(conn.engine).schemaPick && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label="Schema" value={session.schema} options={info.schemas} onChange={(v) => st.setSchema(v)} />
@@ -153,7 +153,19 @@ export function Elapsed({ since }: { since?: number }) {
  */
 function ReadProgress({ runId }: { runId?: string }) {
   const p = useProgress((s) => (runId ? s.byRun[runId] : undefined));
-  if (!p || (!p.read && !p.total)) return null;
+  if (!p || (!p.read && !p.total && p.percent === undefined)) return null;
+  // DuckDB: its own estimate of how much is done, which can stall and jump; never a timer
+  if (p.percent !== undefined) {
+    const pct = Math.max(0, Math.min(100, Math.round(p.percent)));
+    return (
+      <>
+        <span className="chq-read">{pct}% done, by DuckDB's own estimate</span>
+        <span className="chq-prog" role="progressbar" aria-label="Done, by DuckDB's estimate" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} style={{ "--p": (pct / 100).toFixed(3) } as React.CSSProperties}>
+          <i />
+        </span>
+      </>
+    );
+  }
   const share = p.total > 0 ? Math.min(p.read / p.total, 1) : 0;
   return (
     <>
@@ -280,8 +292,8 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined, index: numbe
     if (typeof src === "string") return src || null;
     if (!conn || !shown || cols?.lookup !== lookup) return null;
     if (cols.err) return `Could not read the columns of ${src.table}: ${cols.err}`;
-    return targetOf(conn.engine, src.schema, src.table, src.items, shown, cols.cols ?? []);
-  }, [typeof src === "string" ? src : lookup, cols, shown, conn?.engine]);
+    return targetOf(conn, src.schema, src.table, src.items, shown, cols.cols ?? []);
+  }, [typeof src === "string" ? src : lookup, cols, shown, conn?.engine, conn?.readOnly]);
 }
 
 type Fold = NonNullable<QueryTab["fold"]>;

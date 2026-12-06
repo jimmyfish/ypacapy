@@ -1,5 +1,5 @@
 // A server's read progress while a run is out, by run id: run:progress from Rust (ClickHouse sends it, from the
-// progress lines in its HTTP answer). Heard from the app's start, so a tab that comes back mid-run still has it.
+// progress lines in its HTTP answer; DuckDB its own estimate, polled while a statement runs). Heard from the app's start, so a tab that comes back mid-run still has it.
 // Kept apart from the main store: it changes many times a second and only the running line reads it.
 
 import { create } from "zustand";
@@ -10,6 +10,8 @@ export interface ReadProgress {
   read: number;
   total: number;
   bytes: number;
+  /** DuckDB: how much of the statement it estimates is done, 0 to 100 */
+  percent?: number;
 }
 
 /** runs kept, the latest last: more than can be running at once */

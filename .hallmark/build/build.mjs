@@ -71,7 +71,7 @@ const c = {
   json: (o) => (o === null ? NULLC() : `<td class="json" data-full="${esc(JSON.stringify(o))}">${jsonHtml(o)}</td>`),
 };
 // BSON types (MongoDB) read the same way: numbers, dates, booleans; objectId gets an id card (the key glyph is the primary-key mark), object braces, array brackets
-const TYPE_ICON = (t0) => { const t = t0.replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2").replace(/^(U?Int\d+|Float\d+|Decimal)\b.*/, "int").replace(/^DateTime64|^DateTime|^Date32|^Date$/, "timestamp").replace(/^Array\(/, "array(").replace(/^(Map|Tuple)\(/, "object(").replace(/^UUID$/, "uniqueidentifier").replace(/^Bool$/, "bool"); return (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type"); };
+const TYPE_ICON = (t0) => { const t = t0.replace(/^[^(]*\[\]$/, "array(").replace(/^(struct|map)\(/, "object(").replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2").replace(/^(U?Int\d+|Float\d+|Decimal)\b.*/, "int").replace(/^DateTime64|^DateTime|^Date32|^Date$/, "timestamp").replace(/^Array\(/, "array(").replace(/^(Map|Tuple)\(/, "object(").replace(/^UUID$/, "uniqueidentifier").replace(/^Bool$/, "bool"); return (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|hugeint|uhugeint|ubigint|uinteger|usmallint|utinyint|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type"); };
 // a column head: type glyph, name, a key mark when the catalog says so (table views only), the sort control; the type under it
 // an enum (o.enum) gets the one-of glyph: its type is the enum's own name, so the name alone can't tell
 const th = (name, type, o = {}) => `<th scope="col"${o.num ? ' class="num"' : ""}${o.enum ? " data-enum" : ""} aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen">${ic(o.enum ? "circle-dot" : TYPE_ICON(type), "t-ico")}<span class="col-name">${name}</span>${o.key ? `<span class="col-key" title="${o.key}">${ic(o.key === "Primary key" ? "key-round" : "link", "k-ico")}</span>` : ""}${ic("arrow-up-down", "sort-ico")}</button><span class="col-type">${type}</span></th>`;
@@ -125,7 +125,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", cassandra: "cassandra", qdrant: "qdrant" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", duckdb: "duckdb", cassandra: "cassandra", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -424,7 +424,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -491,7 +491,7 @@ const pages = {};
 
 // Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
 // dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", cassandra: "Cassandra", qdrant: "Qdrant" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -512,6 +512,9 @@ const ENGINE_GLYPH = {
   cockroach: `<path d="M8 4.2C6.6 2.6 4.6 1.9 2.6 2.2C2.4 5.6 4.4 8.7 8 10.4C11.6 8.7 13.6 5.6 13.4 2.2C11.4 1.9 9.4 2.6 8 4.2Z" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linejoin="round"/><path d="M8 4.2V14" style="stroke:${ld("#6933ff", "#a68bff")}" stroke-width="1.3" stroke-linecap="round"/>`,
   // ClickHouse (proposed): the column bars from openidea (src/ui/openidea/database/clickhouse.svg, Apache-2.0) on its dark tile, a lighter tile in dark
   clickhouse: `<rect x="0.5" y="0.5" width="15" height="15" rx="2" style="fill:${ld("#161616", "#2b2b2b")}"/><g style="fill:${ld("#fcff74", "#fcff74")}"><rect x="2.6" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="5" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="7.4" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="9.8" y="2.6" width="1.2" height="10.8" rx="0.1"/><rect x="12.2" y="6.8" width="1.2" height="2.4" rx="0.1"/></g>`,
+  // DuckDB (proposed): a duck's head and bill on a round tile; ypacapy's own 16px drawing (openidea has no DuckDB icon).
+  // DuckDB's yellow on near-black; in dark the tile turns yellow and the duck dark, so it doesn't sink into the background.
+  duckdb: `<circle cx="8" cy="8" r="7.4" style="fill:${ld("#1c1c1c", "#fff100")}"/><circle cx="6.3" cy="8" r="3.3" style="fill:${ld("#fff100", "#1c1c1c")}"/><rect x="9.3" y="6.8" width="4.5" height="2.4" rx="1.2" style="fill:${ld("#fff100", "#1c1c1c")}"/>`,
   // Cassandra (proposed): an eye with three rays over it, after Apache Cassandra's eye mark; ypacapy's own 16px drawing
   // (openidea has no Cassandra icon). Cassandra's blue, a lighter blue in dark.
   cassandra: `<path d="M1.6 9.2C3.3 6.3 5.5 4.9 8 4.9C10.5 4.9 12.7 6.3 14.4 9.2C12.7 12.1 10.5 13.5 8 13.5C5.5 13.5 3.3 12.1 1.6 9.2Z" style="stroke:${ld("#1287b1", "#5bb8dc")}" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="9.2" r="2.4" style="fill:${ld("#1287b1", "#5bb8dc")}"/><circle cx="8.8" cy="8.4" r="0.7" style="fill:${ld("#ffffff", "#10222b")}"/><path d="M8 1.2V3M4.2 2L5 3.6M11.8 2L11 3.6" style="stroke:${ld("#1287b1", "#5bb8dc")}" stroke-width="1.3" stroke-linecap="round"/>`,
@@ -528,7 +531,7 @@ const ENGINE_FAMILIES = [
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
   ["Vector", [["qdrant", "qdrant vector embeddings similarity"]]],
-  ["Columnar", [["clickhouse", "clickhouse ch olap columnar analytics"], ["DuckDB", "duckdb"]]],
+  ["Columnar", [["clickhouse", "clickhouse ch olap columnar analytics"], ["duckdb", "duckdb duck parquet olap columnar analytics file"]]],
   ["Wide-column", [["cassandra", "cassandra cql scylla scylladb wide column"]]],
   ["Graph", [["Neo4j", "neo4j cypher"]]],
 ];
@@ -572,7 +575,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse", cassandra: "cassandra cql" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse", duckdb: "duckdb duck", cassandra: "cassandra cql" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -674,6 +677,7 @@ const MANY = [
     ["events_2026.sqlite", "sqlite", 2, "~/data/events/", "events_2026.sqlite", "Opened today at 07:58"],
     ["clickstream", "mysql", 6, "10.2.0.8", ":3306 / clicks", "Opened 2 days ago"],
     ["cohorts.sqlite", "sqlite", 2, "~/data/analytics/", "cohorts.sqlite", "Opened 3 days ago"],
+    ["funnels.duckdb", "duckdb", 5, "~/data/analytics/", "funnels.duckdb", "Opened yesterday at 17:20"],
     ["metabase_app", "postgres", 5, "10.2.0.15", ":5432 / metabase", "Opened 2 weeks ago"],
   ]],
   ["Payments", 0, [
@@ -711,7 +715,7 @@ const STRAYS = [
 ];
 const MANY_GROUPS = MANY.map(([g]) => g);
 const manyCard = ([name, engine, n, head, tail, when], group, i) =>
-  card([name, engine === "sqlite" ? "hard-drive" : "server", n, engine], [head, tail], when, { id: `m${i}`, group, groups: MANY_GROUPS });
+  card([name, engine === "sqlite" || engine === "duckdb" ? "hard-drive" : "server", n, engine], [head, tail], when, { id: `m${i}`, group, groups: MANY_GROUPS });
 let mi = 0;
 const manyHtml = `
       <div class="conn-groups" data-when="many" hidden>${pinnedSection("m-pinned")}${MANY.map(([g, open, list]) => groupSection(`m-${g.toLowerCase().replace(/\W+/g, "-")}`, g, list.map((c) => manyCard(c, g, mi++)), { open })).join("")}
@@ -1158,7 +1162,7 @@ const EL_OPS = [[["_doc", "_create"], "Index a document"], [["_update", "_update
 const QD_OPS = [[["PUT points", "points/batch"], "Upsert points"], [["points/payload", "points/vectors"], "Change payload or vectors"], [["points/delete", "points/payload/delete", "points/payload/clear", "points/vectors/delete"], "Delete points or parts of them"],
   [["DELETE collections/&lt;name&gt;"], "Drop"], [["PUT collections/&lt;name&gt;", "PUT …/index"], "Create"], [["PATCH collections/&lt;name&gt;", "DELETE …/index", "collections/aliases"], "Collection settings"],
   [["snapshots"], "Create, recover or delete"], [["cluster", "shards"], "Peers and shards"], [["Any other POST, PUT, PATCH or DELETE"], "Not on this list"]];
-const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
+const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", "MySQL"], ["EXEC", "SQL Server"], ["SET CLUSTER SETTING", "CockroachDB"], ["OPTIMIZE", "ClickHouse"], ["SYSTEM", "ClickHouse"], ["COPY … TO", "DuckDB"], ["INSTALL", "DuckDB"], ["LOAD", "DuckDB"], ["ALTER"], ["DROP"], ["TRUNCATE"], ["CREATE"], ["GRANT"], ["REVOKE"]];
 const passField = (id, label, auto) => `<label>${label}<input class="field" id="${id}" type="password" autocomplete="${auto}" required aria-required="true"></label>`;
 const subDialog = (key, title, body, primary, danger) => `
   <div class="backdrop sub-backdrop" data-sub="${key}" hidden>
@@ -1435,7 +1439,7 @@ const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", 
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
   desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1463,7 +1467,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url" data-for="has-url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1489,6 +1493,9 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
           <span class="cx-label">SRV record</span><label class="check cx-full"><input id="c-srv" type="checkbox">Host is a DNS seed list name (mongodb+srv), so there is no port</label></span>
           <span data-for="sqlite" class="cx-sub" hidden>${lab("c-file", "File")}<span class="with-btn cx-full"><input class="field mono" id="c-file" name="file" placeholder="~/data/analytics.sqlite" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span></span>
+          <span data-for="dk" class="cx-sub" hidden><span class="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
+          <span class="cx-label">Read only</span><label class="check cx-full"><input id="c-dkro" type="checkbox" aria-describedby="c-dkro-h">Open the file read only</label>
+          <span class="help cx-full cx-under" id="c-dkro-h">DuckDB lets one program at a time open a file to write, and no one else in while it does. Read only shares the file with other programs that only read it.</span></span>
           <span class="help cx-full cx-under cxn-keychain" id="c-pass-h" data-for="server">${ic("key-round")}Passwords stay in the macOS login keychain on this Mac</span>
         </div>
         <div class="cx-grid cxn-url">
@@ -1569,7 +1576,7 @@ pages["connect.html"] = page({
           ${lab("c-atlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-atlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-atlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           <span class="help cx-full cx-under" id="c-atlscert-h">A file with the certificate and its key. Needed only when the cluster asks for one.</span>
         </div>
-        <p class="cx-none" data-for="sqlite" hidden>SQLite opens a file on this Mac. There is no network to secure.</p>
+        <p class="cx-none" data-for="sqlite" hidden id="c-none-ssl">SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
 
       <div class="cx-panel" role="tabpanel" id="p-advanced" aria-labelledby="t-advanced" hidden>
@@ -1595,7 +1602,11 @@ pages["connect.html"] = page({
           ${lab("c-prefix", "Path prefix")}<input class="field mono cx-full" id="c-prefix" placeholder="/" autocomplete="off" spellcheck="false" aria-describedby="c-prefix-h">
           <span class="help cx-full cx-under" id="c-prefix-h">For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.</span>
         </div>
-        <p class="cx-none" data-for="sqlite" hidden>Nothing to set for an SQLite file.</p>
+        <div class="cx-grid" data-for="dk" hidden>
+          <span class="cx-label">Extensions</span><label class="check cx-full"><input id="c-dkext" type="checkbox" aria-describedby="c-dkext-h">Install the ones a query needs, from extensions.duckdb.org</label>
+          <span class="help cx-full cx-under" id="c-dkext-h">Off, ypacapy never downloads one on its own: a query that needs httpfs or spatial says so. Parquet and JSON are built in. A typed INSTALL still works, and the guard asks about it.</span>
+        </div>
+        <p class="cx-none" data-for="lite-only" hidden>Nothing to set for an SQLite file.</p>
       </div>
 
       <p class="test-line" role="status" id="test-line" hidden></p>
@@ -3431,7 +3442,7 @@ const NKEYS = {
   mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
   redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
 };
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -4151,6 +4162,129 @@ pages["clickhouse.html"] = page({
   barHtml: bar("clickhouse", [["results", "Results, limit added"], ["messages", "Messages"], ["types", "UInt64, Array, Map"], ["running", "Running, with progress"], ["cancelled", "Cancelled"], ["memory", "Memory limit"], ["timeout", "Statement timeout"], ["lost", "Connection lost"], ["mutation", "ALTER … DELETE: mutation"], ["guard-confirm", "Low: OPTIMIZE"], ["guard-pass", "Strict: SYSTEM"], ["history", "History"]]),
   body: app({ current: CHCONN, conns: CHCONNS, side: chSide + chHistory + savedSide, work: chWork, overlay: chGuardDialogs }),
   script: js("page-clickhouse.js"),
+});
+
+// ---------- DuckDB (proposed) ----------
+// A .duckdb file on this Mac, opened in-process (the duckdb crate, bundled), like SQLite. The query tab is PostgreSQL's;
+// what is DuckDB's own: its types (HUGEINT from sum(), DECIMAL, lists, structs) kept as DuckDB sends them, queries
+// straight over Parquet and CSV files, progress while it runs (DuckDB's own estimate, in percent), Cancel as an interrupt,
+// the read-only open (the file's write lock is shared with nobody), extensions never downloaded on their own, and the
+// guard asking about COPY … TO (it writes a file on this Mac) and INSTALL/LOAD (code from outside, run inside ypacapy).
+const DKCONN = "funnels.duckdb";
+const DKCONNS = [CONNS[0], [DKCONN, "hard-drive", 5, "duckdb"]];
+const DKTABS = [["q1", "square-code", "Query 1", "./duckdb.html"], ["q2", "square-code", "Query 2", "./duckdb.html?show=parquet"], ["q3", "square-code", "Query 3", "./duckdb.html?show=guard-confirm"], ["q4", "square-code", "Query 4", "./duckdb.html?show=guard-pass"], ["q5", "square-code", "Query 5", "./duckdb.html?show=readonly"], ["q6", "square-code", "Query 6", "./duckdb.html?show=extension"]];
+const dktabs = (active, local) => tabsbar(active, local, { tabs: DKTABS, pinned: [], conn: DKCONN });
+const dkCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="SQL editor, ${DKTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const DKQ = {
+  q1: [MC("-- Last week's traffic, by day and country"), `${K("select")} day, country, sum(sessions) ${K("as")} sessions, sum(revenue) ${K("as")} revenue,`, `${IND(2)}${MF("list")}(path ${K("order by")} views ${K("desc")})[${MN("1")}:${MN("3")}] ${K("as")} top_paths, ${MF("any_value")}(device) ${K("as")} device`, `${K("from")} ${TB("daily_traffic")}`, `${K("where")} day &gt;= ${MF("current_date")} - ${MN("7")}`, `${K("group by")} ${K("all")} ${K("order by")} day ${K("desc")}, sessions ${K("desc")};`],
+  q2: [MC("-- Straight from the Parquet files, nothing imported"), `${K("select")} event, ${MF("count")}(*) ${K("as")} events, ${MF("count")}(${K("distinct")} user_id) ${K("as")} users`, `${K("from")} ${MF("read_parquet")}(${S("~/data/events/2026-12-*.parquet")})`, `${K("group by")} event ${K("order by")} events ${K("desc")};`],
+  q3: [MC("-- December for the finance sheet"), `${K("copy")} (${K("select")} * ${K("from")} ${TB("daily_traffic")} ${K("where")} day &gt;= ${S("2026-12-01")})`, `${IND(2)}${K("to")} ${S("~/Desktop/dec_traffic.csv")} (${K("header")});`],
+  q4: [`${K("install")} httpfs;`, `${K("load")} httpfs;`],
+  q5: [`${K("update")} ${TB("users")} ${K("set")} plan = ${S("pro")} ${K("where")} id = ${MN("4182")};`],
+  q6: [`${K("select")} * ${K("from")} ${S("https://data.capy.id/exports/signups.parquet")} ${K("limit")} ${MN("100")};`],
+};
+const DKC = ["ID", "SG", "MY", "TH", "VN", "PH"];
+const DKPATHS = ["/", "/pricing", "/docs", "/signup", "/blog/capy-at-home", "/changelog", "/docs/install", "/login"];
+const dkDay = (i) => `2026-12-${String(6 - Math.floor(i / 4)).padStart(2, "0")}`;
+const DKROWS = Array.from({ length: 20 }, (_, i) => {
+  const s = [48211, 12904, 9877, 6420][i % 4] - i * 311;
+  return [dkDay(i), DKC[(i * 5) % 6], s, Math.round(s * [3.41, 5.92, 4.07, 2.66][i % 4] * 100) / 100, [DKPATHS[i % 8], DKPATHS[(i + 3) % 8], DKPATHS[(i + 5) % 8]], { mobile: Math.round(s * 0.71), desktop: s - Math.round(s * 0.71) }];
+});
+const DKCOLS = [["day", "date"], ["country", "varchar"], ["sessions", "hugeint"], ["revenue", "decimal(38,2)"], ["top_paths", "varchar[]"], ["device", "struct(mobile bigint, desktop bigint)"]];
+const dkList = (a) => `<td class="json" data-full="${esc(JSON.stringify(a))}">[ ${a.map((v) => `<span class="js">'${esc(v)}'</span>`).join(", ")} ]</td>`;
+const dkRow = (r, i) => tr(i, [`<td class="ts" data-full="${r[0]}"><span class="d">${r[0]}</span></td>`, c.text(r[1]), c.num(r[2]), c.num(r[3], true), dkList(r[4]), c.json(r[5])], i === 2);
+const DKEV = [["page_view", 18204511, 412880], ["click", 6120944, 301225], ["session_start", 2410377, 398112], ["search", 911204, 120554], ["add_to_cart", 402118, 88410], ["signup", 61207, 61207], ["checkout", 38411, 30122], ["refund", 1204, 1180]];
+const dkHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(([n, t]) => th(n, t, { num: /^(hugeint|bigint|decimal|integer|double)/.test(t) })).join("")}</tr></thead>`;
+const dkGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid">${dkHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+const DK_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const dkWork = `${dktabs("q1", ["q1", "q2", "q3", "q4", "q5", "q6"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-duckdb">DUCK</span><strong>${DKCONN}</strong><span class="tag" id="dk-ro" title="Opened read only: other programs can read the file too, and nothing here writes to it" hidden>Read only</span><span class="sep">/</span>${sel("Schema", ["main", "staging"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Last week by country</button><span class="path" id="q-path">Saved queries / Traffic</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${Object.entries(DKQ).map(([q, l]) => dkCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">38&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+${DK_STATE("full", dkGrid("Results of Query 1", DKCOLS, DKROWS.map((r, i) => dkRow(r, i + 1)).join("\n"), inspector("sessions", "hugeint", 2, DKROWS[1][2].toLocaleString("en-US"))), ' data-for="q1"')}
+${DK_STATE("full", dkGrid("Results of Query 2", [["event", "varchar"], ["events", "bigint"], ["users", "bigint"]], DKEV.map((r, i) => tr(i + 1, [c.text(r[0]), c.num(r[1]), c.num(r[2])])).join("\n")), ' data-for="q2"')}
+${DK_STATE("full", `<div class="empty"><strong>Wrote 186 rows to ~/Desktop/dec_traffic.csv</strong><span>A CSV with a header line. funnels.duckdb didn't change.</span></div>`, ' data-for="q3"')}
+${DK_STATE("full", `<div class="empty"><strong>httpfs installed and loaded</strong><span>Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions.</span></div>`, ' data-for="q4"')}
+${DK_STATE("full", `<div class="empty"><strong>100 rows read over https</strong><span>httpfs is loaded, so this works now. The preview has no rows to show for it.</span></div>`, ' data-for="q6"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${DKCONN}</strong><span class="ch-read" id="dk-read">38% done, by DuckDB's own estimate</span><span class="ch-prog" role="progressbar" aria-label="Done, by DuckDB's estimate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" id="dk-prog" style="--p: 0.38"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="readonly" hidden><div class="error-box">
+            <strong>This connection opens the file read only</strong>
+            <span class="hint-line">So nothing here writes to funnels.duckdb. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it.</span>
+<pre class="db-says"><span class="bad">Invalid Input Error: Cannot execute statement of type "UPDATE" on database "funnels"</span>
+which is attached in read-only mode!</pre>
+            <div class="actions"><button type="button" class="btn">${ic("settings")}Edit connection</button></div>
+          </div></div>
+          <div class="state" data-when="extension" hidden><div class="error-box">
+            <strong>This query needs the httpfs extension</strong>
+            <span class="hint-line">ypacapy never downloads an extension on its own. Run install httpfs; once (the guard asks first), or let this connection install the ones a query needs, in its Advanced tab.</span>
+<pre class="db-says"><span class="bad">Missing Extension Error: File https://data.capy.id/exports/signups.parquet requires the extension httpfs to be loaded</span></pre>
+            <div class="actions"><button type="button" class="btn" id="dk-install">Install httpfs</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="dk-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+const DK_TREE = `
+${schemaRow("main", "main", 9, 0, true, false)}
+${group("main/tables", "Tables", 5, 16, true)}
+${[["events", "12.4M"], ["sessions", "3.1M"], ["daily_traffic", "41k"], ["users", "210k"], ["countries", "250"]].map(([n, e]) => item(`main/tables/${n}`, "table-2", n, e, false, "")).join("\n")}
+${group("main/views", "Views", 2, 16, false)}
+${["v_funnel", "v_weekly"].map((n) => item(`main/views/${n}`, "eye", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${group("main/macros", "Macros", 2, 16, false)}
+${["revenue_idr", "week_of"].map((n) => item(`main/macros/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${schemaRow("staging", "staging", 3, 0, false, false)}
+`;
+const dkSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${DK_TREE}${b.replace(/^\n/, "")}`);
+const dkhrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${DKCONN} / ${db || "main"}`);
+const dkHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${DKCONN} history" aria-label="Search ${DKCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${dkhrow("select day, country, sum(sessions) as sessions, sum(revenue) as revenue from daily_traffic where day >= current_date - 7 group by all", "16:12", "20", "rows")}
+${dkhrow("select event, count(*) as events from read_parquet('~/data/events/2026-12-*.parquet') group by event", "16:04", "8", "rows")}
+${dkhrow("copy (select * from daily_traffic where day >= '2026-12-01') to '~/Desktop/dec_traffic.csv' (header)", "15:40", "186", "rows")}
+${dkhrow("summarize users", "11:02", "9", "rows", "staging")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="empty"><strong>No queries on ${DKCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+      </div>
+    </aside>`;
+const DK_COPY = { sub: "It writes a file on this Mac: ~/Desktop/dec_traffic.csv. A file already there is replaced.", kinds: ["COPY … TO"], cmd: "copy (select * from daily_traffic where day >= '2026-12-01')\n  to '~/Desktop/dec_traffic.csv' (header);", icon: "circle-alert" };
+const DK_INSTALL = { sub: "It downloads httpfs from extensions.duckdb.org and loads it into ypacapy, where it runs with ypacapy's access to this Mac.", kinds: ["INSTALL", "LOAD"], cmd: "install httpfs;\nload httpfs;", icon: "circle-alert" };
+const dkAsk = (id, o) => aGuard({ conn: DKCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const dkGuardDialogs = dkAsk("guard-confirm-dlg", DK_COPY) + dkAsk("guard-pass-dlg", { verify: true, touch: true, ...DK_INSTALL });
+pages["duckdb.html"] = page({
+  title: "ypacapy preview, DuckDB",
+  desc: "Design preview of a DuckDB file in ypacapy: PostgreSQL's query tab on a .duckdb file, DuckDB's types kept as sent, queries straight over Parquet files, progress while it runs, Cancel as an interrupt, the read-only open, extensions never downloaded on their own, and the guard on COPY TO and INSTALL.",
+  barHtml: bar("duckdb", [["results", "Results, limit added"], ["messages", "Messages"], ["parquet", "Query over Parquet files"], ["running", "Running, with progress"], ["cancelled", "Cancelled"], ["readonly", "Read only: UPDATE refused"], ["extension", "Needs an extension"], ["guard-confirm", "Low: COPY TO a file"], ["guard-pass", "Strict: INSTALL"], ["history", "History"]]),
+  body: app({ current: DKCONN, conns: DKCONNS, side: dkSide + dkHistory + savedSide, work: dkWork, overlay: dkGuardDialogs }),
+  script: js("page-duckdb.js"),
 });
 
 // ---------- Cassandra (proposed) ----------

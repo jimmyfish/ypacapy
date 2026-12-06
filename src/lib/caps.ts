@@ -5,7 +5,7 @@
 
 import type { SqlLanguage } from "sql-formatter";
 import type { Family, FamilySpec } from "./engines";
-import type { Engine } from "../types";
+import type { Conn, Engine } from "../types";
 
 export interface EngineCaps {
   /** "PostgreSQL": the query line, the empty states, the engine list on Home */
@@ -16,7 +16,7 @@ export interface EngineCaps {
   label: string;
   /** what the engine filter and the connection search match besides the name: aliases and kinds */
   words: string;
-  /** the default port; undefined: no network (SQLite) */
+  /** the default port; undefined: no network, a file on this Mac (SQLite, DuckDB: isFile) */
   port: number | undefined;
   family: Family;
   /** Format's dialect (sql-formatter); "sql" where the text isn't SQL */
@@ -47,6 +47,10 @@ export interface EngineCaps {
   /** where the tree lists a materialized view: with the tables (it holds rows of its own: PostgreSQL, ClickHouse),
    *  or as a view (Cassandra's only kind of view) */
   matviewsIn: "tables" | "views";
+  /** the query line picks the session's schema (PostgreSQL's search_path, DuckDB's SET schema) */
+  schemaPick: boolean;
+  /** what the tree calls its functions group: DuckDB's are macros */
+  functions: "Functions" | "Macros";
   /** how a later page is reached: an offset written into the text, or the paging state the server gave back
    *  (Cassandra). By state a table tab's text has no limit or order by, and there's no sorting by a column head; the
    *  run says whether a next page follows (RunOutcome's `more`) */
@@ -69,7 +73,7 @@ export interface EngineCaps {
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
 const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
@@ -84,13 +88,13 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
   ["Key-value", ["redis"]],
   ["Search", ["elasticsearch", "opensearch"]],
   ["Vector", ["qdrant"]],
-  ["Columnar", ["clickhouse"]],
+  ["Columnar", ["clickhouse", "duckdb"]],
   ["Wide-column", ["cassandra"]],
 ];
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
 const CAPS: Record<Engine, EngineCaps> = {
-  postgres: { ...SQL, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
+  postgres: { ...SQL, schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
   mysql: { ...SQL, name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
   mariadb: { ...SQL, name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
@@ -115,6 +119,7 @@ const CAPS: Record<Engine, EngineCaps> = {
   },
   cockroach: {
     ...SQL,
+    schemaPick: true,
     name: "CockroachDB",
     label: "CR",
     words: "cockroachdb cockroach crdb",
@@ -174,6 +179,22 @@ const CAPS: Record<Engine, EngineCaps> = {
     cancelled: "Cassandra has no way to stop a request it started, so Capy stopped waiting for this one. The coordinator may still finish it. A select leaves nothing behind, but a write you stop can still land.",
     timedOut: "Cassandra has no way to stop a request it started, so Capy stopped waiting at the statement timeout. A write may still land.",
   },
+  // a .duckdb file on this Mac, opened in-process: PostgreSQL's query tab, DuckDB's own SQL and types
+  duckdb: {
+    ...SQL,
+    name: "DuckDB",
+    label: "DUCK",
+    words: "duckdb duck parquet olap columnar analytics file",
+    port: undefined,
+    dialect: "duckdb",
+    schemaPick: true,
+    functions: "Macros",
+    columnTypes: ["integer", "bigint", "hugeint", "decimal(18,2)", "double", "varchar", "boolean", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "blob", "varchar[]"],
+    queries: ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout interrupts it the way Cancel does", "A file has nothing to keep open, so there's no heartbeat"],
+    write: /^(copy|export|import|install|force\s+install|load|attach|detach|checkpoint)\b/i,
+    cancelled: "Capy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.",
+    timedOut: "Capy interrupted the query at the statement timeout. Anything it had changed is rolled back.",
+  },
   mongo: { ...OWN, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"] },
   redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },
   elasticsearch: { ...OWN, family: "es", name: "Elasticsearch", label: "ES", words: "elasticsearch elastic search es", port: 9200, lang: "Query DSL" },
@@ -189,5 +210,10 @@ const byEngine = <T,>(pick: (c: EngineCaps) => T) => Object.fromEntries(ENGINES.
 export const ENGINE_NAME = byEngine((c) => c.name);
 export const ENGINE_FULL_NAME = byEngine((c) => c.fullName ?? c.name);
 export const ENGINE_LABEL = byEngine((c) => c.label);
+/** Why a connection's rows and columns don't change here; null: they do. The engine's reason, or a file it opens read only. */
+export const editLock = (c: Conn | undefined): string | null =>
+  caps(c?.engine).readOnly ?? (c?.readOnly ? "This connection opens the file read only. Turn off Read only in its settings to change rows or columns here." : null);
+/** a file on this Mac (SQLite, DuckDB): no host, port, password or network to secure */
+export const isFile = (e: Engine | undefined): boolean => !!e && CAPS[e].port === undefined;
 /** each engine's default port */
 export const PORTS = byEngine((c) => c.port);

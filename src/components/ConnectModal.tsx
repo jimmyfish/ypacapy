@@ -4,7 +4,7 @@ import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";
 import { api, errText } from "../lib/api";
 import { READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
-import { caps, ENGINE_FULL_NAME, PORTS } from "../lib/caps";
+import { caps, ENGINE_FULL_NAME, ENGINE_NAME, isFile, PORTS } from "../lib/caps";
 import { pgWire } from "../lib/sql";
 import { DEFAULT_LEVEL, type Consistency, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
 import { Select } from "./Select";
@@ -132,6 +132,9 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   // SQL Server
   const [instance, setInstance] = useState(conn?.instance ?? "");
   const [readIntent, setReadIntent] = useState(!!conn?.readIntent);
+  // DuckDB: the file read only, and extensions downloaded on their own
+  const [readOnly, setReadOnly] = useState(!!conn?.readOnly);
+  const [extensions, setExtensions] = useState(!!conn?.extensions);
   // Cassandra
   const [datacenter, setDatacenter] = useState(conn?.datacenter ?? "");
   const [consistency, setConsistency] = useState<Consistency>(conn?.consistency ?? "LOCAL_ONE");
@@ -149,7 +152,9 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const nameRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Partial<Record<ConnTab, HTMLButtonElement | null>>>({});
   const nameBad = touched && !name.trim();
-  const lite = engine === "sqlite";
+  // a file on this Mac (SQLite, DuckDB): no host, password or network
+  const lite = isFile(engine);
+  const dk = engine === "duckdb";
   const mongo = engine === "mongo";
   const redis = engine === "redis";
   // Elasticsearch, OpenSearch and Qdrant: an http(s) address, a path prefix, an API key or nothing (Qdrant has no
@@ -179,7 +184,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   };
   const tlsNow: TlsMode = tls || tlsUnset();
   // only an engine with a URL shows one (caps `url`)
-  const url = !hasUrl ? "" : urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent });
+  const url = !hasUrl ? "" : urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent, readOnly: dk && readOnly });
   const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(engine);
 
   const pickEngine = (e: Engine) => {
@@ -189,7 +194,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     if (!caps(e).url) setUrlOnly(false);
     // Qdrant signs in with an API key or nothing
     if (restForm(e)?.password === false && auth === "basic") setAuth("key");
-    if (e !== "sqlite" && (!port || Object.values(PORTS).includes(Number(port)))) setPort(String(PORTS[e]));
+    if (!isFile(e) && (!port || Object.values(PORTS).includes(Number(port)))) setPort(String(PORTS[e]));
     setLine(null);
   };
 
@@ -236,6 +241,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     if (!p) return;
     if (p.engine && p.engine !== engine) pickEngine(p.engine);
     if (p.engine === "sqlite") return setFile(p.file ?? "");
+    if (p.engine === "duckdb") return (setFile(p.file ?? ""), setReadOnly(!!p.readOnly));
     if (p.engine === "mongo") {
       setSrv(!!p.srv);
       setAuthSource(p.authSource ?? "");
@@ -316,7 +322,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     warnBigLimit: sql ? fromTri(warn.limit) : undefined,
     warnUpdateAll: sql ? fromTri(warn.update) : undefined,
     ...(lite
-      ? { file: file.trim() }
+      ? { file: file.trim(), ...(dk ? { readOnly: readOnly || undefined, extensions: extensions || undefined } : {}) }
       : rest
         ? {
             host: host.trim() || "localhost",
@@ -346,7 +352,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   });
 
   const chooseFile = async () => {
-    const f = await pickFile("Choose an SQLite database", setFile);
+    const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", setFile);
     if (f && !name.trim()) setName(f.split("/").pop() ?? "");
   };
 
@@ -380,6 +386,9 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
         // MySQL picked and MariaDB answered (or the other way round): it works as is, only the name is off
         else if (testId.current === id && sibling)
           setLine({ kind: "ok", text: `Connected in ${r.ms} ms. It's ${r.server}, not ${ENGINE_FULL_NAME[engine]}, and that's fine: same driver.`, swap: sibling, swapped: `Connected to ${r.server} in ${r.ms} ms` });
+        // DuckDB: a file that isn't there yet (Connect makes it, Test never does), or an SQLite file picked as DuckDB
+        else if (testId.current === id && r.mismatch) setLine({ kind: "mismatch", text: r.note ?? "", swap: r.mismatch.kind === "engine" ? r.mismatch.engine : undefined });
+        else if (testId.current === id && dk) setLine({ kind: "ok", text: `Opened${readOnly ? " read only" : ""} in ${r.ms} ms: ${r.server}${r.note ? `, ${r.note}` : ""}` });
         else if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms${r.note ? `. ${r.note}` : ""}` });
       } catch (err) {
         if (testId.current === id) setLine({ kind: "fail", text: errText(err) });
@@ -492,12 +501,25 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                 <>
                   <label htmlFor="c-file">File</label>
                   <span className="with-btn cx-full">
-                    <input className="field mono" id="c-file" placeholder="~/data/analytics.sqlite" autoComplete="off" spellCheck={false} value={file} onChange={(e) => (setFile(e.target.value), setUrlDraft(null))} />
+                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={file} onChange={(e) => (setFile(e.target.value), setUrlDraft(null))} />
                     <button type="button" className="btn" onClick={chooseFile}>
                       <FolderOpen {...ico} />
                       Choose
                     </button>
                   </span>
+                  {dk && (
+                    <>
+                      <span className="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
+                      <span className="cx-label">Read only</span>
+                      <label className="check cx-full">
+                        <input type="checkbox" aria-describedby="c-dkro-h" checked={readOnly} onChange={(e) => (setReadOnly(e.target.checked), setUrlDraft(null), setLine(null))} />
+                        Open the file read only
+                      </label>
+                      <span className="help cx-full cx-under" id="c-dkro-h">
+                        DuckDB lets one program at a time open a file to write, and no one else in while it does. Read only shares the file with other programs that only read it.
+                      </span>
+                    </>
+                  )}
                 </>
               ) : (
                 <>
@@ -701,7 +723,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
 
           <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
             {lite ? (
-              none("SQLite opens a file on this Mac. There is no network to secure.")
+              none(`${ENGINE_NAME[engine]} opens a file on this Mac. There is no network to secure.`)
             ) : rest ? (
               tlsGrid({
                 value: cloudOn ? "on" : tlsNow,
@@ -782,7 +804,18 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-advanced" aria-labelledby="ct-advanced" hidden={tab !== "advanced"}>
-            {lite ? (
+            {dk ? (
+              <div className="cx-grid">
+                <span className="cx-label">Extensions</span>
+                <label className="check cx-full">
+                  <input type="checkbox" aria-describedby="c-dkext-h" checked={extensions} onChange={(e) => setExtensions(e.target.checked)} />
+                  Install the ones a query needs, from extensions.duckdb.org
+                </label>
+                <span className="help cx-full cx-under" id="c-dkext-h">
+                  Off, ypacapy never downloads one on its own: a query that needs httpfs or spatial says so. Parquet and JSON are built in. A typed INSTALL still works, and the guard asks about it.
+                </span>
+              </div>
+            ) : lite ? (
               none("Nothing to set for an SQLite file.")
             ) : (
               <div className="cx-grid">

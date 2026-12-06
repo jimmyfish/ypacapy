@@ -126,7 +126,7 @@ function SchemaSide() {
       ["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))],
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
-      ...(engine === "sqlite" || mongo ? [] : [["functions", "Functions", fns.map((f) => ({ name: f, kind: "function" }))] as Group]),
+      ...(engine === "sqlite" || mongo ? [] : [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group]),
     ];
     const matching = groups.map(([k, l, items]) => [k, l, items.filter((i) => hits(i.name))] as const);
     const count = node?.data ? node.data.tables.length + node.data.functions.length + (procs?.length ?? 0) : null;

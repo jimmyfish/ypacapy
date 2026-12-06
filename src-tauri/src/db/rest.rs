@@ -203,7 +203,7 @@ pub(super) async fn test<C: RestClient>(conn: &Conn, secret: Option<String>) -> 
     let t = Instant::now();
     let open = C::connect(conn, secret).await?;
     let (server, note) = open.tested().await?;
-    Ok(TestResult { server, ms: t.elapsed().as_millis() as u64, note })
+    Ok(TestResult { server, ms: t.elapsed().as_millis() as u64, note, mismatch: None })
 }
 
 /// Opening the connection: the kept client, and what stands in for a database and a schema

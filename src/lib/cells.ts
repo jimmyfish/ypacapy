@@ -13,6 +13,8 @@ export function kindOf(type: string): Kind {
   if (/^(int32|int64|decimal128)/.test(t)) return "num";
   if (/^bool/.test(t)) return "bool";
   if (/^(int|integer|smallint|bigint|tinyint|mediumint|serial|bigserial|smallserial|numeric|decimal|real|float|double|money|oid|year)/.test(t)) return "num";
+  // DuckDB: 128-bit and unsigned integers (its lists, structs and maps come as DuckDB writes them, not JSON: text)
+  if (/^(u?hugeint|utinyint|usmallint|uinteger|ubigint|bignum)$/.test(t)) return "num";
   // Elasticsearch: a _cat column of numbers
   if (t === "number") return "num";
   // Cassandra: varint and counter are numbers; its collections and tuples come as JSON

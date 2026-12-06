@@ -159,7 +159,20 @@ function Cassandra() {
   );
 }
 
-const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, mariadb: Mariadb, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse, cassandra: Cassandra };
+/** Drawn for ypacapy (openidea has no DuckDB mark): a duck's head and bill on a round tile, in DuckDB's yellow; the
+ *  tile and the duck swap in dark */
+function Duckdb() {
+  const duck = fill("#fff100", "#1c1c1c");
+  return (
+    <>
+      <circle cx="8" cy="8" r="7.4" style={fill("#1c1c1c", "#fff100")} />
+      <circle cx="6.3" cy="8" r="3.3" style={duck} />
+      <rect x="9.3" y="6.8" width="4.5" height="2.4" rx="1.2" style={duck} />
+    </>
+  );
+}
+
+const GLYPHS: Record<Engine, () => JSX.Element> = { postgres: Postgres, mysql: Mysql, mariadb: Mariadb, sqlite: Sqlite, mongo: Mongo, redis: Redis, elasticsearch: Elasticsearch, opensearch: Opensearch, mssql: Mssql, qdrant: Qdrant, cockroach: Cockroach, clickhouse: Clickhouse, cassandra: Cassandra, duckdb: Duckdb };
 
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   const Glyph = GLYPHS[engine];

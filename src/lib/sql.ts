@@ -206,12 +206,12 @@ export function tableSelect(engine: Engine, schema: string, table: string, where
 /** A table's primary key columns, from its info; undefined until the info is read */
 export const tableKey = (info?: { columns: { name: string; primary: boolean }[] }) => info?.columns.filter((c) => c.primary).map((c) => c.name);
 
-/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL and SQL Server
- *  take the session's (search_path, the login's default schema), else their own default. */
+/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL, SQL Server
+ *  and DuckDB take the session's (search_path, the login's default schema, the picked schema), else their own default. */
 export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
   if (caps(engine).dbIsSchema) return s.database;
   if (engine === "sqlite") return "main";
-  return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : "public");
+  return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : engine === "duckdb" ? "main" : "public");
 }
 
 /** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */

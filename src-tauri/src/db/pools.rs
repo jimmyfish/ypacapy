@@ -280,7 +280,7 @@ pub(in crate::db) async fn sqlx_test(conn: &Conn, password: Option<String>) -> R
     let server = server_version(&pool).await.map_err(|e| err_text(&e));
     let ms = t.elapsed().as_millis() as u64;
     on_pool!(&pool, p => p.close().await);
-    Ok(TestResult { server: server?, ms, note: None })
+    Ok(TestResult { server: server?, ms, note: None, mismatch: None })
 }
 
 /// What the query line shows on a sqlx pool: the databases, the schemas, where it starts

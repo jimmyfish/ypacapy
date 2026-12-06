@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore, type Modal } from "../store";
 import { api, errText } from "../lib/api";
 import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
-import { ENGINE_NAME, caps } from "../lib/caps";
+import { ENGINE_NAME, caps, editLock } from "../lib/caps";
 import { myWire } from "../lib/sql";
-import { lostRun, type Approval, type Ask, type Engine, type RunOutcome, type TableTab } from "../types";
+import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type TableTab } from "../types";
 import { Actions, FinalLine, Shell } from "./Ask";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { Fingerprint, Info, Key, Link, LoaderCircle, Lock, LockOpen, Play, Plus, Shield, Shredder, SquareCode, TriangleAlert, Undo2, X, ico, icoC } from "./Icon";
@@ -19,7 +19,8 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  * column to drop (red and struck through until undone), Add column adds a green row. Nothing reaches the server
  * until Review SQL › Apply. The drafts live in the store (colEdits), so they stay while the tab is away.
  */
-export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine }) {
+export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
+  const engine = conn.engine;
   const info = tab.info!;
   const saved = useStore((s) => s.colEdits[tab.id]);
   const base = useMemo(() => draftsOf(info.columns), [info]);
@@ -29,8 +30,9 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
   const edit = (i: number, patch: Partial<ColDraft>) => put(ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const bad = useMemo(() => problems(engine, ds), [engine, ds]);
   const n = changeCount(ds);
-  // an engine whose columns don't change here (ClickHouse): every cell locked (alter.ts), nothing to add
-  const ro = caps(engine).readOnly;
+  // an engine whose columns don't change here (ClickHouse), or a file opened read only: every cell locked (alter.ts),
+  // nothing to add
+  const ro = editLock(conn);
   const body = useRef<HTMLTableSectionElement>(null);
   const focusName = useRef<number | null>(null);
 
@@ -57,7 +59,7 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
   });
 
   const field = (d: ColDraft, i: number, f: Exclude<ColField, "nullable">) => {
-    const lock = locked(engine, d, f);
+    const lock = locked(conn, d, f, info);
     const err = bad.find((p) => p.index === i && p.field === f);
     const mark = changed(d, f) || (!d.from && !!d[f].trim());
     const cls = [mark && "cell-edit", lock && "col-lock"].filter(Boolean).join(" ");
@@ -144,8 +146,8 @@ export function ColumnEditor({ tab, engine }: { tab: TableTab; engine: Engine })
           </thead>
           <tbody ref={body}>
             {ds.map((d, i) => {
-              const nullLock = locked(engine, d, "nullable");
-              const why = noDrop(engine, d, info);
+              const nullLock = locked(conn, d, "nullable", info);
+              const why = noDrop(conn, d, info);
               return (
                 <tr key={d.from ? `c:${d.from.name}` : `n:${i}`} className={d.drop ? "row-del" : !d.from ? "row-edit row-new" : undefined}>
                   {field(d, i, "name")}

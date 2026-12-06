@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{Expr, LimitClause, Query, SetExpr, Statement, TopQuantity, Value, Visit, Visitor};
-use sqlparser::dialect::{ClickHouseDialect, Dialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
+use sqlparser::dialect::{ClickHouseDialect, Dialect, DuckDbDialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::{Token, Tokenizer};
@@ -20,6 +20,7 @@ use crate::conns::{Conn, Engine, SecurityLevel};
 
 mod cassandra;
 mod clickhouse;
+mod duckdb;
 mod mssql;
 pub use mssql::{go_batches, top_at, Batch};
 
@@ -28,7 +29,9 @@ pub use mssql::{go_batches, top_at, Batch};
 /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
 /// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
 /// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
-pub const STATEMENTS: [&str; 14] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "OPTIMIZE", "SYSTEM", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
+/// COPY … TO, INSTALL and LOAD are DuckDB's: COPY … TO (and EXPORT DATABASE) writes files on this Mac, INSTALL
+/// downloads an extension and LOAD runs one inside ypacapy.
+pub const STATEMENTS: [&str; 17] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "OPTIMIZE", "SYSTEM", "COPY … TO", "INSTALL", "LOAD", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
@@ -40,12 +43,15 @@ pub const EXEC: usize = 4;
 const CLUSTER_SETTING: usize = 5;
 const OPTIMIZE: usize = 6;
 const SYSTEM: usize = 7;
-const ALTER: usize = 8;
-const DROP: usize = 9;
-const TRUNCATE: usize = 10;
-const CREATE: usize = 11;
-const GRANT: usize = 12;
-const REVOKE: usize = 13;
+pub const COPY_TO: usize = 8;
+const INSTALL: usize = 9;
+const LOAD: usize = 10;
+const ALTER: usize = 11;
+const DROP: usize = 12;
+const TRUNCATE: usize = 13;
+const CREATE: usize = 14;
+const GRANT: usize = 15;
+const REVOKE: usize = 16;
 
 #[derive(Debug, Default)]
 pub struct Classified {
@@ -93,6 +99,8 @@ fn dialect(engine: Engine) -> Box<dyn Dialect> {
         // ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE):
         // guard/clickhouse.rs reads those by their words
         Engine::Clickhouse => Box::new(ClickHouseDialect {}),
+        // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
+        Engine::Duckdb => Box::new(DuckDbDialect {}),
         // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
         // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
         Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant | Engine::Cassandra => Box::new(sqlparser::dialect::GenericDialect {}),
@@ -147,6 +155,10 @@ fn classify_one(sql: &str, engine: Engine) -> Classified {
             }
             // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …)
             if stmts.last().is_some_and(is_show) {
+                c.last_is_query = true;
+            }
+            // DuckDB: DESCRIBE t, PRAGMA table_info(…) and CALL a_table_function() answer with rows too
+            if engine == Engine::Duckdb && matches!(stmts.last(), Some(Statement::ExplainTable { .. } | Statement::Pragma { .. } | Statement::Call(_))) {
                 c.last_is_query = true;
             }
         }
@@ -222,6 +234,9 @@ fn classify_stmt(s: &Statement, engine: Engine, out: &mut BTreeSet<usize>, updat
         type Break = ();
         fn pre_visit_statement(&mut self, s: &Statement) -> ControlFlow<()> {
             if self.2 == Engine::Mssql && mssql::own_kind(s, self.0) {
+                return ControlFlow::Continue(());
+            }
+            if self.2 == Engine::Duckdb && duckdb::own_kind(s, self.0) {
                 return ControlFlow::Continue(());
             }
             kind_of(s, self.0);
@@ -305,6 +320,9 @@ fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classifie
     }
     for s in &stmts {
         let (words, first) = keywords(s);
+        if engine == Engine::Duckdb && duckdb::scan(s, &words, c) {
+            continue;
+        }
         if let Some(k) = (engine == Engine::Cockroach).then(|| crdb_kind(s)).flatten() {
             c.kinds.insert(k);
             c.last_is_query = false;
@@ -664,7 +682,7 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
         Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Qdrant => crate::qd_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
     }
 }
 

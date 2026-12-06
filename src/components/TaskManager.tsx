@@ -48,6 +48,7 @@ const STOP: Partial<Record<Engine, { via?: string; write: string }>> = {
   mysql: { via: "KILL QUERY", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
   mariadb: { via: "KILL QUERY", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
   mssql: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
+  duckdb: { via: "an interrupt", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
   clickhouse: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
   mongo: { write: "MongoDB may still finish this write after you stop it." },
   cassandra: { write: "Cassandra can't stop a request it started, so this write may still land after you stop it." },

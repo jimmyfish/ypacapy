@@ -95,6 +95,8 @@ export interface UrlParts {
   instance?: string;
   tlsMode?: TlsMode;
   readIntent?: boolean;
+  /** DuckDB: ?access_mode=read_only */
+  readOnly?: boolean;
 }
 
 // MySQL spells the modes its own way in a URL (ssl-mode=VERIFY_IDENTITY)
@@ -104,9 +106,11 @@ const SSL_ALIASES: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
 };
 
-/** The connection as a URL: postgresql://user@host:port/db (CockroachDB's too), mysql://… or mariadb://…, sqlite:path. Never carries the password. */
+/** The connection as a URL: postgresql://user@host:port/db (CockroachDB's too), mysql://… or mariadb://…, sqlite:path,
+ *  duckdb:path (?access_mode=read_only when it opens read only, as DuckDB's own clients write it). Never carries the password. */
 export function connUrl(p: UrlParts): string {
   if (p.engine === "sqlite") return `sqlite:${p.file}`;
+  if (p.engine === "duckdb") return `duckdb:${p.file}${p.readOnly ? "?access_mode=read_only" : ""}`;
   if (p.engine === "mssql") return adoString(p);
   const enc = encodeURIComponent;
   // Elasticsearch, OpenSearch and Qdrant: http:// or https:// (TLS on), the path prefix after the port
@@ -142,6 +146,10 @@ function sqlEngine(scheme: string, host: string, port: string | undefined, curre
 export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string }) | null {
   const t = v.trim();
   if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
+  if (/^duckdb:/i.test(t)) {
+    const [file, qs] = t.replace(/^duckdb:(\/\/)?/i, "").split("?");
+    return { engine: "duckdb", file, readOnly: (new URLSearchParams(qs ?? "").get("access_mode") ?? "").toLowerCase() === "read_only" };
+  }
   // key=value;key=value with a Server or Data Source key: SQL Server's connection string
   if (/(^|;)\s*(server|data source|address|addr)\s*=/i.test(t)) return parseAdo(t);
   const mg = t.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/i);

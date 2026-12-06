@@ -9,10 +9,14 @@
  * SQLite: one ALTER TABLE per change, in one transaction. It can only add, rename and drop columns.
  * SQL Server: one ALTER TABLE per change, in one transaction; sp_rename renames, last. A default is a constraint
  *   with its own name, which the catalog doesn't give: changing or dropping one finds it by its column first.
+ * DuckDB: renames first, then one ALTER TABLE per change, all in one transaction. A table with an index made by
+ *   CREATE INDEX only takes new columns; a key's column keeps its type and stays, and so does any column before it;
+ *   a foreign key's column keeps its name. A table another table's key points at refuses renames and drops, which
+ *   the catalog read here can't see, so DuckDB's own error says so and nothing is kept.
  */
-import type { Engine, TableColumn, TableInfo } from "../types";
+import type { Conn, Engine, TableColumn, TableInfo } from "../types";
 import { myWire, pgWire, qualified, quoteIdent } from "./sql";
-import { caps } from "./caps";
+import { caps, editLock } from "./caps";
 
 export interface ColDraft {
   /** the column as the catalog has it; null: a new column */
@@ -42,31 +46,61 @@ export const changeCount = (ds: ColDraft[]) => ds.filter(touched).length;
 
 const generated = (c: TableColumn | null) => !!c?.mysql && /\bgenerated\b/.test(c.mysql.extra.replace("default_generated", ""));
 
-/** Why a field of a column can't be changed here; null: it can. */
-export function locked(engine: Engine, d: ColDraft, f: ColField): string | null {
+/** DuckDB: the indexes CREATE INDEX made; a key's own index goes by "constraint" (table_info) */
+const ownIndexes = (info: TableInfo) => info.indexes.filter((i) => i.method !== "constraint").map((i) => i.name);
+const onlyAdds = (own: string[]) => `DuckDB only adds columns to a table with an index on it (${own.join(", ")}). Drop the index in a console first.`;
+/** Whether a "a, b" column list (an index's, a key's) holds the column */
+const holds = (cols: string, name: string) => cols.split(", ").includes(name);
+/** The foreign key a column is in */
+const fkOf = (info: TableInfo, name: string) => info.foreignKeys.find((k) => holds(k.column, name))?.name;
+/** DuckDB: the key a column is in, primary, unique or foreign */
+function keyOf(info: TableInfo, name: string): string | null {
+  return info.indexes.find((i) => i.method === "constraint" && holds(i.columns, name))?.name ?? fkOf(info, name) ?? null;
+}
+
+/** Why a field of a column can't be changed on this connection; null: it can. */
+export function locked(conn: Conn, d: ColDraft, f: ColField, info: TableInfo): string | null {
   if (!d.from) return null;
-  const ro = caps(engine).readOnly;
+  const ro = editLock(conn);
   if (ro) return ro;
+  const engine = conn.engine;
   if (engine === "sqlite" && f !== "name") return "SQLite can't change this without rebuilding the table. Do that one in a console.";
   if (myWire(engine) && generated(d.from)) return "It's a generated column. Change it in a console.";
+  if (engine === "duckdb") {
+    const own = ownIndexes(info);
+    if (own.length) return onlyAdds(own);
+    const key = keyOf(info, d.from.name);
+    if (f === "type" && key) return `DuckDB won't change the type of a column in ${key}. Rebuild the table in a console.`;
+    const fk = fkOf(info, d.from.name);
+    if (f === "name" && fk) return `DuckDB won't rename a column in ${fk}. Rebuild the table in a console.`;
+  }
   return null;
 }
 
-/** Why a column can't be dropped here; null: it can. */
-export function noDrop(engine: Engine, d: ColDraft, info: TableInfo): string | null {
+/** Why a column can't be dropped on this connection; null: it can. */
+export function noDrop(conn: Conn, d: ColDraft, info: TableInfo): string | null {
   const c = d.from;
   if (!c) return null;
-  const ro = caps(engine).readOnly;
+  const ro = editLock(conn);
   if (ro) return ro;
-  const indexed = info.indexes.some((i) => i.columns.split(", ").includes(c.name));
+  const engine = conn.engine;
+  const indexed = info.indexes.some((i) => holds(i.columns, c.name));
   if (engine === "sqlite" && (c.primary || c.references || indexed)) return "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console.";
   if (myWire(engine) && c.references) {
-    const fk = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name));
-    return `${caps(engine).name} won't drop it while ${fk?.name ?? "a foreign key"} uses it. Drop the key first.`;
+    return `${caps(engine).name} won't drop it while ${fkOf(info, c.name) ?? "a foreign key"} uses it. Drop the key first.`;
   }
   if (engine === "mssql" && (c.references || indexed)) {
-    const by = info.foreignKeys.find((k) => k.column.split(", ").includes(c.name))?.name ?? info.indexes.find((i) => i.columns.split(", ").includes(c.name))?.name;
+    const by = fkOf(info, c.name) ?? info.indexes.find((i) => holds(i.columns, c.name))?.name;
     return `SQL Server won't drop it while ${by ?? "an index or key"} uses it. Drop that first, in a console.`;
+  }
+  if (engine === "duckdb") {
+    const own = ownIndexes(info);
+    if (own.length) return onlyAdds(own);
+    const key = keyOf(info, c.name);
+    if (key) return `DuckDB can't drop a column in ${key}, nor the key itself. Rebuild the table in a console.`;
+    // a key's index holds the positions of the columns after the one dropped
+    const later = info.columns.slice(info.columns.findIndex((x) => x.name === c.name) + 1).find((x) => keyOf(info, x.name));
+    if (later) return `DuckDB won't drop a column that comes before ${later.name}, which is in ${keyOf(info, later.name)}. Rebuild the table in a console.`;
   }
   return null;
 }
@@ -175,6 +209,21 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
     if (cl.length) out.push(`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`);
     return out;
   }
+  if (engine === "duckdb") {
+    // one change per ALTER TABLE: DuckDB takes no list of them
+    const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
+    for (const d of live) {
+      if (d.drop) out.push(`ALTER TABLE ${t} DROP COLUMN ${q(d.from!.name)}`);
+      else if (!d.from) out.push(`ALTER TABLE ${t} ADD COLUMN ${colDef(engine, d)}`);
+      else {
+        const n = `ALTER TABLE ${t} ALTER COLUMN ${q(d.name.trim())}`;
+        if (changed(d, "type")) out.push(`${n} TYPE ${d.type.trim()}`);
+        if (changed(d, "nullable")) out.push(`${n} ${d.nullable ? "DROP" : "SET"} NOT NULL`);
+        if (changed(d, "def")) out.push(d.def.trim() ? `${n} SET DEFAULT ${d.def.trim()}` : `${n} DROP DEFAULT`);
+      }
+    }
+    return out;
+  }
   if (myWire(engine)) {
     // CHANGE renames (any MySQL or MariaDB has it; RENAME COLUMN needs 8.0 or 10.5)
     const cl = live.map((d) =>
@@ -215,10 +264,12 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
             ? `${n} changes type. CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.`
           : engine === "mssql"
             ? `${n} changes type. SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`
+          : engine === "duckdb"
+            ? `${n} changes type. DuckDB rewrites the column for that. Values that don't cast make it fail.`
             : `${n} changes type. ${caps(engine).name} copies ${table} for that and blocks writes till it's done.`,
       );
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
-    if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
+    if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql" || engine === "duckdb")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }
   return w;
 }

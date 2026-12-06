@@ -51,9 +51,10 @@ struct Rest<C>(PhantomData<C>);
 struct Mssql;
 struct Clickhouse;
 struct Cassandra;
+struct Duckdb;
 
 /// Every driver once, for what goes over all of them: the heartbeat and closing. `driver` below names each engine's.
-pub(super) const ALL: [&dyn Driver; 8] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra];
+pub(super) const ALL: [&dyn Driver; 9] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra, &Duckdb];
 const ELASTIC: Rest<elastic::EOpen> = Rest(PhantomData);
 const QDRANT: Rest<qdrant::QOpen> = Rest(PhantomData);
 
@@ -68,6 +69,7 @@ pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
         Engine::Mssql => &Mssql,
         Engine::Clickhouse => &Clickhouse,
         Engine::Cassandra => &Cassandra,
+        Engine::Duckdb => &Duckdb,
     }
 }
 
@@ -279,5 +281,36 @@ impl Driver for Cassandra {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         cassandra::table_info(state, conn, schema, table).await
+    }
+}
+
+/// DuckDB: a file opened in-process, so nothing to ping; the schema is one of the file's
+#[async_trait]
+impl Driver for Duckdb {
+    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
+        state.duckdb(conn).await.map(|_| ())
+    }
+    async fn close(&self, state: &DbState, id: &str) {
+        state.drop_duckdb(id).await;
+    }
+    async fn test(&self, conn: &Conn, _password: Option<String>) -> Result<TestResult, String> {
+        duckdb::test(conn).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        duckdb::open_info(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        duckdb::run(req, conn, cx).await
+    }
+    /// A file doesn't drop like a server does: never pinged, as SQLite isn't
+    async fn heartbeat(&self, _state: &DbState, _global: bool, _beat: &mut Beat<'_>) {}
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        duckdb::schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        duckdb::table_columns(state, conn, schema, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        duckdb::table_info(state, conn, schema, table).await
     }
 }

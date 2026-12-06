@@ -8,11 +8,14 @@
 //! those means reading every schema's keys), and none when the connection is limited to one database.
 //! SQLite keys never leave their file.
 //! SQL Server reaches other schemas both ways, as PostgreSQL does; its reads are in erd/sqlserver.rs.
+//! DuckDB keys stay in the file, as SQLite's do; its reads are in erd/duckdb.rs.
 
 use super::*;
 
 /// SQL Server's catalog reads for a diagram
 pub(in crate::db) mod sqlserver;
+/// DuckDB's catalog reads for a diagram
+pub(in crate::db) mod duckdb;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -55,10 +58,11 @@ pub struct SchemaDiagram {
     keys: Vec<ErdKey>,
 }
 
-/// Where a diagram's catalog reads go: a sqlx pool, or SQL Server's clients
+/// Where a diagram's catalog reads go: a sqlx pool, SQL Server's clients, or a DuckDB file
 enum Source {
     Sql(Arc<Open>),
     Mssql(Arc<mssql::SOpen>),
+    Duckdb(Arc<super::duckdb::DkOpen>),
 }
 
 async fn open_source(id: &str, database: Option<String>, schema: &str, state: &DbState) -> Result<(Conn, Source), String> {
@@ -67,6 +71,10 @@ async fn open_source(id: &str, database: Option<String>, schema: &str, state: &D
     if conn.engine == Engine::Mssql {
         let open = state.mssql(&conn, &database).await.map_err(|e| mssql::ms_err(&e))?;
         return Ok((conn, Source::Mssql(open)));
+    }
+    if conn.engine == Engine::Duckdb {
+        let open = state.duckdb(&conn).await?;
+        return Ok((conn, Source::Duckdb(open)));
     }
     if conn.engine.sqlx().is_none() {
         return Err(format!("Diagrams draw foreign keys, and {} declares none.", conn.engine.label()));
@@ -86,6 +94,7 @@ pub async fn schema_diagram(id: String, database: Option<String>, schema: String
         }
         match open_source(&id, database, &schema, &state).await? {
             (_, Source::Mssql(open)) => sqlserver::diagram(&open, &schema, tables.as_deref()).await,
+            (_, Source::Duckdb(open)) => duckdb::diagram(&open, &schema, tables.as_deref()).await,
             (conn, Source::Sql(open)) => {
                 // MySQL: a schema is a database, and a connection limited to one database reads no other
                 let cross = !(conn.engine.my() && pinned(&conn).is_some());
@@ -103,6 +112,7 @@ pub async fn schema_links(id: String, database: Option<String>, schema: String, 
     console::scope(&id, Who::App, "Diagram", async {
         match open_source(&id, database, &schema, &state).await? {
             (_, Source::Mssql(open)) => sqlserver::links(&open, &schema).await,
+            (_, Source::Duckdb(open)) => duckdb::links(&open, &schema).await,
             (_, Source::Sql(open)) => links(&open.pool, &schema).await.map_err(|e| err_text(&e)),
         }
     })
@@ -125,7 +135,7 @@ fn among(engine: Engine, col: &str, picked: Option<&[String]>, first: usize) -> 
     let Some(t) = picked else { return if engine == Engine::Mssql { "1 = 1" } else { "true" }.into() };
     let marks: Vec<String> = (first..first + t.len())
         .map(|i| match engine {
-            Engine::Postgres | Engine::Cockroach => format!("${i}"),
+            Engine::Postgres | Engine::Cockroach | Engine::Duckdb => format!("${i}"),
             Engine::Sqlite => format!("?{i}"),
             Engine::Mssql => format!("@P{i}"),
             _ => "?".into(),

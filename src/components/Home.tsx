@@ -1,7 +1,7 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
-import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES } from "../lib/caps";
+import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES, isFile } from "../lib/caps";
 import { when } from "../lib/time";
 import { namedInstance, portOf } from "../lib/connUrl";
 import type { Conn } from "../types";
@@ -14,7 +14,7 @@ import { Check, ChevronDown, ChevronRight, Copy, Ellipsis, EllipsisVertical, Fol
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
 function address(c: Conn): [string, string] {
-  if (c.engine === "sqlite") {
+  if (isFile(c.engine)) {
     const f = c.file ?? "";
     const i = f.lastIndexOf("/");
     return i < 0 ? ["", f] : [f.slice(0, i + 1), f.slice(i + 1)];
@@ -205,11 +205,11 @@ export function Home() {
       title: `Remove ${c.name}?`,
       message: "Capy wipes it from this Mac.",
       confirmLabel: "Remove",
-      final: c.engine === "sqlite" ? true : "It can't be undone. To get it back, add it again with its password.",
+      final: isFile(c.engine) ? true : "It can't be undone. To get it back, add it again with its password.",
       icon: "unplug",
-      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: c.engine === "sqlite" },
+      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: isFile(c.engine) },
       effects:
-        c.engine === "sqlite"
+        isFile(c.engine)
           ? [["off", "unplug", "The connection", "goes"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "hard-drive", "The database file", "stays put"]]
           : [["off", "unplug", "The connection and its keychain password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
       onConfirm: () => void st.deleteConn(c.id),

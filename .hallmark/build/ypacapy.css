@@ -2012,3 +2012,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 
 /* Cassandra (proposed): its badge, in Cassandra's blue */
 .e-cassandra { color: var(--e-cassandra, var(--tag-river)); }
+
+/* DuckDB (proposed): its badge (DuckDB yellow in dark, asphalt in light, where yellow text can't be read). The running
+   state reuses ClickHouse's .ch-prog bar for DuckDB's own query progress */
+.e-duckdb { color: var(--e-duckdb, light-dark(var(--tag-asphalt), var(--tag-sunflower))); }

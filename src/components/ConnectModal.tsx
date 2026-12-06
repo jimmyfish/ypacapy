@@ -14,7 +14,7 @@ import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
-import { CircleAlert, CircleCheck, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, ico } from "./Icon";
+import { CircleAlert, CircleCheck, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, ico } from "./Icon";
 import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection } from "./ConnFields";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
@@ -83,6 +83,13 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const [database, setDatabase] = useState(conn?.database ?? "");
   const [user, setUser] = useState(conn?.user ?? "");
   const [password, setPassword] = useState("");
+  // Password eye: there only while the field holds something typed (or moved over from a URL) in this dialog. An edit
+  // starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
+  const [showPass, setShowPass] = useState(false);
+  useEffect(() => {
+    if (!password) setShowPass(false);
+  }, [password]);
+  const passRef = useRef<HTMLInputElement>(null);
   // the URL while it is being typed; null shows the one built from the fields
   const [urlDraft, setUrlDraft] = useState<string | null>(null);
   const passSet = useStore((s) => s.pass.set);
@@ -141,6 +148,13 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch. An ok line can offer a swap
   // too (MySQL and MariaDB share a driver, so nothing is wrong): `swapped` is the line once it's taken
   const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine; swapped?: string } | null>(null);
+  // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
+  // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
+  const testing = line?.kind === "testing";
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => (el.inert = testing));
+  }, [testing]);
   // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
   const testId = useRef<string | null>(null);
   useEffect(
@@ -432,7 +446,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
             <p>Everything stays on this Mac, in ~/.config/ypacapy.</p>
           </div>
         </div>
-        <form onSubmit={submit} noValidate>
+        <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
           <div className="cxn-id">
             <div className="cxn-f">
             <label htmlFor="c-name">Name</label>
@@ -607,7 +621,14 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {(!rest || auth === "basic") && (
                     <>
                       <label htmlFor="c-pass">Password</label>
-                      <input className="field cx-full" id="c-pass" type="password" autoComplete="current-password" aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                      <span className="cx-full cx-pw">
+                        <input ref={passRef} className="field" id="c-pass" type={showPass ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                        {password && (
+                          <button type="button" className="cx-eye" aria-label={showPass ? "Hide password" : "Show password"} aria-pressed={showPass} aria-controls="c-pass" onClick={() => (setShowPass(!showPass), passRef.current?.focus())}>
+                            {showPass ? <EyeOff {...ico} /> : <Eye {...ico} />}
+                          </button>
+                        )}
+                      </span>
                       {help.password && !urlOnly && <span className="help cx-full cx-under">{help.password}</span>}
                     </>
                   )}
@@ -907,16 +928,16 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
             </p>
           )}
           <footer className="cx-foot">
-            <button type="submit" className="btn" value="test" id="c-test" aria-busy={line?.kind === "testing" || undefined}>
-              {line?.kind === "testing" ? "Stop test" : "Test connection"}
+            <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
+              {testing ? "Stop test" : "Test connection"}
             </button>
             <button type="button" className="btn" onClick={onClose}>
               Cancel
             </button>
-            <button type="submit" className="btn" value="save">
+            <button type="submit" className="btn" value="save" disabled={testing}>
               Save
             </button>
-            <button type="submit" className="btn btn--primary" value="connect">
+            <button type="submit" className="btn btn--primary" value="connect" disabled={testing}>
               <PlugZap {...ico} />
               Save &amp; Connect
             </button>

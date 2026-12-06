@@ -91,6 +91,26 @@
 .test-line .ico { width: 14px; height: 14px; }
 .test-line.ok { color: var(--color-ok); } .test-line.fail { color: var(--color-error); }
 .test-line .spinner { width: 14px; height: 14px; }
+/* Password: an eye to see what's typed. It shows only once something is typed in this dialog; an edit starts empty
+   (Unchanged), so a saved password is never shown, only a new one */
+.cx-pw { position: relative; display: block; }
+.cx-pw .field { width: 100%; padding-right: 40px; }
+/* shown, it's in the mono face like User and Database, so l and 1, O and 0 read apart */
+.cx-pw .field[type="text"] { font-family: var(--font-mono); font-size: var(--text-code); }
+.cx-eye { position: absolute; right: 4px; top: 50%; display: grid; place-items: center; width: 28px; height: 28px; transform: translateY(-50%); border: none; border-radius: 7px; background: none; color: var(--color-muted); cursor: pointer; }
+.cx-eye[hidden] { display: none; }
+.cx-eye:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.cx-eye:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.cx-eye .ico { width: 16px; height: 16px; }
+/* testing: the form is locked, each field a placeholder block. One band of light crosses the whole dialog
+   (the gradient is pinned to the viewport), so the fields light up one after the next as it passes. Labels stay */
+.cx form[data-testing] .field { border-color: transparent; color: transparent; caret-color: transparent; background: linear-gradient(100deg, transparent 40%, light-dark(color-mix(in srgb, var(--color-paper) 70%, transparent), color-mix(in srgb, var(--color-ink) 9%, transparent)) 50%, transparent 60%) fixed, color-mix(in srgb, var(--color-ink) 9%, transparent); background-size: 300% 100%, auto; animation: cx-sk 1.6s ease-in-out infinite; }
+.cx form[data-testing] .field::placeholder { color: transparent; }
+.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.drv-ico, .select-chev, .cx-eye, .field > *) { visibility: hidden; }
+.cx form[data-testing] .cx-color .select-wrap::before { visibility: hidden; }
+.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.check, .help, .cx-save, .seg, .btn) { opacity: 0.45; }
+@keyframes cx-sk { from { background-position: 100% 0, 0 0; } 70%, to { background-position: -50% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .cx form[data-testing] .field { animation: none; background: color-mix(in srgb, var(--color-ink) 9%, transparent); } }
 .btn .spinner { width: 14px; height: 14px; }
 
 /* Settings > Data on this Mac */

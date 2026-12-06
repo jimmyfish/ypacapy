@@ -1563,7 +1563,7 @@
           <span data-for="ms-fields" class="cx-sub" hidden><label for="c-inst">Instance</label><input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
           <span class="help cx-full cx-under" id="c-inst-h">A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.</span></span>
           <label for="c-user">User</label><input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
-          <span data-for="server" class="cx-sub" id="c-pass-row"><label for="c-pass">Password</label><input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
+          <span data-for="server" class="cx-sub" id="c-pass-row"><label for="c-pass">Password</label><span class="cx-full cx-pw"><input class="field" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"><button type="button" class="cx-eye" id="c-pass-eye" aria-label="Show password" aria-pressed="false" aria-controls="c-pass" hidden><svg aria-hidden="true" class="ico"><use href="#i-eye"/></svg></button></span></span>
           <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a Cassandra role. Leave both empty when the cluster has no sign-in.</span></span>
           <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
           <span data-for="db-fields" class="cx-sub"><label for="c-db">Database</label><input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
@@ -2267,9 +2267,10 @@
     Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
     Object.keys(FONT).forEach((p) => setFont(p, ""));
     $$("input[data-font-name]").forEach((i) => { i.value = ""; });
-    $(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); }));
-  apply();
+    apply();
   });
+  // a pick in a results menu (Go to a column) closes that menu
+  $$(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`)?.setAttribute("aria-expanded", "false"); }));
 
   // Screens and states
   document.addEventListener("click", (e) => {
@@ -2298,13 +2299,14 @@
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  // named so no page script can clash with it: common.js and the page share one <script>
+  const stepState = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
   stateSel?.addEventListener("change", () => show(stateSel.value));
-  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => stepState(Number(b.dataset.pvStep))));
   document.addEventListener("keydown", (e) => {
     if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
     if (e.target.closest("input, textarea, select, [contenteditable]")) return;
-    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+    e.preventDefault(); stepState(e.key === "[" ? -1 : 1);
   });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {

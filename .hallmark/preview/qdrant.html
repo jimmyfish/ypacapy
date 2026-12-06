@@ -741,9 +741,10 @@
     Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
     Object.keys(FONT).forEach((p) => setFont(p, ""));
     $$("input[data-font-name]").forEach((i) => { i.value = ""; });
-    $(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); }));
-  apply();
+    apply();
   });
+  // a pick in a results menu (Go to a column) closes that menu
+  $$(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`)?.setAttribute("aria-expanded", "false"); }));
 
   // Screens and states
   document.addEventListener("click", (e) => {
@@ -772,13 +773,14 @@
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  const step = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  // named so no page script can clash with it: common.js and the page share one <script>
+  const stepState = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
   stateSel?.addEventListener("change", () => show(stateSel.value));
-  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => step(Number(b.dataset.pvStep))));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => stepState(Number(b.dataset.pvStep))));
   document.addEventListener("keydown", (e) => {
     if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
     if (e.target.closest("input, textarea, select, [contenteditable]")) return;
-    e.preventDefault(); step(e.key === "[" ? -1 : 1);
+    e.preventDefault(); stepState(e.key === "[" ? -1 : 1);
   });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {

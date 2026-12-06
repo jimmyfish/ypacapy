@@ -2,6 +2,7 @@
 // Run: node .hallmark/build/build.mjs
 // ypacapy Hallmark preview, on voidHTTP's components and tokens. Writes .hallmark/preview/*.html and app.css.
 import fs from "node:fs";
+import vm from "node:vm";
 // esbuild (Vite's own) bundles src/lib/diagram.ts and diagramExport.ts, types stripped, for the diagram page
 import { buildSync } from "esbuild";
 import { CACONN, CACUST, CAROWS, CACOLS, caTimeuuid, caTs } from "./cassandra-data.mjs";
@@ -462,7 +463,12 @@ ${states.map(([k, l]) => `      <option value="${k}">${l}</option>`).join("\n")}
 </header>`;
 
 const COMMON = fs.readFileSync(`${SP}common.js`, "utf8");
-const page = ({ title, desc, barHtml, body, script = "" }) => `<!doctype html>
+// common.js and the page's own script run as one <script>: a clash (two `const step`) or any syntax error kills the
+// whole page, bar included, without a word. Parse it here so the build fails instead
+const checkScript = (title, code) => {
+  try { new vm.Script(code, { filename: title }); } catch (e) { throw new Error(`${title}: page script doesn't parse: ${e.message}`); }
+};
+const page = ({ title, desc, barHtml, body, script = "" }) => (checkScript(title, `${COMMON}\n${script.trim()}\npvStart();`), `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -485,7 +491,7 @@ pvStart();
 </script>
 </body>
 </html>
-`;
+`);
 const js = (f) => fs.readFileSync(`${SP}${f}`, "utf8");
 const pages = {};
 
@@ -1444,7 +1450,7 @@ const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", 
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
   desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1484,7 +1490,7 @@ pages["connect.html"] = page({
           <span data-for="ms-fields" class="cx-sub" hidden>${lab("c-inst", "Instance")}<input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
           <span class="help cx-full cx-under" id="c-inst-h">A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.</span></span>
           ${lab("c-user", "User")}<input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
-          <span data-for="server" class="cx-sub" id="c-pass-row">${lab("c-pass", "Password")}<input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
+          <span data-for="server" class="cx-sub" id="c-pass-row">${lab("c-pass", "Password")}<span class="cx-full cx-pw"><input class="field" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"><button type="button" class="cx-eye" id="c-pass-eye" aria-label="Show password" aria-pressed="false" aria-controls="c-pass" hidden>${ic("eye")}</button></span></span>
           <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a Cassandra role. Leave both empty when the cluster has no sign-in.</span></span>
           <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
           <span data-for="db-fields" class="cx-sub">${lab("c-db", "Database")}<input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
@@ -2007,11 +2013,12 @@ const MFORMATS = ["mongosh", "Extended JSON", "CSV", "Markdown table"];
 // JSON first and pressed: a MongoDB result is documents. The switch leads the toolbar, on the left.
 const asSeg = `<span class="seg seg--lead" role="group" aria-label="Show documents as"><button type="button" aria-pressed="true" data-as="json">${ic("braces")}JSON</button><button type="button" aria-pressed="false" data-as="table">${ic("table-2")}Table</button></span>`;
 const mresActions = (id) => resActions(id).replace(/<p class="menu-note">(Copy|Export) as<\/p>.*?<\/div>/g, (m, k) => `<p class="menu-note">${k} as</p>${MFORMATS.map((x) => `<button type="button" role="menuitem">${x}</button>`).join("")}</div>`);
-const mguardDialogs = guardDialogs.replace(/shop_prod/g, MCONN).replace(/<div class="guard-kinds"><code class="stmt">DELETE<\/code><\/div>/g, '<div class="guard-kinds" data-kinds><code class="stmt">deleteMany</code></div>');
+const mguardDialogs = guardDialogs.replace(/shop_prod/g, MCONN).replace(/<div class="guard-kinds"><code class="stmt">DELETE<\/code><\/div>/g, '<div class="guard-kinds" data-kinds><code class="stmt">deleteMany</code></div>')
+  .replace('<div class="guard-kinds"><code class="stmt" id="guard-pass-kind">DELETE</code></div>', '<div class="guard-kinds" data-kinds><code class="stmt" id="guard-pass-kind">deleteMany</code></div>');
 // the collection's guard: the kind, then the exact command ypacapy will send
 // the passphrase ask names its kind by id; it gets the same slot, so Low and Strict show the same command
 const cguardDialogs = mguardDialogs
-  .replace('<div class="guard-kinds"><code class="stmt" id="guard-pass-kind">DELETE</code></div>', '<div class="guard-kinds" data-kinds><code class="stmt" id="guard-pass-kind">deleteOne</code></div>')
+  .replace('<div class="guard-kinds" data-kinds><code class="stmt" id="guard-pass-kind">deleteMany</code></div>', '<div class="guard-kinds" data-kinds><code class="stmt" id="guard-pass-kind">deleteOne</code></div>')
   .replace(/(<div class="guard-kinds" data-kinds>.*?<\/div>)/g, '$1<pre class="db-says guard-cmd" data-cmd></pre>');
 const mongoWork = `${mtabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
       <div class="work-body">
@@ -2304,6 +2311,7 @@ const rresActions = (id) => resActions(id).replace(/<p class="menu-note">(Copy|E
 // the guard's ask; for KEYS it offers SCAN, which reads the same keys in small steps and never holds the server
 const rguardDialogs = guardDialogs.replace(/shop_prod/g, RCONN)
   .replace(/<div class="guard-kinds"><code class="stmt">DELETE<\/code><\/div>/g, '<div class="guard-kinds" data-kinds><code class="stmt">DEL</code></div>')
+  .replace('<div class="guard-kinds"><code class="stmt" id="guard-pass-kind">DELETE</code></div>', '<div class="guard-kinds" data-kinds><code class="stmt" id="guard-pass-kind">DEL</code></div>')
   .replace(/<button type="button" class="btn" data-guard-close>Cancel<\/button>/g, '<button type="button" class="btn" data-guard-close>Cancel</button><button type="button" class="btn" data-use-scan hidden>Use SCAN instead</button>');
 const Q1ROWS = LB.map(([m, s]) => [c.text(m), c.num(s)]);
 const Q1RAW = LB.flatMap(([m, s]) => [m, String(s)]);

@@ -291,7 +291,16 @@
   }
   name.addEventListener("blur", () => { if (name.dataset.touched) validate(); });
   name.addEventListener("input", () => { name.dataset.touched = "1"; if (name.getAttribute("aria-invalid") === "true") validate(); });
+  // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
+  // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
+  const saves = [...form.querySelectorAll('.cx-foot [value="save"], .cx-foot [value="connect"]')];
+  function lock(on) {
+    form.toggleAttribute("data-testing", on); form.setAttribute("aria-busy", String(on));
+    form.querySelectorAll(".cxn-id, .cx-panel").forEach((el) => { el.inert = on; });
+    saves.forEach((b) => { b.disabled = on; });
+  }
   function setLine(kind, text) {
+    lock(kind === "testing");
     // while a test runs, its button is Stop test: a host that never answers can be given up on before the timeout
     test.removeAttribute("aria-busy"); test.disabled = false; line.className = "test-line"; line.hidden = !kind && !text; line.title = "";
     test.textContent = kind === "testing" ? "Stop test" : "Test connection";
@@ -321,6 +330,17 @@
     else if (kind === "mismatch") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>Connected, but it\'s OpenSearch 2.17.0, not Elasticsearch. <button type="button" class="link" id="c-swap">Switch to OpenSearch</button>'; $("#c-swap").addEventListener("click", () => { setEngine("opensearch"); f("c-port").value = "9200"; setLine("ok"); }); }
     else { line.textContent = text || ""; line.title = line.textContent; }
   }
+  // Password eye: there only while the field holds something typed (or pasted, or moved over from a URL) in this
+  // dialog. An edit starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
+  const pass = f("c-pass"), eye = f("c-pass-eye");
+  function showPass(on) {
+    pass.type = on ? "text" : "password"; eye.setAttribute("aria-pressed", String(on));
+    eye.setAttribute("aria-label", on ? "Hide password" : "Show password");
+    eye.querySelector("use").setAttribute("href", on ? "#i-eye-off" : "#i-eye");
+  }
+  function syncEye() { eye.hidden = !pass.value; if (!pass.value) showPass(false); }
+  eye.addEventListener("click", () => { showPass(pass.type === "password"); pass.focus(); });
+  form.addEventListener("input", syncEye);
   let testTimer;
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -460,7 +480,7 @@
     name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : dk ? (k === "dk-new" ? "scratch" : k === "dk-sqlite" ? "Chinook" : "funnels") : md ? "wp_blog" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : ms ? (k === "ms-instance" ? "erp_dev" : "erp_prod") : qd ? (k === "qd-local" ? "vectors_local" : "vectors_prod") : cr ? (crLocal ? "shop_local" : crSelf ? "shop_onprem" : "shop_crdb") : ch ? (chLocal ? "clicks_local" : k === "ch-tls" ? "clicks_onprem" : "clicks_prod") : ca ? (caLocal ? "shop_cass_local" : "shop_cass") : "shop_prod";
     if (k === "name-missing") validate(); else { name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = ""; }
     f("c-file").value = k === "sqlite" ? "~/data/analytics.sqlite" : k === "dk-new" ? "~/data/scratch.duckdb" : k === "dk-sqlite" ? "~/Downloads/Chinook.db" : dk ? "~/data/analytics/funnels.duckdb" : "";
-    f("c-pass").value = ["md-url", "md-test-ok", "md-mismatch", "testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed", "cr", "cr-url", "cr-test-ok", "cr-test-failed", "ch", "ch-url", "ch-test-ok", "ch-test-failed", "ca", "ca-tls", "ca-test-ok", "ca-test-failed", "ca-dc"].includes(k) ? "correct-horse" : "";
+    f("c-pass").value = ["md-url", "md-test-ok", "md-mismatch", "pass-shown", "testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed", "cr", "cr-url", "cr-test-ok", "cr-test-failed", "ch", "ch-url", "ch-test-ok", "ch-test-failed", "ca", "ca-tls", "ca-test-ok", "ca-test-failed", "ca-dc"].includes(k) ? "correct-horse" : "";
     toUrl();
     if (k === "url-only") f("c-url").value = "postgresql://ops@billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com:5432/postgres?sslmode=require";
     if (k === "redis-url") { f("c-url").value = "rediss://ops@cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com:6379/0"; fromUrl(); }
@@ -471,6 +491,11 @@
     if (k === "qd-url") { f("c-url").value = "https://a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io:6333"; fromUrl(); }
     if (k === "es-url") { f("c-url").value = "https://ops@logs-prod.es.ap-southeast-1.aws.found.io:9243"; fromUrl(); }
     if (k === "mongo-url") { f("c-url").value = "mongodb+srv://ops@events-prod.x1y2z.mongodb.net/events?authSource=admin&readPreference=secondaryPreferred"; fromUrl(); }
+    // editing a saved connection: the password field starts empty, the keychain keeps the old one
+    $("#cx-title").textContent = k === "edit-pass" ? "Edit connection" : "New connection";
+    pass.placeholder = k === "edit-pass" ? "Unchanged" : "";
+    if (k === "edit-pass") pass.value = "";
+    syncEye(); showPass(k === "pass-shown");
     clearTimeout(testTimer);
     setLine({ "dk-test-ok": "ok", "dk-new": "dk-new", "dk-locked": "dk-locked", "dk-sqlite": "dk-sqlite", "md-test-ok": "ok", "md-mismatch": "maria", testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok", "ms-test-ok": "ok", "ms-test-failed": "fail", "qd-test-ok": "ok", "qd-test-failed": "fail", "cr-test-ok": "ok", "cr-test-failed": "fail", "ch-test-ok": "ok", "ch-test-failed": "fail", "ch-native": "native", "ca-test-ok": "ok", "ca-test-failed": "fail", "ca-dc": "dc" }[k] || "");
     // New connection here (a group's menu or its New connection card): Group starts with that group

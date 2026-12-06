@@ -1,24 +1,24 @@
 # Graph Report - ypacapy  (2026-12-07)
 
 ## Corpus Check
-- 276 files · ~883,131 words
+- 276 files · ~883,548 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 50 file(s) not represented in the graph (top: .css 44, (none) 4, .lock 1)
 
 ## Summary
-- 6384 nodes · 15860 edges · 313 communities (201 shown, 112 thin omitted)
+- 6384 nodes · 15862 edges · 307 communities (196 shown, 111 thin omitted)
 - Extraction: 94% EXTRACTED · 6% INFERRED · 0% AMBIGUOUS · INFERRED: 911 edges (avg confidence: 0.77)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `1b7f103b`
+- Built from commit: `cf99fb18`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - mongo.rs
 - State
-- Home.tsx
+- QueryPane.tsx
 - column_data.rs
 - from_sql.rs
 - certs.rs
@@ -29,7 +29,7 @@
 - redis_cli.rs
 - build-window.mjs
 - Config
-- Sidebar.tsx
+- ConsoleHistory.tsx
 - exec
 - run
 - guard/mssql.rs
@@ -97,14 +97,14 @@
 - db/duckdb.rs
 - Sidebar.tsx
 - pre_login.rs
-- Conn
+- engines.ts
 - LoginMessage
 - UpdateChip.tsx
 - tls.rs
 - Log
 - Poll
 - table_catalog
-- to_sql.rs
+- MetaDataColumn
 - mssql/run.rs
 - [0.1.0] - 2026-11-19
 - ShortReply
@@ -136,7 +136,7 @@
 - AboutModal.tsx
 - AuthMethod
 - src-tauri/src/lib.rs
-- R
+- Tok
 - TokenDone
 - SqlTableDataRow
 - Row
@@ -146,15 +146,15 @@
 - TokenRow
 - .finish
 - error.rs
-- catalog
+- cassandra/run.rs
 - duckdb/values.rs
 - transaction_manager.rs
 - token_feature_ext_ack.rs
-- TaskManager.tsx
+- open_source
 - EngineIcon.tsx
 - config.rs
 - ConfigString
-- TokenEnvChange
+- datetimen.rs
 - token_env_change.rs
 - stream/command.rs
 - token_fed_auth_info.rs
@@ -194,20 +194,20 @@
 - token_sspi.rs
 - token_return_value.rs
 - macros.rs
-- datetimeoffsetn.rs
+- SqlBulkCopyOption
 - Conn
 - encode
 - db/mssql.rs
 - YPACAPY-PATCH.md
-- Approval
-- remember
+- AGENTS.md
+- start_heartbeat
 - CErr
 - [0.1.4] - 2026-11-30
 - Changelog
-- text.rs
+- Collation
 - ExecuteResult
 - ConsoleLog
-- string.rs
+- ParseError
 - qdrant.sh
 - paths.rs
 - catalog.rs
@@ -216,26 +216,21 @@
 - SslMode
 - run
 - DbState
-- B
+- Target
 - nothing_is_sent_without_an_app
 - pools.rs
 - OptionFlag1
 - UpdateChip
-- beating
 - Saved
-- tiberius/src/lib.rs
 - MaybeTlsStream
 - OptionFlag3
 - mongosh.ts
 - db/clickhouse.rs
 - rediscli.ts
-- decode
 - ColumnEditor.tsx
 - reorder_bytes
 - hostname_and_packet_size_setters_apply
 - AdoNetConfig
-- decode_numeric
-- ActivityId
 
 ## God Nodes (most connected - your core abstractions)
 1. `ColumnData` - 147 edges
@@ -258,15 +253,15 @@
   src-tauri/src/settings.rs → tsconfig.json
 - `scan()` --references--> `module`  [INFERRED]
   src-tauri/src/guard/mssql.rs → tsconfig.json
-- `close()` --references--> `DbState`  [INFERRED]
-  src-tauri/src/db/rest.rs → src-tauri/src/db.rs
+- `rows_text()` --references--> `R`  [INFERRED]
+  src-tauri/src/db.rs → src-tauri/src/mongo_shell.rs
 
 ## Import Cycles
 - 1-file cycle: `src-tauri/vendor/tiberius/src/client.rs -> src-tauri/vendor/tiberius/src/client.rs`
-- 1-file cycle: `src-tauri/vendor/tiberius/src/client/connection.rs -> src-tauri/vendor/tiberius/src/client/connection.rs`
-- 1-file cycle: `src-tauri/vendor/tiberius/src/lib.rs -> src-tauri/vendor/tiberius/src/lib.rs`
 - 1-file cycle: `src-tauri/vendor/tiberius/src/to_sql.rs -> src-tauri/vendor/tiberius/src/to_sql.rs`
+- 1-file cycle: `src-tauri/vendor/tiberius/src/lib.rs -> src-tauri/vendor/tiberius/src/lib.rs`
 - 1-file cycle: `src-tauri/vendor/tiberius/src/tds/stream/token.rs -> src-tauri/vendor/tiberius/src/tds/stream/token.rs`
+- 1-file cycle: `src-tauri/vendor/tiberius/src/client/connection.rs -> src-tauri/vendor/tiberius/src/client/connection.rs`
 - 1-file cycle: `src-tauri/vendor/tiberius/src/command.rs -> src-tauri/vendor/tiberius/src/command.rs`
 - 1-file cycle: `src-tauri/vendor/tiberius/src/sql_read_bytes.rs -> src-tauri/vendor/tiberius/src/sql_read_bytes.rs`
 - 1-file cycle: `src-tauri/vendor/tiberius/src/tds/codec/token/token_env_change.rs -> src-tauri/vendor/tiberius/src/tds/codec/token/token_env_change.rs`
@@ -276,30 +271,30 @@
 - 1-file cycle: `src-tauri/vendor/tiberius/src/client/config/ado_parser.rs -> src-tauri/vendor/tiberius/src/client/config/ado_parser.rs`
 - 1-file cycle: `src-tauri/src/paths.rs -> src-tauri/src/paths.rs`
 - 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
+- 2-file cycle: `src/components/ResultExport.tsx -> src/components/ResultGrid.tsx -> src/components/ResultExport.tsx`
+- 2-file cycle: `src/components/ResultCells.tsx -> src/components/ResultGrid.tsx -> src/components/ResultCells.tsx`
 - 2-file cycle: `src-tauri/src/guard.rs -> src-tauri/src/guard/mssql.rs -> src-tauri/src/guard.rs`
 - 2-file cycle: `src-tauri/vendor/tiberius/src/client/connection.rs -> src-tauri/vendor/tiberius/src/tds/stream/token.rs -> src-tauri/vendor/tiberius/src/client/connection.rs`
 - 2-file cycle: `src-tauri/vendor/tiberius/src/result.rs -> src-tauri/vendor/tiberius/src/tds/stream/command.rs -> src-tauri/vendor/tiberius/src/result.rs`
 - 2-file cycle: `src-tauri/vendor/tiberius/src/client/config.rs -> src-tauri/vendor/tiberius/src/client/config/ado_net.rs -> src-tauri/vendor/tiberius/src/client/config.rs`
-- 2-file cycle: `src-tauri/vendor/tiberius/src/client/config.rs -> src-tauri/vendor/tiberius/src/client/config/jdbc.rs -> src-tauri/vendor/tiberius/src/client/config.rs`
-- 2-file cycle: `src-tauri/vendor/tiberius/src/client/connection.rs -> src-tauri/vendor/tiberius/src/tds/codec/bulk_load.rs -> src-tauri/vendor/tiberius/src/client/connection.rs`
 
-## Communities (313 total, 112 thin omitted)
+## Communities (307 total, 111 thin omitted)
 
 ### Community 0 - "mongo.rs"
 Cohesion: 0.08
 Nodes (26): canonical(), client_options(), code_name(), coll_text(), collections(), CollInfo, connect(), console_against_a_server() (+18 more)
 
-### Community 3 - "Home.tsx"
-Cohesion: 0.07
-Nodes (27): GroupSelect(), address(), dropAttr(), DropKey, GroupRename(), haystack(), Home(), MenuButton() (+19 more)
+### Community 3 - "QueryPane.tsx"
+Cohesion: 0.08
+Nodes (59): CollectionPane(), Box(), DocResults(), Err, FieldPath(), InfoState(), KvTable(), PagerCount (+51 more)
 
 ### Community 4 - "column_data.rs"
 Cohesion: 0.04
 Nodes (108): Encoding, bigchar_encode_missing_collation_errors(), bigchar_too_long_errors(), bigchar_unrepresentable_character_errors(), binary_too_long_errors(), binary_with_varlen_bigbinary(), binary_with_varlen_bigvarbin(), bit_with_fixedlen_bit() (+100 more)
 
 ### Community 5 - "from_sql.rs"
-Cohesion: 0.10
-Nodes (10): binary_owned_and_borrowed_slice(), binary_wrong_variant_errors(), FromSqlOwned, String, string_owned_and_borrowed_str(), string_wrong_variant_errors(), Vec<u8>, xml_data_owned_and_borrowed() (+2 more)
+Cohesion: 0.05
+Nodes (14): binary_owned_and_borrowed_slice(), binary_wrong_variant_errors(), FromSqlOwned, String, string_owned_and_borrowed_str(), string_wrong_variant_errors(), Vec<u8>, xml_data_owned_and_borrowed() (+6 more)
 
 ### Community 6 - "certs.rs"
 Cohesion: 0.08
@@ -310,32 +305,32 @@ Cohesion: 0.13
 Nodes (17): DateTime2, datetime2_with_varlen_datetimen(), decode_udt_type_info(), decode_varlen_sized_precision_unsupported_errors(), encode_with_ti(), none_datetime2_with_varlen_datetimen(), none_numeric_with_varlen_money(), numeric_rescale_up_large_value_overflow_errors() (+9 more)
 
 ### Community 8 - "Connection<S>"
-Cohesion: 0.11
+Cohesion: 0.12
 Nodes (5): check_tls_backend_available(), Connection<S>, no_encryption_without_tls_backend_is_ok(), requested_encryption_without_tls_backend_errors(), EncryptionLevel
 
 ### Community 9 - "ColumnData"
-Cohesion: 0.04
-Nodes (38): &'a str, &'a [u8], &'a XmlData, FromSql, column_data_from_sql_owned_passes_through(), ColumnData, ColumnData<'a>, Date (+30 more)
+Cohesion: 0.03
+Nodes (45): &'a str, &'a [u8], &'a XmlData, FromSql, components_are_combined_with_or_not_xor(), encode_driver_version(), get_driver_version(), get_driver_version_encodes_the_crate_version() (+37 more)
 
 ### Community 10 - "with"
 Cohesion: 0.05
 Nodes (40): outputs, runs-on, steps, GITHUB_TOKEN, TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD, jobs, create-release (+32 more)
 
 ### Community 11 - "redis_cli.rs"
-Cohesion: 0.09
-Nodes (32): classifies_for_the_guard(), Cmd, EXPIRE, FLUSH, HASHES, is_final(), KEYS_W, Kind (+24 more)
+Cohesion: 0.08
+Nodes (33): query(), classifies_for_the_guard(), Cmd, EXPIRE, FLUSH, HASHES, is_final(), KEYS_W (+25 more)
 
 ### Community 12 - "build-window.mjs"
 Cohesion: 0.20
 Nodes (25): DARK, esc(), grid(), here, homeView(), icon(), iconCache, LIGHT (+17 more)
 
-### Community 14 - "Sidebar.tsx"
-Cohesion: 0.05
-Nodes (46): AGENTS.md, Previews and proposals: always through /hallmark, Project knowledge: read the graphify graph first, Styles: one CSS file per component, @tauri-apps/api, App(), AppStrip(), ConnWork() (+38 more)
+### Community 14 - "ConsoleHistory.tsx"
+Cohesion: 0.07
+Nodes (39): zustand@^4.5.5, @tauri-apps/api, zustand, ConsoleHistory(), EntryCard(), Fold(), Hist, keep() (+31 more)
 
 ### Community 15 - "exec"
-Cohesion: 0.26
-Nodes (9): Args, collect(), exec(), exec_db(), explain(), is_true(), modifications(), Out (+1 more)
+Cohesion: 0.23
+Nodes (11): Args, collect(), exec(), exec_db(), explain(), is_true(), modifications(), Out (+3 more)
 
 ### Community 16 - "run"
 Cohesion: 0.14
@@ -350,8 +345,8 @@ Cohesion: 0.08
 Nodes (24): concurrency, cancel-in-progress, group, environment, runs-on, steps, name, url (+16 more)
 
 ### Community 19 - "sql_variant.rs"
-Cohesion: 0.13
-Nodes (40): check_data_len(), check_prop_bytes(), decode(), decode_bigint(), decode_bigvarchar_wrong_prop_bytes_errors(), decode_binary(), decode_binary_wrong_prop_bytes_errors(), decode_bit() (+32 more)
+Cohesion: 0.12
+Nodes (43): check_data_len(), check_prop_bytes(), decode(), decode_bigint(), decode_bigvarchar_wrong_prop_bytes_errors(), decode_binary(), decode_binary_wrong_prop_bytes_errors(), decode_bit() (+35 more)
 
 ### Community 20 - "ypacapy"
 Cohesion: 0.22
@@ -363,7 +358,7 @@ Nodes (24): jobs, macos, runs-on, steps, strategy, target, name, on (+16 more)
 
 ### Community 22 - "ResultGrid.tsx"
 Cohesion: 0.05
-Nodes (77): @tauri-apps/plugin-dialog, EnumEditor(), CtxSelect(), Elapsed(), Fold, FoldBtn(), messageLines(), QueryContext() (+69 more)
+Nodes (53): @tauri-apps/plugin-dialog, EnumEditor(), useEditTarget(), Cell(), CellEditor(), GridRow, jsonHtml(), ShellText() (+45 more)
 
 ### Community 23 - "tauri.conf.json"
 Cohesion: 0.08
@@ -378,12 +373,12 @@ Cohesion: 0.10
 Nodes (20): archive, at(), capybaras, capyIds, customerIds, events, feedFoods, feedings (+12 more)
 
 ### Community 26 - "tds/time.rs"
-Cohesion: 0.08
-Nodes (20): Encode, Date, date_accessor_and_new(), date_new_panics_on_overflow(), date_round_trip(), DateTime, DateTime2, datetime2_round_trip_and_accessors() (+12 more)
+Cohesion: 0.07
+Nodes (24): decode(), rejects_out_of_range_offset_field(), rejects_underlength_value_instead_of_panicking(), rejects_unrepresentable_offset_conversion_instead_of_panicking(), wire_bytes(), Date, date_accessor_and_new(), date_new_panics_on_overflow() (+16 more)
 
 ### Community 27 - "erd.rs"
-Cohesion: 0.13
-Nodes (32): add_uniques(), among(), diagram(), diagram(), links(), ErdColumn, ErdKey, ErdTable (+24 more)
+Cohesion: 0.22
+Nodes (23): add_uniques(), among(), diagram(), diagram(), ErdColumn, ErdKey, ErdTable, keys_of() (+15 more)
 
 ### Community 28 - "compilerOptions"
 Cohesion: 0.12
@@ -402,24 +397,24 @@ Cohesion: 0.16
 Nodes (21): CONN_HEX_BY_ID, alpha(), BUILTIN, BuiltinId, contrast(), DEFAULT_SCHEME, FAMILIES, findScheme() (+13 more)
 
 ### Community 32 - "bulk_load.rs"
-Cohesion: 0.08
-Nodes (7): BulkLoadRequest<'a, S>, money_columns(), NullIo, send_rolls_back_partial_row_on_encode_error(), MetaDataColumn, BytesMutWithDataColumns, BytesMutWithDataColumns<'a>
+Cohesion: 0.14
+Nodes (4): BulkLoadRequest<'a, S>, money_columns(), NullIo, send_rolls_back_partial_row_on_encode_error()
 
 ### Community 33 - "store.rs"
-Cohesion: 0.23
-Nodes (12): clear_history(), delete_saved(), HISTORY_MAX, HistoryEntry, list_history(), list_saved(), load_workspace(), LocalStore (+4 more)
+Cohesion: 0.16
+Nodes (14): remember(), sql_rows(), clear_history(), delete_saved(), HISTORY_MAX, HistoryEntry, list_history(), list_saved() (+6 more)
 
 ### Community 34 - "context.rs"
 Cohesion: 0.15
 Nodes (10): TokenColMetaData, command_timeout_defaults_to_none_and_roundtrips(), lossy_utf16_defaults_to_false_and_roundtrips(), new_has_expected_defaults(), next_packet_id_increments_and_wraps(), set_and_get_last_meta(), set_and_get_packet_size(), set_and_get_transaction_descriptor() (+2 more)
 
 ### Community 35 - "save"
-Cohesion: 0.10
-Nodes (17): apply_edits(), exec(), Applied, Done, Failed, Miss, TimedOut, apply() (+9 more)
+Cohesion: 0.11
+Nodes (16): apply_edits(), exec(), Applied, Done, Failed, Miss, TimedOut, apply() (+8 more)
 
 ### Community 36 - "rest.rs"
 Cohesion: 0.04
-Nodes (45): password_for(), cell(), client(), close(), col_type(), Console, .KINDS, err_text() (+37 more)
+Nodes (45): cell(), client(), close(), col_type(), Console, .KINDS, err_text(), heartbeat() (+37 more)
 
 ### Community 37 - "guard.rs"
 Cohesion: 0.07
@@ -442,12 +437,12 @@ Cohesion: 0.18
 Nodes (16): classify(), the_row_limit_reaches_queries_the_dialect_cant_read(), big_limits_warn_above_100(), cockroach_statements(), fallback_tokenizer(), kinds(), reads_never_ask(), row_limit_target() (+8 more)
 
 ### Community 42 - "SettingsModal.tsx"
-Cohesion: 0.05
-Nodes (92): react-dom, CASS_CONSISTENCY, CONN_TABS, ConnectModal(), ConnTab, FileField(), MS_ENCRYPT, optStr() (+84 more)
+Cohesion: 0.04
+Nodes (109): lucide-react, react-dom, AppStrip(), Actions(), Alt(), ConfirmAsk(), Effects(), GuardAsk() (+101 more)
 
 ### Community 43 - "CodeEditor.tsx"
-Cohesion: 0.07
-Nodes (40): CodeEditor, Completer, ItemIcon(), Marked(), Props, QUOTES, TYPE_ICON, Stmt() (+32 more)
+Cohesion: 0.06
+Nodes (46): CodeEditor, Completer, ItemIcon(), Marked(), Props, QUOTES, TYPE_ICON, Stmt() (+38 more)
 
 ### Community 44 - "devDependencies"
 Cohesion: 0.13
@@ -463,11 +458,11 @@ Nodes (7): connect(), parse_errors_give_qdrant_examples(), QOpen, .ENGINES, .KIN
 
 ### Community 51 - "db/cassandra.rs"
 Cohesion: 0.12
-Nodes (11): cl_name(), connect(), consistency_of(), COpen, KEPT_PAGES, local(), open_in(), profile() (+3 more)
+Nodes (10): cl_name(), connect(), consistency_of(), DbState, heartbeat(), KEPT_PAGES, profile(), template() (+2 more)
 
 ### Community 52 - "cassandra/tests.rs"
-Cohesion: 0.11
-Nodes (17): is_system(), applied_note(), Gathered, logged_batch_note(), page(), read_page(), run(), run_error() (+9 more)
+Cohesion: 0.13
+Nodes (10): is_system(), run(), run_error(), use_of(), with_allow_filtering(), cass_conn(), cassandra_runs(), errors_read_as_cqlsh_prints_them() (+2 more)
 
 ### Community 53 - "sql_read_bytes.rs"
 Cohesion: 0.05
@@ -507,19 +502,19 @@ Nodes (15): answers(), host_names(), NoCheck, nodes_of(), Reach, reach_node(), R
 
 ### Community 63 - "qdrant.rs"
 Cohesion: 0.11
-Nodes (43): coll_path(), dim_of(), errors_and_titles(), info_of(), Mode, Browse, Similar, Vector (+35 more)
+Nodes (44): coll_path(), dim_of(), errors_and_titles(), info_of(), Mode, Browse, Similar, Vector (+36 more)
 
 ### Community 64 - "duckdb/run.rs"
 Cohesion: 0.10
-Nodes (24): capitalise(), Answer, Count, Done, Rows, bare(), DkErr, missing_extension() (+16 more)
+Nodes (22): Answer, Count, Done, Rows, bare(), DkErr, missing_extension(), one() (+14 more)
 
 ### Community 65 - "crdb.rs"
-Cohesion: 0.06
-Nodes (23): RETRY, retry(), SESSION_ID, TABLES, infos(), Note, NoteKind, Err (+15 more)
+Cohesion: 0.05
+Nodes (24): RETRY, retry(), SESSION_ID, TABLES, infos(), Note, NoteKind, Err (+16 more)
 
 ### Community 66 - "es_req.rs"
 Cohesion: 0.08
-Nodes (33): Reply, bulk_bodies_are_one_object_per_line(), comment(), EXAMPLE_FIRST, EXAMPLE_REQUEST, is_final(), Kind, kind() (+25 more)
+Nodes (32): bulk_bodies_are_one_object_per_line(), comment(), EXAMPLE_FIRST, EXAMPLE_REQUEST, is_final(), Kind, kind(), Read (+24 more)
 
 ### Community 67 - "save_settings"
 Cohesion: 0.29
@@ -538,16 +533,16 @@ Cohesion: 0.50
 Nodes (4): Added, Changed, Fixed, [Unreleased]
 
 ### Community 71 - "super"
-Cohesion: 0.05
-Nodes (46): IntoSqlReadBytes, decode(), decode(), decode_invalid_length_errors(), decode_nonzero_byte_is_true(), decode_zero_byte_is_false(), decode(), decode_date_round_trip() (+38 more)
+Cohesion: 0.04
+Nodes (51): IntoSqlReadBytes, decode(), decode_invalid_length_errors(), decode_nonzero_byte_is_true(), decode_zero_byte_is_false(), decode(), decode_date_round_trip(), decode_null_when_length_zero() (+43 more)
 
 ### Community 72 - "DiagramPane.tsx"
-Cohesion: 0.05
-Nodes (67): blobBase64(), CODE, CodeDialog(), fileName(), ImageDialog(), palette(), useEscape(), Box (+59 more)
+Cohesion: 0.06
+Nodes (64): blobBase64(), CODE, CodeDialog(), fileName(), ImageDialog(), palette(), useEscape(), BoxItem (+56 more)
 
 ### Community 73 - "mongo_shell.rs"
-Cohesion: 0.09
-Nodes (20): Call, Command, command_kind(), date(), errors_point_at_the_place(), guard_kinds(), int(), kind() (+12 more)
+Cohesion: 0.14
+Nodes (21): command_kind(), date(), describe(), err(), errors_point_at_the_place(), guard_kinds(), int(), kind() (+13 more)
 
 ### Community 74 - "row.rs"
 Cohesion: 0.13
@@ -586,16 +581,16 @@ Cohesion: 0.09
 Nodes (27): read_file(), contents(), Db, DbState, DkOpen, file_of(), FILES, index_columns() (+19 more)
 
 ### Community 88 - "Sidebar.tsx"
-Cohesion: 0.05
-Nodes (99): lucide-react, react, CollectionPane(), DiagramPicker(), Box(), DocResults(), Err, FieldPath() (+91 more)
+Cohesion: 0.04
+Nodes (100): react, App(), ConnWork(), SIDEBAR_DEFAULT, stack(), TABLE_PANES, useTheme(), useTypeTokens() (+92 more)
 
 ### Community 89 - "pre_login.rs"
-Cohesion: 0.11
-Nodes (29): Result, decode_accepts_zero_length_threadid(), decode_reads_nonce_option(), decode_rejects_invalid_encryption_value(), decode_rejects_invalid_threadid_length(), decode_rejects_unsupported_token(), negotiated_encryption_off_and_strict(), negotiated_encryption_rejects_declined_level() (+21 more)
+Cohesion: 0.10
+Nodes (30): Result, ActivityId, decode_accepts_zero_length_threadid(), decode_reads_nonce_option(), decode_rejects_invalid_encryption_value(), decode_rejects_invalid_threadid_length(), decode_rejects_unsupported_token(), negotiated_encryption_off_and_strict() (+22 more)
 
-### Community 90 - "Conn"
-Cohesion: 0.13
-Nodes (11): cancel_query(), check_schema(), close_connection(), col(), outside(), pinned(), pool_db(), Rows (+3 more)
+### Community 90 - "engines.ts"
+Cohesion: 0.06
+Nodes (42): MONGO_DOCS, ENGINE_GROUPS, ENGINE_LABEL, EngineCaps, ENGINES, MY_TYPES, OWN, PG_TYPES (+34 more)
 
 ### Community 91 - "LoginMessage"
 Cohesion: 0.10
@@ -618,16 +613,16 @@ Cohesion: 0.10
 Nodes (6): AnswerPreloginThenSilent, FailingIo, NullIo, SilentServer, TDS_ALPN_PROTOCOL_NAME, Context
 
 ### Community 96 - "table_catalog"
-Cohesion: 0.28
-Nodes (14): first(), mysql_default(), table_catalog(), raw_rows(), server_version(), conn(), done(), mariadb_runs() (+6 more)
+Cohesion: 0.26
+Nodes (15): first(), mysql_default(), table_catalog(), fetch_raw(), raw_rows(), server_version(), conn(), done() (+7 more)
 
-### Community 97 - "to_sql.rs"
-Cohesion: 0.10
-Nodes (4): decode(), decode_null_when_length_zero(), decode_reorders_guid_byte_groups(), invalid_guid_length_is_protocol_error()
+### Community 97 - "MetaDataColumn"
+Cohesion: 0.14
+Nodes (3): MetaDataColumn, BytesMutWithDataColumns, BytesMutWithDataColumns<'a>
 
 ### Community 98 - "mssql/run.rs"
 Cohesion: 0.10
-Nodes (18): is_lost(), msg_head(), attention(), Batches, columns_of(), connect_failed(), Gathered, NO_ORDER (+10 more)
+Nodes (18): is_lost(), attention(), Batches, columns_of(), connect_failed(), Gathered, NO_ORDER, NoNextPage (+10 more)
 
 ### Community 99 - "[0.1.0] - 2026-11-19"
 Cohesion: 0.67
@@ -647,11 +642,11 @@ Nodes (12): BatchRequest, BatchRequest<'a>, encode_is_byte_exact(), encode_all_h
 
 ### Community 105 - "elastic.rs"
 Cohesion: 0.06
-Nodes (37): base_url(), buckets(), cat_table(), cat_u64(), cloud_ids_point_at_the_cluster(), cloud_url(), connect(), elastic_live() (+29 more)
+Nodes (36): base_url(), buckets(), cat_table(), cat_u64(), cloud_ids_point_at_the_cluster(), cloud_url(), connect(), elastic_live() (+28 more)
 
 ### Community 106 - "schema.rs"
-Cohesion: 0.11
-Nodes (18): connect_err(), affected_line(), catalog(), cell(), default_sql(), hex_upper(), is_pk(), list_of() (+10 more)
+Cohesion: 0.12
+Nodes (16): affected_line(), catalog(), cell(), default_sql(), hex_upper(), is_pk(), list_of(), OBJ (+8 more)
 
 ### Community 107 - "token_tab_name.rs"
 Cohesion: 0.20
@@ -682,12 +677,12 @@ Cohesion: 0.24
 Nodes (7): Decode, decode_splits_header_and_remaining_payload(), encode_patches_total_length_into_header(), extend_by_value_and_by_ref_append_to_payload(), into_parts_returns_header_and_payload(), is_last_reflects_end_of_message_status(), Packet
 
 ### Community 115 - "TypeInfo"
-Cohesion: 0.11
-Nodes (26): date_typeinfo_round_trips_without_scale_byte(), decode_accepts_precision_38_and_scale_below_precision(), decode_accepts_scale_equal_to_precision(), decode_intn_reads_one_byte_length(), decode_rejects_invalid_type_byte(), decode_rejects_out_of_range_precision_scale(), decode_rejects_scale_greater_than_precision(), decode_timen_reads_one_byte_scale() (+18 more)
+Cohesion: 0.10
+Nodes (27): Encode, date_typeinfo_round_trips_without_scale_byte(), decode_accepts_precision_38_and_scale_below_precision(), decode_accepts_scale_equal_to_precision(), decode_intn_reads_one_byte_length(), decode_rejects_invalid_type_byte(), decode_rejects_out_of_range_precision_scale(), decode_rejects_scale_greater_than_precision() (+19 more)
 
 ### Community 116 - "money.rs"
-Cohesion: 0.20
-Nodes (20): decode_bytes(), decode_bytes_invalid_length_panics(), decode_bytes_scaled(), encode(), encode_boundaries_are_accepted(), encode_money_roundtrips(), encode_nan_is_rejected(), encode_negative_infinity_is_rejected() (+12 more)
+Cohesion: 0.12
+Nodes (32): decode(), decode_bytes(), decode_bytes_invalid_length_panics(), decode_bytes_scaled(), decode_invalid_length_errors(), decode_money_arm(), decode_smallmoney_arm(), encode() (+24 more)
 
 ### Community 117 - "src/query.rs"
 Cohesion: 0.11
@@ -706,12 +701,12 @@ Cohesion: 0.12
 Nodes (10): decode(), decode_null_xml(), decode_present_xml(), encode_writes_plp_header_and_backpatches_length(), xml_data_with_schema(), xml_data_without_schema(), xml_schema_accessors(), xml_schema_eq_and_clone() (+2 more)
 
 ### Community 122 - "ColumnFlag"
-Cohesion: 0.09
+Cohesion: 0.08
 Nodes (15): BaseMetaDataColumn, ColumnFlag, CaseSensitive, Computed, Encrypted, FixedLenClrType, Hidden, Identity (+7 more)
 
 ### Community 123 - "Collation"
-Cohesion: 0.14
-Nodes (16): accessors_split_info_and_sort_id(), Collation, derives_eq_and_copy(), display_falls_back_to_none_on_unknown(), display_uses_encoding_name(), encoding_from_lcid_when_sort_id_zero(), encoding_from_sort_id_when_present(), encoding_unknown_lcid_errors() (+8 more)
+Cohesion: 0.18
+Nodes (14): accessors_split_info_and_sort_id(), derives_eq_and_copy(), display_falls_back_to_none_on_unknown(), display_uses_encoding_name(), encoding_from_lcid_when_sort_id_zero(), encoding_from_sort_id_when_present(), encoding_unknown_lcid_errors(), encoding_unknown_sort_id_errors() (+6 more)
 
 ### Community 124 - "chrono.rs"
 Cohesion: 0.09
@@ -733,12 +728,12 @@ Nodes (12): aad_token_exposes_the_right_value(), AuthMethod, AADToken, Integrate
 Cohesion: 0.13
 Nodes (9): ABOUT, build(), CHECK_UPDATES, CLOSE_TAB, CLOSE_WINDOW, on_event(), run(), set_dev_dock_icon() (+1 more)
 
-### Community 129 - "R"
-Cohesion: 0.20
-Nodes (17): describe(), err(), Lexer<'a>, number(), parse_command(), parse_doc(), parse_value(), Parser<'a> (+9 more)
+### Community 129 - "Tok"
+Cohesion: 0.25
+Nodes (10): Lexer, Lexer<'a>, Parser, Tok, End, Ident, Num, Punct (+2 more)
 
 ### Community 130 - "TokenDone"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (16): decode_final_done(), decode_reads_four_byte_rowcount_on_pre_2005_versions(), decode_single_row_display(), decode_tolerates_reserved_status_bits(), decode_with_count_and_rows(), DoneStatus, Attention, Count (+8 more)
 
 ### Community 131 - "SqlTableDataRow"
@@ -750,8 +745,8 @@ Cohesion: 0.12
 Nodes (10): get_column_data_missing_cell_errors(), make_row(), QueryIdx, raw_identifier_column_name_matches(), Row, row_accessors(), row_into_iterator_yields_column_data(), &str (+2 more)
 
 ### Community 133 - "token_error.rs"
-Cohesion: 0.13
-Nodes (14): accessors(), decode_consumes_exactly_length_and_does_not_desync(), decode_error_info_body(), decode_ignores_trailing_bytes_within_declared_length(), decode_reads_all_fields_with_four_byte_line_number(), decode_reads_full_four_byte_line_number_on_tds72_plus(), display_contains_all_fields(), ErrorInfoBody (+6 more)
+Cohesion: 0.19
+Nodes (15): accessors(), decode_consumes_exactly_length_and_does_not_desync(), decode_error_info_body(), decode_ignores_trailing_bytes_within_declared_length(), decode_reads_all_fields_with_four_byte_line_number(), decode_reads_full_four_byte_line_number_on_tds72_plus(), display_contains_all_fields(), ErrorInfoBody (+7 more)
 
 ### Community 134 - "codec.rs"
 Cohesion: 0.17
@@ -770,12 +765,12 @@ Cohesion: 0.14
 Nodes (11): plan_limit(), plan_page(), adds_limit(), as_written(), Finish, Gathered, Gathered<X>, limited() (+3 more)
 
 ### Community 138 - "error.rs"
-Cohesion: 0.14
-Nodes (3): code_and_is_deadlock(), Server, token_error()
+Cohesion: 0.09
+Nodes (4): code_and_is_deadlock(), Server, token_error(), TokenError
 
-### Community 139 - "catalog"
-Cohesion: 0.24
-Nodes (3): catalog(), RawExec, RawItem
+### Community 139 - "cassandra/run.rs"
+Cohesion: 0.19
+Nodes (9): COpen, open_in(), applied_note(), Gathered, logged_batch_note(), page(), read_page(), run_on() (+1 more)
 
 ### Community 140 - "duckdb/values.rs"
 Cohesion: 0.13
@@ -789,9 +784,9 @@ Nodes (15): all_headers(), encode_accepts_max_length_save_name(), encode_rejects
 Cohesion: 0.21
 Nodes (12): FEA_EXT_FEDAUTH, FEA_EXT_TERMINATOR, decode_rejects_invalid_data_length(), decode_rejects_unsupported_feature(), decodes_fedauth_with_nonce(), decodes_fedauth_without_nonce(), empty_feature_list(), FeatureAck (+4 more)
 
-### Community 143 - "TaskManager.tsx"
-Cohesion: 0.20
-Nodes (17): zustand@^4.5.5, zustand, goTo(), isWrite(), mmss(), note(), RunItem, RunsChip() (+9 more)
+### Community 143 - "open_source"
+Cohesion: 0.21
+Nodes (9): links(), links(), open_source(), schema_links(), Source, Duckdb, Mssql, Sql (+1 more)
 
 ### Community 144 - "EngineIcon.tsx"
 Cohesion: 0.25
@@ -805,13 +800,13 @@ Nodes (55): ado_integrated_security_sspi_with_credentials_uses_windows_ntlm(), a
 Cohesion: 0.19
 Nodes (4): config_builder_constructs_config(), config_direct_setters_populate_fields(), ConfigString, from_jdbc_string_parses_host_and_port()
 
-### Community 148 - "TokenEnvChange"
-Cohesion: 0.14
-Nodes (12): EnvChangeTy, TokenEnvChange, BeginTransaction, ChangeMirror, CommitTransaction, Database, DefectTransaction, Ignored (+4 more)
+### Community 148 - "datetimen.rs"
+Cohesion: 0.26
+Nodes (7): decode(), decode_datetime_round_trip(), decode_null_dispatches_on_len(), decode_smalldatetime_round_trip(), invalid_rlen_len_combo_is_protocol_error(), decode(), null_decodes_as_i32_none()
 
 ### Community 149 - "token_env_change.rs"
-Cohesion: 0.15
-Nodes (14): decode_begin_transaction_reads_descriptor(), decode_begin_transaction_wrong_length_errors(), decode_commit_rollback_defect_transaction(), decode_database_roundtrip(), decode_invalid_type_byte_errors(), decode_packet_size_parses_numbers(), decode_routing_reads_host_and_port(), decode_rtls_yields_change_mirror() (+6 more)
+Cohesion: 0.10
+Nodes (26): decode_begin_transaction_reads_descriptor(), decode_begin_transaction_wrong_length_errors(), decode_commit_rollback_defect_transaction(), decode_database_roundtrip(), decode_invalid_type_byte_errors(), decode_packet_size_parses_numbers(), decode_routing_reads_host_and_port(), decode_rtls_yields_change_mirror() (+18 more)
 
 ### Community 150 - "stream/command.rs"
 Cohesion: 0.06
@@ -822,16 +817,16 @@ Cohesion: 0.15
 Nodes (15): decode_accepts_token_length_at_maximum(), decode_consumes_exactly_token_length(), decode_reads_length_prefix_and_parses_body(), decode_rejects_body_shorter_than_token_length(), decode_rejects_oversized_token_length(), FED_AUTH_INFO_ID_SPN, FED_AUTH_INFO_ID_STSURL, ignores_unknown_info_id() (+7 more)
 
 ### Community 152 - "stream/token.rs"
-Cohesion: 0.14
-Nodes (31): bounds_each_round_trip_not_total_enumeration(), command_timeout_fires_when_server_stalls_mid_stream(), conn_over(), deadline_resets_after_delivery_then_a_later_stall_trips(), done_token(), env_change_packet_size_above_32767_is_protocol_error(), env_change_packet_size_below_512_is_protocol_error(), env_change_packet_size_in_range_is_applied() (+23 more)
+Cohesion: 0.15
+Nodes (29): bounds_each_round_trip_not_total_enumeration(), command_timeout_fires_when_server_stalls_mid_stream(), conn_over(), deadline_resets_after_delivery_then_a_later_stall_trips(), done_token(), env_change_packet_size_above_32767_is_protocol_error(), env_change_packet_size_below_512_is_protocol_error(), env_change_packet_size_in_range_is_applied() (+21 more)
 
 ### Community 153 - "ado_parser.rs"
 Cohesion: 0.15
 Nodes (23): AdoNetString, ascii_control_bytes_are_not_treated_as_trim_whitespace(), basic_pairs(), brace_cannot_contain_close_brace(), braces_hold_structural_characters(), double_equals_in_key_is_a_literal_equals(), doubled_quote_embeds_the_quote(), duplicate_keys_last_wins() (+15 more)
 
 ### Community 154 - "token_login_ack.rs"
-Cohesion: 0.19
-Nodes (10): FeatureLevel, ack_body(), decodes_valid_ack(), invalid_tds_version_errors(), negotiated_version_is_recorded_in_context(), put_b_varchar(), read_b_varchar(), TokenLoginAck (+2 more)
+Cohesion: 0.12
+Nodes (11): FeatureLevel, MAX_TOKEN_BODY, ack_body(), decodes_valid_ack(), invalid_tds_version_errors(), negotiated_version_is_recorded_in_context(), put_b_varchar(), read_b_varchar() (+3 more)
 
 ### Community 155 - "round_trip"
 Cohesion: 0.20
@@ -842,8 +837,8 @@ Cohesion: 0.14
 Nodes (11): ColInfo, decode_col_info_advances_consumed_by_name_bytes(), decode_col_info_with_and_without_names(), decode_rejects_colname_overrunning_length(), decode_rejects_invalid_utf16_colname(), decode_rejects_truncated_entry_header(), STATUS_DIFFERENT_NAME, STATUS_EXPRESSION (+3 more)
 
 ### Community 157 - "client.rs"
-Cohesion: 0.08
-Nodes (40): ColumnOrderHint, SortOrder, Ascending, Descending, SqlBulkCopyOption, CheckConstraints, FireTriggers, KeepIdentity (+32 more)
+Cohesion: 0.10
+Nodes (34): ColumnOrderHint, SortOrder, Ascending, Descending, SqlBulkCopyOptions, accepts_normal_column_identifiers(), accepts_normal_identifiers(), accepts_star_and_bracketed_statement_breakers() (+26 more)
 
 ### Community 158 - "guard/cassandra.rs"
 Cohesion: 0.16
@@ -854,8 +849,8 @@ Cohesion: 0.43
 Nodes (7): moves_once(), NEW_ID, nothing_to_move(), OLD_ID, run(), scratch(), webkit_data()
 
 ### Community 160 - "redis.rs"
-Cohesion: 0.15
-Nodes (22): b(), cell(), col(), entries(), escaped(), items(), numbered(), pairs() (+14 more)
+Cohesion: 0.13
+Nodes (27): arg_text(), b(), c(), cell(), col(), console_history_masks_passwords(), entries(), escaped() (+19 more)
 
 ### Community 161 - "type_info_tvp.rs"
 Cohesion: 0.23
@@ -866,7 +861,7 @@ Cohesion: 0.27
 Nodes (16): bigvarchar_keeps_codepage_decoding_even_when_lossy(), decode_wire(), decoded_string(), nchar_rejects_lone_surrogates_by_default(), nchar_replaces_lone_surrogates_when_lossy(), ntext_rejects_lone_surrogates_by_default(), ntext_replaces_lone_surrogates_when_lossy(), ntext_wire() (+8 more)
 
 ### Community 163 - "token_session_state.rs"
-Cohesion: 0.26
+Cohesion: 0.18
 Nodes (8): decode_accepts_minimum_and_larger_lengths(), decode_length_boundary_against_max_token_body(), parse_long_state_length(), parse_rejects_oversized_state_len(), parse_rejects_state_len_exceeding_remaining(), parse_two_state_values(), SessionStateValue, TokenSessionState
 
 ### Community 164 - "run"
@@ -894,8 +889,8 @@ Cohesion: 0.20
 Nodes (8): a_dropped_call_waits_for_stopped(), again(), in_flight(), scope(), stopped(), Who, App, You
 
 ### Community 172 - "db.rs"
-Cohesion: 0.04
-Nodes (34): BEAT_WAIT, build_info(), ColMeta, ColRow, ColumnBrief, driver(), HARD_CAP, IdxRow (+26 more)
+Cohesion: 0.03
+Nodes (48): BEAT_WAIT, beating(), build_info(), cancel_query(), check_schema(), close_connection(), col(), ColMeta (+40 more)
 
 ### Community 174 - "console.rs"
 Cohesion: 0.14
@@ -922,12 +917,8 @@ Cohesion: 0.39
 Nodes (5): FontList, list_fonts(), mono_names(), named_mono(), scan()
 
 ### Community 180 - "types.ts"
-Cohesion: 0.03
-Nodes (139): changeCount(), api, errText(), QdPointsReq, MONGO_DOCS, ENGINE_NAME, EngineCaps, diagramKey() (+131 more)
-
-### Community 183 - ".get"
-Cohesion: 0.38
-Nodes (4): DbState, heartbeat(), PageKey, Pages
+Cohesion: 0.04
+Nodes (112): KeyFolder, api, QdPointsReq, ENGINE_NAME, diagramKey(), esAskWords(), esWriteTitle(), ES_REST (+104 more)
 
 ### Community 185 - "src/command.rs"
 Cohesion: 0.15
@@ -957,9 +948,9 @@ Nodes (6): build(), decodes_non_udf_value(), decodes_udf_flag(), invalid_status_
 Cohesion: 0.40
 Nodes (4): from_sql!, into_sql!, to_sql!, uint_enum!
 
-### Community 193 - "datetimeoffsetn.rs"
-Cohesion: 0.46
-Nodes (5): decode(), rejects_out_of_range_offset_field(), rejects_underlength_value_instead_of_panicking(), rejects_unrepresentable_offset_conversion_instead_of_panicking(), wire_bytes()
+### Community 193 - "SqlBulkCopyOption"
+Cohesion: 0.33
+Nodes (6): SqlBulkCopyOption, CheckConstraints, FireTriggers, KeepIdentity, KeepNulls, TableLock
 
 ### Community 194 - "Conn"
 Cohesion: 0.11
@@ -970,12 +961,16 @@ Cohesion: 0.25
 Nodes (7): encode(), encode_binary_at_max_payload(), encode_binary_over_max_payload_errors(), encode_string_at_max_payload(), encode_string_over_max_payload_errors(), round_trip_null(), xml_is_rejected()
 
 ### Community 198 - "db/mssql.rs"
-Cohesion: 0.09
-Nodes (26): ATTENTION_WAIT, CLIENTS, config(), DbState, dial(), heartbeat(), io_err(), Lease (+18 more)
+Cohesion: 0.08
+Nodes (30): ATTENTION_WAIT, CLIENTS, config(), connect_err(), DbState, dial(), heartbeat(), io_err() (+22 more)
+
+### Community 205 - "AGENTS.md"
+Cohesion: 0.40
+Nodes (4): AGENTS.md, Previews and proposals: always through /hallmark, Project knowledge: read the graphify graph first, Styles: one CSS file per component
 
 ### Community 207 - "CErr"
-Cohesion: 0.25
-Nodes (7): CErr, Db, Lost, Other, code_of(), connect_err(), says()
+Cohesion: 0.23
+Nodes (8): CErr, Db, Lost, Other, code_of(), connect_err(), says(), local()
 
 ### Community 208 - "[0.1.4] - 2026-11-30"
 Cohesion: 0.50
@@ -985,17 +980,13 @@ Nodes (4): [0.1.4] - 2026-11-30, Added, Changed, Fixed
 Cohesion: 0.14
 Nodes (14): [0.0.1] - 2026-11-18, [0.1.1] - 2026-11-20, [0.1.2] - 2026-11-25, [0.1.3] - 2026-11-26, Added, Added, Added, Added (+6 more)
 
-### Community 217 - "text.rs"
-Cohesion: 0.27
-Nodes (11): decode(), decode_ntext_lossy_replaces_lone_surrogate(), decode_ntext_lossy_still_rejects_odd_length(), decode_ntext_reads_utf16_payload(), decode_ntext_rejects_odd_byte_length(), decode_ntext_strict_rejects_lone_surrogate(), decode_null_when_ptr_len_zero(), decode_text_lossy_replaces_invalid_code_page_bytes() (+3 more)
+### Community 217 - "Collation"
+Cohesion: 0.11
+Nodes (22): bigvarchar_bad_shift_jis(), bigvarchar_ignores_lossy_utf16_flag(), bigvarchar_lossy_keeps_bom_looking_bytes(), bigvarchar_lossy_replaces_invalid_code_page_bytes(), bigvarchar_strict_rejects_invalid_code_page_bytes(), decode(), decode_bigvarchar_missing_collation_errors(), nvarchar_lossy_replaces_lone_surrogate() (+14 more)
 
 ### Community 220 - "ExecuteResult"
 Cohesion: 0.24
 Nodes (3): execute_result_into_iter_yields_each_count(), execute_result_rows_affected_preserves_order_and_values(), ExecuteResult
-
-### Community 222 - "string.rs"
-Cohesion: 0.31
-Nodes (9): bigvarchar_bad_shift_jis(), bigvarchar_ignores_lossy_utf16_flag(), bigvarchar_lossy_keeps_bom_looking_bytes(), bigvarchar_lossy_replaces_invalid_code_page_bytes(), bigvarchar_strict_rejects_invalid_code_page_bytes(), decode(), decode_bigvarchar_missing_collation_errors(), nvarchar_lossy_replaces_lone_surrogate() (+1 more)
 
 ### Community 231 - "paths.rs"
 Cohesion: 0.24
@@ -1018,24 +1009,24 @@ Cohesion: 0.33
 Nodes (6): SslMode, Disable, Prefer, Require, VerifyCa, VerifyFull
 
 ### Community 237 - "run"
-Cohesion: 0.18
-Nodes (11): arg_text(), c(), console_history_masks_passwords(), line_text(), query(), reader(), run(), Step (+3 more)
+Cohesion: 0.33
+Nodes (5): run(), Step, Cancelled, Done, Failed
 
 ### Community 239 - "DbState"
 Cohesion: 0.05
-Nodes (20): DbState, ALL, Cassandra, Clickhouse, Driver, Duckdb, ELASTIC, Mongo (+12 more)
+Nodes (25): Beat, DbState, ALL, Cassandra, Clickhouse, Driver, Duckdb, ELASTIC (+17 more)
 
-### Community 240 - "B"
-Cohesion: 0.33
-Nodes (8): encode_fixed(), encode_fixed_has_no_length_prefix(), encode_fixed_out_of_range_is_rejected(), encode_inner(), encode_numeric_fixed(), encode_numeric_fixed_has_no_length_prefix(), encode_numeric_inner(), put_scaled()
+### Community 240 - "Target"
+Cohesion: 0.67
+Nodes (3): Target, Coll, Db
 
 ### Community 245 - "nothing_is_sent_without_an_app"
 Cohesion: 0.33
 Nodes (6): log(), nothing_is_sent_without_an_app(), on(), sent(), start(), Started
 
 ### Community 246 - "pools.rs"
-Cohesion: 0.08
-Nodes (15): Beat, heartbeat(), Affected, Cells, connect(), err_text(), fetch_raw(), beat_pool! (+7 more)
+Cohesion: 0.10
+Nodes (11): Affected, catalog(), Cells, connect(), err_text(), impl_affected!, impl_cells!, impl_raw! (+3 more)
 
 ### Community 247 - "OptionFlag1"
 Cohesion: 0.22
@@ -1044,14 +1035,6 @@ Nodes (9): OptionFlag1, BcpDumploadOff, BigEndian, CharsetEBDDIC, FloatND5000, F
 ### Community 248 - "UpdateChip"
 Cohesion: 0.36
 Nodes (4): UpdateChip(), releaseDate(), UpdateState, Updates
-
-### Community 252 - "beating"
-Cohesion: 0.33
-Nodes (3): beating(), on_pool!, take_pools()
-
-### Community 257 - "tiberius/src/lib.rs"
-Cohesion: 0.09
-Nodes (20): components_are_combined_with_or_not_xor(), encode_driver_version(), get_driver_version(), get_driver_version_encodes_the_crate_version(), non_numeric_components_contribute_zero(), packs_each_component_into_its_own_byte(), shift_moves_components_left_not_right(), MAX_TOKEN_BODY (+12 more)
 
 ### Community 261 - "MaybeTlsStream"
 Cohesion: 0.40
@@ -1067,47 +1050,39 @@ Nodes (4): esc(), highlightMongo(), mongoStatementAt(), runs()
 
 ### Community 266 - "db/clickhouse.rs"
 Cohesion: 0.06
-Nodes (47): Answer, bare(), cell(), ChErr, Lost, Other, Server, CHOpen (+39 more)
+Nodes (48): capitalise(), Answer, bare(), cell(), ChErr, Lost, Other, Server (+40 more)
 
 ### Community 273 - "rediscli.ts"
 Cohesion: 0.60
 Nodes (4): esc(), highlightRedis(), line(), redisCommandAt()
 
-### Community 278 - "decode"
-Cohesion: 0.40
-Nodes (4): decode(), decode_invalid_length_errors(), decode_money_arm(), decode_smallmoney_arm()
-
 ### Community 299 - "ColumnEditor.tsx"
-Cohesion: 0.06
-Nodes (71): Actions(), Alt(), ConfirmAsk(), Effects(), FinalLine(), GuardAsk(), Ico(), ICONS (+63 more)
+Cohesion: 0.11
+Nodes (49): FinalLine(), AlterColumnsAsk(), ColumnEditor(), LABEL, plural(), tabWhere(), alterStatements(), alterText() (+41 more)
 
 ### Community 304 - "reorder_bytes"
 Cohesion: 0.60
 Nodes (3): reorder_bytes(), reorder_bytes_is_its_own_inverse(), reorder_bytes_swaps_the_guid_groups()
 
-### Community 311 - "decode_numeric"
-Cohesion: 0.67
-Nodes (3): decode_numeric(), read_bytes(), read_collation()
-
 ## Knowledge Gaps
-- **255 isolated node(s):** `Cancelled`, `QueryDescriptor`, `TraceActivity`, `TransactionDescriptor`, `BigBinary` (+250 more)
+- **255 isolated node(s):** `Cancelled`, `BigBinary`, `BigChar`, `BigVarBin`, `BigVarChar` (+250 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1656 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **112 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **111 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `ColumnData` connect `ColumnData` to `tiberius/src/lib.rs`, `SqlTableDataRow`, `Row`, `from_sql.rs`, `column_data.rs`, `Numeric`, `rpc_request.rs`, `TokenRow`, `sql_variant.rs`, `stream/command.rs`, `decode`, `token_col_metadata.rs`, `tds/time.rs`, `round_trip`, `bulk_load.rs`, `type_info_tvp.rs`, `decode_wire`, `decode_numeric`, `src/command.rs`, `token_return_value.rs`, `datetimeoffsetn.rs`, `encode`, `super`, `row.rs`, `numeric.rs`, `text.rs`, `to_sql.rs`, `Client<S>`, `money.rs`, `src/query.rs`, `token_row.rs`, `Encode`, `chrono.rs`, `time/time.rs`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+- **Why does `SqlReadBytes` connect `SqlReadBytes` to `TokenDone`, `column_data.rs`, `from_sql.rs`, `token_error.rs`, `Connection<S>`, `ColumnData`, `token_feature_ext_ack.rs`, `sql_variant.rs`, `datetimen.rs`, `token_env_change.rs`, `token_fed_auth_info.rs`, `token_col_metadata.rs`, `stream/token.rs`, `tds/time.rs`, `token_login_ack.rs`, `token_col_info.rs`, `client.rs`, `bulk_load.rs`, `token_session_state.rs`, `token_info.rs`, `connection.rs`, `sql_read_bytes.rs`, `token_order.rs`, `token_sspi.rs`, `token_return_value.rs`, `super`, `numeric.rs`, `Collation`, `Poll`, `token_tab_name.rs`, `TypeInfo`, `money.rs`, `token_row.rs`, `Encode`?**
+  _High betweenness centrality (0.033) - this node is a cross-community bridge._
 - **Are the 106 inferred relationships involving `DbState` (e.g. with `open_info()` and `schema_objects()`) actually correct?**
   _`DbState` has 106 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Cancelled`, `QueryDescriptor`, `TraceActivity` to the rest of the system?**
+- **What connects `Cancelled`, `BigBinary`, `BigChar` to the rest of the system?**
   _255 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `mongo.rs` be split into smaller, more focused modules?**
-  _Cohesion score 0.07946127946127945 - nodes in this community are weakly interconnected._
-- **Why does `SqlReadBytes` connect `SqlReadBytes` to `tiberius/src/lib.rs`, `TokenDone`, `column_data.rs`, `token_error.rs`, `Connection<S>`, `ColumnData`, `token_feature_ext_ack.rs`, `sql_variant.rs`, `token_env_change.rs`, `token_fed_auth_info.rs`, `token_col_metadata.rs`, `stream/token.rs`, `token_login_ack.rs`, `tds/time.rs`, `token_col_info.rs`, `client.rs`, `bulk_load.rs`, `token_session_state.rs`, `token_info.rs`, `connection.rs`, `sql_read_bytes.rs`, `token_order.rs`, `token_sspi.rs`, `token_return_value.rs`, `datetimeoffsetn.rs`, `super`, `numeric.rs`, `text.rs`, `string.rs`, `Poll`, `to_sql.rs`, `token_tab_name.rs`, `TypeInfo`, `money.rs`, `token_row.rs`, `Encode`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.08176100628930817 - nodes in this community are weakly interconnected._
+- **Why does `ColumnData` connect `ColumnData` to `SqlTableDataRow`, `Row`, `from_sql.rs`, `column_data.rs`, `Numeric`, `rpc_request.rs`, `TokenRow`, `sql_variant.rs`, `datetimen.rs`, `stream/command.rs`, `token_col_metadata.rs`, `tds/time.rs`, `round_trip`, `bulk_load.rs`, `type_info_tvp.rs`, `decode_wire`, `src/command.rs`, `token_return_value.rs`, `encode`, `super`, `row.rs`, `numeric.rs`, `Collation`, `Client<S>`, `money.rs`, `src/query.rs`, `token_row.rs`, `Encode`, `chrono.rs`, `time/time.rs`?**
+  _High betweenness centrality (0.030) - this node is a cross-community bridge._
 - **Should `State` be split into smaller, more focused modules?**
   _Cohesion score 0.038461538461538464 - nodes in this community are weakly interconnected._
-- **Why does `Encode` connect `tds/time.rs` to `TokenDone`, `column_data.rs`, `codec.rs`, `rpc_request.rs`, `Numeric`, `ColumnData`, `transaction_manager.rs`, `sql_variant.rs`, `token_col_metadata.rs`, `stream/token.rs`, `bulk_load.rs`, `type_info_tvp.rs`, `decode.rs`, `connection.rs`, `header.rs`, `token_sspi.rs`, `token_return_value.rs`, `super`, `numeric.rs`, `pre_login.rs`, `tls.rs`, `codec.rs`, `LoginMessage<'a>`, `Packet`, `TypeInfo`, `token_row.rs`, `Encode`, `ColumnFlag`?**
-  _High betweenness centrality (0.025) - this node is a cross-community bridge._
+- **Why does `Config` connect `Config` to `smol.rs`, `db/mssql.rs`, `certs.rs`, `Connection<S>`, `ColumnData`, `certs.rs`, `rustls_tls_stream.rs`, `config.rs`, `connection.rs`, `ConfigString`, `src/query.rs`, `db/duckdb.rs`, `client.rs`, `Poll`, `AuthMethod`?**
+  _High betweenness centrality (0.028) - this node is a cross-community bridge._

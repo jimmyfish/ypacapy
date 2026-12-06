@@ -59,8 +59,12 @@
   $("#rk-close").addEventListener("click", () => { location.href = "./redis.html"; });
   // Info: the same dialog as the tree's "…" menu, for this key
   const fillInfo = () => {
-    const k = K[key], dl = $('#info-dlg [data-info-state="ready"] dl');
-    dl.innerHTML = `<dt>Type</dt><dd>${k.type}</dd><dt>Encoding</dt><dd>${k.enc}</dd><dt>Length</dt><dd>${k.len}</dd><dt>Expires</dt><dd>${k.ttl ? k.ttl.replace(/^Expires /, "") : "Never"}</dd>`;
+    // the Key tiles, in their order: Type, Length, Encoding, Expires
+    const k = K[key], v = $$('#info-dlg [data-info-state="ready"] .inf-stats:first-of-type .inf-v');
+    if (v.length === 4) {
+      v[0].innerHTML = k.badge; v[1].textContent = k.len; v[2].textContent = k.enc;
+      v[3].textContent = k.ttl ? k.ttl.replace(/^Expires /, "") : "Never";
+    }
     $("#info-name").textContent = k.key; $$("#info-dlg [data-info-name]").forEach((x) => { x.textContent = k.key; });
   };
   $("[data-info-open]").addEventListener("click", () => { $("[data-info]").click(); fillInfo(); });

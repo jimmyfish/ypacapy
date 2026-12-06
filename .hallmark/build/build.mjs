@@ -22,7 +22,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "ellipsis", "ellipsis-vertical", "shredder", "chevron-down", "chevron-right", "chevron-left", "folder", "eye", "square-function", "table-2", "square-code", "panel-left-close",
   "columns-2", "play", "circle-check", "copy", "download", "circle-alert", "key-round", "key", "link", "folder-open", "type", "terminal",
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
-  "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
+  "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
   "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
@@ -1662,6 +1662,7 @@ pages["updates.html"] = page({
 // About ypacapy, ported from voidHTTP's AboutModal (replaces the native macOS About panel, opened from the app menu).
 // voidHTTP draws its update card as a request; ypacapy draws it as a query, since that is what ypacapy shows all day.
 // Brand touches: the icon soaks in an onsen (water rings under it, steam above), "capy" picked out in the name, the palindrome in the foot.
+// Support us: no donation link. The owner asks people to give to a charity near them in ypacapy's or the OSS community's name, any amount.
 const K = (t) => `<span class="q-k">${t}</span>`, TB = (t) => `<span class="q-tb">${t}</span>`, S = (t) => `<span class="q-s">'${t}'</span>`;
 const SQL_CHECK = `${K("select")} * ${K("from")} ${TB("releases")} ${K("where")} version &gt; ${S("0.0.1")}`;
 const SQL_INSTALL = `${K("insert into")} ${TB("app")} ${K("values")} (${S("0.0.2")})`;
@@ -1719,6 +1720,10 @@ pages["about.html"] = page({
         <button type="button" class="btn btn--quiet" title="https://github.com/jimmyfish/ypacapy">${ic("github")}GitHub</button>
         <button type="button" class="btn btn--quiet" title="https://github.com/jimmyfish/ypacapy/issues/new">${ic("circle-dot")}Report an issue</button>
       </nav>
+      <section class="about-support" aria-labelledby="about-support-h">
+        <h3 class="about-support-h" id="about-support-h">${ic("hand-heart")}Support us</h3>
+        <p>ypacapy is free, no tip jar. If it's been good to you, give to a charity near you in ypacapy's name or the open-source community's. How much? Whatever your soul asks. Capys share the spring with everyone, so pass the warm water on.</p>
+      </section>
       <p class="about-foot">ypacapy is a capy and its reflection in the onsen. Same both ways, calm both ways.</p>
     </div>
   </div>

@@ -5,7 +5,7 @@ import { useUpdates } from "../updates";
 import { RELEASES_URL, REPO_URL, mb, noteLines, releaseDate } from "../lib/updater";
 import { ago } from "../lib/time";
 import { DEV_BUILD, type DevBuild } from "../build";
-import { ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, LoaderCircle, RefreshCw, X, ico } from "./Icon";
+import { ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, HandHeart, LoaderCircle, RefreshCw, X, ico } from "./Icon";
 
 /** Notes longer than this fold behind "Show all n changes". */
 const NOTES_SHOWN = 3;
@@ -96,6 +96,17 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
               Report an issue
             </button>
           </nav>
+          {/* no donation link: the owner asks people to give to a charity near them, in ypacapy's or the OSS community's name */}
+          <section className="about-support" aria-labelledby="about-support-h">
+            <h3 className="about-support-h" id="about-support-h">
+              <HandHeart {...ico} />
+              Support us
+            </h3>
+            <p>
+              ypacapy is free, no tip jar. If it's been good to you, give to a charity near you in ypacapy's name or the open-source
+              community's. How much? Whatever your soul asks. Capys share the spring with everyone, so pass the warm water on.
+            </p>
+          </section>
           <p className="about-foot">ypacapy is a capy and its reflection in the onsen. Same both ways, calm both ways.</p>
         </div>
       </div>

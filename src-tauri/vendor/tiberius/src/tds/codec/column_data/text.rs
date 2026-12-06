@@ -29,10 +29,8 @@ where
             crate::sql_read_bytes::read_bytes_into(src, &mut buf, text_len, super::MAX_PREALLOC)
                 .await?;
 
-            encoder
-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
-                .ok_or_else(|| Error::Encoding("invalid sequence".into()))?
-                .to_string()
+            let lossy = src.context().lossy_collation();
+            super::decode_code_page(encoder, buf.as_ref(), lossy, "invalid sequence")?
         }
         // NTEXT
         None => {
@@ -120,6 +118,36 @@ mod tests {
             .await
             .expect_err("odd ntext length must be rejected");
         assert!(matches!(err, Error::Protocol(_)));
+    }
+
+    // TEXT under a Japanese collation (Shift_JIS) holding "A", a lead byte, a
+    // space (not a valid trail), "B".
+    fn text_bad_shift_jis() -> BytesMut {
+        let mut buf = BytesMut::new();
+        buf.put_u8(1); // ptr_len
+        buf.put_u8(0xAA); // pointer byte (ignored)
+        buf.put_i32_le(0); // days
+        buf.put_u32_le(0); // second fractions
+        buf.put_u32_le(4); // byte length
+        buf.put_slice(&[0x41, 0x81, 0x20, 0x42]);
+        buf
+    }
+
+    // ypacapy patch: lossy collation decoding covers TEXT too.
+    #[tokio::test]
+    async fn decode_text_lossy_replaces_invalid_code_page_bytes() {
+        let mut reader = text_bad_shift_jis().into_sql_read_bytes();
+        reader.context_mut().set_lossy_collation(true);
+        let data = decode(&mut reader, Some(Collation::new(0x0411, 0))).await.unwrap();
+        assert_eq!(data, ColumnData::String(Some("A\u{fffd} B".into())));
+    }
+
+    #[tokio::test]
+    async fn decode_text_strict_rejects_invalid_code_page_bytes() {
+        let err = decode(&mut text_bad_shift_jis().into_sql_read_bytes(), Some(Collation::new(0x0411, 0)))
+            .await
+            .expect_err("strict text must reject bytes invalid in its collation");
+        assert!(matches!(err, Error::Encoding(_)));
     }
 
     #[tokio::test]

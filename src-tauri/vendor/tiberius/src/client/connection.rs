@@ -135,6 +135,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<S> {
             // Row-decode preference; unrelated to handshake timing, so set it up
             // front alongside the SPN.
             context.set_lossy_utf16(config.lossy_utf16_decoding);
+            context.set_lossy_collation(config.lossy_collation_decoding);
             context
         };
 

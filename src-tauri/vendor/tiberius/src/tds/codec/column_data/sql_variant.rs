@@ -165,10 +165,8 @@ where
 
             let buf = read_bytes(src, data_len).await?;
             let encoder = collation.encoding()?;
-            let s = encoder
-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
-                .ok_or_else(|| Error::Encoding("sql_variant: invalid sequence".into()))?
-                .to_string();
+            let lossy = src.context().lossy_collation();
+            let s = super::decode_code_page(encoder, buf.as_ref(), lossy, "sql_variant: invalid sequence")?;
 
             ColumnData::String(Some(s.into()))
         }

@@ -135,6 +135,10 @@ fn config(conn: &Conn, database: &str, password: Option<String>) -> Config {
         }
     }
     c.readonly(conn.read_intent);
+    // bad text in one cell shows as U+FFFD instead of failing the whole result: a lone surrogate in
+    // nvarchar/ntext, or varchar/text bytes the column's collation can't read (legacy data, nothing checks it)
+    c.lossy_utf16_decoding(true);
+    c.lossy_collation_decoding(true);
     c.authentication(AuthMethod::sql_server(trimmed(&conn.user).unwrap_or_default(), password.unwrap_or_default()));
     c
 }

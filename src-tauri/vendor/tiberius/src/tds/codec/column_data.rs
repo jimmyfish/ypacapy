@@ -35,6 +35,32 @@ mod xml;
 /// a short/lying length still fails cleanly when the read runs out of input.
 pub(crate) const MAX_PREALLOC: usize = 8192; // 8 KiB
 
+/// Decodes a code-page value (`VARCHAR`/`CHAR`/`TEXT`, and the same types
+/// inside `sql_variant`) with its collation's encoding, without BOM handling:
+/// bytes that merely look like a BOM stay ordinary data.
+///
+/// Strict by default: a byte sequence that is invalid in the encoding is an
+/// [`Error::Encoding`] carrying `what`, which ends the whole result set. When
+/// the connection opted in (`Config::lossy_collation_decoding`, a ypacapy
+/// patch), each such sequence becomes `U+FFFD` instead, so a legacy row holding
+/// bytes its collation can't read doesn't take the other rows down with it.
+pub(crate) fn decode_code_page(
+    encoding: &'static encoding_rs::Encoding,
+    buf: &[u8],
+    lossy: bool,
+    what: &'static str,
+) -> crate::Result<String> {
+    if lossy {
+        let (s, _had_errors) = encoding.decode_without_bom_handling(buf);
+        Ok(s.into_owned())
+    } else {
+        encoding
+            .decode_without_bom_handling_and_without_replacement(buf)
+            .map(|s| s.into_owned())
+            .ok_or_else(|| crate::Error::Encoding(what.into()))
+    }
+}
+
 /// Absolute ceiling on the *total* size of a single PLP (partially
 /// length-prefixed) value — `varchar(max)`, `nvarchar(max)`, `varbinary(max)`,
 /// `xml`, and CLR UDTs. SQL Server's own MAX types top out at `2^31 - 1` bytes,

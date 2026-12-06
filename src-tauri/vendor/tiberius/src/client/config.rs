@@ -63,6 +63,7 @@ pub struct Config {
     pub(crate) handshake_timeout: Option<Duration>,
     pub(crate) command_timeout: Option<Duration>,
     pub(crate) lossy_utf16_decoding: bool,
+    pub(crate) lossy_collation_decoding: bool,
     #[cfg(any(
         feature = "rustls",
         feature = "native-tls",
@@ -256,6 +257,7 @@ impl Default for Config {
             handshake_timeout: Some(DEFAULT_HANDSHAKE_TIMEOUT),
             command_timeout: Some(DEFAULT_COMMAND_TIMEOUT),
             lossy_utf16_decoding: false,
+            lossy_collation_decoding: false,
             #[cfg(any(
                 feature = "rustls",
                 feature = "native-tls",
@@ -667,8 +669,9 @@ impl Config {
     /// Scope and guarantees:
     ///
     /// - Only NVARCHAR/NCHAR (`string`) and NTEXT (`text`) decoding is affected.
-    ///   `XML` columns and code-page (`VARCHAR`/`CHAR`/`TEXT`) columns are
-    ///   always decoded strictly, regardless of this setting.
+    ///   `XML` columns are always decoded strictly, regardless of this setting.
+    ///   Code-page (`VARCHAR`/`CHAR`/`TEXT`) columns follow
+    ///   [`lossy_collation_decoding`](Config::lossy_collation_decoding) instead.
     /// - Framing/length validation is always enforced: an odd byte length for a
     ///   UTF-16 value is still a protocol error in both modes, because it
     ///   indicates a desynced stream rather than merely bad Unicode.
@@ -696,6 +699,36 @@ impl Config {
     /// See [`lossy_utf16_decoding`](Config::lossy_utf16_decoding).
     pub fn get_lossy_utf16_decoding(&self) -> bool {
         self.lossy_utf16_decoding
+    }
+
+    /// Controls how bytes that are invalid in a code-page column's collation
+    /// are handled (ypacapy patch).
+    ///
+    /// `VARCHAR`/`CHAR`/`TEXT` values are bytes in the column collation's code
+    /// page, and SQL Server doesn't check them on insert, so a legacy column can
+    /// hold sequences its own encoding can't read (e.g. a stray lead byte under
+    /// a GBK or Shift_JIS collation). Strict by default: such a value aborts the
+    /// row stream with [`Error::Encoding`]. Enabling this replaces each invalid
+    /// sequence with `U+FFFD` instead, as Microsoft's JDBC driver does. The same
+    /// types inside `sql_variant` follow this setting too.
+    ///
+    /// Decoding never sniffs a BOM in either mode: bytes that look like one stay
+    /// ordinary data. `NVARCHAR`/`NTEXT` follow
+    /// [`lossy_utf16_decoding`](Config::lossy_utf16_decoding) instead.
+    ///
+    /// - Defaults to `false` (strict decoding).
+    ///
+    /// [`Error::Encoding`]: crate::error::Error::Encoding
+    pub fn lossy_collation_decoding(&mut self, lossy: bool) {
+        self.lossy_collation_decoding = lossy;
+    }
+
+    /// Returns whether lossy collation decoding is enabled for
+    /// `VARCHAR`/`CHAR`/`TEXT` values.
+    ///
+    /// See [`lossy_collation_decoding`](Config::lossy_collation_decoding).
+    pub fn get_lossy_collation_decoding(&self) -> bool {
+        self.lossy_collation_decoding
     }
 
     /// Supplies a client certificate and private key used to authenticate the
@@ -1171,6 +1204,17 @@ impl ConfigBuilder {
     /// - Defaults to `false`.
     pub fn lossy_utf16_decoding(mut self, lossy: bool) -> Self {
         self.inner.lossy_utf16_decoding = lossy;
+        self
+    }
+
+    /// Enables lossy decoding of `VARCHAR`/`CHAR`/`TEXT` bytes that are
+    /// invalid in the column's collation.
+    ///
+    /// See [`Config::lossy_collation_decoding`].
+    ///
+    /// - Defaults to `false`.
+    pub fn lossy_collation_decoding(mut self, lossy: bool) -> Self {
+        self.inner.lossy_collation_decoding = lossy;
         self
     }
 
@@ -1667,6 +1711,16 @@ mod tests {
     fn config_builder_defaults_lossy_utf16_decoding() {
         let config = Config::builder().build();
         assert!(!config.get_lossy_utf16_decoding());
+    }
+
+    #[test]
+    fn lossy_collation_decoding_defaults_to_false_and_roundtrips() {
+        let mut config = Config::new();
+        assert!(!config.get_lossy_collation_decoding());
+        config.lossy_collation_decoding(true);
+        assert!(config.get_lossy_collation_decoding());
+        assert!(Config::builder().lossy_collation_decoding(true).build().get_lossy_collation_decoding());
+        assert!(!Config::builder().build().get_lossy_collation_decoding());
     }
 
     #[test]

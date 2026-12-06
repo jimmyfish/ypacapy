@@ -22,11 +22,8 @@ where
                 .as_ref()
                 .ok_or_else(|| Error::Protocol("string column missing collation".into()))?;
             let encoder = collation.encoding()?;
-
-            let s = encoder
-                .decode_without_bom_handling_and_without_replacement(buf.as_ref())
-                .ok_or_else(|| Error::Encoding("invalid sequence".into()))?
-                .to_string();
+            let lossy = src.context().lossy_collation();
+            let s = super::decode_code_page(encoder, buf.as_ref(), lossy, "invalid sequence")?;
 
             Ok(Some(s.into()))
         }
@@ -102,6 +99,66 @@ mod tests {
         .await
         .expect_err("strict nvarchar must reject malformed UTF-16");
         assert!(matches!(err, Error::Protocol(_)));
+    }
+
+    // "A", a Shift_JIS lead byte followed by a space (not a valid trail), "B":
+    // invalid under a Japanese collation (LCID 0x0411 -> Shift_JIS).
+    fn bigvarchar_bad_shift_jis() -> BytesMut {
+        let mut buf = BytesMut::new();
+        buf.put_u16_le(4); // fixed-size PLP length prefix
+        buf.put_slice(&[0x41, 0x81, 0x20, 0x42]);
+        buf
+    }
+
+    // ypacapy patch: lossy collation decoding puts U+FFFD where the bad bytes were.
+    #[tokio::test]
+    async fn bigvarchar_lossy_replaces_invalid_code_page_bytes() {
+        let mut reader = bigvarchar_bad_shift_jis().into_sql_read_bytes();
+        reader.context_mut().set_lossy_collation(true);
+        let value = decode(&mut reader, VarLenType::BigVarChar, 4, Some(Collation::new(0x0411, 0)))
+            .await
+            .expect("lossy varchar must decode bytes invalid in its collation");
+        assert_eq!(value.as_deref(), Some("A\u{fffd} B"));
+    }
+
+    // Strict stays the default: the same bytes are an encoding error.
+    #[tokio::test]
+    async fn bigvarchar_strict_rejects_invalid_code_page_bytes() {
+        let err = decode(
+            &mut bigvarchar_bad_shift_jis().into_sql_read_bytes(),
+            VarLenType::BigVarChar,
+            4,
+            Some(Collation::new(0x0411, 0)),
+        )
+        .await
+        .expect_err("strict varchar must reject bytes invalid in its collation");
+        assert!(matches!(err, Error::Encoding(_)));
+    }
+
+    // Lossy UTF-16 alone doesn't loosen code-page columns: the flags are separate.
+    #[tokio::test]
+    async fn bigvarchar_ignores_lossy_utf16_flag() {
+        let mut reader = bigvarchar_bad_shift_jis().into_sql_read_bytes();
+        reader.context_mut().set_lossy_utf16(true);
+        let err = decode(&mut reader, VarLenType::BigVarChar, 4, Some(Collation::new(0x0411, 0)))
+            .await
+            .expect_err("lossy_utf16 must not affect varchar");
+        assert!(matches!(err, Error::Encoding(_)));
+    }
+
+    // No BOM sniffing in lossy mode: a UTF-8 BOM's bytes under a Windows-1252
+    // collation stay three ordinary characters.
+    #[tokio::test]
+    async fn bigvarchar_lossy_keeps_bom_looking_bytes() {
+        let mut buf = BytesMut::new();
+        buf.put_u16_le(3);
+        buf.put_slice(&[0xEF, 0xBB, 0xBF]);
+        let mut reader = buf.into_sql_read_bytes();
+        reader.context_mut().set_lossy_collation(true);
+        let value = decode(&mut reader, VarLenType::BigVarChar, 3, Some(Collation::new(0x0409, 0)))
+            .await
+            .unwrap();
+        assert_eq!(value.as_deref(), Some("\u{ef}\u{bb}\u{bf}"));
     }
 
     // A BigVarChar (non-UTF codepage) value with the collation omitted by the

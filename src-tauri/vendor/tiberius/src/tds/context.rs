@@ -28,6 +28,12 @@ pub(crate) struct Context {
     /// [`Config::lossy_utf16_decoding`](crate::Config::lossy_utf16_decoding) at
     /// connect time. Defaults to `false` (strict decoding).
     lossy_utf16: bool,
+    /// When `true`, VARCHAR/CHAR/TEXT row values holding bytes that are
+    /// invalid in the column's collation decode with U+FFFD in their place
+    /// instead of erroring. Propagated from
+    /// [`Config::lossy_collation_decoding`](crate::Config::lossy_collation_decoding)
+    /// at connect time. Defaults to `false` (strict). ypacapy patch.
+    lossy_collation: bool,
 }
 
 impl Context {
@@ -50,6 +56,7 @@ impl Context {
             spn: None,
             command_timeout: None,
             lossy_utf16: false,
+            lossy_collation: false,
         }
     }
 
@@ -112,6 +119,19 @@ impl Context {
     /// [`Config`](crate::Config) at connect time.
     pub(crate) fn set_lossy_utf16(&mut self, lossy: bool) {
         self.lossy_utf16 = lossy;
+    }
+
+    /// Whether bytes invalid in a VARCHAR/CHAR/TEXT column's collation should
+    /// decode as U+FFFD rather than error. See
+    /// [`Config::lossy_collation_decoding`](crate::Config::lossy_collation_decoding).
+    pub(crate) fn lossy_collation(&self) -> bool {
+        self.lossy_collation
+    }
+
+    /// Records whether lossy collation decoding is enabled, from the
+    /// [`Config`](crate::Config) at connect time.
+    pub(crate) fn set_lossy_collation(&mut self, lossy: bool) {
+        self.lossy_collation = lossy;
     }
 
     pub fn transaction_descriptor(&self) -> [u8; 8] {

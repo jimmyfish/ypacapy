@@ -1,4 +1,3 @@
-import "./IndexPane.css";
 import { useMemo, useState } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
 import { api } from "../lib/api";

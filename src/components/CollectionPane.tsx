@@ -1,4 +1,3 @@
-import "./CollectionPane.css";
 import { useMemo, useRef, useState } from "react";
 import { DEFAULT_ROW_LIMIT, uid, useCurrent, useStore } from "../store";
 import { api } from "../lib/api";

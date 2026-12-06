@@ -11,7 +11,8 @@ import { Activity, CircleCheck, CircleStop, LoaderCircle, X, ico } from "./Icon"
 /**
  * The Task manager (preview .hallmark/preview/tasks.html): what ypacapy is running, on every open connection, and Stop.
  * Only ypacapy's own runs, read from the tabs' run state: nothing is asked of the server to list them. Stop is the
- * result pane's Cancel (pg_cancel_backend, KILL QUERY, SQL Server's attention signal; MongoDB and Redis drop the reply).
+ * result pane's Cancel (pg_cancel_backend, CockroachDB's CANCEL QUERIES, KILL QUERY on MySQL and ClickHouse, SQL Server's
+ * attention signal; MongoDB, Redis and Cassandra drop the reply).
  *
  * The title strip shows an Activity button while nothing runs (it opens the Task manager), and a chip while anything
  * runs: how many, and how long the oldest has been going. The chip opens a popover of the runs; its Task manager button
@@ -39,27 +40,28 @@ const useStopping = create<{ ids: Record<string, true>; add: (id: string) => voi
 const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, "");
 const isWrite = (engine: Engine, text: string) => writes(engine, stripLead(text));
 
-/** The servers that stop a statement themselves: how ypacapy asks, and what a stopped write keeps */
-const SERVER_STOP: Partial<Record<Engine, { via: string; kept: string }>> = {
-  postgres: { via: "pg_cancel_backend", kept: "Statements before it stay done." },
-  mysql: { via: "KILL QUERY", kept: "Statements before it stay done." },
-  mssql: { via: "an attention signal", kept: "Batches before it stay done." },
+/** How Stop goes on each engine: `via` when the server stops the statement itself (how ypacapy asks), and `write`,
+ *  what a stopped write leaves behind. An engine missing here has nothing worth saying before Stop. */
+const STOP: Partial<Record<Engine, { via?: string; write: string }>> = {
+  postgres: { via: "pg_cancel_backend", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
+  cockroach: { via: "CANCEL QUERIES", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
+  mysql: { via: "KILL QUERY", write: "Stopping rolls back the statement it's on. Statements before it stay done." },
+  mssql: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
+  clickhouse: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
+  mongo: { write: "MongoDB may still finish this write after you stop it." },
+  cassandra: { write: "Cassandra can't stop a request it started, so this write may still land after you stop it." },
 };
 /** what Stop does, said while it happens */
 function stoppingLine(c: Conn): string {
-  const stop = SERVER_STOP[c.engine];
-  if (stop) return `Asked ${c.name} to stop it, with ${stop.via}`;
+  const via = STOP[c.engine]?.via;
+  if (via) return `Asked ${c.name} to stop it, with ${via}`;
   if (c.engine === "sqlite") return "Stopping at the next row";
   return "Stopping it…";
 }
 /** the one thing worth knowing before Stop, when there is one */
 function note(r: RunItem): string | null {
   if (r.conn.engine === "sqlite") return "SQLite stops at the next row it reads.";
-  if (!r.write) return null;
-  const stop = SERVER_STOP[r.conn.engine];
-  if (stop) return `Stopping rolls back the statement it's on. ${stop.kept}`;
-  if (r.conn.engine === "mongo") return "MongoDB may still finish this write after you stop it.";
-  return null;
+  return r.write ? (STOP[r.conn.engine]?.write ?? null) : null;
 }
 
 /** every tab running on an open connection, oldest first */

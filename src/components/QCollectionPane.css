@@ -1,4 +1,4 @@
-/* QCollectionPane: a Qdrant collection tab. The find bar, pager and Info tables are CollectionPane's and IndexPane's;
+/* QCollectionPane: a Qdrant collection tab. The find bar, pager and Info tables are the shared ones in styles.css;
    these are its own: the mode switch, the using pick, the vectors switch, and a point's vector rows in its card. */
 
 .qd-mode { flex-shrink: 0; align-self: flex-start; }

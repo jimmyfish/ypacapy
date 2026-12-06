@@ -558,9 +558,9 @@
     "semantic_hash": ""
   },
   "src/components/CollectionPane.tsx": {
-    "mtime": 1796561493.3298714,
-    "seen": 1796561624.7052648,
-    "ast_hash": "d0d4fd506f2e82a8352c97f8170bec2a",
+    "mtime": 1796571632.5476966,
+    "seen": 1796571656.484221,
+    "ast_hash": "6e7907c313d21f3c8a04e85f76880dbc",
     "semantic_hash": ""
   },
   "src/lib/bson.ts": {
@@ -636,9 +636,9 @@
     "semantic_hash": "9af5ca7f268546fa10c0b1b959b926fb"
   },
   "src/components/DiagramPane.tsx": {
-    "mtime": 1796287267.7929919,
-    "seen": 1796288694.0050979,
-    "ast_hash": "a9ac8af8e18d1fa264a85f58540c081b",
+    "mtime": 1796572497.445107,
+    "seen": 1796572560.45425,
+    "ast_hash": "87044508bc86f42399a5eecdbd5c7c80",
     "semantic_hash": ""
   },
   "src/lib/diagramTab.ts": {
@@ -744,9 +744,9 @@
     "semantic_hash": ""
   },
   "src/components/TaskManager.tsx": {
-    "mtime": 1796488592.563682,
-    "seen": 1796488788.608659,
-    "ast_hash": "5625212f44e35ab9603120815f2a5086",
+    "mtime": 1796572435.3629332,
+    "seen": 1796572560.454567,
+    "ast_hash": "0f7566f4016bb2eec03499f95f5c77a0",
     "semantic_hash": ""
   },
   ".hallmark/preview/tasks.html": {
@@ -990,9 +990,9 @@
     "semantic_hash": ""
   },
   "src/components/IndexPane.tsx": {
-    "mtime": 1796384544.0984335,
-    "seen": 1796384611.943049,
-    "ast_hash": "409b6437d93edabcb8528166b1eb2a0e",
+    "mtime": 1796572547.9475644,
+    "seen": 1796572560.4543512,
+    "ast_hash": "8e291ab477eafa4820b9221f2856b386",
     "semantic_hash": ""
   },
   "src/lib/esreq.ts": {
@@ -1008,9 +1008,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/db/mssql.rs": {
-    "mtime": 1796559966.6375325,
-    "seen": 1796560518.355619,
-    "ast_hash": "6c0f1f13760f95a96d20e7ebb46d3faf",
+    "mtime": 1796571587.2509804,
+    "seen": 1796571656.4820402,
+    "ast_hash": "bc9eda4ce1466af674816d98c98f18f7",
     "semantic_hash": ""
   },
   "src-tauri/vendor/tiberius/Cargo.toml": {
@@ -1917,6 +1917,12 @@
     "mtime": 1796561196.233837,
     "seen": 1796561624.702982,
     "ast_hash": "1a7fe7faaffc0a58cac93bfb4b00a903",
+    "semantic_hash": ""
+  },
+  "src/components/DiagramDialogs.tsx": {
+    "mtime": 1796572480.672305,
+    "seen": 1796572560.454249,
+    "ast_hash": "60c59321ea432bebc24a7c38a8bb7f83",
     "semantic_hash": ""
   }
 }

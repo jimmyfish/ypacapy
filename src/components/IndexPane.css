@@ -1,4 +1,0 @@
-/* IndexPane: an Elasticsearch or OpenSearch index tab. The query bar, pager and Mapping table are CollectionPane's. */
-
-/* Settings: a key can be long (routing.allocation.include._tier_preference), so the head column takes what it needs */
-.structure .grid.el-kv th[scope="row"] { width: 40%; min-width: 120px; overflow-wrap: anywhere; }

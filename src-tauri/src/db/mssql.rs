@@ -74,7 +74,8 @@ impl SOpen {
     pub(super) async fn lease(&self) -> Result<Lease<'_>, TError> {
         let slot = tokio::time::timeout(self.wait, self.slots.clone().acquire_owned())
             .await
-            .map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs())))?
+            // every slot busy is not a lost connection: not Io, so is_lost keeps the pool and the runs on it
+            .map_err(|_| TError::Conversion(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs()).into()))?
             .map_err(|_| io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into()))?;
         loop {
             let next = self.idle.lock().ok().and_then(|mut i| i.pop());

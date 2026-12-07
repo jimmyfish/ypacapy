@@ -471,15 +471,15 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           {exportOpen && (
             <div className="menu" role="menu" aria-label="Export as">
               <p className="menu-note">Export as</p>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setImageOpen(true))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setImageOpen(true); }}>
                 <ImageIcon {...ico} />
                 Image (PNG or JPG)…
               </button>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setCode("mermaid"))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("mermaid"); }}>
                 <FileCode {...ico} />
                 Mermaid code…
               </button>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setCode("dbml"))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("dbml"); }}>
                 <FileCode {...ico} />
                 DBML for dbdiagram.io…
               </button>
@@ -580,7 +580,7 @@ function BoxMenu({ x, y, items, onDismiss }: { x: number; y: number; items: BoxI
         it === "sep" ? (
           <hr key={i} />
         ) : (
-          <button key={it.label} type="button" role="menuitem" disabled={it.disabled} title={it.title} onClick={() => (onDismiss(), it.run())}>
+          <button key={it.label} type="button" role="menuitem" disabled={it.disabled} title={it.title} onClick={() => { onDismiss(); it.run(); }}>
             {it.icon}
             {it.label}
           </button>

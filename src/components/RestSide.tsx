@@ -192,7 +192,7 @@ export function EsSide() {
       ? []
       : [
           { label: "sep", sep: true, run: () => {} },
-          { label: kind === "stream" ? "Delete data stream…" : "Delete index…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE ${kind === "stream" ? "_data_stream/" : ""}${name}\n`, "Delete " + name) },
+          { label: kind === "stream" ? "Delete data stream…" : "Delete index…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE ${kind === "stream" ? "_data_stream/" : ""}${name}\n`, `Delete ${name}`) },
         ]),
   ];
   const health = (i: EsIndex) =>
@@ -304,8 +304,8 @@ export function QdSide() {
       ? []
       : [
           { label: "sep", sep: true, run: () => {} },
-          { label: "Create snapshot…", icon: <Camera {...ico} />, run: () => st.newQueryTab(`POST collections/${name}/snapshots?wait=true\n`, "Snapshot " + name) },
-          { label: "Delete collection…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE collections/${name}\n`, "Delete " + name) },
+          { label: "Create snapshot…", icon: <Camera {...ico} />, run: () => st.newQueryTab(`POST collections/${name}/snapshots?wait=true\n`, `Snapshot ${name}`) },
+          { label: "Delete collection…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE collections/${name}\n`, `Delete ${name}`) },
         ]),
   ];
   const status = (c: QdCollection) =>

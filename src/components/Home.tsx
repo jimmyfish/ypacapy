@@ -28,9 +28,9 @@ function address(c: Conn): [string, string] {
   // MongoDB: an SRV name or a seed list has no single port to show
   // SQL Server: a named instance stands where the port would
   const server = serverOf(c);
-  if (!server.startsWith(host + ":")) return [server, db];
+  if (!server.startsWith(`${host}:`)) return [server, db];
   const port = server.slice(host.length);
-  if (family(c.engine).rest) return [host, `${port}${c.pathPrefix?.trim() ? "/" + c.pathPrefix.trim().replace(/^\/+|\/+$/g, "") : ""}`];
+  if (family(c.engine).rest) return [host, `${port}${c.pathPrefix?.trim() ? `/${c.pathPrefix.trim().replace(/^\/+|\/+$/g, "")}` : ""}`];
   // Redis: the database is a number, shown as db0
   if (c.engine === "redis") return [host, `${port} / db${c.database?.trim() || "0"}`];
   return [host, `${port}${db}`];
@@ -300,7 +300,10 @@ export function Home() {
       }
       const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-drop]");
       const next = el && el.dataset.drop !== from ? el.dataset.drop! : null;
-      if (next !== target) setDrop((target = next));
+      if (next !== target) {
+        target = next;
+        setDrop(next);
+      }
     };
     const end = (commit: boolean) => {
       window.removeEventListener("mousemove", move);
@@ -308,7 +311,7 @@ export function Home() {
       window.removeEventListener("keydown", key, true);
       if (!active) return;
       // the click that ends a drag must not also open the card
-      const swallow = (ev: MouseEvent) => (ev.stopPropagation(), ev.preventDefault());
+      const swallow = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault(); };
       window.addEventListener("click", swallow, true);
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
       document.body.classList.remove("cards-dragging");
@@ -497,7 +500,7 @@ export function Home() {
             icon={SearchX}
             title={
               <>
-                No connection matches <QueryChip q={q.trim()} label="Clear the search" onClear={() => (setQ(""), searchRef.current?.focus())} />
+                No connection matches <QueryChip q={q.trim()} label="Clear the search" onClear={() => { setQ(""); searchRef.current?.focus(); }} />
               </>
             }
             line="Searches names, hosts, users, databases, files, engines and groups."
@@ -530,7 +533,7 @@ export function Home() {
                 <section key={g} className={`conn-group${d.className ? ` ${d.className}` : ""}`} data-drop={d["data-drop"]} aria-label={g}>
                   <div className="group-head">
                     {renaming === g ? (
-                      <GroupRename initial={g} onDone={(name) => (setRenaming(null), name && renameGroup(g, name, list))} />
+                      <GroupRename initial={g} onDone={(name) => { setRenaming(null); if (name) renameGroup(g, name, list); }} />
                     ) : (
                       <button type="button" className="group-toggle" aria-expanded={!folded} onClick={() => !needle && setFold(g, !folded)}>
                         {folded ? <ChevronRight {...icoC("g-caret")} /> : <ChevronDown {...icoC("g-caret")} />}

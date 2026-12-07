@@ -73,7 +73,7 @@ function SchemaSide() {
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     { label: "Info", icon: <Info {...ico} />, run: () => st.openModal({ kind: "collInfo", connId: id, database: db, collection: name }) },
     { label: "sep", sep: true, run: () => {} },
-    { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, "Drop " + name) },
+    { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, `Drop ${name}`) },
   ];
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
@@ -83,8 +83,8 @@ function SchemaSide() {
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     { label: "sep", sep: true, run: () => {} },
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard
-    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, "Truncate " + name) }]),
-    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, "Drop " + name) },
+    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, `Truncate ${name}`) }]),
+    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, `Drop ${name}`) },
   ];
 
   let anyLeaf = false;
@@ -294,7 +294,10 @@ function foldKeys(keys: ScanKey[], sep: string): KeyFolder {
     for (let i = 0; i < parts.length - 1; i++) {
       const path = parts.slice(0, i + 1).join(sep) + sep;
       let f = at.folders.find((x) => x.path === path);
-      if (!f) at.folders.push((f = { name: parts[i] + sep, path, folders: [], keys: [], count: 0 }));
+      if (!f) {
+        f = { name: parts[i] + sep, path, folders: [], keys: [], count: 0 };
+        at.folders.push(f);
+      }
       f.count++;
       at = f;
     }

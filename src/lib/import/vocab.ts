@@ -141,7 +141,7 @@ export function keyInfo(e: Entry): KeyInfo {
   if (e.path.length > 1) {
     // database.host: the group is the path without its last part
     const parents = e.path.slice(0, -1);
-    return { gid: "." + parents.join(".").toLowerCase(), prefix: parents.join("."), words: parents.flatMap((p) => words(p).map((x) => x.w)), field, word, docker: false, root: false, secret };
+    return { gid: `.${parents.join(".").toLowerCase()}`, prefix: parents.join("."), words: parents.flatMap((p) => words(p).map((x) => x.w)), field, word, docker: false, root: false, secret };
   }
   // libpq's own: PGHOST, PGPORT, PGUSER, PGPASSWORD, PGDATABASE, PGSSLMODE
   const pq = /^PG(HOST|HOSTADDR|PORT|USER|PASSWORD|DATABASE|SSLMODE)$/i.exec(last);
@@ -157,5 +157,5 @@ export function keyInfo(e: Entry): KeyInfo {
   const root = /^(MYSQL|MARIADB)_ROOT_PASSWORD$/.test(up);
   // MONGO_INITDB_ROOT_USERNAME and MONGO_INITDB_DATABASE are one group; MYSQL_ROOT_PASSWORD joins MYSQL_
   if (gw[gw.length - 1] === "ROOT" && /^(MYSQL|MARIADB|MONGO_INITDB)_ROOT$/.test(gw.join("_"))) gw = gw.slice(0, -1);
-  return { gid: field ? gw.join("_") : "!" + up, prefix, words: pw, field, word, docker, root, secret };
+  return { gid: field ? gw.join("_") : `!${up}`, prefix, words: pw, field, word, docker, root, secret };
 }

@@ -1,5 +1,5 @@
 import "./KeyPane.css";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrent, useStore } from "../store";
 import { duration, ttlLeft } from "../lib/time";
 import type { Edits } from "../lib/edit";
@@ -29,7 +29,7 @@ function prettyJson(text: string): string | null {
   const m = minifyJson(t);
   let out = "";
   let depth = 0;
-  const nl = () => "\n" + "  ".repeat(depth);
+  const nl = () => `\n${"  ".repeat(depth)}`;
   for (let i = 0; i < m.length; i++) {
     const ch = m[i];
     if (ch === '"') {
@@ -49,7 +49,7 @@ function prettyJson(text: string): string | null {
     } else if (ch === "}" || ch === "]") {
       depth--;
       out += nl() + ch;
-    } else if (ch === ",") out += "," + nl();
+    } else if (ch === ",") out += `,${nl()}`;
     else if (ch === ":") out += ": ";
     else out += ch;
   }
@@ -270,7 +270,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const busy = tab.run.status === "running";
   const d = tab.data;
   const type = d?.type ?? session?.keys?.keys.find((k) => k.key === tab.key)?.type ?? "";
-  const set: ResultSet | undefined = useMemo(() => (d && d.columns.length ? { columns: d.columns, rows: d.rows, truncated: false } : undefined), [d]);
+  const set: ResultSet | undefined = useMemo(() => (d?.columns.length ? { columns: d.columns, rows: d.rows, truncated: false } : undefined), [d]);
   /** a string being edited: its text, and whether it started as pretty JSON (saved compact again when it was compact) */
   const [draft, setDraft] = useState<{ text: string; pretty: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -367,7 +367,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const canMatch = type === "hash" || type === "set";
   const console_ = () => {
     const make = READ_WHOLE[type];
-    st.newQueryTab(make ? make(redisArg(tab.key)) + "\n" : `TYPE ${redisArg(tab.key)}\n`, tab.key);
+    st.newQueryTab(make ? `${make(redisArg(tab.key))}\n` : `TYPE ${redisArg(tab.key)}\n`, tab.key);
   };
   const copy = () => void navigator.clipboard?.writeText(tab.key).then(() => st.showToast(`Copied ${tab.key}`));
 
@@ -410,7 +410,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
       </span>
     ) : undefined;
 
-  let body;
+  let body: ReactNode;
   if (busy && !d)
     body = (
       <ReadingState title={`Reading ${tab.key}`}>
@@ -467,7 +467,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
               Save
             </button>
             {/* nothing to drop: the button only leaves the editor */}
-            <button type="button" className="btn" disabled={saving} title={same ? "Stop editing  Esc" : "Drop the change  Esc"} onClick={() => (setDraft(null), setSaveErr(null))}>
+            <button type="button" className="btn" disabled={saving} title={same ? "Stop editing  Esc" : "Drop the change  Esc"} onClick={() => { setDraft(null); setSaveErr(null); }}>
               {same ? "Cancel" : "Discard"}
             </button>
           </div>

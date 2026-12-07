@@ -71,7 +71,7 @@ export const findScheme = (id: string | undefined) => SCHEMES.find((s) => s.id =
 
 type RGB = [number, number, number];
 const rgb = (h: string): RGB => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16)) as RGB;
-const hex = (c: number[]) => "#" + c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("");
+const hex = (c: number[]) => `#${c.map((v) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0")).join("")}`;
 /** a weighted toward b by t (0..1), in sRGB */
 const mix = (a: string, b: string, t: number) => {
   const y = rgb(b);

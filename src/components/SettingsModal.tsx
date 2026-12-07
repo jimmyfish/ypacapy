@@ -21,7 +21,7 @@ import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
+import { storedList, type Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
 import { optNum, numText } from "../lib/connDraft";
 
 function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {

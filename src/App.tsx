@@ -303,7 +303,9 @@ export default function App() {
         else useStore.getState().openModal({ kind: "settings", section: "updates" });
       }),
     ];
-    return () => offs.forEach((p) => p.then((off) => off()));
+    return () => {
+      for (const p of offs) p.then((off) => off());
+    };
   }, []);
 
   /** Drag the sidebar's right edge: resize between the limits, hide past the minimum, come back when dragged out again. */

@@ -56,7 +56,7 @@ export const useStore = create<State>()((set, get) => {
       }),
     }));
   };
-  const editKeys = (tabId: string) => Object.keys(get().edits).filter((k) => k.startsWith(tabId + ":"));
+  const editKeys = (tabId: string) => Object.keys(get().edits).filter((k) => k.startsWith(`${tabId}:`));
   const pendingIn = (tabId: string) => editKeys(tabId).reduce((n, k) => n + editCount(get().edits[k]), 0);
   const dropEdits = (tabId: string) => {
     const keys = editKeys(tabId);
@@ -427,7 +427,7 @@ export const useStore = create<State>()((set, get) => {
     setLink(id, link) {
       const s = get().sessions[id];
       // an opening tab says Connecting until it opens; a failed open shows its own error
-      if (!s || s.status !== "open" || s.link === link) return;
+      if (s?.status !== "open" || s.link === link) return;
       patchSession(id, (x) => ({ link, downAt: link === "connected" ? undefined : x.downAt ?? Date.now() }));
       // back after a run lost it: the tree that run cleared reads again
       if (link === "connected") loadTree(id, "back", s.schema ? [s.schema] : []);
@@ -521,7 +521,7 @@ export const useStore = create<State>()((set, get) => {
       if (!id) return;
       const s = get().sessions[id];
       const key = `${schema}.${table}`;
-      if (!s || s.status !== "open" || s.columns[key]) return;
+      if (s?.status !== "open" || s.columns[key]) return;
       // a token, so an answer that lands after Refresh or a database switch is dropped
       const req = uid();
       patchSession(id, (x) => ({ columns: { ...x.columns, [key]: { state: "loading", req } } }));
@@ -613,7 +613,7 @@ export const useStore = create<State>()((set, get) => {
       try {
         const data = await api.redisKey({ runId, connId, key: tab.key, pattern: tab.pattern || undefined, ascending: !!tab.ascending, ...at });
         const now = sessionOfTab(tabId)?.[2];
-        if (!now || now.kind !== "key" || now.run.runId !== runId) return;
+        if (now?.kind !== "key" || now.run.runId !== runId) return;
         // the next page's start, kept so Previous can go back
         const starts = [...now.starts.slice(0, page + 1), ...(data.next !== null ? [data.next] : [])];
         patchTab(tabId, { data, error: undefined, starts, run: { status: "done", runId } });
@@ -686,7 +686,7 @@ export const useStore = create<State>()((set, get) => {
 
     pickDiagramTables(tabId, tables) {
       const hit = sessionOfTab(tabId);
-      if (!hit || hit[2].kind !== "diagram") return;
+      if (hit?.[2].kind !== "diagram") return;
       const [, s, tab] = hit;
       if (tables === null) {
         patchTab(tabId, { picking: false });
@@ -707,7 +707,7 @@ export const useStore = create<State>()((set, get) => {
 
     async readDiagram(tabId, opts) {
       const hit = sessionOfTab(tabId);
-      if (!hit || hit[2].kind !== "diagram") return;
+      if (hit?.[2].kind !== "diagram") return;
       const [id, , tab] = hit;
       if (!tab.tables.length) return;
       const have = new Set(opts?.reload ? [] : (tab.data?.tables.filter((t) => t.schema === tab.schema).map((t) => t.name) ?? []));
@@ -726,7 +726,7 @@ export const useStore = create<State>()((set, get) => {
 
     saveDiagram(tabId, view) {
       const hit = sessionOfTab(tabId);
-      if (!hit || hit[2].kind !== "diagram") return;
+      if (hit?.[2].kind !== "diagram") return;
       const [id, s, tab] = hit;
       const key = diagramKey(tab);
       const saved = s.diagrams?.[key];
@@ -882,7 +882,7 @@ export const useStore = create<State>()((set, get) => {
 
     async loadTableInfo(tabId) {
       const hit = sessionOfTab(tabId);
-      if (!hit || hit[2].kind !== "table") return;
+      if (hit?.[2].kind !== "table") return;
       const [connId, s, tab] = hit as [string, Session, TableTab];
       const info = family(engineOf(connId)).rest?.info ?? COLUMNS_INFO;
       try {
@@ -908,7 +908,7 @@ export const useStore = create<State>()((set, get) => {
       const t = sessionOfTab(tabId)?.[2];
       // ⌘S on a diagram saves its layout
       if (t?.kind === "diagram") return get().saveDiagram(tabId);
-      if (!t || t.kind !== "query") return;
+      if (t?.kind !== "query") return;
       if (!t.savedId && name === undefined) {
         get().openModal({ kind: "saveQuery", tabId });
         return;

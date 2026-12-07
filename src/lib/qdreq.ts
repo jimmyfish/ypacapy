@@ -109,8 +109,8 @@ export function qdWriteTitle(raw: string | undefined): string {
 export const QD_DOCS: DocFormats = {
   noun: "point",
   list: [
-    { name: "JSON", ext: "json", docs: (p) => JSON.stringify(p, null, 2) + "\n" },
-    { name: "JSONL", ext: "jsonl", docs: (p) => p.map((x) => JSON.stringify(x) + "\n").join("") },
+    { name: "JSON", ext: "json", docs: (p) => `${JSON.stringify(p, null, 2)}\n` },
+    { name: "JSONL", ext: "jsonl", docs: (p) => p.map((x) => `${JSON.stringify(x)}\n`).join("") },
     { name: "CSV", ext: "csv" },
     { name: "Markdown table", ext: "md" },
   ],

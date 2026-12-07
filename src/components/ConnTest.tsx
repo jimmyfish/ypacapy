@@ -67,7 +67,7 @@ export function ConnTestLine({ line, setLine, pickEngine }: { line: TestLine; se
       {line.kind === "testing" ? <span className="spinner" /> : line.kind === "ok" ? <CircleCheck {...ico} /> : line.kind === "fail" ? <CircleAlert {...ico} /> : line.kind === "mismatch" ? <TriangleAlert {...ico} /> : null}
       {line.text}
       {line.swap && (
-        <button type="button" className="link" onClick={() => (pickEngine(line.swap!), setLine({ kind: "ok", text: line.swapped ?? `Switched to ${ENGINE_FULL_NAME[line.swap!]}. Test again to be sure.` }))}>
+        <button type="button" className="link" onClick={() => { pickEngine(line.swap!); setLine({ kind: "ok", text: line.swapped ?? `Switched to ${ENGINE_FULL_NAME[line.swap!]}. Test again to be sure.` }); }}>
           {line.kind === "ok" ? "Call it" : "Switch to"} {ENGINE_FULL_NAME[line.swap]}
         </button>
       )}

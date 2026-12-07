@@ -238,7 +238,9 @@ export function RunsChip() {
               <Activity {...ico} />
               Task manager
             </button>
-            <button type="button" className="btn" disabled={!busy} onClick={() => runs.forEach((r) => !stopping[r.runId] && stop(r))}>
+            <button type="button" className="btn" disabled={!busy} onClick={() => {
+                for (const r of runs) if (!stopping[r.runId]) stop(r);
+              }}>
               <CircleStop {...ico} />
               Stop all
             </button>
@@ -340,7 +342,9 @@ export function TaskManagerModal({ onClose }: { onClose: () => void }) {
         </section>
         {runs.length > 0 && (
           <footer className="tm-foot">
-            <button type="button" className="btn" onClick={() => runs.forEach((r) => !stopping[r.runId] && stop(r))}>
+            <button type="button" className="btn" onClick={() => {
+                for (const r of runs) if (!stopping[r.runId]) stop(r);
+              }}>
               <CircleStop {...ico} />
               Stop all
             </button>

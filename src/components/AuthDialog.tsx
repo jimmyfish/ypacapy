@@ -82,7 +82,7 @@ export function PassField(p: {
           onKeyDown={keys}
           onKeyUp={keys}
         />
-        <button type="button" className="auth-eye" aria-label={show ? "Hide passphrase" : "Show passphrase"} aria-pressed={show} onClick={() => (setShow(!show), ref.current?.focus())}>
+        <button type="button" className="auth-eye" aria-label={show ? "Hide passphrase" : "Show passphrase"} aria-pressed={show} onClick={() => { setShow(!show); ref.current?.focus(); }}>
           {show ? <EyeOff {...ico} /> : <Eye {...ico} />}
         </button>
       </span>
@@ -271,7 +271,7 @@ export function AuthDialog({
             id="auth-pass"
             label="Passphrase"
             value={pass}
-            onChange={(v) => (setPass(v), setErr(""))}
+            onChange={(v) => { setPass(v); setErr(""); }}
             autoComplete="current-password"
             autoFocus
             invalid={!!err}

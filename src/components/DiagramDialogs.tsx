@@ -106,7 +106,12 @@ export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: Di
           <label className="auth-field ep-filter">
             <span className="auth-input ask-input">
               <Search {...ico} />
-              <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && q && (e.preventDefault(), e.stopPropagation(), setQ(""))} />
+              <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
+                if (e.key !== "Escape" || !q) return;
+                e.preventDefault();
+                e.stopPropagation();
+                setQ("");
+              }} />
             </span>
           </label>
           <div className="ep-tools">
@@ -296,21 +301,24 @@ const CODE = {
 function mermaidLine(l: string): ReactNode {
   let m: RegExpMatchArray | null;
   if (l === "erDiagram") return <span className="q-k">{l}</span>;
-  if ((m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/)))
+  m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/);
+  if (m)
     return (
       <>
         {m[1]}
         <span className="q-tb">{m[2]}</span> <span className="q-f">{m[3]}</span> <span className="q-tb">{m[4]}</span> <span className="q-c mm-p">:</span> <span className="q-s">{m[5]}</span>
       </>
     );
-  if ((m = l.match(/^(\s*)(\S+) \{$/)))
+  m = l.match(/^(\s*)(\S+) \{$/);
+  if (m)
     return (
       <>
         {m[1]}
         <span className="q-tb">{m[2]}</span> {"{"}
       </>
     );
-  if ((m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/)))
+  m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/);
+  if (m)
     return (
       <>
         {m[1]}
@@ -331,7 +339,8 @@ function mermaidLine(l: string): ReactNode {
 }
 function dbmlLine(l: string): ReactNode {
   let m: RegExpMatchArray | null;
-  if ((m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/))) {
+  m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/);
+  if (m) {
     const rest = m[3].match(/^ ([^{:]+)(.*)$/);
     return (
       <>
@@ -349,7 +358,8 @@ function dbmlLine(l: string): ReactNode {
       </>
     );
   }
-  if ((m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/)) && !l.trim().startsWith("("))
+  m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/);
+  if (m && !l.trim().startsWith("("))
     return (
       <>
         {m[1]}

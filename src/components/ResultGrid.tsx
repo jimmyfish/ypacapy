@@ -67,7 +67,7 @@ export interface GridEdit {
 /** formats: the results' own (MongoDB's, whose cells read from its documents); else the table's, from the rows */
 export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
-  const target = edit && edit.target && typeof edit.target === "object" ? edit.target : null;
+  const target = edit?.target && typeof edit.target === "object" ? edit.target : null;
 
   // The primary key's columns, in SELECT order, are drawn first and stay on screen while the rest scrolls.
   // Only the drawing order changes: a column keeps its index everywhere else (selection, edits, copy, export).
@@ -76,7 +76,10 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const view = useMemo(() => [...pk, ...set.columns.map((_, i) => i).filter((i) => !pk.includes(i))], [set.columns, pk]);
   const pins = useMemo(() => {
     const m: Record<number, string> = {};
-    if (pk.length <= MAX_PINNED) pk.forEach((c, k) => (m[c] = `pin-${k}${k === pk.length - 1 ? " pin-last" : ""}`));
+    if (pk.length <= MAX_PINNED)
+      pk.forEach((c, k) => {
+        m[c] = `pin-${k}${k === pk.length - 1 ? " pin-last" : ""}`;
+      });
     return m;
   }, [pk]);
 
@@ -338,7 +341,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const cellAt = (e: React.MouseEvent) => {
     const td = (e.target as HTMLElement).closest("td");
     const tr = td?.closest("tr");
-    if (!td || !tr || !tr.parentElement || tr.parentElement.tagName !== "TBODY" || td.dataset.c === undefined) return null;
+    if (!td || !tr?.parentElement || tr.parentElement.tagName !== "TBODY" || td.dataset.c === undefined) return null;
     return { r: [...tr.parentElement.children].indexOf(tr), c: Number(td.dataset.c) };
   };
   const onClick = (e: React.MouseEvent) => {

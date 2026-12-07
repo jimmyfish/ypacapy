@@ -38,7 +38,7 @@ export type TabLoss = { kind: "query" } | { kind: "diagram" } | { kind: "changes
 export function tabLoss(tab: Tab, ctx: UnsavedCtx): TabLoss | null {
   if (tab.kind === "query" && isDirty(tab)) return { kind: "query" };
   if (tab.kind === "diagram" && diagramChanged(tab, ctx.diagrams?.[diagramKey(tab)])) return { kind: "diagram" };
-  const rows = Object.keys(ctx.edits).filter((k) => k.startsWith(tab.id + ":")).reduce((n, k) => n + editCount(ctx.edits[k]), 0);
+  const rows = Object.keys(ctx.edits).filter((k) => k.startsWith(`${tab.id}:`)).reduce((n, k) => n + editCount(ctx.edits[k]), 0);
   const cols = changeCount(ctx.colEdits[tab.id] ?? []);
   return rows + cols ? { kind: "changes", rows, cols } : null;
 }

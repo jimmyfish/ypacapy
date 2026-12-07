@@ -255,7 +255,7 @@ export function nameOf(c: ImportCandidate): string {
   // glued words keep what isn't the database word: REPORTINGDATASOURCES is REPORTING, REDISCONFIG is nothing
   ws = ws.flatMap((w) => {
     const g = glued(w);
-    if (!g || !g.rest) return [w];
+    if (!g?.rest) return [w];
     return GENERIC.has(g.rest) || GLUE_TAIL.has(g.rest) ? [g.word] : [g.rest, g.word];
   });
   let a = 0;

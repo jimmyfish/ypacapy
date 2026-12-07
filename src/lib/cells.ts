@@ -103,9 +103,9 @@ const tabCell = (v: string | null) => (v === null ? "NULL" : v.replace(/\t/g, " 
 export function render(format: Format, cols: ColMeta[], rows: Rows): string {
   switch (format) {
     case "Plain text":
-      return [cols.map((c) => c.name).join("\t"), ...rows.map((r) => r.map(tabCell).join("\t"))].join("\n") + "\n";
+      return `${[cols.map((c) => c.name).join("\t"), ...rows.map((r) => r.map(tabCell).join("\t"))].join("\n")}\n`;
     case "CSV":
-      return [cols.map((c) => csvCell(c.name)).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n") + "\r\n";
+      return `${[cols.map((c) => csvCell(c.name)).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n")}\r\n`;
     case "Markdown table":
       return (
         [`| ${cols.map((c) => mdCell(c.name)).join(" | ")} |`, `| ${cols.map((c) => (kindOf(c.type) === "num" ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.map(mdCell).join(" | ")} |`)].join("\n") +
@@ -113,7 +113,7 @@ export function render(format: Format, cols: ColMeta[], rows: Rows): string {
       );
     case "JSON": {
       const kinds = cols.map((c) => kindOf(c.type));
-      return JSON.stringify(rows.map((r) => Object.fromEntries(cols.map((c, i) => [c.name, jsonValue(r[i], kinds[i])]))), null, 2) + "\n";
+      return `${JSON.stringify(rows.map((r) => Object.fromEntries(cols.map((c, i) => [c.name, jsonValue(r[i], kinds[i])]))), null, 2)}\n`;
     }
   }
 }

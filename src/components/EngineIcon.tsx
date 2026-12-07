@@ -42,7 +42,7 @@ const GLYPHS: Record<Engine, string> = {
 export function EngineIcon({ engine, size = 16, className }: { engine: Engine; size?: number; className?: string }) {
   return (
     <svg
-      className={`engine-ico${className ? " " + className : ""}`}
+      className={`engine-ico${className ? ` ${className}` : ""}`}
       width={size}
       height={size}
       viewBox="0 0 16 16"

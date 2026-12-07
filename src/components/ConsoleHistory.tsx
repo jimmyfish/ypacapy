@@ -450,7 +450,7 @@ export function ConsoleHistory() {
                       <span className="ch-ms">{duration(Math.round(e.ms))}</span>
                     </button>
                     <Fold open={isOpen}>
-                      <EntryCard e={e} history={history} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(e.text.trimEnd() + "\n")} />
+                      <EntryCard e={e} history={history} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(`${e.text.trimEnd()}\n`)} />
                     </Fold>
                   </li>
                 );

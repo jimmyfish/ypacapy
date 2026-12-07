@@ -64,7 +64,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     if (tab.sort?.trim()) parts.push(`.sort(${tab.sort.trim()})`);
     if (tab.offset) parts.push(`.skip(${tab.offset})`);
     parts.push(`.limit(${limit})`);
-    const text = parts.join("") + "\n";
+    const text = `${parts.join("")}\n`;
     if (tab.schema !== session.database) void st.setDatabase(tab.schema).then(() => useStore.getState().newQueryTab(text, tab.table));
     else st.newQueryTab(text, tab.table);
   };

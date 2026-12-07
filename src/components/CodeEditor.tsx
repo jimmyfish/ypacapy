@@ -294,7 +294,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
             onKeyDown={onKeyDown}
             onMouseDown={() => setAc(null)}
             onFocus={placeCaret}
-            onBlur={() => (setAc(null), setCaret(null))}
+            onBlur={() => { setAc(null); setCaret(null); }}
           />
           {caret && <span className="code-caret" key={caret.n} aria-hidden="true" style={{ left: caret.x, top: caret.y, height: caret.h }} />}
         </div>

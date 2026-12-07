@@ -366,7 +366,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
           className="btn auth-btn ask-alt"
           onClick={() => {
             onClose();
-            useStore.getState().newQueryTab(text + "\n", table.table);
+            useStore.getState().newQueryTab(`${text}\n`, table.table);
           }}
         >
           <SquareCode {...ico} />

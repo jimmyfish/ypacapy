@@ -130,8 +130,8 @@ export function KeyInfoModal({ m, onClose }: { m: Extract<Modal, { kind: "keyInf
     setBusy(true);
     setErr(null);
     api.redisKeyInfo(m.connId, m.key).then(
-      (i) => (setInfo(i), setBusy(false)),
-      (e) => (setErr(errText(e)), setBusy(false)),
+      (i) => { setInfo(i); setBusy(false); },
+      (e) => { setErr(errText(e)); setBusy(false); },
     );
   };
   useEffect(read, [m.connId, m.key]);
@@ -213,8 +213,8 @@ export function CollInfoModal({ m, onClose }: { m: Extract<Modal, { kind: "collI
     setBusy(true);
     setErr(null);
     api.mongoStats(m.connId, m.database, m.collection).then(
-      (i) => (setInfo(i), setBusy(false)),
-      (e) => (setErr(errText(e)), setBusy(false)),
+      (i) => { setInfo(i); setBusy(false); },
+      (e) => { setErr(errText(e)); setBusy(false); },
     );
   };
   useEffect(read, [m.connId, m.database, m.collection]);

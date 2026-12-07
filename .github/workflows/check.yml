@@ -1,14 +1,14 @@
-# Checks every push to a release branch (v0.1.5 …) and every pull request to master:
-# the frontend typechecks and its tests pass, the Rust tests pass on Linux, and the
-# Windows and macOS cfg code compiles before release.yml ever builds it.
+# Checks every push to master or a release branch (v0.1.5 …) and every pull request:
+# package.json, Cargo.toml and tauri.conf.json agree on the version, the frontend
+# typechecks, passes Biome lint and its tests, Rust passes clippy and its tests on Linux,
+# and the Windows and macOS cfg code compiles before release.yml ever builds it.
 
 name: check
 
 on:
   push:
-    branches: ["v*.*.*"]
+    branches: [master, "v*.*.*"]
   pull_request:
-    branches: [master]
 
 permissions:
   contents: read
@@ -35,6 +35,8 @@ jobs:
       - uses: oven-sh/setup-bun@v2
 
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       # Saves on pushes only: a pull request's cache is invisible to every other ref
       - uses: swatinem/rust-cache@v2
@@ -43,10 +45,15 @@ jobs:
           shared-key: check-linux
           save-if: ${{ github.event_name == 'push' }}
 
+      - run: bun dev/check-version.ts
       - run: bun install --frozen-lockfile
+      # Errors fail the job; warnings only show (biome.json)
+      - run: bun run lint
       # typecheck, then dist/, which tauri::generate_context! wants to exist
       - run: bun run build
       - run: bun test
+      - run: cargo clippy --all-targets -- -D warnings
+        working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
 

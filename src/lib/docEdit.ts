@@ -213,7 +213,7 @@ export function updateOf(fields: Field[]): { set: [string, string][]; unset: str
   const unset: string[] = [];
   // the fields written whole, to check they hold nothing the console cannot write
   const whole: Field[] = [];
-  const put = (path: string, f: Field) => (set.push([path, literal(f)]), whole.push(f));
+  const put = (path: string, f: Field) => { set.push([path, literal(f)]); whole.push(f); };
   const walk = (fs: Field[], base: string, inArray: boolean) => {
     for (const f of fs) {
       const key = inArray ? f.orig?.key ?? f.key : f.key;

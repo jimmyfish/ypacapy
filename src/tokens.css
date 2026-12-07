@@ -97,7 +97,6 @@
     --color-hit: rgb(245 184 75 / 0.22); --color-hit-cur: rgb(245 184 75 / 0.5); --color-hit-edge: #f5b84b;
     --color-overlay: rgb(0 0 0 / 0.55); --color-shadow: rgb(0 0 0 / 0.3);
     --m-gql: #ff4fb8;
-  --m-kafka: var(--tag-clouds);
     --m-kafka: var(--tag-clouds);
     --m-get: #01bf71; --m-post: #ff7a33; --m-put: #38b6f0; --m-patch: #a78bfa; --m-delete: #ff5c5c; --m-head: #e5c07b; --m-options: #ff7aa8; --m-other: #8a9bb8;
     --j-key: #ff7b72; --j-str: #79b8ff; --j-num: #ffab70; --j-bool: #b392f0; --j-punct: #8a9bb8;

@@ -189,12 +189,12 @@ export const ES_DOCS: DocFormats = {
 
 /** Documents (a hit's _id, then its _source) as a JSON array, or as _bulk's index lines: an action, then the source */
 function renderEsDocs(format: "JSON" | "NDJSON for _bulk", docs: unknown[]): string {
-  if (format === "JSON") return JSON.stringify(docs, null, 2) + "\n";
+  if (format === "JSON") return `${JSON.stringify(docs, null, 2)}\n`;
   return docs
     .map((d) => {
-      if (!isObj(d)) return JSON.stringify({ index: {} }) + "\n" + JSON.stringify(d) + "\n";
+      if (!isObj(d)) return `${JSON.stringify({ index: {} })}\n${JSON.stringify(d)}\n`;
       const { _id, ...src } = d;
-      return JSON.stringify({ index: _id === undefined ? {} : { _id } }) + "\n" + JSON.stringify(src) + "\n";
+      return `${JSON.stringify({ index: _id === undefined ? {} : { _id } })}\n${JSON.stringify(src)}\n`;
     })
     .join("");
 }

@@ -141,7 +141,7 @@ function Alt({ alt, onClose }: { alt: AskAlt; onClose: () => void }) {
       <div className="auth-or" aria-hidden="true">
         <span>or</span>
       </div>
-      <button type="button" className="btn auth-btn ask-alt" onClick={() => (onClose(), alt.run())}>
+      <button type="button" className="btn auth-btn ask-alt" onClick={() => { onClose(); alt.run(); }}>
         <Ico name={alt.icon} />
         {alt.label}
       </button>

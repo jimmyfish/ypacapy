@@ -1,5 +1,5 @@
 import "./TablePane.css";
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useMemo, useRef } from "react";
 import { DEFAULT_ROW_LIMIT, useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
@@ -129,7 +129,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
     onSaved: (rs) => o?.kind === "done" && st.replaceSet(tab.id, o.sets.length - 1, rs),
   };
 
-  let rowsBody;
+  let rowsBody: ReactNode;
   if (busy)
     rowsBody = (
       <ReadingState title={`Reading ${tab.table}`}>
@@ -317,7 +317,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                   },
                 ]
               : []),
-            { label: "Open as a query", run: () => st.newQueryTab(tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order, tableKey(tab.info)) + "\n", tab.table) },
+            { label: "Open as a query", run: () => st.newQueryTab(`${tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order, tableKey(tab.info))}\n`, tab.table) },
             { label: "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
           ]}
         />

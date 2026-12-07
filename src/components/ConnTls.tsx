@@ -103,14 +103,14 @@ export function ConnTls(p: {
     tlsGrid({
       value: cloudOn ? "on" : tlsNow,
       disabled: cloudOn,
-      onChange: (v) => (setTls(v), dropUrl()),
+      onChange: (v) => { setTls(v); dropUrl(); },
       help: rest.tlsHelp,
       ca: { placeholder: "~/certs/http_ca.crt", help: rest.caHelp },
       cert: { help: rest.certHelp },
     })
   ) : engine === "redis" ? (
     tlsGrid({
-      onChange: (v) => (setTls(v), dropUrl()),
+      onChange: (v) => { setTls(v); dropUrl(); },
       help: "On uses rediss://. ElastiCache with encryption in transit requires it.",
       ca: { placeholder: "~/certs/ca.pem" },
       cert: { help: "A file with the certificate and its key. Needed only when the server asks for one." },
@@ -119,7 +119,7 @@ export function ConnTls(p: {
     tlsGrid({
       label: "Encrypt",
       options: MS_ENCRYPT,
-      onChange: (v) => (setTls(v), dropUrl()),
+      onChange: (v) => { setTls(v); dropUrl(); },
       help: "Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.",
       ca: { placeholder: "~/certs/sqlserver-ca.pem", disabled: tlsNow !== "on" },
     })
@@ -147,7 +147,7 @@ export function ConnTls(p: {
     <div className="cx-grid">
       <label htmlFor="c-sslmode">Mode</label>
       <span className="cx-full">
-        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => (set({ sslMode: e.target.value as SslMode }), dropUrl())}>
+        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => { set({ sslMode: e.target.value as SslMode }); dropUrl(); }}>
           {SSL_MODES.map(([v, t]) => (
             <option key={v} value={v}>
               {t}

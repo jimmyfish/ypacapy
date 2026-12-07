@@ -59,7 +59,10 @@ const resultKeys = new WeakMap<ImportResult, number>();
 let nextKey = 0;
 const keyOf = (r: ImportResult) => {
   let k = resultKeys.get(r);
-  if (k === undefined) resultKeys.set(r, (k = ++nextKey));
+  if (k === undefined) {
+    k = ++nextKey;
+    resultKeys.set(r, k);
+  }
   return k;
 };
 

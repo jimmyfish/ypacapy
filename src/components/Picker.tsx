@@ -145,7 +145,7 @@ export function Picker<T extends string | number>({
   };
 
   return (
-    <span ref={ref} className={`picker${className ? " " + className : ""}`}>
+    <span ref={ref} className={`picker${className ? ` ${className}` : ""}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -165,7 +165,7 @@ export function Picker<T extends string | number>({
         createPortal(
           <div
             ref={menuRef}
-            className={`menu picker-menu${className ? " " + className + "-menu" : ""}`}
+            className={`menu picker-menu${className ? ` ${className}-menu` : ""}`}
             id={listId}
             role="listbox"
             aria-label={label}

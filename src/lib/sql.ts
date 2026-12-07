@@ -158,22 +158,22 @@ export function formatSql(src: string, engine: Engine): string {
   const lines = out.split("\n"), joined: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^( *)([A-Z]+(?: [A-Z]+)*)$/), next = lines[i + 1];
-    if (m && next !== undefined && next.startsWith(m[1] + "  ") && !next.startsWith(m[1] + "   ")) {
+    if (m && next?.startsWith(`${m[1]}  `) && !next.startsWith(`${m[1]}   `)) {
       joined.push(`${m[1]}${m[2]} ${next.trim()}`);
       i++;
     } else joined.push(lines[i]);
   }
-  return joined.join("\n") + "\n";
+  return `${joined.join("\n")}\n`;
 }
 
 export function quoteIdent(engine: Engine, name: string): string {
   switch (caps(engine).quote) {
     case "bracket":
-      return "[" + name.replace(/]/g, "]]") + "]";
+      return `[${name.replace(/]/g, "]]")}]`;
     case "backtick":
-      return "`" + name.replace(/`/g, "``") + "`";
+      return `\`${name.replace(/`/g, "``")}\``;
     case "double":
-      return '"' + name.replace(/"/g, '""') + '"';
+      return `"${name.replace(/"/g, '""')}"`;
   }
 }
 

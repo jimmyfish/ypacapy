@@ -85,8 +85,8 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
         Some(TlsMode::Off) => o.tls = Some(Tls::Disabled),
         Some(mode) => {
             let mut t = TlsOptions::default();
-            t.ca_file_path = ca.map(Into::into);
-            t.cert_key_file_path = cert.clone().map(Into::into);
+            t.ca_file_path = ca;
+            t.cert_key_file_path = cert.clone();
             if mode == TlsMode::Insecure {
                 // rustls has one switch: the certificate and its host name both go unchecked
                 t.allow_invalid_certificates = Some(true);

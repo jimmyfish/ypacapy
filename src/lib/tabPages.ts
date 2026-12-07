@@ -106,7 +106,9 @@ export function cursorPages<T>(tabId: string, key: unknown[]): Map<number, T> {
 }
 
 /** A closed tab's pages go with it */
-export const forgetPages = (tabIds: string[]) => tabIds.forEach((id) => cursors.delete(id));
+export const forgetPages = (tabIds: string[]) => {
+  for (const id of tabIds) cursors.delete(id);
+};
 
 const isPageErr = (e: unknown): e is PageErr => !!e && typeof e === "object" && "kind" in e && "message" in e;
 /** A tab's read failed because the server is gone (or couldn't be opened): the session is lost too */

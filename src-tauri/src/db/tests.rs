@@ -390,7 +390,7 @@ fn a_save_misses_when_a_row_statement_changes_other_than_one_row() {
 /// Qdrant's console parses with es_req's parser but gives its own examples, never Elasticsearch's.
 #[test]
 fn qdrant_parse_errors_give_qdrant_examples() {
-    let qd = |src: &str| crate::es_req::parse_with(src, &crate::qd_req::EXAMPLES).err().expect("an error").message;
+    let qd = |src: &str| crate::es_req::parse_with(src, &crate::qd_req::EXAMPLES).expect_err("an error").message;
     for src in ["", "   \n\n", "collections/products\n{}", "hello"] {
         let m = qd(src);
         assert!(m.contains("GET collections"), "{src:?}: {m}");
@@ -403,7 +403,7 @@ fn qdrant_parse_errors_give_qdrant_examples() {
 
 #[test]
 fn elasticsearch_parse_errors_keep_its_examples() {
-    let es = |src: &str| crate::es_req::parse(src).err().expect("an error").message;
+    let es = |src: &str| crate::es_req::parse(src).expect_err("an error").message;
     assert!(es("").contains("GET _cat/indices?v"));
     assert!(es("hello").contains("GET orders/_search"));
     assert!(!es("hello").contains("GET collections"));

@@ -22,7 +22,7 @@ import { isMod, keyLabel } from "../lib/platform";
 export function Box({ id, label, icon, value, placeholder, invalid, onChange, className = "" }: { id: string; label: string; icon?: ReactNode; value: string; placeholder: string; invalid?: boolean; onChange: (v: string) => void; className?: string }) {
   const rows = Math.min(8, Math.max(1, value.split("\n").length));
   return (
-    <label className={`mq-field${className ? " " + className : ""}`} htmlFor={id}>
+    <label className={`mq-field${className ? ` ${className}` : ""}`} htmlFor={id}>
       <span className="mq-k" title={icon ? label[0].toUpperCase() + label.slice(1) : undefined}>
         {icon}
         {icon ? <span className="mq-k-t">{label}</span> : label}
@@ -103,7 +103,7 @@ export function FindBar({
   onRun: () => void;
 }) {
   return (
-    <div className={`mq-bar${className ? " " + className : ""}`} role="group" aria-label={label}>
+    <div className={`mq-bar${className ? ` ${className}` : ""}`} role="group" aria-label={label}>
       <div className="mq-row">{filter}</div>
       <div className="mq-actions">
         {/* narrow, the buttons drop their words for icons (DocPaneKit.css: .mq-bar); aria-label keeps each one's name */}

@@ -150,7 +150,7 @@ export function toMermaid(model: DiagramModel): string {
     const line = e.columns.some((c) => pk.has(c)) ? "--" : "..";
     lines.push(`  ${ids.get(e.from)} ${left}${line}${right} ${ids.get(e.to)} : "${e.columns.join(", ").replace(/"/g, "'")}"`);
   }
-  return lines.join("\n") + "\n";
+  return `${lines.join("\n")}\n`;
 }
 
 // ---- DBML (dbdiagram.io) -------------------------------------------------------------------
@@ -189,7 +189,7 @@ export function toDbml(model: DiagramModel, schema: string): string {
     const op = cardinality(e, from).kind === "1:1" ? "-" : ">";
     out.push(`Ref ${q(e.name)}: ${name(from)}.${cols(e.columns)} ${op} ${name(to)}.${cols(e.refColumns)}`);
   }
-  return out.join("\n").trimEnd() + "\n";
+  return `${out.join("\n").trimEnd()}\n`;
 }
 
 // ---- diagrams.net (.drawio) --------------------------------------------------------------------

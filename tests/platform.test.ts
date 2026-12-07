@@ -167,7 +167,7 @@ describe("keyLabel", () => {
   }
 
   test("the backslash stays a single backslash", () => {
-    expect(keyLabel("⌘\\", "windows")).toBe("Ctrl+" + String.fromCharCode(92));
+    expect(keyLabel("⌘\\", "windows")).toBe(`Ctrl+${String.fromCharCode(92)}`);
     expect(keyLabel("⌘\\", "windows").length).toBe(6);
   });
 

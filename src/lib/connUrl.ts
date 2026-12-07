@@ -43,13 +43,13 @@ export function dec(x?: string): string {
 }
 
 /** a URL's user:password@ (both optional), as regex source: two groups */
-const LOGIN = String.raw`(?:([^@/:]*)(?::([^@]*))?@)?`;
+const LOGIN = "(?:([^@/:]*)(?::([^@]*))?@)?";
 /** a URL's user:password@host:port, as regex source: four groups (user, password, host, port) */
 const AUTHORITY = String.raw`${LOGIN}([^:/?]*)(?::(\d*))?`;
 /** the user and the password from LOGIN's groups, the user's at i; no password when the URL has none */
 const login = (x: RegExpMatchArray, i: number) => ({ user: dec(x[i]), password: x[i + 1] === undefined ? undefined : dec(x[i + 1]) });
 /** user@host:port as a URL writes it: the user encoded, each part only when there is one */
-const authority = (p: { user: string; host: string; port: string }) => `${p.user ? encodeURIComponent(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}`;
+const authority = (p: { user: string; host: string; port: string }) => `${p.user ? `${encodeURIComponent(p.user)}@` : ""}${p.host}${p.port ? `:${p.port}` : ""}`;
 
 /** key=value;… with a Server, Data Source, Address or Addr key: SQL Server's connection string */
 export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
@@ -57,7 +57,7 @@ export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
 /** SQL Server: an ADO.NET connection string; a named instance goes after a backslash, a port after a comma */
 function adoString(p: UrlParts): string {
   const inst = p.instance?.trim();
-  const server = `Server=tcp:${p.host}${inst ? "\\" + inst : ""}${p.port ? "," + p.port : ""}`;
+  const server = `Server=tcp:${p.host}${inst ? `\\${inst}` : ""}${p.port ? `,${p.port}` : ""}`;
   return [server, p.database && `Database=${p.database}`, p.user && `User Id=${p.user}`, `Encrypt=${p.tlsMode === "off" ? "False" : "True"}`, p.tlsMode === "insecure" && "TrustServerCertificate=True", p.readIntent && "ApplicationIntent=ReadOnly"]
     .filter(Boolean)
     .join(";");
@@ -128,20 +128,20 @@ export function connUrl(p: UrlParts): string {
   // Elasticsearch, OpenSearch and Qdrant: http:// or https:// (TLS on), the path prefix after the port
   if (family(p.engine).rest) {
     const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
-    return `http${p.tls ? "s" : ""}://${authority(p)}${prefix ? "/" + prefix : ""}`;
+    return `http${p.tls ? "s" : ""}://${authority(p)}${prefix ? `/${prefix}` : ""}`;
   }
   // ClickHouse: http:// or https:// (TLS on) to the HTTP port; the database rides as ?database=, as its HTTP interface takes it
-  if (p.engine === "clickhouse") return `http${p.tls ? "s" : ""}://${authority(p)}/${p.database ? "?database=" + enc(p.database) : ""}`;
+  if (p.engine === "clickhouse") return `http${p.tls ? "s" : ""}://${authority(p)}/${p.database ? `?database=${enc(p.database)}` : ""}`;
   // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
-  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${authority(p)}${p.database ? "/" + p.database : ""}`;
+  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${authority(p)}${p.database ? `/${p.database}` : ""}`;
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
   if (p.engine === "mongo") {
     const qs = [["authSource", p.authSource], ["replicaSet", p.replicaSet], ["readPreference", p.readPref === "primary" ? "" : p.readPref]].filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`).join("&");
     const port = p.srv || p.host.includes(",") ? "" : p.port;
-    return `mongodb${p.srv ? "+srv" : ""}://${authority({ ...p, port })}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
+    return `mongodb${p.srv ? "+srv" : ""}://${authority({ ...p, port })}/${p.database ? enc(p.database) : ""}${qs ? `?${qs}` : ""}`;
   }
   const q = p.sslMode === "prefer" ? "" : myWire(p.engine) ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
-  return `${myWire(p.engine) ? p.engine : "postgresql"}://${authority(p)}${p.database ? "/" + enc(p.database) : ""}${q}`;
+  return `${myWire(p.engine) ? p.engine : "postgresql"}://${authority(p)}${p.database ? `/${enc(p.database)}` : ""}${q}`;
 }
 
 /** The SQL engine a URL is for. CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
@@ -216,7 +216,7 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
       const val = kv.slice(i + 1);
       return k === "databasename" || k === "database" ? `Database=${val}` : k === "user" || k === "username" ? `User Id=${val}` : `${kv.slice(0, i)}=${val}`;
     });
-    return parseAdo([`Server=${ss[1]}${ss[2] ? "\\" + ss[2] : ""}${ss[3] ? "," + ss[3] : ""}`, ...props].join(";"));
+    return parseAdo([`Server=${ss[1]}${ss[2] ? `\\${ss[2]}` : ""}${ss[3] ? `,${ss[3]}` : ""}`, ...props].join(";"));
   }
   const gen = GEN_URL.exec(t);
   if (gen) {

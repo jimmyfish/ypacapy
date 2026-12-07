@@ -182,6 +182,11 @@ pub fn classify(sql: &str, engine: Engine) -> Classified {
     }
 }
 
+/// An engine's own scan of a whole unparsed run (SqlGuard::scan_run)
+type ScanRun = fn(&[Vec<Token>], &mut Classified);
+/// An engine's own scan of one unparsed statement; true when its words decided it (SqlGuard::scan)
+type Scan = fn(&[Token], &[Keyword], &mut Classified) -> bool;
+
 /// What an engine changes in the shared SQL reading (classify_one and what it calls). PLAIN changes nothing.
 struct SqlGuard {
     /// statements needn't end in a semicolon
@@ -193,9 +198,9 @@ struct SqlGuard {
     /// the visitor's reading of a statement before the kinds every engine shares; true: that was all of it
     own_kind: Option<fn(&Statement, &mut BTreeSet<Kind>) -> bool>,
     /// unparsed text: the whole run read by the engine's own scan, in place of the shared one
-    scan_run: Option<fn(&[Vec<Token>], &mut Classified)>,
+    scan_run: Option<ScanRun>,
     /// unparsed text: each statement by the engine's own words first; true when they decided it
-    scan: Option<fn(&[Token], &[Keyword], &mut Classified) -> bool>,
+    scan: Option<Scan>,
 }
 
 fn sql_guard(engine: Engine) -> &'static SqlGuard {

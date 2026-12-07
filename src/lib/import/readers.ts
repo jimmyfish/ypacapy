@@ -72,7 +72,7 @@ export function readEnv(lines: string[]): Entry[] {
       while (i + 1 < lines.length && closeAt(rest.slice(1), q) < 0) {
         i++;
         used.push(i);
-        rest += "\n" + lines[i];
+        rest += `\n${lines[i]}`;
       }
     }
     const s = scalar(rest);

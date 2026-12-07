@@ -87,8 +87,8 @@ impl<'a> Lexer<'a> {
                 self.i += c.len_utf8();
             } else if rest.starts_with("//") {
                 self.i += rest.find('\n').unwrap_or(rest.len());
-            } else if rest.starts_with("/*") {
-                match rest[2..].find("*/") {
+            } else if let Some(body) = rest.strip_prefix("/*") {
+                match body.find("*/") {
                     Some(e) => self.i += e + 4,
                     None => return err("A comment is not closed", self.i),
                 }

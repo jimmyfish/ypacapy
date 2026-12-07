@@ -142,7 +142,7 @@ export function shellInline(v: unknown): string {
 export function shellPretty(v: unknown, pad = ""): string {
   const s = scalarShell(v);
   if (s !== null) return s;
-  const inner = pad + "  ";
+  const inner = `${pad}  `;
   if (Array.isArray(v)) {
     if (!v.length) return "[]";
     // a short list of scalars stays on one line
@@ -250,8 +250,8 @@ export function fieldsOf(docs: unknown[]): { path: string; types: string; count:
 
 /** mongosh's array of documents, or relaxed Extended JSON; CSV and Markdown come from the grid's rows */
 export function renderDocs(format: "mongosh" | "Extended JSON", docs: unknown[]): string {
-  if (format === "mongosh") return (docs.length ? `[\n${docs.map((d) => "  " + shellPretty(d, "  ")).join(",\n")}\n]` : "[]") + "\n";
-  return JSON.stringify(docs.map(relaxed), null, 2) + "\n";
+  if (format === "mongosh") return `${docs.length ? `[\n${docs.map((d) => `  ${shellPretty(d, "  ")}`).join(",\n")}\n]` : "[]"}\n`;
+  return `${JSON.stringify(docs.map(relaxed), null, 2)}\n`;
 }
 
 /** MongoDB's documents: mongosh and relaxed Extended JSON, then the table's CSV and Markdown. The grid reads a cell

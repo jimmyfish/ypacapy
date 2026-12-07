@@ -138,7 +138,7 @@ export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Ext
         {first && (
           <pre className="db-says">
             <span className="bad">{first}</span>
-            {rest.length ? "\n" + rest.join("\n") : ""}
+            {rest.length ? `\n${rest.join("\n")}` : ""}
           </pre>
         )}
         {way && <div className="actions">{way}</div>}

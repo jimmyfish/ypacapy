@@ -15,7 +15,7 @@ import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
 import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
 import type { ImportSeed, MissingField } from "../lib/connImport";
-import { storedList, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
+import { storedList, OptUnit, type Tri, tri, fromTri, SetItem, TriSelect, type Protection, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
 import { ConnImportNote } from "./ConnImportNote";
 import { ConnTestLine, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
@@ -46,7 +46,10 @@ const seedKeys = new WeakMap<ImportSeed, number>();
 let seedCount = 0;
 const seedKey = (s: ImportSeed) => {
   let k = seedKeys.get(s);
-  if (k === undefined) seedKeys.set(s, (k = ++seedCount));
+  if (k === undefined) {
+    k = ++seedCount;
+    seedKeys.set(s, k);
+  }
   return k;
 };
 
@@ -138,7 +141,9 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const testing = test.testing;
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
-    formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => (el.inert = testing));
+    formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => {
+      el.inert = testing;
+    });
   }, [testing]);
   const nameRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Partial<Record<ConnTab, HTMLButtonElement | null>>>({});
@@ -318,7 +323,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               value={name}
               {...mark("name")}
               onBlur={() => name && setTouched(true)}
-              onChange={(e) => (set({ name: e.target.value }), edit("name"))}
+              onChange={(e) => { set({ name: e.target.value }); edit("name"); }}
             />
             {nameBad && (
               <span className="help err" id="c-name-h">
@@ -363,13 +368,13 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
             <div className="cx-grid">
               <label htmlFor="c-engine">Engine</label>
               <span className="cx-full cxn-eng" {...mark("engine")}>
-                <EnginePicker id="c-engine" value={engine} onChange={(e) => (pickEngine(e), setUrlDraft(null))} />
+                <EnginePicker id="c-engine" value={engine} onChange={(e) => { pickEngine(e); setUrlDraft(null); }} />
               </span>
               {lite ? (
                 <>
                   <label htmlFor="c-file">File</label>
                   <span className="with-btn cx-full">
-                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={draft.file} {...mark("file")} onChange={(e) => (set({ file: e.target.value }), setUrlDraft(null), edit("file"))} />
+                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={draft.file} {...mark("file")} onChange={(e) => { set({ file: e.target.value }); setUrlDraft(null); edit("file"); }} />
                     <button type="button" className="btn" onClick={chooseFile}>
                       <FolderOpen {...ico} />
                       Choose
@@ -380,7 +385,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       <span className="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
                       <span className="cx-label">Read only</span>
                       <label className="check cx-full">
-                        <input type="checkbox" aria-describedby="c-dkro-h" checked={draft.readOnly} onChange={(e) => (set({ readOnly: e.target.checked }), setUrlDraft(null), setLine(null))} />
+                        <input type="checkbox" aria-describedby="c-dkro-h" checked={draft.readOnly} onChange={(e) => { set({ readOnly: e.target.checked }); setUrlDraft(null); setLine(null); }} />
                         Open the file read only
                       </label>
                       <span className="help cx-full cx-under" id="c-dkro-h">
@@ -398,14 +403,14 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                     </span>
                     <span className="cx-full">
                       <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
-                        <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => (setUrlOnly(false), setCloud(false))}>
+                        <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => { setUrlOnly(false); setCloud(false); }}>
                           Default
                         </button>
-                        <button type="button" aria-pressed={urlOnly && !cloudOn} onClick={() => (setUrlOnly(true), setCloud(false))}>
+                        <button type="button" aria-pressed={urlOnly && !cloudOn} onClick={() => { setUrlOnly(true); setCloud(false); }}>
                           URL only
                         </button>
                         {engine === "elasticsearch" && (
-                          <button type="button" aria-pressed={cloudOn} onClick={() => (setCloud(true), setUrlOnly(false))}>
+                          <button type="button" aria-pressed={cloudOn} onClick={() => { setCloud(true); setUrlOnly(false); }}>
                             Cloud ID
                           </button>
                         )}
@@ -430,14 +435,14 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       <span className="cx-full">
                         <span className="seg seg--lg" role="group" aria-labelledby="c-auth-l">
                           {rest.password && (
-                            <button type="button" aria-pressed={draft.auth === "basic"} onClick={() => (set({ auth: "basic" }), setUrlDraft(null))}>
+                            <button type="button" aria-pressed={draft.auth === "basic"} onClick={() => { set({ auth: "basic" }); setUrlDraft(null); }}>
                               Password
                             </button>
                           )}
-                          <button type="button" aria-pressed={draft.auth === "key"} onClick={() => (set({ auth: "key" }), setUrlDraft(null))}>
+                          <button type="button" aria-pressed={draft.auth === "key"} onClick={() => { set({ auth: "key" }); setUrlDraft(null); }}>
                             API key
                           </button>
-                          <button type="button" aria-pressed={draft.auth === "none"} onClick={() => (set({ auth: "none" }), setUrlDraft(null))}>
+                          <button type="button" aria-pressed={draft.auth === "none"} onClick={() => { set({ auth: "none" }); setUrlDraft(null); }}>
                             Nothing
                           </button>
                         </span>
@@ -447,18 +452,18 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {!urlOnly && !cloudOn && (
                     <>
                       <label htmlFor="c-host">Host</label>
-                      <input className={`field mono${mongo && draft.srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={draft.host} {...mark("host")} onChange={(e) => (set({ host: e.target.value }), setUrlDraft(null), edit("host"))} />
+                      <input className={`field mono${mongo && draft.srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={draft.host} {...mark("host")} onChange={(e) => { set({ host: e.target.value }); setUrlDraft(null); edit("host"); }} />
                       {!(mongo && draft.srv) && (
                         <>
                           <label htmlFor="c-port">Port</label>
-                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={draft.port} {...mark("port")} onChange={(e) => (set({ port: e.target.value.replace(/\D/g, "") }), setUrlDraft(null), edit("port"))} />
+                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={draft.port} {...mark("port")} onChange={(e) => { set({ port: e.target.value.replace(/\D/g, "") }); setUrlDraft(null); edit("port"); }} />
                         </>
                       )}
                       {help.host && <span className="help cx-full cx-under">{help.host}</span>}
                       {ms && (
                         <>
                           <label htmlFor="c-inst">Instance</label>
-                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={draft.instance} {...mark("instance")} onChange={(e) => (set({ instance: e.target.value }), setUrlDraft(null), edit("instance"))} />
+                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={draft.instance} {...mark("instance")} onChange={(e) => { set({ instance: e.target.value }); setUrlDraft(null); edit("instance"); }} />
                           <span className="help cx-full cx-under" id="c-inst-h">
                             A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.
                           </span>
@@ -469,16 +474,16 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {!urlOnly && (!rest || draft.auth === "basic") && (
                     <>
                       <label htmlFor="c-user">User</label>
-                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={draft.user} {...mark("user")} onChange={(e) => (set({ user: e.target.value }), setUrlDraft(null), edit("user"))} />
+                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={draft.user} {...mark("user")} onChange={(e) => { set({ user: e.target.value }); setUrlDraft(null); edit("user"); }} />
                     </>
                   )}
                   {(!rest || draft.auth === "basic") && (
                     <>
                       <label htmlFor="c-pass">Password</label>
                       <span className="cx-full cx-pw">
-                        <input ref={passRef} className="field" id="c-pass" type={showPass ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => (setPassword(e.target.value), edit("password"))} />
+                        <input ref={passRef} className="field" id="c-pass" type={showPass ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => { setPassword(e.target.value); edit("password"); }} />
                         {password && (
-                          <button type="button" className="cx-eye" aria-label={showPass ? "Hide password" : "Show password"} aria-pressed={showPass} aria-controls="c-pass" onClick={() => (setShowPass(!showPass), passRef.current?.focus())}>
+                          <button type="button" className="cx-eye" aria-label={showPass ? "Hide password" : "Show password"} aria-pressed={showPass} aria-controls="c-pass" onClick={() => { setShowPass(!showPass); passRef.current?.focus(); }}>
                             {showPass ? <EyeOff {...ico} /> : <Eye {...ico} />}
                           </button>
                         )}
@@ -489,7 +494,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {rest && draft.auth === "key" && (
                     <>
                       <label htmlFor="c-apikey">API key</label>
-                      <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => (setPassword(e.target.value), edit("password"))} />
+                      <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => { setPassword(e.target.value); edit("password"); }} />
                       <span className="help cx-full cx-under" id="c-apikey-h">
                         {rest.keyHelp}
                       </span>
@@ -498,7 +503,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {!urlOnly && !rest && (
                     <>
                       <label htmlFor="c-db">{can.db}</label>
-                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => (edit("database"), set({ database: redis ? e.target.value.replace(/\D/g, "") : e.target.value }), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => { edit("database"); set({ database: redis ? e.target.value.replace(/\D/g, "") : e.target.value }); setUrlDraft(null); }} />
                       {help.db && <span className="help cx-full cx-under">{help.db}</span>}
                       {cass && (
                         <>
@@ -512,13 +517,13 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
-                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={draft.authSource} {...mark("authSource")} onChange={(e) => (set({ authSource: e.target.value }), setUrlDraft(null), edit("authSource"))} />
+                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={draft.authSource} {...mark("authSource")} onChange={(e) => { set({ authSource: e.target.value }); setUrlDraft(null); edit("authSource"); }} />
                           <span className="help cx-full cx-under" id="c-authdb-h">
                             The database the user is defined in. Empty uses admin.
                           </span>
                           <span className="cx-label">SRV record</span>
                           <label className="check cx-full">
-                            <input type="checkbox" checked={draft.srv} onChange={(e) => (set({ srv: e.target.checked }), setUrlDraft(null))} />
+                            <input type="checkbox" checked={draft.srv} onChange={(e) => { set({ srv: e.target.checked }); setUrlDraft(null); }} />
                             Host is a DNS seed list name (mongodb+srv), so there is no port
                           </label>
                         </>
@@ -556,7 +561,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
             <SecuritySection
               connId={conn?.id}
               level={level}
-              onLevel={(l) => (setLevel(l), setLine(null))}
+              onLevel={(l) => { setLevel(l); setLine(null); }}
               value={protection}
               onChange={setProtection}
               lockable={conn?.level === "strict" && passSet}
@@ -615,7 +620,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   <>
                     <span className="cx-label">Read-only intent</span>
                     <label className="check cx-full">
-                      <input type="checkbox" aria-describedby="c-ro-h" checked={draft.readIntent} onChange={(e) => (set({ readIntent: e.target.checked }), setUrlDraft(null))} />
+                      <input type="checkbox" aria-describedby="c-ro-h" checked={draft.readIntent} onChange={(e) => { set({ readIntent: e.target.checked }); setUrlDraft(null); }} />
                       Ask for a readable secondary (ApplicationIntent=ReadOnly)
                     </label>
                     <span className="help cx-full cx-under" id="c-ro-h">
@@ -626,7 +631,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 {rest && (
                   <>
                     <label htmlFor="c-prefix">Path prefix</label>
-                    <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={draft.pathPrefix} onChange={(e) => (set({ pathPrefix: e.target.value }), setUrlDraft(null))} />
+                    <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={draft.pathPrefix} onChange={(e) => { set({ pathPrefix: e.target.value }); setUrlDraft(null); }} />
                     <span className="help cx-full cx-under" id="c-prefix-h">
                       For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.
                     </span>
@@ -635,10 +640,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 {mongo && (
                   <>
                     <label htmlFor="c-rs">Replica set</label>
-                    <input className="field mono cx-full" id="c-rs" placeholder="Read from the server" autoComplete="off" spellCheck={false} value={draft.replicaSet} onChange={(e) => (set({ replicaSet: e.target.value }), setUrlDraft(null))} />
+                    <input className="field mono cx-full" id="c-rs" placeholder="Read from the server" autoComplete="off" spellCheck={false} value={draft.replicaSet} onChange={(e) => { set({ replicaSet: e.target.value }); setUrlDraft(null); }} />
                     <label htmlFor="c-readpref">Read from</label>
                     <span className="cx-full">
-                      <Select id="c-readpref" className="field" value={draft.readPref} onChange={(e) => (set({ readPref: e.target.value as ReadPref }), setUrlDraft(null))}>
+                      <Select id="c-readpref" className="field" value={draft.readPref} onChange={(e) => { set({ readPref: e.target.value as ReadPref }); setUrlDraft(null); }}>
                         {READ_PREFS.map(([v, t]) => (
                           <option key={v} value={v}>
                             {t}

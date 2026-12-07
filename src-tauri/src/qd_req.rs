@@ -1,11 +1,14 @@
-//! The Qdrant console's write guard. The text is read as Elasticsearch's is (es_req::parse: a method line, then a
+//! The Qdrant console's write guard. The text is read as Elasticsearch's is (es_req::parse_with: a method line, then a
 //! JSON body), and each request goes to Qdrant's REST API as written.
 //!
 //! Qdrant reads with POST as often as with GET (points/query, search, scroll, count, recommend, discover, facet), so
 //! the guard reads the endpoint, not the method. GET and HEAD always read. A POST, PUT, PATCH or DELETE that none
 //! of the lists below knows is "other", which asks too: a new endpoint is never let through as a read.
 
-use crate::es_req::{Kind, Ops, Req};
+use crate::es_req::{self, Examples, Kind, Ops, Req};
+
+/// The examples a parse error gives
+pub const EXAMPLES: Examples = Examples { request: "GET collections", first: "GET collections" };
 
 /// What the guard asks about, in Requests to ask about's order
 pub const KINDS: [&str; 9] = ["upsert", "payload", "delete", "drop", "create", "settings", "snapshots", "cluster", "other"];
@@ -67,22 +70,15 @@ pub fn kind(r: &Req) -> Kind {
 /// The run's guard kinds, each with the requests behind it as the ask shows them: `points/delete`,
 /// `DELETE collections/support_kb`
 pub fn kinds(reqs: &[Req]) -> Ops {
-    let mut ops: Ops = vec![];
-    for r in reqs {
-        if let Kind::Write(k) = kind(r) {
-            let segs = r.segs();
-            // a points endpoint names itself (points/delete); the rest are the method and the path
-            let op = match segs.get(2) {
-                Some(&"points") if segs.len() > 3 && k != "other" => segs[2..].join("/"),
-                Some(&"points") if k == "upsert" => "PUT points".to_string(),
-                _ => format!("{} {}", r.method, r.bare()),
-            };
-            if !ops.iter().any(|(_, o)| *o == op) {
-                ops.push((k, op));
-            }
+    es_req::ops_by(reqs, kind, |r, k| {
+        let segs = r.segs();
+        // a points endpoint names itself (points/delete); the rest are the method and the path
+        match segs.get(2) {
+            Some(&"points") if segs.len() > 3 && k != "other" => segs[2..].join("/"),
+            Some(&"points") if k == "upsert" => "PUT points".to_string(),
+            _ => format!("{} {}", r.method, r.bare()),
         }
-    }
-    ops
+    })
 }
 
 /// Whether the kinds asked about delete or overwrite: an upsert replaces a point with the same id, a payload PUT

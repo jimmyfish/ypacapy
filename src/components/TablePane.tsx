@@ -7,7 +7,7 @@ import { caps } from "../lib/caps";
 import { targetOf } from "../lib/edit";
 import { duration } from "../lib/time";
 import type { ColMeta, ResultSet, TableTab } from "../types";
-import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
+import { ErrorState, RefreshBtn, RunGroup } from "./RunKit";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";

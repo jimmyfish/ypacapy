@@ -3,7 +3,7 @@ import { changeCount } from "../lib/alter";
 import { forgetPages } from "../lib/tabPages";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
 import type { Tab } from "../types";
-import { isDirty, tabSubject } from "./kit";
+import { isDirty, tabName, tabSubject, tabUnsaved } from "./kit";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The tabs bar's actions: focus, close (asking first when something would be lost), pin and move. */
@@ -39,7 +39,7 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
       const saved = get().sessions[id]?.diagrams?.[diagramKey(tab)];
       get().openModal({
         kind: "confirm",
-        title: `Close ${tab.origin ?? tab.schema}?`,
+        title: `Close ${tabName(tab)}?`,
         message: saved ? "You lose its changes since the last save. Show diagram brings back the saved one." : "Its tables and layout aren't saved anywhere. Close it and they're gone.",
         confirmLabel: "Close",
         icon: "network",
@@ -63,7 +63,7 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
     if (!force && pending) {
       get().openModal({
         kind: "confirm",
-        title: `Close ${tab.kind === "query" ? tab.title : tab.kind === "key" ? tab.key : tab.kind === "table" ? tab.table : (tab.origin ?? tab.schema)}?`,
+        title: `Close ${tabName(tab)}?`,
         message: `You lose ${pending} unsaved change${pending === 1 ? "" : "s"}${!colsPending ? " to its rows" : !rowsPending ? " to its columns" : ""}.`,
         confirmLabel: "Close",
         icon: tabSubject(tab).icon,
@@ -91,11 +91,7 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
       return hit && !hit[2].pinned ? [hit] : [];
     });
     if (!closing.length) return;
-    const unsaved = closing.filter(([id, , tab]) =>
-      (tab.kind === "query" && isDirty(tab)) ||
-      (tab.kind === "diagram" && diagramChanged(tab, get().sessions[id]?.diagrams?.[diagramKey(tab)])) ||
-      pendingIn(tab.id) + changeCount(get().colEdits[tab.id] ?? []) > 0,
-    );
+    const unsaved = closing.filter(([id, , tab]) => tabUnsaved(tab, { edits: get().edits, colEdits: get().colEdits, diagrams: get().sessions[id]?.diagrams }));
     const go = () => {
       for (const [, , tab] of closing) get().closeTab(tab.id, true);
       if (focus) get().setActiveTab(focus);

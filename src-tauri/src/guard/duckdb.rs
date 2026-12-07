@@ -36,10 +36,15 @@ pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<usize>) -> bool {
     }
 }
 
+/// DESCRIBE t, PRAGMA table_info(…) and CALL a_table_function() answer with rows too
+pub(super) fn returns_rows(s: &Statement) -> bool {
+    matches!(s, Statement::ExplainTable { .. } | Statement::Pragma { .. } | Statement::Call(_))
+}
+
 /// One statement the dialect couldn't parse, by its leading words. True when DuckDB's words decided it; false
 /// leaves it to the shared scan.
 pub(super) fn scan(s: &[Token], words: &[Keyword], c: &mut Classified) -> bool {
-    let lead: Vec<String> = s.iter().filter_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None }).take(2).collect();
+    let lead: Vec<String> = super::words(s.iter()).take(2).collect();
     let first = lead.first().map(String::as_str).unwrap_or("");
     let second = lead.get(1).map(String::as_str).unwrap_or("");
     match first {

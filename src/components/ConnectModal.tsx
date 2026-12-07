@@ -1,10 +1,10 @@
 import "./ConnectModal.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { DEFAULT_ROW_LIMIT, uid, useStore } from "../store";
+import { useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { READ_PREFS, connUrl, parseUrl } from "../lib/connUrl";
-import { caps, ENGINE_FULL_NAME, ENGINE_NAME, isFile, PORTS } from "../lib/caps";
+import { READ_PREFS, connUrl, parseUrl, serverOf } from "../lib/connUrl";
+import { tlsDefault, portless } from "../lib/connRules";
+import { caps, isFile, PORTS } from "../lib/caps";
 import { pgWire } from "../lib/sql";
 import { DEFAULT_LEVEL, type Consistency, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
 import { Select } from "./Select";
@@ -14,75 +14,37 @@ import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
-import { CircleAlert, CircleCheck, ClipboardCheck, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, X, ico, icoC } from "./Icon";
-import type { ImportSeed } from "../lib/connImport";
-import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection } from "./ConnFields";
+import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
+import type { ImportSeed, MissingField } from "../lib/connImport";
+import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection, strictOnly, QueryLimits } from "./ConnFields";
+import { ConnImportNote } from "./ConnImportNote";
+import { ConnTestLine, useConnTest } from "./ConnTest";
+import { ConnTls, pickFile, restForm } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
-const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]];
-
-/** A REST engine's form; null for any other */
-const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
-
 /** Cassandra's consistency levels, as the Options list them; Local one is what a connection without one runs at */
 const CASS_CONSISTENCY: [Consistency, string][] = [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]];
-const TLS_CHOICES: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
-
-/** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
-const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
-
 type ConnTab = "general" | "options" | "ssl" | "advanced";
 
 const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
 
 const optStr = (s: string) => s.trim() || undefined;
 
-/** Picks a file for set; the path, or null when the dialog was closed */
-async function pickFile(title: string, set: (f: string) => void): Promise<string | null> {
-  const f = await openDialog({ multiple: false, directory: false, title }).catch(() => null);
-  if (typeof f === "string") set(f);
-  return typeof f === "string" ? f : null;
-}
-
-/** A path with Choose beside it: a CA file, a client certificate or its key. help goes under it. */
-function FileField({ id, label, placeholder, value, set, title, help, disabled }: { id: string; label: string; placeholder: string; value: string; set: (f: string) => void; title: string; help?: string; disabled?: boolean }) {
-  return (
-    <>
-      <label htmlFor={id}>{label}</label>
-      <span className="with-btn cx-full">
-        <input className="field mono" id={id} placeholder={placeholder} aria-describedby={help ? `${id}-h` : undefined} autoComplete="off" spellCheck={false} disabled={disabled} value={value} onChange={(e) => set(e.target.value)} />
-        <button type="button" className="btn" disabled={disabled} onClick={() => void pickFile(title, set)}>
-          <FolderOpen {...ico} />
-          Choose
-        </button>
-      </span>
-      {help && (
-        <span className="help cx-full cx-under" id={`${id}-h`}>
-          {help}
-        </span>
-      )}
-    </>
-  );
-}
-
 /** The fields an import fills or says are missing: each carries data-imp (filled) or data-imp-miss until it's edited */
 type ImpField = "name" | "engine" | "host" | "port" | "database" | "user" | "password" | "file" | "authSource" | "instance";
 
-/** what the clipboard didn't have, in the form's words (ImportCandidate.missing, lower case), and the fields it marks */
-const MISS_FIELDS: Record<string, ImpField[]> = {
+/** what the clipboard didn't have (ImportCandidate.missing), and the fields it marks */
+const MISS_FIELDS: Record<MissingField, ImpField[]> = {
   host: ["host", "port"],
   port: ["port"],
-  "the engine": ["engine"],
-  "the file": ["file"],
+  engine: ["engine"],
+  file: ["file"],
   database: ["database"],
   user: ["user"],
   password: ["password"],
 };
-
-/** "a", "a and b", "a, b and c" */
-const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 // each import is its own form: a new one (Import from clipboard again, even the same text) starts it over from its values
 const seedKeys = new WeakMap<ImportSeed, number>();
@@ -109,7 +71,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const seed: Partial<Conn> = conn ?? (cand ? { ...cand.conn, name: cand.name, engine: cand.engine ?? undefined } : {});
   const seedEngine: Engine = seed.engine ?? "postgres";
   // the import's marks: filled fields and the ones the clipboard didn't have; editing a field drops its mark
-  const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m.toLowerCase()] ?? []));
+  const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m] ?? []));
   const impFilled = new Set<ImpField>(
     cand
       ? (
@@ -133,9 +95,8 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const [edited, setEdited] = useState<ReadonlySet<ImpField>>(() => new Set());
   const edit = (...fs: ImpField[]) => setEdited((s) => (fs.every((f) => s.has(f)) ? s : new Set([...s, ...fs])));
   const mark = (f: ImpField) => (!cand || edited.has(f) ? {} : impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {});
-  // the note under the head: there until it's dismissed; its keys list starts closed
+  // the note under the head: there until it's dismissed
   const [impNote, setImpNote] = useState(!!cand);
-  const [impKeys, setImpKeys] = useState(false);
   // Home groups it under this name; a group's menu or New connection card starts it there
   const [group, setGroup] = useState(conn?.group ?? initialGroup ?? "");
   const groups = [...new Set(conns.map((c) => c.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
@@ -219,24 +180,15 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // Cassandra
   const [datacenter, setDatacenter] = useState(seed.datacenter ?? "");
   const [consistency, setConsistency] = useState<Consistency>(seed.consistency ?? "LOCAL_ONE");
-  // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch. An ok line can offer a swap
-  // too (MySQL and MariaDB share a driver, so nothing is wrong): `swapped` is the line once it's taken
-  const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine; swapped?: string } | null>(null);
+  const test = useConnTest();
+  const { line, setLine } = test;
   // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
   // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
-  const testing = line?.kind === "testing";
+  const testing = test.testing;
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => (el.inert = testing));
   }, [testing]);
-  // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
-  const testId = useRef<string | null>(null);
-  useEffect(
-    () => () => {
-      if (testId.current) void api.cancelQuery(testId.current);
-    },
-    [],
-  );
   const nameRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Partial<Record<ConnTab, HTMLButtonElement | null>>>({});
   const nameBad = touched && !name.trim();
@@ -250,7 +202,6 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const rest = restForm(engine);
   const sql = family(engine).family === "sql";
   const ms = engine === "mssql";
-  const crdb = engine === "cockroach";
   // ClickHouse: over its HTTP interface, http on 8123 or https on 8443
   const ch = engine === "clickhouse";
   const cass = engine === "cassandra";
@@ -264,16 +215,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
   // its own for a new connection; a saved one without it is off. Redis and Cassandra: off until picked (redis://; a
   // CA file doesn't turn Cassandra's on). MongoDB and the rest: on with an SRV record or a certificate.
-  const tlsUnset = (): TlsMode => {
-    if (ms) return "on";
-    if (rest) return conn && restForm(conn.engine) ? "off" : rest.newTls;
-    if (redis || cass) return "off";
-    return srv || sslCa || tlsCert ? "on" : "off";
-  };
-  const tlsNow: TlsMode = tls || tlsUnset();
+  const tlsNow: TlsMode = tls || tlsDefault(engine, { port: Number(port) || undefined, srv, sslCa, tlsCert }, !!conn && !!restForm(conn.engine));
   // only an engine with a URL shows one (caps `url`)
   const url = !hasUrl ? "" : urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent, readOnly: dk && readOnly });
-  const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(engine);
+  const qBeat = queryWords(engine)[4];
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
@@ -286,36 +231,6 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     if (!isFile(e) && (!port || Object.values(PORTS).includes(Number(port)))) setPort(String(PORTS[e]));
     setLine(null);
   };
-
-  // The TLS tab of an engine that turns TLS off and on (every one but the SQL ones with an SSL mode): the choice,
-  // its help line, a CA file and, where the server can ask for one, a client certificate. A function, not a
-  // component: the fields keep their focus across renders.
-  const tlsGrid = (o: {
-    label?: string;
-    options?: [TlsMode, string][];
-    value?: TlsMode;
-    disabled?: boolean;
-    onChange: (v: TlsMode) => void;
-    help: string;
-    ca: { placeholder: string; help?: string; disabled?: boolean };
-    cert?: { help?: string };
-  }) => (
-    <div className="cx-grid">
-      <label htmlFor="c-tls">{o.label ?? "TLS"}</label>
-      <span className="cx-full">
-        <Select id="c-tls" className="field" value={o.value ?? tlsNow} disabled={o.disabled} onChange={(e) => o.onChange(e.target.value as TlsMode)}>
-          {(o.options ?? TLS_CHOICES).map(([v, label]) => (
-            <option key={v} value={v}>
-              {label}
-            </option>
-          ))}
-        </Select>
-      </span>
-      <span className="help cx-full cx-under">{o.help}</span>
-      <FileField id="c-tlsca" label="CA file" placeholder={o.ca.placeholder} value={sslCa} set={setSslCa} title="Choose a CA certificate" help={o.ca.help} disabled={o.ca.disabled} />
-      {o.cert && <FileField id="c-tlscert" label="Client certificate" placeholder="~/certs/client.pem" value={tlsCert} set={setTlsCert} title="Choose a client certificate" help={o.cert.help} />}
-    </div>
-  );
 
   // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
   const chTls = (v: TlsMode) => {
@@ -352,7 +267,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     }
     // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
     // scheme agrees
-    if (p.tls !== undefined) setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
+    if (p.tls !== undefined && !p.tlsMode) setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
     setUser(p.user ?? "");
     setHost(p.host ?? "");
     setPort(p.port ?? "");
@@ -404,8 +319,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     level,
     protect: storedList(protection.list, engine),
     // Touch ID and the unlock window mean something only under Strict
-    touchId: (level === "strict" && protection.touchId) || undefined,
-    unlockWindow: level === "strict" && protection.window ? protection.window : undefined,
+    ...strictOnly(level, protection),
     rowLimit: optNum(rowLimit),
     statementTimeout: optNum(stmtTimeout),
     heartbeat: lite ? undefined : fromTri(heartbeat),
@@ -431,7 +345,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
         : {
           host: host.trim() || "localhost",
           // SQL Server: a named instance without a port asks SQL Server Browser for it
-          port: (mongo && srv) || (ms && instance.trim() && !port) ? undefined : Number(port) || PORTS[engine],
+          port: portless(engine, { srv, instance, port }) ? undefined : Number(port) || PORTS[engine],
           database: database.trim() || undefined,
           user: user.trim() || undefined,
           sslMode: mongo || sslMode === "prefer" ? undefined : sslMode,
@@ -458,35 +372,11 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
       return;
     }
     // Stop test: the same button while a test runs; nothing was saved
-    if (action === "test" && testId.current) {
-      void api.cancelQuery(testId.current);
-      testId.current = null;
-      setLine({ kind: "stopped", text: "Stopped the test. Nothing was saved." });
-      return;
-    }
+    if (action === "test" && test.stop()) return;
     const c = build();
     if (action === "test") {
-      const id = uid();
-      testId.current = id;
-      setLine({ kind: "testing", text: lite ? `Opening ${file}` : cloudOn ? "Connecting to Elastic Cloud" : mongo && (srv || c.host?.includes(",")) ? `Connecting to ${c.host}` : `Connecting to ${c.host}:${c.port}` });
-      try {
-        const r = await api.testConnection(c, password || null, id);
-        // Elasticsearch picked and OpenSearch answered (or the other way round): it works, but the type is wrong
-        const sibling: Engine | null = engine === "mysql" && r.server.startsWith("MariaDB") ? "mariadb" : engine === "mariadb" && r.server.startsWith("MySQL") ? "mysql" : null;
-        const other: Engine | null = engine === "elasticsearch" && r.server.startsWith("OpenSearch") ? "opensearch" : engine === "opensearch" && r.server.startsWith("Elasticsearch") ? "elasticsearch" : null;
-        if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_FULL_NAME[engine]}.`, swap: other });
-        // MySQL picked and MariaDB answered (or the other way round): it works as is, only the name is off
-        else if (testId.current === id && sibling)
-          setLine({ kind: "ok", text: `Connected in ${r.ms} ms. It's ${r.server}, not ${ENGINE_FULL_NAME[engine]}, and that's fine: same driver.`, swap: sibling, swapped: `Connected to ${r.server} in ${r.ms} ms` });
-        // DuckDB: a file that isn't there yet (Connect makes it, Test never does), or an SQLite file picked as DuckDB
-        else if (testId.current === id && r.mismatch) setLine({ kind: "mismatch", text: r.note ?? "", swap: r.mismatch.kind === "engine" ? r.mismatch.engine : undefined });
-        else if (testId.current === id && dk) setLine({ kind: "ok", text: `Opened${readOnly ? " read only" : ""} in ${r.ms} ms: ${r.server}${r.note ? `, ${r.note}` : ""}` });
-        else if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms${r.note ? `. ${r.note}` : ""}` });
-      } catch (err) {
-        if (testId.current === id) setLine({ kind: "fail", text: errText(err) });
-      }
-      if (testId.current === id) testId.current = null;
-      return;
+      // a SQL Server named instance has no port: host\instance
+      return void test.run(c, password || null, lite ? `Opening ${file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
     }
     try {
       // a new connection without a password stores none; an edit keeps the keychain's when the field is empty
@@ -512,8 +402,6 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   };
 
   const none = (text: string) => <p className="cx-none">{text}</p>;
-  // "a Laravel .env", "key and value rows", "JSON" (rows and JSON take no "a"), as the import list says it
-  const impFrom = imported ? (imported.label === "key and value rows" || imported.label === "JSON" ? imported.label : `a ${imported.label}`) : "";
 
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -535,67 +423,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
         </div>
         {/* what an import filled, from which keys, and what wasn't there. Values are never repeated here, so it can't
             show the password */}
-        {cand && imported && impNote && (
-          <div className="cxn-imp" role="status">
-            <div className="cxn-imp-top">
-              <ClipboardCheck {...icoC("cxn-imp-ico")} />
-              <p>
-                <strong>Filled from the clipboard.</strong>{" "}
-                {cand.keys.length === 0 ? (
-                  <>From {impFrom}.</>
-                ) : (
-                  <>
-                    {cand.keys.length} {cand.keys.length === 1 ? "key" : "keys"}
-                    {cand.prefix ? (
-                      <>
-                        {" "}
-                        starting with <code>{cand.prefix}</code>,
-                      </>
-                    ) : null}{" "}
-                    from {impFrom}.
-                  </>
-                )}
-              </p>
-              <button type="button" className="btn btn--quiet cxn-imp-more" aria-expanded={impKeys} aria-controls="c-imp-map" onClick={() => setImpKeys(!impKeys)}>
-                {impKeys ? "Hide keys" : "Show keys"}
-              </button>
-              <button type="button" className="icon-btn cxn-imp-x" aria-label="Hide this note" title="Hide this note" onClick={() => setImpNote(false)}>
-                <X {...ico} />
-              </button>
-            </div>
-            {cand.missing.length > 0 && (
-              <p className="cxn-imp-miss">
-                <TriangleAlert {...ico} />
-                <span>
-                  Not in the clipboard: {andList(cand.missing)}.{impMiss.has("engine") ? " PostgreSQL is only a guess, so check it." : ""}
-                </span>
-              </p>
-            )}
-            <dl className="cxn-imp-map" id="c-imp-map" hidden={!impKeys}>
-              {cand.keys.map((k) => (
-                <div key={k.key}>
-                  <dt>
-                    <code>{k.key}</code>
-                  </dt>
-                  <dd>
-                    {k.to}
-                    {k.note && <small>{k.note}</small>}
-                  </dd>
-                </div>
-              ))}
-              {imported.unused.length > 0 && (
-                <div className="cxn-imp-unused">
-                  <dt>Not used</dt>
-                  <dd>
-                    {imported.unused.map((u) => (
-                      <code key={u}>{u}</code>
-                    ))}
-                  </dd>
-                </div>
-              )}
-            </dl>
-          </div>
-        )}
+        {cand && imported && impNote && <ConnImportNote imported={imported} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} />}
         <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
           <div className="cxn-id">
             <div className="cxn-f">
@@ -865,12 +693,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               Queries <span className="cx-h-note">Empty uses Global</span>
             </h3>
             <div className="set-list">
-              <SetItem label={qLimit} desc={qLimitDesc} htmlFor="c-limit">
-                <OptUnit id="c-limit" unit={family(engine).rowUnit} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
-              </SetItem>
-              <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor="c-timeout">
-                <OptUnit id="c-timeout" unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={setStmtTimeout} />
-              </SetItem>
+              <QueryLimits id="c" engine={engine} rowLimit={rowLimit} onRowLimit={setRowLimit} stmtTimeout={stmtTimeout} onStmtTimeout={setStmtTimeout} />
               {!lite && (
                 <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="c-beat">
                   <TriSelect id="c-beat" value={heartbeat} onChange={setHeartbeat} on={heartbeatOn(settings)} />
@@ -894,85 +717,22 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
-            {lite ? (
-              none(`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`)
-            ) : rest ? (
-              tlsGrid({
-                value: cloudOn ? "on" : tlsNow,
-                disabled: cloudOn,
-                onChange: (v) => (setTls(v), setUrlDraft(null)),
-                help: rest.tlsHelp,
-                ca: { placeholder: "~/certs/http_ca.crt", help: rest.caHelp },
-                cert: { help: rest.certHelp },
-              })
-            ) : redis ? (
-              tlsGrid({
-                onChange: (v) => (setTls(v), setUrlDraft(null)),
-                help: "On uses rediss://. ElastiCache with encryption in transit requires it.",
-                ca: { placeholder: "~/certs/ca.pem" },
-                cert: { help: "A file with the certificate and its key. Needed only when the server asks for one." },
-              })
-            ) : ms ? (
-              tlsGrid({
-                label: "Encrypt",
-                options: MS_ENCRYPT,
-                onChange: (v) => (setTls(v), setUrlDraft(null)),
-                help: "Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.",
-                ca: { placeholder: "~/certs/sqlserver-ca.pem", disabled: tlsNow !== "on" },
-              })
-            ) : mongo ? (
-              tlsGrid({
-                onChange: setTls,
-                help: "An SRV record turns TLS on. Atlas requires it.",
-                ca: { placeholder: "~/certs/ca.pem" },
-                cert: { help: "For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." },
-              })
-            ) : cass ? (
-              tlsGrid({
-                onChange: (v) => setTls(v),
-                help: "On when the cluster has client_encryption_options enabled. Same port, 9042. Astra DB's secure connect bundle isn't in yet.",
-                ca: { placeholder: "~/certs/cassandra-ca.pem", disabled: tlsNow === "off" },
-                cert: { help: "A file with the certificate and its key. Needed only when the cluster asks for one." },
-              })
-            ) : ch ? (
-              tlsGrid({
-                onChange: chTls,
-                help: "On uses https, on port 8443. ClickHouse Cloud needs it.",
-                ca: { placeholder: "~/certs/clickhouse-ca.pem", disabled: tlsNow === "off" },
-              })
-            ) : (
-              <div className="cx-grid">
-                <label htmlFor="c-sslmode">Mode</label>
-                <span className="cx-full">
-                  <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => (setSslMode(e.target.value as SslMode), setUrlDraft(null))}>
-                    {SSL_MODES.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </span>
-                <span className="help cx-full cx-under">
-                  {sslMode === "verify-ca" ? "Checks the server certificate against the CA file." : sslMode === "verify-full" ? "Checks the certificate and that it names this host." : "Verify CA and Verify full check the server's certificate."}
-                </span>
-                <FileField id="c-ca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
-                {crdb && (
-                  <>
-                    <span className="help cx-full cx-under">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
-                    <FileField id="c-crcert" label="Client certificate" placeholder="~/.cockroach-certs/client.ops.crt" value={tlsCert} set={setTlsCert} title="Choose the client certificate" />
-                    <FileField
-                      id="c-crkey"
-                      label="Client key"
-                      placeholder="~/.cockroach-certs/client.ops.key"
-                      value={tlsKey}
-                      set={setTlsKey}
-                      title="Choose the client key"
-                      help="For a self-hosted cluster that signs users in with certificates. With both set, Password can stay empty."
-                    />
-                  </>
-                )}
-              </div>
-            )}
+            <ConnTls
+              engine={engine}
+              tlsNow={tlsNow}
+              cloudOn={cloudOn}
+              setTls={setTls}
+              chTls={chTls}
+              dropUrl={() => setUrlDraft(null)}
+              sslMode={sslMode}
+              setSslMode={setSslMode}
+              sslCa={sslCa}
+              setSslCa={setSslCa}
+              tlsCert={tlsCert}
+              setTlsCert={setTlsCert}
+              tlsKey={tlsKey}
+              setTlsKey={setTlsKey}
+            />
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-advanced" aria-labelledby="ct-advanced" hidden={tab !== "advanced"}>
@@ -1067,17 +827,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
             )}
           </div>
 
-          {line && (
-            <p className={`test-line${line.kind === "ok" ? " ok" : line.kind === "fail" ? " fail" : line.kind === "mismatch" ? " warn" : ""}`} role="status">
-              {line.kind === "testing" ? <span className="spinner" /> : line.kind === "ok" ? <CircleCheck {...ico} /> : line.kind === "fail" ? <CircleAlert {...ico} /> : line.kind === "mismatch" ? <TriangleAlert {...ico} /> : null}
-              {line.text}
-              {line.swap && (
-                <button type="button" className="link" onClick={() => (pickEngine(line.swap!), setLine({ kind: "ok", text: line.swapped ?? `Switched to ${ENGINE_FULL_NAME[line.swap!]}. Test again to be sure.` }))}>
-                  {line.kind === "ok" ? "Call it" : "Switch to"} {ENGINE_FULL_NAME[line.swap]}
-                </button>
-              )}
-            </p>
-          )}
+          {line && <ConnTestLine line={line} setLine={setLine} pickEngine={pickEngine} />}
           <footer className="cx-foot">
             <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
               {testing ? "Stop test" : "Test connection"}

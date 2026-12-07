@@ -1,8 +1,8 @@
 import "./TabsBar.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isDirty, useCurrent, useStore } from "../store";
-import { diagramChanged, diagramKey } from "../lib/diagramTab";
+import { useCurrent, useStore } from "../store";
+import { tabName, tabUnsaved } from "../store/kit";
 import { LEVELS } from "../types";
 import { family, type Family } from "../lib/engines";
 import { keyLabel } from "../lib/platform";
@@ -117,6 +117,9 @@ function TabMenu({ x, y, pinned, unpinnable, bulk, onPin, onClose, onCloseMany, 
 export function TabsBar() {
   const { session, conn } = useCurrent();
   const sidebarHidden = useStore((s) => !!s.settings.sidebarHidden);
+  // the unsaved dot counts pending grid and column edits too, as close does
+  const edits = useStore((s) => s.edits);
+  const colEdits = useStore((s) => s.colEdits);
   const st = useStore.getState();
   const activeTabId = session?.activeTabId;
   // a tab out of view comes in when picked
@@ -254,8 +257,8 @@ export function TabsBar() {
       </button>
       <div className="tabs" ref={tabsRef} data-dragging={drag ? true : undefined}>
         {session?.tabs.map((t, i) => {
-          const name = t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : (t.origin ?? t.schema);
-          const unsaved = t.kind === "query" ? isDirty(t) : t.kind === "diagram" && diagramChanged(t, session.diagrams?.[diagramKey(t)]);
+          const name = tabName(t);
+          const unsaved = tabUnsaved(t, { edits, colEdits, diagrams: session.diagrams });
           const x = shift(i, t.id);
           return (
             <div

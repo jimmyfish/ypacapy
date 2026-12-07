@@ -7,10 +7,10 @@
 //! The row limit is the page size the driver asks for, so any one SELECT without a LIMIT of its own takes it; the
 //! text goes as written.
 
-use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::{pieces, Classified, Piece, ALTER, CREATE, DELETE, DROP, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::tokens::{own_limit, Piece};
+use super::{pieces, Classified, ALTER, CREATE, DELETE, DROP, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
 use crate::conns::Engine;
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
@@ -51,7 +51,7 @@ fn batched(parts: Vec<Piece>) -> Vec<Vec<Piece>> {
 
 /// The tokens' words, in capitals
 fn words(tokens: &[Token]) -> Vec<String> {
-    tokens.iter().filter_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None }).collect()
+    super::words(tokens.iter()).collect()
 }
 
 /// The words end with APPLY BATCH
@@ -129,25 +129,7 @@ pub(super) fn classify(sql: &str) -> Classified {
 /// A SELECT's LIMIT of its own: Some(rows it may return, None when not a plain number). PER PARTITION LIMIT caps
 /// rows per partition, not the result: it doesn't count. `tokens` without whitespace, as `pieces` gives them.
 fn select_limit(tokens: &[Token]) -> Option<Option<u64>> {
-    let mut depth = 0i32;
-    let mut found = None;
-    for (i, t) in tokens.iter().enumerate() {
-        match t {
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            Token::Word(w) if depth == 0 && w.keyword == Keyword::LIMIT => {
-                let per_partition = i >= 1 && matches!(&tokens[i - 1], Token::Word(p) if p.value.eq_ignore_ascii_case("PARTITION"));
-                if !per_partition {
-                    found = Some(match tokens.get(i + 1) {
-                        Some(Token::Number(n, _)) => n.parse::<u64>().ok(),
-                        _ => None,
-                    });
-                }
-            }
-            _ => {}
-        }
-    }
-    found
+    own_limit(tokens, |before, _| matches!(before, Some(Token::Word(p)) if p.value.eq_ignore_ascii_case("PARTITION")))
 }
 
 #[cfg(test)]

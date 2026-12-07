@@ -931,14 +931,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
             if lost(&e) {
                 open.drop_console().await;
                 state.lose(&conn).await;
-                RunOutcome::Error(RunError {
-                    title: format!("Lost the connection to {}", conn.name),
-                    message: err_text(&e),
-                    hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
-                    ms: elapsed,
-                    recover: Some(Recover::Reconnect),
-                    ..Default::default()
-                })
+                RunOutcome::Error(RunError::connection_lost(&conn, err_text(&e), ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into()), elapsed))
             } else {
                 let c = &cmds[i];
                 let msg = err_text(&e);

@@ -1,18 +1,17 @@
+import "./CollectionPane.css";
 import { useMemo, useRef, useState } from "react";
 import { uid, useStore } from "../store";
 import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
 import { duration } from "../lib/time";
-import { keyLabel } from "../lib/platform";
 import { lostRun, type ColMeta, type TableTab } from "../types";
-import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
-import { Box, DocResults, FieldPath, InfoState, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
-import { Braces, ChevronRight, Funnel, Key, KeyRound, Link, Plus, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
+import { Box, DocResults, FieldPath, FindBar, InfoState, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Braces, Funnel, Key, KeyRound, Link, Plus, SearchX, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
 /**
@@ -258,66 +257,60 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
-      <div className="mq-bar" role="group" aria-label={`Query for ${tab.table}`}>
-        <div className="mq-row">
-          <Box id={`mq-f-${tab.id}`} label="filter" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder="{ field: value }" value={tab.where} invalid={bad === "filter"} onChange={(v) => put({ where: v })} />
-        </div>
-        <div className="mq-actions">
-          {/* narrow, the buttons drop their words for icons (styles: .mq-bar); aria-label keeps each one's name */}
-          <button type="button" className="btn btn--quiet mq-more mq-ico-btn" aria-label="Options" aria-expanded={showOpts} aria-controls={`mq-opts-${tab.id} mq-paging-${tab.id}`} title="Project, sort, skip and limit" onClick={() => setOptsOpen(!showOpts)}>
-            <ChevronRight {...icoC("mq-more-ico")} />
-            <SlidersHorizontal {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Options</span>
-            {!showOpts && optsSet > 0 && (
-              <span className="mq-set" title={`${optsSet} option${optsSet > 1 ? "s" : ""} set`}>
-                {optsSet}
-              </span>
-            )}
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title="Back to the empty filter" aria-label="Reset" onClick={reset}>
-            <RotateCcw {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Reset</span>
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title={`Open this query as ${mongoColl(tab.table)}.find(…) in a new query tab`} aria-label="Open as a query" onClick={console_}>
-            <SquareCode {...ico} />
-            <span className="btn-label">Open as a query</span>
-          </button>
-          <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read()} kbd={keyLabel("⌘↵")} />
-        </div>
-        <div className="mq-row mq-opts" id={`mq-opts-${tab.id}`} hidden={!showOpts}>
-          <Box id={`mq-p-${tab.id}`} label="project" placeholder="{ field: 0 }" value={tab.project ?? ""} invalid={bad === "project"} onChange={(v) => put({ project: v })} />
-          <Box id={`mq-s-${tab.id}`} label="sort" placeholder="{ field: -1 }" value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
-        </div>
-        <div className="mq-paging" id={`mq-paging-${tab.id}`} hidden={!showOpts}>
-          <label className="mq-field mq-num">
-            <span className="mq-k">skip</span>
-            <input
-              className="mq-in"
-              inputMode="numeric"
-              placeholder="0"
-              spellCheck={false}
-              autoComplete="off"
-              value={tab.offset ? String(tab.offset) : ""}
-              onChange={(e) => put({ offset: Number(e.target.value.replace(/\D/g, "")) || 0 })}
-              onKeyDown={(e) => e.key === "Enter" && read()}
-            />
-          </label>
-          <label className="mq-field mq-num">
-            <span className="mq-k">limit</span>
-            <input
-              className="mq-in"
-              inputMode="numeric"
-              placeholder={String(rowLimit)}
-              spellCheck={false}
-              autoComplete="off"
-              value={tab.limit ?? ""}
-              onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })}
-              onKeyDown={(e) => e.key === "Enter" && read(0)}
-            />
-          </label>
-        </div>
-      </div>
+      <FindBar
+        id={tab.id}
+        label={`Query for ${tab.table}`}
+        filter={<Box id={`mq-f-${tab.id}`} label="filter" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder="{ field: value }" value={tab.where} invalid={bad === "filter"} onChange={(v) => put({ where: v })} />}
+        opts={
+          <>
+            <Box id={`mq-p-${tab.id}`} label="project" placeholder="{ field: 0 }" value={tab.project ?? ""} invalid={bad === "project"} onChange={(v) => put({ project: v })} />
+            <Box id={`mq-s-${tab.id}`} label="sort" placeholder="{ field: -1 }" value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
+          </>
+        }
+        paging={
+          <>
+            <label className="mq-field mq-num">
+              <span className="mq-k">skip</span>
+              <input
+                className="mq-in"
+                inputMode="numeric"
+                placeholder="0"
+                spellCheck={false}
+                autoComplete="off"
+                value={tab.offset ? String(tab.offset) : ""}
+                onChange={(e) => put({ offset: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+                onKeyDown={(e) => e.key === "Enter" && read()}
+              />
+            </label>
+            <label className="mq-field mq-num">
+              <span className="mq-k">limit</span>
+              <input
+                className="mq-in"
+                inputMode="numeric"
+                placeholder={String(rowLimit)}
+                spellCheck={false}
+                autoComplete="off"
+                value={tab.limit ?? ""}
+                onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })}
+                onKeyDown={(e) => e.key === "Enter" && read(0)}
+              />
+            </label>
+          </>
+        }
+        showOpts={showOpts}
+        optsSet={optsSet}
+        optsTitle="Project, sort, skip and limit"
+        onOpts={setOptsOpen}
+        resetTitle="Back to the empty filter"
+        onReset={reset}
+        openLabel="Open as a query"
+        openTitle={`Open this query as ${mongoColl(tab.table)}.find(…) in a new query tab`}
+        onOpen={console_}
+        busy={busy}
+        live={session.status === "open"}
+        onRefresh={() => read()}
+        onRun={() => read()}
+      />
       <div className="req-title">
         <span className="name name--static">{tab.table}</span>
         <span className="path">

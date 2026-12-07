@@ -5,7 +5,7 @@ use ::duckdb::Connection;
 
 use super::run::{run_error, DkErr};
 use super::*;
-use crate::db::edits::save;
+use crate::db::edits::{missed, save};
 
 /// One statement on the save's connection, off the async threads: the rows it changed (0 for DDL)
 async fn exec(c: &Arc<StdMutex<Connection>>, sql: &str) -> Result<u64, DkErr> {
@@ -41,11 +41,13 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
                     })
                     .await;
                 let missed = match r {
-                    Ok(n) if req.ddl || n == 1 => {
-                        total += 1;
-                        continue;
-                    }
-                    Ok(n) => Applied::Miss { index, n },
+                    Ok(n) => match missed(index, req.ddl, n) {
+                        Some(m) => m,
+                        None => {
+                            total += 1;
+                            continue;
+                        }
+                    },
                     Err(err) => Applied::Failed { index, err },
                 };
                 let _ = console::sent("rollback").run(exec(&c, "rollback"), console::ok, DkErr::text).await;

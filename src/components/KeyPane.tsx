@@ -4,7 +4,7 @@ import { useCurrent, useStore } from "../store";
 import { duration, ttlLeft } from "../lib/time";
 import type { Edits } from "../lib/edit";
 import type { KeyTab, ResultSet } from "../types";
-import { RunGroup } from "./QueryPane";
+import { RunGroup } from "./RunKit";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { READ_WHOLE, RedisType, redisArg } from "./Sidebar";
 import { Select } from "./Select";

@@ -187,8 +187,11 @@ fn lost(e: &MError) -> bool {
 
 fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
     if lost(e) {
-        let what = if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) { format!("No server answered for {}", conn.name) } else { format!("Lost the connection to {}", conn.name) };
-        return RunOutcome::Error(RunError { title: what, message: err_text(e), hint: Some("Nothing was changed.".into()), ms, recover: Some(Recover::Reconnect), ..Default::default() });
+        let gone = RunError::connection_lost(conn, err_text(e), "Nothing was changed.".into(), ms);
+        if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) {
+            return RunOutcome::Error(RunError { title: format!("No server answered for {}", conn.name), ..gone });
+        }
+        return RunOutcome::Error(gone);
     }
     let msg = match e.kind.as_ref() {
         ErrorKind::Command(c) => c.message.clone(),

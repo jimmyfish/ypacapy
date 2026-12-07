@@ -1,12 +1,12 @@
 import "./ConnFields.css";
 import { useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useStore } from "../store";
+import { DEFAULT_ROW_LIMIT, useStore } from "../store";
 import { api } from "../lib/api";
 import { LEVELS, STATEMENTS, stmtOn, type Approval, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
-import { family, kindsOf } from "../lib/engines";
+import { family, kindsOf, queryWords } from "../lib/engines";
 import { AuthDialog } from "./AuthDialog";
 import { isMac } from "../lib/platform";
 import { Lock, LockOpen, ico } from "./Icon";
@@ -64,6 +64,22 @@ export function SetItem({ label, desc, htmlFor, children, sub }: { label: ReactN
   );
 }
 
+/** A connection's row limit and statement timeout, in its Queries: empty uses Global's (shown as the placeholder). */
+export function QueryLimits({ id, engine, rowLimit, onRowLimit, stmtTimeout, onStmtTimeout }: { id: string; engine: Engine; rowLimit: string; onRowLimit: (v: string) => void; stmtTimeout: string; onStmtTimeout: (v: string) => void }) {
+  const settings = useStore((s) => s.settings);
+  const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc] = queryWords(engine);
+  return (
+    <>
+      <SetItem label={qLimit} desc={qLimitDesc} htmlFor={`${id}-limit`}>
+        <OptUnit id={`${id}-limit`} unit={family(engine).rowUnit} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={onRowLimit} />
+      </SetItem>
+      <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor={`${id}-timeout`}>
+        <OptUnit id={`${id}-timeout`} unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={onStmtTimeout} />
+      </SetItem>
+    </>
+  );
+}
+
 /** What a connection's Low and Strict ask about, and Strict's Touch ID and unlock window, in its Options. */
 export interface Protection {
   touchId: boolean;
@@ -72,6 +88,9 @@ export interface Protection {
   /** the statements to ask about, every kind in STATEMENTS order when never changed */
   list: string[];
 }
+
+/** Touch ID and the unlock window mean something only under Strict: what a connection saves of them at level l */
+export const strictOnly = (l: SecurityLevel, p: Protection) => ({ touchId: (l === "strict" && p.touchId) || undefined, unlockWindow: l === "strict" && p.window ? p.window : undefined });
 
 export const UNLOCK_WINDOWS: [number, string][] = [
   [0, "Ask every time"],

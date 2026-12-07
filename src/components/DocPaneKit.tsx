@@ -4,16 +4,16 @@ import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { family } from "../lib/engines";
 import type { Conn, DocFormats, ResultSet, RunOutcome, TableTab } from "../types";
-import { ErrorState } from "./QueryPane";
+import { ErrorState, RefreshBtn, RunGroup } from "./RunKit";
 import { ResultGrid } from "./ResultGrid";
 import { DocsActions } from "./ResultExport";
-import { Braces, CircleStop, RotateCcw, Table2, TimerOff, ico } from "./Icon";
+import { Braces, ChevronRight, CircleStop, RotateCcw, SlidersHorizontal, SquareCode, Table2, TimerOff, ico, icoC } from "./Icon";
 import { EmptyState } from "./EmptyState";
-import { isMod } from "../lib/platform";
+import { isMod, keyLabel } from "../lib/platform";
 
 /**
- * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection): a box of the
- * find bar, ⌘↵ from any box, the JSON or Table switch, the page's states, the pager's total and its count, and the
+ * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection): the find bar
+ * and its boxes, ⌘↵ from any box, the JSON or Table switch, the page's states, the pager's total and its count, and the
  * Info views' tables and states.
  */
 
@@ -41,6 +41,101 @@ export function Box({ id, label, icon, value, placeholder, invalid, onChange, cl
         onChange={(e) => onChange(e.target.value)}
       />
     </label>
+  );
+}
+
+/**
+ * A document tab's find bar: its boxes on the left; Options, Reset, Open as, Refresh and Run on the right; under them
+ * the options the Options button folds (opts on the left, paging on the right). Each tab brings its boxes and words.
+ */
+export function FindBar({
+  id,
+  label,
+  className = "",
+  filter,
+  target,
+  opts,
+  paging,
+  showOpts,
+  optsSet,
+  optsTitle,
+  onOpts,
+  resetTitle,
+  onReset,
+  openLabel,
+  openTitle,
+  onOpen,
+  busy,
+  live,
+  onRefresh,
+  onRun,
+}: {
+  /** the tab's id: the folded rows' ids */
+  id: string;
+  /** the bar's aria-label: "Query for orders" */
+  label: string;
+  /** an extra class on the bar (Qdrant's qd-bar) */
+  className?: string;
+  /** the filter's line */
+  filter: ReactNode;
+  /** a line between the buttons and the options (Qdrant's point or vector) */
+  target?: ReactNode;
+  /** the folded boxes on the left: Project and Sort */
+  opts: ReactNode;
+  /** the folded boxes on the right: Skip and Limit */
+  paging: ReactNode;
+  showOpts: boolean;
+  /** how many options are set, shown on the button while folded */
+  optsSet: number;
+  /** the Options button's title: "Project, sort, skip and limit" */
+  optsTitle: string;
+  onOpts: (open: boolean) => void;
+  resetTitle: string;
+  onReset: () => void;
+  /** "Open as a query" */
+  openLabel: string;
+  openTitle: string;
+  onOpen: () => void;
+  busy: boolean;
+  /** the session is open */
+  live: boolean;
+  onRefresh: () => void;
+  onRun: () => void;
+}) {
+  return (
+    <div className={`mq-bar${className ? " " + className : ""}`} role="group" aria-label={label}>
+      <div className="mq-row">{filter}</div>
+      <div className="mq-actions">
+        {/* narrow, the buttons drop their words for icons (DocPaneKit.css: .mq-bar); aria-label keeps each one's name */}
+        <button type="button" className="btn btn--quiet mq-more mq-ico-btn" aria-label="Options" aria-expanded={showOpts} aria-controls={`mq-opts-${id} mq-paging-${id}`} title={optsTitle} onClick={() => onOpts(!showOpts)}>
+          <ChevronRight {...icoC("mq-more-ico")} />
+          <SlidersHorizontal {...icoC("mq-narrow-ico")} />
+          <span className="btn-label">Options</span>
+          {!showOpts && optsSet > 0 && (
+            <span className="mq-set" title={`${optsSet} option${optsSet > 1 ? "s" : ""} set`}>
+              {optsSet}
+            </span>
+          )}
+        </button>
+        <button type="button" className="btn btn--quiet mq-ico-btn" title={resetTitle} aria-label="Reset" onClick={onReset}>
+          <RotateCcw {...icoC("mq-narrow-ico")} />
+          <span className="btn-label">Reset</span>
+        </button>
+        <button type="button" className="btn btn--quiet mq-ico-btn" title={openTitle} aria-label={openLabel} onClick={onOpen}>
+          <SquareCode {...ico} />
+          <span className="btn-label">{openLabel}</span>
+        </button>
+        <RefreshBtn title="Read this page again" disabled={busy || !live} onClick={onRefresh} />
+        <RunGroup busy={busy} disabled={!live} onRun={onRun} kbd={keyLabel("⌘↵")} />
+      </div>
+      {target}
+      <div className="mq-row mq-opts" id={`mq-opts-${id}`} hidden={!showOpts}>
+        {opts}
+      </div>
+      <div className="mq-paging" id={`mq-paging-${id}`} hidden={!showOpts}>
+        {paging}
+      </div>
+    </div>
   );
 }
 

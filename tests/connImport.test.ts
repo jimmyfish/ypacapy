@@ -2,8 +2,10 @@
 // Outside src/ on purpose so tsc (include: ["src"]) doesn't see bun:test. Run: bun test tests/
 
 import { describe, expect, test } from "bun:test";
-import { dupeOf, parseImport, toConn } from "../src/lib/connImport";
-import type { ImportCandidate, ImportResult } from "../src/lib/connImport";
+import { dupeOf, MISSING_LABEL, parseImport, toConn } from "../src/lib/connImport";
+import type { ImportCandidate, ImportResult, MissingField } from "../src/lib/connImport";
+import { tlsDefault } from "../src/lib/connRules";
+import { parseUrl } from "../src/lib/connUrl";
 import type { Conn, Engine } from "../src/types";
 
 // ---------- helpers ----------
@@ -29,7 +31,7 @@ function invariants(r: ImportResult): void {
       expect(i).toBeLessThan(r.lines.length);
       expect(r.lineTo[i]).toBe(ci);
     }
-    if (c.engine === null) expect(c.missing).toContain("the engine");
+    if (c.engine === null) expect(c.missing).toContain("engine");
     if (c.conn.port !== undefined) expect(typeof c.conn.port).toBe("number");
   });
 }
@@ -260,8 +262,8 @@ describe("2. Laravel 11 default (sqlite)", () => {
     expect(c.engine).toBe("sqlite");
     expect(c.conn.host).toBeFalsy();
     expect(c.conn.user).toBeFalsy();
-    expect(c.missing).toContain("the file");
-    expect(c.missing).not.toContain("Host");
+    expect(c.missing).toContain("file");
+    expect(c.missing).not.toContain("host");
     expect(r.lineTo[lineOf(r, "# DB_HOST=")]).toBe(-1);
     expect(r.unused).not.toContain("DB_HOST");
   });
@@ -272,7 +274,7 @@ describe("2. Laravel 11 default (sqlite)", () => {
     const c = r.candidates[0];
     expect(c.engine).toBe("sqlite");
     expect(c.conn.file).toBe("/var/www/database/database.sqlite");
-    expect(c.missing).not.toContain("the file");
+    expect(c.missing).not.toContain("file");
   });
 });
 
@@ -366,7 +368,7 @@ describe("5. POSTGRES_ group and an unknown WAREHOUSE_ group", () => {
 
     const w = byName(r, "warehouse");
     expect(w.engine).toBeNull();
-    expect(w.missing).toContain("the engine");
+    expect(w.missing).toContain("engine");
     expect(w.conn.host).toBe("wh.internal");
     expect(w.conn.user).toBe("etl");
     expect(w.password).toBe("whpw");
@@ -386,8 +388,8 @@ describe("6. docker-compose environment list", () => {
     expect(c.password).toBe("opspw");
     expect(c.conn.host).toBe("localhost");
     expect(c.conn.port).toBe(5432);
-    expect(c.missing).not.toContain("Host");
-    expect(c.missing).not.toContain("Port");
+    expect(c.missing).not.toContain("host");
+    expect(c.missing).not.toContain("port");
     expect(r.lineSecret[lineOf(r, "- POSTGRES_PASSWORD")]).toBe("opspw");
   });
 });
@@ -566,7 +568,7 @@ describe("engine detection", () => {
     const c = r.candidates[0];
     expect(c.engine).toBe(engine);
     expect(c.conn.port).toBe(port);
-    expect(c.missing).not.toContain("Port");
+    expect(c.missing).not.toContain("port");
   });
 
   test("engine key beats port", () => {
@@ -591,7 +593,7 @@ describe("engine detection", () => {
     const r = parse("WAREHOUSE_HOST=wh.internal\nWAREHOUSE_USER=etl\n");
     expect(r.candidates.length).toBe(1);
     expect(r.candidates[0].engine).toBeNull();
-    expect(r.candidates[0].missing).toContain("the engine");
+    expect(r.candidates[0].missing).toContain("engine");
   });
 });
 
@@ -601,7 +603,7 @@ describe("defaults and missing", () => {
     const c = r.candidates[0];
     expect(c.conn.port).toBe(5432);
     expect(typeof c.conn.port).toBe("number");
-    expect(c.missing).not.toContain("Port");
+    expect(c.missing).not.toContain("port");
   });
 
   test("sqlsrv with no port gets 1433", () => {
@@ -613,7 +615,7 @@ describe("defaults and missing", () => {
   test("no host: Host missing", () => {
     const r = parse("DB_CONNECTION=pgsql\nDB_DATABASE=app\nDB_USERNAME=u\n");
     expect(r.candidates.length).toBe(1);
-    expect(r.candidates[0].missing).toContain("Host");
+    expect(r.candidates[0].missing).toContain("host");
     expect(r.candidates[0].conn.host).toBeFalsy();
   });
 
@@ -624,7 +626,7 @@ describe("defaults and missing", () => {
     expect(c.engine).toBe("mysql");
     expect(c.conn.host).toBe("localhost");
     expect(c.conn.port).toBe(3306);
-    expect(c.missing).not.toContain("Host");
+    expect(c.missing).not.toContain("host");
   });
 
   test("MONGO_INITDB_* image vars default to localhost", () => {
@@ -634,7 +636,7 @@ describe("defaults and missing", () => {
     expect(c.engine).toBe("mongo");
     expect(c.conn.host).toBe("localhost");
     expect(c.conn.port).toBe(27017);
-    expect(c.missing).not.toContain("Host");
+    expect(c.missing).not.toContain("host");
     expect(c.password).toBe("rootpw");
   });
 
@@ -650,7 +652,7 @@ describe("defaults and missing", () => {
     const r = parse("DB_CONNECTION=mysql\nDB_HOST=null\nDB_DATABASE=app\n");
     const c = r.candidates[0];
     expect(c.conn.host === undefined || c.conn.host === "").toBe(true);
-    expect(c.missing).toContain("Host");
+    expect(c.missing).toContain("host");
   });
 });
 
@@ -890,5 +892,135 @@ describe("service envs", () => {
     const r = parseImport("DB_HOST=\nDB_PORT=\nDB_USER=\nDB_PASSWORD=\nREDIS_ADDR=\n");
     invariants(r);
     expect(r.candidates.length).toBe(0);
+  });
+});
+
+// ---------- missing keys and their words ----------
+
+describe("missing: keys, worded by MISSING_LABEL", () => {
+  const KEYS: MissingField[] = ["engine", "file", "host", "port", "database", "user", "password"];
+
+  test("every key has its words", () => {
+    expect(Object.keys(MISSING_LABEL).sort()).toEqual([...KEYS].sort());
+    for (const k of KEYS) {
+      expect(typeof MISSING_LABEL[k]).toBe("string");
+      expect(MISSING_LABEL[k].length).toBeGreaterThan(0);
+    }
+    expect(MISSING_LABEL.engine).toBe("the engine");
+    expect(MISSING_LABEL.file).toBe("the file");
+    expect(MISSING_LABEL.host).toBe("Host");
+    expect(MISSING_LABEL.port).toBe("Port");
+  });
+
+  test("candidates hold keys, never the words", () => {
+    const texts = [
+      "WAREHOUSE_HOST=wh.internal\nWAREHOUSE_USER=etl\n",
+      "DB_CONNECTION=pgsql\nDB_DATABASE=app\nDB_USERNAME=u\n",
+      "DB_CONNECTION=sqlite\n",
+      LARAVEL,
+      LARAVEL11,
+    ];
+    for (const t of texts) {
+      for (const c of parse(t).candidates) {
+        for (const m of c.missing) expect(KEYS).toContain(m);
+      }
+    }
+  });
+});
+
+// ---------- toConn and the form agree on TLS ----------
+
+describe("toConn TLS matches the form's default", () => {
+  test("ClickHouse on 8443 without a TLS key: on", () => {
+    const c = parse("CLICKHOUSE_HOST=ch.internal\nCLICKHOUSE_PORT=8443\nCLICKHOUSE_USER=reader\n").candidates[0];
+    expect(c.engine).toBe("clickhouse");
+    expect(c.conn.port).toBe(8443);
+    expect(c.conn.tls).toBeFalsy();
+    const out = toConn(c, 1, "none");
+    expect(out.tls).toBe("on");
+    expect(out.tls).toBe(tlsDefault("clickhouse", { port: 8443 }, false));
+  });
+
+  test("ClickHouse on 8123 without a TLS key: off, as the form says", () => {
+    const c = parse("CLICKHOUSE_HOST=ch.internal\nCLICKHOUSE_PORT=8123\nCLICKHOUSE_USER=reader\n").candidates[0];
+    expect(c.engine).toBe("clickhouse");
+    expect(c.conn.tls).toBeFalsy();
+    expect(toConn(c, 1, "none").tls).toBe(tlsDefault("clickhouse", { port: 8123 }, false));
+  });
+});
+
+// ---------- parseUrl reads the schemes the clipboard read ----------
+
+describe("parseUrl: ClickHouse, Cassandra and SQL Server URLs", () => {
+  const url = (v: string) => {
+    const p = parseUrl(v, "postgres");
+    if (!p) throw new Error(`parseUrl gave null for ${v}`);
+    return p;
+  };
+
+  test("clickhouse:// with everything", () => {
+    expect(url("clickhouse://u:p@h:8123/db")).toMatchObject({ engine: "clickhouse", host: "h", port: "8123", database: "db", user: "u", password: "p" });
+  });
+
+  test("clickhouses:// is TLS on 8443", () => {
+    expect(url("clickhouses://h")).toMatchObject({ engine: "clickhouse", host: "h", tls: true, port: "8443" });
+  });
+
+  test("the native port reads as the HTTP one, with a note", () => {
+    const p = url("clickhouse://h:9000");
+    expect(p).toMatchObject({ engine: "clickhouse", host: "h", port: "8123" });
+    const note = (p as { note?: string }).note;
+    expect(typeof note).toBe("string");
+    expect(note).toMatch(/native/i);
+    expect(note).toContain("9000");
+  });
+
+  test("cassandra:// and scylla:// are Cassandra on 9042", () => {
+    expect(url("cassandra://h/ks")).toMatchObject({ engine: "cassandra", host: "h", port: "9042", database: "ks" });
+    expect(url("scylla://h")).toMatchObject({ engine: "cassandra", host: "h", port: "9042" });
+  });
+
+  test("sqlserver:// JDBC style: instance and properties", () => {
+    expect(url("sqlserver://h\\inst;databaseName=d;user=u")).toMatchObject({ engine: "mssql", host: "h", instance: "inst", database: "d", user: "u" });
+  });
+
+  test("mssql:// with a port", () => {
+    expect(url("mssql://h:1500")).toMatchObject({ engine: "mssql", host: "h", port: "1500" });
+  });
+
+  test("jdbc: isn't stripped by parseUrl (the clipboard's reader does that)", () => {
+    expect(parseUrl("jdbc:postgresql://h:5432/db", "postgres")).toBeNull();
+  });
+});
+
+describe("parseImport reads those URLs as before", () => {
+  test.each([
+    ["clickhouse://u:p@h:8123/db", "clickhouse", 8123],
+    ["clickhouses://h", "clickhouse", 8443],
+    ["clickhouse://h:9000", "clickhouse", 8123],
+    ["cassandra://h/ks", "cassandra", 9042],
+    ["scylla://h", "cassandra", 9042],
+    ["sqlserver://h\\inst;databaseName=d;user=u", "mssql", undefined],
+    ["mssql://h:1500", "mssql", 1500],
+  ] as [string, Engine, number | undefined][])("%s", (v, engine, port) => {
+    const r = parse(v);
+    expect(r.candidates.length).toBe(1);
+    const c = r.candidates[0];
+    expect(c.engine).toBe(engine);
+    expect(c.conn.host).toBe("h");
+    expect(c.conn.port).toBe(port);
+    // and the dialog's URL field reads the same engine, host and port
+    const p = parseUrl(v, "postgres");
+    expect(p?.engine).toBe(engine);
+    expect(p?.host).toBe("h");
+    if (port !== undefined) expect(p?.port).toBe(String(port));
+  });
+
+  test("sqlserver:// named instance: instance kept, no port", () => {
+    const c = parse("sqlserver://h\\inst;databaseName=d;user=u").candidates[0];
+    expect(c.conn.instance).toBe("inst");
+    expect(c.conn.database).toBe("d");
+    expect(c.conn.user).toBe("u");
+    expect(toConn(c, 1, "none").port).toBeUndefined();
   });
 });

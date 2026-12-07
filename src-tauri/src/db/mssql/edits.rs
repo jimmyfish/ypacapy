@@ -2,7 +2,7 @@
 
 use super::run::run_error;
 use super::*;
-use crate::db::edits::save;
+use crate::db::edits::{missed, save};
 
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
@@ -26,11 +26,13 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
                     })
                     .await;
                 let missed = match r {
-                    Ok(n) if req.ddl || n == 1 => {
-                        total += 1;
-                        continue;
-                    }
-                    Ok(n) => Applied::Miss { index, n },
+                    Ok(n) => match missed(index, req.ddl, n) {
+                        Some(m) => m,
+                        None => {
+                            total += 1;
+                            continue;
+                        }
+                    },
                     Err(err) => Applied::Failed { index, err },
                 };
                 let _ = console::sent("if @@trancount > 0 rollback").run(run_count(cl, "if @@trancount > 0 rollback"), console::ok, ms_err).await;

@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
-use super::rest::{Http, RestClient, Sign};
+use super::rest::{cell, Http, RestClient, Sign};
 use super::sql_run::{self, Failed, Ran};
 use super::*;
 use crate::guard::Classified;
@@ -265,16 +265,6 @@ fn num(v: &Value) -> Option<u64> {
     v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
 }
 
-/// One cell as the grid shows it: strings as they are, numbers as ClickHouse wrote them, arrays, maps and
-/// tuples as compact JSON
-fn cell(v: &Value) -> Option<String> {
-    match v {
-        Value::Null => None,
-        Value::String(s) => Some(s.clone()),
-        v => Some(v.to_string()),
-    }
-}
-
 /// The error ClickHouse wrote after the rows it had sent, in a format of the person's own: from the last line that
 /// starts "Code: n. DB::Exception:" to the end
 fn trailing_exception(text: &str) -> Option<&str> {
@@ -501,13 +491,8 @@ pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit
 pub(super) fn run_error(e: &ChErr, conn: &Conn, ms: u64, before: &[Note], timeout_s: u64) -> RunOutcome {
     match e {
         ChErr::Lost(m) => RunOutcome::Error(RunError {
-            title: format!("Lost the connection to {}", conn.name),
-            message: m.clone(),
-            hint: Some("The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into()),
-            ms,
-            recover: Some(Recover::Reconnect),
             messages: before.to_vec(),
-            ..Default::default()
+            ..RunError::connection_lost(conn, m.clone(), "The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into(), ms)
         }),
         ChErr::Other(m) => RunOutcome::Error(RunError { title: "The query did not run".into(), message: m.clone(), ms, messages: before.to_vec(), ..Default::default() }),
         ChErr::Server { code, text } => {

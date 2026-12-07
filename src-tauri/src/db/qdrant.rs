@@ -643,6 +643,7 @@ impl Console for QOpen {
         server_line(self)
     }
     const KINDS: &'static [&'static str] = &qd_req::KINDS;
+    const EXAMPLES: &'static es_req::Examples = &qd_req::EXAMPLES;
     fn kind(r: &Req) -> Kind {
         qd_req::kind(r)
     }
@@ -688,9 +689,6 @@ impl Console for QOpen {
             _ => r.line(),
         }
     }
-    fn parse_message(m: String) -> String {
-        m.replace(es_req::EXAMPLE_REQUEST, "GET collections").replace(es_req::EXAMPLE_FIRST, "GET collections")
-    }
     fn server(&self) -> String {
         self.server.clone()
     }
@@ -735,7 +733,7 @@ mod tests {
     #[test]
     fn parse_errors_give_qdrant_examples() {
         for text in ["", "{}"] {
-            let m = QOpen::parse_message(es_req::parse(text).unwrap_err().message);
+            let m = es_req::parse_with(text, QOpen::EXAMPLES).unwrap_err().message;
             assert!(m.contains("GET collections") && !m.contains("orders") && !m.contains("_cat"), "{m}");
         }
     }

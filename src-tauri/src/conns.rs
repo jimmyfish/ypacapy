@@ -51,6 +51,20 @@ impl Engine {
             Engine::Duckdb => "DuckDB",
         }
     }
+    /// A database file on this Mac, not a server: SQLite and DuckDB
+    pub fn file_based(self) -> bool {
+        match self {
+            Engine::Sqlite | Engine::Duckdb => true,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => false,
+        }
+    }
+    /// Runs SQL (CQL too) that the write guard classifies by statement: its kinds are guard::STATEMENTS
+    pub fn is_sql(self) -> bool {
+        match self {
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => true,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => false,
+        }
+    }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
     pub fn my(self) -> bool {
         matches!(self, Engine::Mysql | Engine::Mariadb)
@@ -340,7 +354,8 @@ impl Conn {
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             Engine::Qdrant => &crate::qd_req::KINDS,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::STATEMENTS,
+            e if e.is_sql() => &crate::guard::STATEMENTS,
+            _ => &[],
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }
@@ -489,7 +504,7 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
     if conn.name.is_empty() {
         return Err("Give the connection a name so you can find it again".into());
     }
-    if matches!(conn.engine, Engine::Sqlite | Engine::Duckdb) && conn.file.as_deref().is_none_or(|f| f.trim().is_empty()) {
+    if conn.engine.file_based() && conn.file.as_deref().is_none_or(|f| f.trim().is_empty()) {
         return Err("Choose the database file".into());
     }
     let is_new = conn.id.is_empty();

@@ -6,19 +6,18 @@
 //! The row limit goes in as ClickHouse's `limit` setting, so any one query without a LIMIT of its own takes it,
 //! whether or not the dialect could parse it.
 
-use sqlparser::dialect::ClickHouseDialect;
 use sqlparser::keywords::Keyword;
-use sqlparser::tokenizer::{Token, Tokenizer};
+use sqlparser::tokenizer::Token;
 
-use super::{classify_one, statements, Classified, ALTER, CREATE, DELETE, DROP, OPTIMIZE, SYSTEM, UPDATE};
+use super::tokens::{own_limit, top_level};
+use super::{classify_one, statements, words, Classified, ALTER, CREATE, DELETE, DROP, OPTIMIZE, SYSTEM, UPDATE};
 use crate::conns::Engine;
 
 /// The shared reading (sqlparser, else the keyword scan), then what ClickHouse's own words change in it. The words
 /// win on purpose: the dialect reads LIMIT n BY as the query's limit, and can't read SYSTEM or ALTER … DELETE.
 pub(super) fn classify(sql: &str) -> Classified {
     let mut c = classify_one(sql, Engine::Clickhouse);
-    let Ok(tokens) = Tokenizer::new(&ClickHouseDialect {}, sql).tokenize() else { return c };
-    let stmts = statements(tokens);
+    let Some(stmts) = statements(sql, Engine::Clickhouse) else { return c };
     for s in &stmts {
         own_kinds(s, &mut c);
     }
@@ -43,7 +42,8 @@ pub(super) fn classify(sql: &str) -> Classified {
 fn limit_by_words(s: &[Token], c: &mut Classified) {
     c.last_is_query = true;
     c.limits.clear();
-    match top_level_limit(s) {
+    // LIMIT n BY caps rows per group, not the result: it doesn't count
+    match own_limit(s, |_, after| matches!(after, Some(Token::Word(b)) if b.keyword == Keyword::BY)) {
         Some(n) => {
             c.limits.push(n);
             c.unlimited = 0;
@@ -59,53 +59,17 @@ fn limit_by_words(s: &[Token], c: &mut Classified) {
 
 /// The statement's first word, in capitals
 fn lead(s: &[Token]) -> String {
-    s.iter().find_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None }).unwrap_or_default()
+    words(s.iter()).next().unwrap_or_default()
 }
 
 /// The statement's words outside any parentheses, in capitals
 fn top_words(s: &[Token]) -> Vec<String> {
-    top_level(s).filter_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None }).collect()
+    words(top_level(s)).collect()
 }
 
 /// The words appear one after the other, at the top level
 fn has_words(s: &[Token], words: &[&str]) -> bool {
     top_words(s).windows(words.len()).any(|x| x.iter().zip(words).all(|(a, b)| a == b))
-}
-
-/// The tokens outside any parentheses
-fn top_level(s: &[Token]) -> impl Iterator<Item = &Token> {
-    let mut depth = 0i32;
-    s.iter().filter(move |t| {
-        match t {
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            _ => return depth == 0,
-        }
-        false
-    })
-}
-
-/// A LIMIT of the query's own, outside parentheses: Some(rows it may return, None when not a plain number).
-/// LIMIT n BY … caps rows per group, not the result: it doesn't count.
-fn top_level_limit(s: &[Token]) -> Option<Option<u64>> {
-    let toks: Vec<&Token> = top_level(s).collect();
-    let mut found = None;
-    for (i, t) in toks.iter().enumerate() {
-        let Token::Word(w) = t else { continue };
-        if w.keyword != Keyword::LIMIT {
-            continue;
-        }
-        let n = match toks.get(i + 1) {
-            Some(Token::Number(n, _)) => n.parse::<u64>().ok(),
-            _ => None,
-        };
-        // LIMIT n BY: per group
-        let by = matches!(toks.get(i + 2), Some(Token::Word(b)) if b.keyword == Keyword::BY);
-        if !by {
-            found = Some(n);
-        }
-    }
-    found
 }
 
 /// ClickHouse's own statements, by their leading words

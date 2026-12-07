@@ -3,6 +3,7 @@
 use serde::Serialize;
 
 use super::ResultSet;
+use crate::conns::Conn;
 use crate::guard::Ask;
 
 /// One Messages line and what it is: info (what the server says), print (a SQL Server batch's PRINT), note
@@ -108,6 +109,11 @@ pub struct RunError {
 }
 
 impl RunError {
+    /// "Lost the connection to {name}", with Reconnect under it
+    pub fn connection_lost(conn: &Conn, message: String, hint: String, ms: u64) -> RunError {
+        RunError { title: format!("Lost the connection to {}", conn.name), message, hint: Some(hint), ms, recover: Some(Recover::Reconnect), ..Default::default() }
+    }
+
     pub fn lost(&self) -> bool {
         matches!(self.recover, Some(Recover::Reconnect))
     }

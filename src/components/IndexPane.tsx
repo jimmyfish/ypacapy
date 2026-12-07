@@ -4,14 +4,12 @@ import { estimate } from "../lib/cells";
 import { ES_DOCS, hitDoc, mappingFields, settingsRows } from "../lib/esreq";
 import { duration } from "../lib/time";
 import type { TableTab } from "../types";
-import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box, DocResults, FieldPath, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, FindBar, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
-import { keyLabel } from "../lib/platform";
-import { ArrowDownToLine, ArrowUpDown, Braces, ChevronRight, ChevronsLeft, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
+import { ArrowDownToLine, ArrowUpDown, Braces, ChevronsLeft, Funnel, ListTree, SearchX, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
 /** the query box empty, or match_all: nothing to count, the index's own docs.count stands */
@@ -266,37 +264,17 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
-      <div className="mq-bar" role="group" aria-label={`Query for ${tab.table}`}>
-        <div className="mq-row">
-          <Box id={`mq-f-${tab.id}`} label="query" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder='{ "match_all": {} }' value={tab.where} invalid={bad === "query"} onChange={(v) => put({ where: v })} />
-        </div>
-        <div className="mq-actions">
-          <button type="button" className="btn btn--quiet mq-more mq-ico-btn" aria-label="Options" aria-expanded={showOpts} aria-controls={`mq-opts-${tab.id} mq-paging-${tab.id}`} title="Sort, _source and size" onClick={() => setOptsOpen(!showOpts)}>
-            <ChevronRight {...icoC("mq-more-ico")} />
-            <SlidersHorizontal {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Options</span>
-            {!showOpts && optsSet > 0 && (
-              <span className="mq-set" title={`${optsSet} option${optsSet > 1 ? "s" : ""} set`}>
-                {optsSet}
-              </span>
-            )}
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title="Back to match_all" aria-label="Reset" onClick={reset}>
-            <RotateCcw {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Reset</span>
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title={`Open this search as GET ${tab.table}/_search in a new query tab`} aria-label="Open as a query" onClick={asRequest}>
-            <SquareCode {...ico} />
-            <span className="btn-label">Open as a query</span>
-          </button>
-          <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd={keyLabel("⌘↵")} />
-        </div>
-        <div className="mq-row mq-opts" id={`mq-opts-${tab.id}`} hidden={!showOpts}>
-          <Box id={`mq-s-${tab.id}`} label="sort" placeholder='[{ "created_at": "desc" }]' value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
-          <Box id={`mq-p-${tab.id}`} label="_source" placeholder='["status", "total"]' value={tab.project ?? ""} invalid={bad === "_source"} onChange={(v) => put({ project: v })} />
-        </div>
-        <div className="mq-paging" id={`mq-paging-${tab.id}`} hidden={!showOpts}>
+      <FindBar
+        id={tab.id}
+        label={`Query for ${tab.table}`}
+        filter={<Box id={`mq-f-${tab.id}`} label="query" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder='{ "match_all": {} }' value={tab.where} invalid={bad === "query"} onChange={(v) => put({ where: v })} />}
+        opts={
+          <>
+            <Box id={`mq-s-${tab.id}`} label="sort" placeholder='[{ "created_at": "desc" }]' value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
+            <Box id={`mq-p-${tab.id}`} label="_source" placeholder='["status", "total"]' value={tab.project ?? ""} invalid={bad === "_source"} onChange={(v) => put({ project: v })} />
+          </>
+        }
+        paging={
           <label className="mq-field mq-num">
             <span className="mq-k">size</span>
             <input
@@ -310,8 +288,21 @@ export function IndexPane({ tab }: { tab: TableTab }) {
               onKeyDown={(e) => e.key === "Enter" && read(0)}
             />
           </label>
-        </div>
-      </div>
+        }
+        showOpts={showOpts}
+        optsSet={optsSet}
+        optsTitle="Sort, _source and size"
+        onOpts={setOptsOpen}
+        resetTitle="Back to match_all"
+        onReset={reset}
+        openLabel="Open as a query"
+        openTitle={`Open this search as GET ${tab.table}/_search in a new query tab`}
+        onOpen={asRequest}
+        busy={busy}
+        live={session.status === "open"}
+        onRefresh={() => read()}
+        onRun={() => read(0)}
+      />
       <div className="req-title">
         <span className="name name--static">{tab.table}</span>
         <span className="path">

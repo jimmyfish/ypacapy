@@ -43,13 +43,8 @@ pub(super) fn with_allow_filtering(sql: &str) -> String {
 pub(super) fn run_error(e: &CErr, conn: &Conn, ms: u64, before: &[Note], text: &str, one: bool) -> RunOutcome {
     match e {
         CErr::Lost(m) => RunOutcome::Error(RunError {
-            title: format!("Lost the connection to {}", conn.name),
-            message: m.clone(),
-            hint: Some("Cassandra stopped answering while the statement ran. A write may still have landed.".into()),
-            ms,
-            recover: Some(Recover::Reconnect),
             messages: before.to_vec(),
-            ..Default::default()
+            ..RunError::connection_lost(conn, m.clone(), "Cassandra stopped answering while the statement ran. A write may still have landed.".into(), ms)
         }),
         CErr::Other(m) => RunOutcome::Error(RunError { title: "The statement did not run".into(), message: m.clone(), ms, messages: before.to_vec(), ..Default::default() }),
         CErr::Db { e: db, msg } => {

@@ -1,6 +1,9 @@
 import { errText } from "../lib/api";
+import { changeCount } from "../lib/alter";
+import { diagramChanged, diagramKey } from "../lib/diagramTab";
+import { editCount } from "../lib/edit";
 import type { QueryTab, RunOutcome, Session, Tab } from "../types";
-import type { AskSubject } from "./types";
+import type { AskSubject, State } from "./types";
 
 /** Helpers store.ts and its slices share. */
 
@@ -16,6 +19,19 @@ export const lostRunLink = (s: Session): Partial<Session> => ({ tree: {}, column
 export const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, ms: 0 });
 
 export const isDirty = (t: QueryTab) => (t.savedId ? t.sql !== t.savedSql : t.sql.trim() !== "");
+
+/** A tab's name on its tab and in its asks */
+export const tabName = (t: Tab): string => (t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : (t.origin ?? t.schema));
+
+/**
+ * Whether closing the tab loses something: a query's text, a diagram's layout, rows changed in its grid
+ * (edits, by `${tabId}:` keys) or its column editor's drafts (colEdits). The tabs bar's dot and close both ask this.
+ */
+export const tabUnsaved = (tab: Tab, ctx: { edits: State["edits"]; colEdits: State["colEdits"]; diagrams: Session["diagrams"] }): boolean =>
+  (tab.kind === "query" && isDirty(tab)) ||
+  (tab.kind === "diagram" && diagramChanged(tab, ctx.diagrams?.[diagramKey(tab)])) ||
+  Object.keys(ctx.edits).some((k) => k.startsWith(tab.id + ":") && editCount(ctx.edits[k]) > 0) ||
+  changeCount(ctx.colEdits[tab.id] ?? []) > 0;
 
 /** A tab as an ask shows it: its icon, its name, and where it lives (a query's first line, a saved query's folder) */
 export function tabSubject(tab: Tab): AskSubject {

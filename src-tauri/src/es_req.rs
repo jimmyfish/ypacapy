@@ -87,12 +87,24 @@ fn triple_quotes(body: &str, line: usize) -> Result<String, ParseError> {
     Ok(out)
 }
 
-/// The examples parse's errors give, Elasticsearch's. Other engines on this text (Qdrant) swap them for their own.
-pub const EXAMPLE_REQUEST: &str = "GET orders/_search";
-pub const EXAMPLE_FIRST: &str = "GET _cat/indices?v";
+/// The examples a parse error gives: for a stray line before the first request, and for text with no request
+pub struct Examples {
+    pub request: &'static str,
+    pub first: &'static str,
+}
+
+/// Elasticsearch's examples. Other engines on this text (Qdrant) give their own.
+pub const ES_EXAMPLES: Examples = Examples { request: "GET orders/_search", first: "GET _cat/indices?v" };
+
+/// The text into its requests, with Elasticsearch's examples in its errors (the tests' way in; a run gives its
+/// engine's examples)
+#[cfg(test)]
+pub fn parse(src: &str) -> Result<Vec<Req>, ParseError> {
+    parse_with(src, &ES_EXAMPLES)
+}
 
 /// The text into its requests. Text before the first method line that isn't blank or a comment is an error.
-pub fn parse(src: &str) -> Result<Vec<Req>, ParseError> {
+pub fn parse_with(src: &str, ex: &Examples) -> Result<Vec<Req>, ParseError> {
     let mut out: Vec<Req> = vec![];
     let mut body: Vec<&str> = vec![];
     let finish = |out: &mut Vec<Req>, body: &mut Vec<&str>| -> Result<(), ParseError> {
@@ -127,13 +139,13 @@ pub fn parse(src: &str) -> Result<Vec<Req>, ParseError> {
             if line.trim().is_empty() || comment(line) {
                 continue;
             }
-            return Err(ParseError { message: format!("A request starts with a method and a path, such as {EXAMPLE_REQUEST}"), line: n });
+            return Err(ParseError { message: format!("A request starts with a method and a path, such as {}", ex.request), line: n });
         }
         body.push(line);
     }
     finish(&mut out, &mut body)?;
     if out.is_empty() {
-        return Err(ParseError { message: format!("There is no request to send. Start with a method and a path, such as {EXAMPLE_FIRST}"), line: 0 });
+        return Err(ParseError { message: format!("There is no request to send. Start with a method and a path, such as {}", ex.first), line: 0 });
     }
     Ok(out)
 }
@@ -211,16 +223,23 @@ pub fn kind(r: &Req) -> Kind {
 pub type Ops = Vec<(&'static str, String)>;
 
 pub fn kinds(reqs: &[Req]) -> Ops {
+    ops_by(reqs, kind, |r, k| {
+        // the endpoint names it when it has one; else the method and the path
+        let segs = r.segs();
+        let ep = segs.iter().rev().find(|s| s.starts_with('_') && !matches!(**s, "_doc" | "_create" | "_update"));
+        match (k, ep) {
+            ("drop" | "create" | "other" | "security" | "_snapshot", _) | (_, None) => format!("{} {}", r.method, r.bare()),
+            (_, Some(e)) => e.to_string(),
+        }
+    })
+}
+
+/// Each write's kind and its op as `label` words it, each op once, in the order they come
+pub fn ops_by(reqs: &[Req], kind: fn(&Req) -> Kind, label: impl Fn(&Req, &'static str) -> String) -> Ops {
     let mut ops: Ops = vec![];
     for r in reqs {
         if let Kind::Write(k) = kind(r) {
-            // the endpoint names it when it has one; else the method and the path
-            let segs = r.segs();
-            let ep = segs.iter().rev().find(|s| s.starts_with('_') && !matches!(**s, "_doc" | "_create" | "_update"));
-            let op = match (k, ep) {
-                ("drop" | "create" | "other" | "security" | "_snapshot", _) | (_, None) => format!("{} {}", r.method, r.bare()),
-                (_, Some(e)) => e.to_string(),
-            };
+            let op = label(r, k);
             if !ops.iter().any(|(_, o)| *o == op) {
                 ops.push((k, op));
             }

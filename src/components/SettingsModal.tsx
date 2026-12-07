@@ -21,7 +21,7 @@ import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, WARNINGS, SecuritySection } from "./ConnFields";
+import { storedList, optNum, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, WARNINGS, SecuritySection, strictOnly, QueryLimits } from "./ConnFields";
 
 function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {
   return (
@@ -143,8 +143,6 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
     setProtection({ touchId: !!c.touchId, window: c.unlockWindow ?? 0, list: c.protect ?? kindsOf(c.engine) });
     setWarn({ limit: tri(c.warnBigLimit), update: tri(c.warnUpdateAll) });
   };
-  // Touch ID and the unlock window mean something only under Strict
-  const strictOnly = (l: SecurityLevel, p: Protection) => ({ touchId: (l === "strict" && p.touchId) || undefined, unlockWindow: l === "strict" && p.window ? p.window : undefined });
   return (
     <div className="set-pane conn-pane">
       <SecuritySection
@@ -187,7 +185,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
   const settings = useStore((s) => s.settings);
   const [save, err] = useConnSave(conn.id);
   const lite = isFile(conn.engine);
-  const [qLimit, qLimitDesc, qTimeout, qTimeoutDesc, qBeat] = queryWords(conn.engine);
+  const qBeat = queryWords(conn.engine)[4];
   const [rowLimit, setRowLimit] = useState(conn.rowLimit ? String(conn.rowLimit) : "");
   const [stmtTimeout, setStmtTimeout] = useState(conn.statementTimeout ? String(conn.statementTimeout) : "");
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn.keepHistory));
@@ -214,12 +212,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
         Queries <span className="cx-h-note">{conn.name} only · empty uses Global</span>
       </h3>
       <div className="set-list">
-        <SetItem label={qLimit} desc={qLimitDesc} htmlFor="cn-limit">
-          <OptUnit id="cn-limit" unit={family(conn.engine).rowUnit} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={setRowLimit} />
-        </SetItem>
-        <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor="cn-timeout">
-          <OptUnit id="cn-timeout" unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={setStmtTimeout} />
-        </SetItem>
+        <QueryLimits id="cn" engine={conn.engine} rowLimit={rowLimit} onRowLimit={setRowLimit} stmtTimeout={stmtTimeout} onStmtTimeout={setStmtTimeout} />
         <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="cn-hist">
           <TriSelect
             id="cn-hist"

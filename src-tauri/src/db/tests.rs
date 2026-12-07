@@ -346,3 +346,89 @@ async fn mariadb_runs() {
 
     done(execute(&o, None, "drop table capy_items, capy_orders", 10, CancellationToken::new(), 30).await.unwrap());
 }
+
+// ---------- a grid save's row rule, the REST editors' examples, the engine groups ----------
+
+/// edits::missed with the error type pinned (it's generic over the driver's error)
+fn miss_of(index: usize, ddl: bool, n: u64) -> Option<super::edits::Applied<String>> {
+    super::edits::missed(index, ddl, n)
+}
+
+/// A row statement must change exactly one row; DDL only has to run.
+#[test]
+fn a_save_misses_when_a_row_statement_changes_other_than_one_row() {
+    assert!(miss_of(0, false, 1).is_none());
+    assert!(miss_of(4, true, 1).is_none());
+    // DDL: whatever the count, it counts as applied
+    assert!(miss_of(3, true, 0).is_none());
+    assert!(miss_of(3, true, 7).is_none());
+    assert!(matches!(miss_of(2, false, 0), Some(super::edits::Applied::Miss { index: 2, n: 0 })));
+    assert!(matches!(miss_of(5, false, 2), Some(super::edits::Applied::Miss { index: 5, n: 2 })));
+}
+
+/// Qdrant's console parses with es_req's parser but gives its own examples, never Elasticsearch's.
+#[test]
+fn qdrant_parse_errors_give_qdrant_examples() {
+    let qd = |src: &str| crate::es_req::parse_with(src, &crate::qd_req::EXAMPLES).err().expect("an error").message;
+    for src in ["", "   \n\n", "collections/products\n{}", "hello"] {
+        let m = qd(src);
+        assert!(m.contains("GET collections"), "{src:?}: {m}");
+        assert!(!m.contains("orders/_search"), "{src:?}: {m}");
+        assert!(!m.contains("_cat/indices"), "{src:?}: {m}");
+    }
+    // a good request still parses
+    assert!(crate::es_req::parse_with("GET collections", &crate::qd_req::EXAMPLES).is_ok());
+}
+
+#[test]
+fn elasticsearch_parse_errors_keep_its_examples() {
+    let es = |src: &str| crate::es_req::parse(src).err().expect("an error").message;
+    assert!(es("").contains("GET _cat/indices?v"));
+    assert!(es("hello").contains("GET orders/_search"));
+    assert!(!es("hello").contains("GET collections"));
+}
+
+const ENGINES: [Engine; 14] = [
+    Engine::Postgres,
+    Engine::Mysql,
+    Engine::Mariadb,
+    Engine::Sqlite,
+    Engine::Mongo,
+    Engine::Redis,
+    Engine::Elasticsearch,
+    Engine::Opensearch,
+    Engine::Mssql,
+    Engine::Qdrant,
+    Engine::Cockroach,
+    Engine::Clickhouse,
+    Engine::Cassandra,
+    Engine::Duckdb,
+];
+
+#[test]
+fn file_based_engines_are_sqlite_and_duckdb() {
+    for e in ENGINES {
+        assert_eq!(e.file_based(), matches!(e, Engine::Sqlite | Engine::Duckdb), "{}", e.label());
+    }
+}
+
+#[test]
+fn sql_engines() {
+    let sql = [
+        Engine::Postgres,
+        Engine::Mysql,
+        Engine::Mariadb,
+        Engine::Sqlite,
+        Engine::Mssql,
+        Engine::Cockroach,
+        Engine::Clickhouse,
+        Engine::Cassandra,
+        Engine::Duckdb,
+    ];
+    for e in ENGINES {
+        assert_eq!(e.is_sql(), sql.contains(&e), "{}", e.label());
+    }
+    for e in [Engine::Mongo, Engine::Redis, Engine::Elasticsearch, Engine::Opensearch, Engine::Qdrant] {
+        assert!(!e.is_sql(), "{}", e.label());
+    }
+}

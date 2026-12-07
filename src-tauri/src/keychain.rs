@@ -19,6 +19,28 @@ pub fn conn_account(id: &str) -> String {
     format!("connection:{id}")
 }
 
+/// Windows: an account's Credential Manager target
+fn target_name(account: &str) -> String {
+    format!("{SERVICE}:{account}")
+}
+
+/// Linux: an account's Secret Service item label
+fn item_label(account: &str) -> String {
+    format!("{SERVICE}: {account}")
+}
+
+/// Where to remove the passphrase item by hand in the system's own keyring tool (SERVICE, so a dev build names
+/// ypacapy_dev). None on macOS and elsewhere.
+pub fn passphrase_removal_hint() -> Option<String> {
+    if cfg!(windows) {
+        Some(format!("Open Credential Manager › Windows Credentials and remove {}, then set a new one.", target_name(PASSPHRASE)))
+    } else if cfg!(target_os = "linux") {
+        Some(format!("Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {SERVICE} username {PASSPHRASE}`), then set a new one.", item_label(PASSPHRASE)))
+    } else {
+        None
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod imp {
     use security_framework::passwords::{delete_generic_password_options, generic_password, set_generic_password_options, PasswordOptions};
@@ -69,7 +91,7 @@ mod imp {
     }
 
     fn target(account: &str) -> Vec<u16> {
-        wide(&format!("{}:{account}", super::SERVICE))
+        wide(&super::target_name(account))
     }
 
     fn failed(what: &str, code: u32) -> String {
@@ -207,7 +229,7 @@ mod imp {
             if col.is_locked().map_err(err)? {
                 col.unlock().map_err(err)?;
             }
-            let label = format!("{}: {account}", super::SERVICE);
+            let label = super::item_label(&account);
             // replace: an item with the same attributes is overwritten, not duplicated
             col.create_item(&label, attrs(&account), &secret, true, "text/plain").map_err(err)?;
             Ok(())

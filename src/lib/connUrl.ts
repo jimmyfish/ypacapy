@@ -34,7 +34,7 @@ export const READ_PREFS: [ReadPref, string][] = [
 ];
 
 /** a URL part decoded; text that isn't valid percent-encoding stays as typed */
-function dec(x?: string): string {
+export function dec(x?: string): string {
   try {
     return decodeURIComponent(x ?? "");
   } catch {
@@ -141,10 +141,45 @@ function sqlEngine(scheme: string, host: string, port: string | undefined, curre
   return /^cockroachdb$/i.test(scheme) || port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : "postgres";
 }
 
+/** SQL Server, JDBC's way: sqlserver://host[\instance][:port];databaseName=x;user=…;password=… */
+export const MSSQL_JDBC = /^(?:sqlserver|mssql):\/\/([^;/:\\@]*)(?:\\([^;:/]*))?(?::(\d+))?\/?(?:;(.*))?$/i;
+/** user:password@host:port/database?query: ClickHouse's native URLs, SQL Server's and Cassandra's */
+export const GEN_URL = /^(clickhouses?|ch|sqlserver|mssql|cassandra|scylla):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i;
+
 /** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one.
- *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked. */
-export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string }) | null {
+ *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked.
+ *  note: what the reading changed, to tell the user (ClickHouse's native port read as its HTTP one). */
+export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string; note?: string }) | null {
   const t = v.trim();
+  // SQL Server, JDBC's way: read as the connection string it says
+  const ss = MSSQL_JDBC.exec(t);
+  if (ss) {
+    const props = (ss[4] ?? "").split(";").filter((p) => p.includes("=")).map((kv) => {
+      const i = kv.indexOf("=");
+      const k = kv.slice(0, i).trim().toLowerCase();
+      const val = kv.slice(i + 1);
+      return k === "databasename" || k === "database" ? `Database=${val}` : k === "user" || k === "username" ? `User Id=${val}` : `${kv.slice(0, i)}=${val}`;
+    });
+    return parseAdo([`Server=${ss[1]}${ss[2] ? "\\" + ss[2] : ""}${ss[3] ? "," + ss[3] : ""}`, ...props].join(";"));
+  }
+  const gen = GEN_URL.exec(t);
+  if (gen) {
+    const s = gen[1].toLowerCase();
+    const q = new URLSearchParams(gen[7] ?? "");
+    const base = { user: dec(gen[2]), password: gen[3] === undefined ? undefined : dec(gen[3]), host: gen[4] };
+    if (s === "cassandra" || s === "scylla") return { engine: "cassandra", ...base, port: gen[5] || defaultPort("cassandra"), database: dec(gen[6]) };
+    if (s === "sqlserver" || s === "mssql") return { engine: "mssql", ...base, port: gen[5] || defaultPort("mssql"), database: dec(gen[6]) };
+    // ClickHouse: ypacapy talks HTTP, so the native ports (9000, 9440 with TLS) read as the HTTP ones
+    let tls = s === "clickhouses" || /^(1|true)$/i.test(q.get("secure") ?? "");
+    let port = gen[5] || "";
+    let note: string | undefined;
+    if (port === "9000" || port === "9440") {
+      note = `${port} is ClickHouse's native port; ypacapy uses HTTP on ${port === "9440" ? 8443 : 8123}`;
+      tls = tls || port === "9440";
+      port = port === "9440" ? "8443" : "8123";
+    }
+    return { engine: "clickhouse", ...base, tls, port: port || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? dec((gen[6] ?? "").replace(/\/+$/, "")), ...(note ? { note } : {}) };
+  }
   if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
   if (/^duckdb:/i.test(t)) {
     const [file, qs] = t.replace(/^duckdb:(\/\/)?/i, "").split("?");

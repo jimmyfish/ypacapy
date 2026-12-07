@@ -9,7 +9,8 @@ use sqlparser::dialect::MsSqlDialect;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
-use super::{classify_one, keywords, locator, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::tokens::{line_starts, locator};
+use super::{classify_one, keywords, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
 use crate::conns::Engine;
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
@@ -209,7 +210,7 @@ impl Batch {
 pub fn go_batches(sql: &str) -> Vec<Batch> {
     let line_of = |at: usize| sql[..at].matches('\n').count() + 1;
     let mut cuts: Vec<(usize, usize, u32)> = vec![]; // (line start, next line start, count)
-    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    let line_starts = line_starts(sql);
     let line_span = |line: usize| -> (usize, usize) {
         let start = line_starts.get(line - 1).copied().unwrap_or(sql.len());
         let next = line_starts.get(line).copied().unwrap_or(sql.len());

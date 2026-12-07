@@ -141,14 +141,7 @@ pub(in crate::db) fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn:
             Engine::Sqlite => conn.file.clone().unwrap_or_default(),
             _ => format!("{}:{}", host_of(conn), port_of(conn)),
         };
-        return RunOutcome::Error(RunError {
-            title: format!("Lost the connection to {}", conn.name),
-            message: err_text(e),
-            hint: Some(format!("{where_} stopped answering while the query ran.")),
-            ms,
-            recover: Some(Recover::Reconnect),
-            ..Default::default()
-        });
+        return RunOutcome::Error(RunError::connection_lost(conn, err_text(e), format!("{where_} stopped answering while the query ran."), ms));
     }
     let sqlx::Error::Database(db) = e else {
         return RunOutcome::Error(RunError { title: "The query did not run".into(), message: err_text(e), ms, ..Default::default() });

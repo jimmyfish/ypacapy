@@ -22,7 +22,9 @@ mod cassandra;
 mod clickhouse;
 mod duckdb;
 mod mssql;
+mod tokens;
 pub use mssql::{go_batches, top_at, Batch};
+use tokens::{locator, pieces, statements, words};
 
 /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
 /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
@@ -116,10 +118,39 @@ pub fn classify(sql: &str, engine: Engine) -> Classified {
     }
 }
 
-fn parse(sql: &str, engine: Engine, d: &dyn Dialect) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
-    let mut p = Parser::new(d);
+/// What an engine changes in the shared SQL reading (classify_one and what it calls). PLAIN changes nothing.
+struct SqlGuard {
+    /// statements needn't end in a semicolon
+    no_semicolons: bool,
+    /// the row limit goes into the select itself (SQL Server's top): a union's first part only would be wrong
+    top_into_select: bool,
+    /// parsed statements of its own that answer with rows, besides queries and SHOW
+    returns_rows: Option<fn(&Statement) -> bool>,
+    /// the visitor's reading of a statement before the kinds every engine shares; true: that was all of it
+    own_kind: Option<fn(&Statement, &mut BTreeSet<usize>) -> bool>,
+    /// unparsed text: the whole run read by the engine's own scan, in place of the shared one
+    scan_run: Option<fn(&[Vec<Token>], &mut Classified)>,
+    /// unparsed text: each statement by the engine's own words first; true when they decided it
+    scan: Option<fn(&[Token], &[Keyword], &mut Classified) -> bool>,
+}
+
+fn sql_guard(engine: Engine) -> &'static SqlGuard {
+    const PLAIN: SqlGuard = SqlGuard { no_semicolons: false, top_into_select: false, returns_rows: None, own_kind: None, scan_run: None, scan: None };
     // T-SQL rarely ends a statement with a semicolon
-    if engine == Engine::Mssql {
+    const MSSQL: SqlGuard = SqlGuard { no_semicolons: true, top_into_select: true, own_kind: Some(mssql::own_kind), scan_run: Some(mssql::scan), ..PLAIN };
+    const DUCKDB: SqlGuard = SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), scan: Some(duckdb::scan), ..PLAIN };
+    const COCKROACH: SqlGuard = SqlGuard { scan: Some(crdb_scan), ..PLAIN };
+    match engine {
+        Engine::Mssql => &MSSQL,
+        Engine::Duckdb => &DUCKDB,
+        Engine::Cockroach => &COCKROACH,
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Clickhouse | Engine::Cassandra | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => &PLAIN,
+    }
+}
+
+fn parse(sql: &str, g: &SqlGuard, d: &dyn Dialect) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+    let mut p = Parser::new(d);
+    if g.no_semicolons {
         let mut o = ParserOptions::new();
         o.require_semicolon_stmt_delimiter = false;
         p = p.with_options(o);
@@ -129,12 +160,13 @@ fn parse(sql: &str, engine: Engine, d: &dyn Dialect) -> Result<Vec<Statement>, s
 
 fn classify_one(sql: &str, engine: Engine) -> Classified {
     let d = dialect(engine);
+    let g = sql_guard(engine);
     let mut c = Classified { end: statement_end(sql, &*d), ..Default::default() };
-    match parse(sql, engine, &*d) {
+    match parse(sql, g, &*d) {
         Ok(stmts) => {
             c.count = stmts.len();
             for s in &stmts {
-                classify_stmt(s, engine, &mut c.kinds, &mut c.update_all);
+                classify_stmt(s, g, &mut c.kinds, &mut c.update_all);
                 if let Statement::Query(q) = s {
                     match limit_of(q) {
                         Some(l) => c.limits.push(l),
@@ -144,7 +176,7 @@ fn classify_one(sql: &str, engine: Engine) -> Classified {
             }
             if let Some(Statement::Query(q)) = stmts.last() {
                 c.last_is_query = true;
-                let plain_body = if engine == Engine::Mssql {
+                let plain_body = if g.top_into_select {
                     // top goes into the select itself: a union's first part only would be wrong
                     matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none() && s.top.is_none())
                 } else {
@@ -157,12 +189,11 @@ fn classify_one(sql: &str, engine: Engine) -> Classified {
             if stmts.last().is_some_and(is_show) {
                 c.last_is_query = true;
             }
-            // DuckDB: DESCRIBE t, PRAGMA table_info(…) and CALL a_table_function() answer with rows too
-            if engine == Engine::Duckdb && matches!(stmts.last(), Some(Statement::ExplainTable { .. } | Statement::Pragma { .. } | Statement::Call(_))) {
+            if stmts.last().is_some_and(|s| g.returns_rows.is_some_and(|rows| rows(s))) {
                 c.last_is_query = true;
             }
         }
-        Err(_) => classify_tokens(sql, engine, &*d, &mut c),
+        Err(_) => classify_tokens(sql, engine, g, &mut c),
     }
     c
 }
@@ -219,7 +250,7 @@ fn limit_of(q: &Query) -> Option<Option<u64>> {
     }
 }
 
-fn classify_stmt(s: &Statement, engine: Engine, out: &mut BTreeSet<usize>, update_all: &mut bool) {
+fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<usize>, update_all: &mut bool) {
     // EXPLAIN without ANALYZE only plans: the statement under it does not run
     if matches!(s, Statement::Explain { analyze: false, .. } | Statement::ExplainTable { .. }) {
         return;
@@ -229,14 +260,11 @@ fn classify_stmt(s: &Statement, engine: Engine, out: &mut BTreeSet<usize>, updat
         kind_of(s, out);
         return;
     }
-    struct V<'a>(&'a mut BTreeSet<usize>, &'a mut bool, Engine);
+    struct V<'a>(&'a mut BTreeSet<usize>, &'a mut bool, Option<fn(&Statement, &mut BTreeSet<usize>) -> bool>);
     impl Visitor for V<'_> {
         type Break = ();
         fn pre_visit_statement(&mut self, s: &Statement) -> ControlFlow<()> {
-            if self.2 == Engine::Mssql && mssql::own_kind(s, self.0) {
-                return ControlFlow::Continue(());
-            }
-            if self.2 == Engine::Duckdb && duckdb::own_kind(s, self.0) {
+            if self.2.is_some_and(|own| own(s, self.0)) {
                 return ControlFlow::Continue(());
             }
             kind_of(s, self.0);
@@ -257,7 +285,7 @@ fn classify_stmt(s: &Statement, engine: Engine, out: &mut BTreeSet<usize>, updat
             ControlFlow::Continue(())
         }
     }
-    let _ = s.visit(&mut V(out, update_all, engine));
+    let _ = s.visit(&mut V(out, update_all, g.own_kind));
 }
 
 fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
@@ -306,26 +334,20 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
 }
 
 /// The dialect could not parse the text: split it with the tokenizer and read the leading keywords.
-fn classify_tokens(sql: &str, engine: Engine, d: &dyn Dialect, c: &mut Classified) {
-    let Ok(tokens) = Tokenizer::new(d, sql).tokenize() else {
+fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) {
+    let Some(stmts) = statements(sql, engine) else {
         c.unreadable = true;
         c.count = 1;
         return;
     };
-    let stmts = statements(tokens);
     c.count = stmts.len();
-    if engine == Engine::Mssql {
-        mssql::scan(&stmts, c);
+    if let Some(scan_run) = g.scan_run {
+        scan_run(&stmts, c);
         return;
     }
     for s in &stmts {
         let (words, first) = keywords(s);
-        if engine == Engine::Duckdb && duckdb::scan(s, &words, c) {
-            continue;
-        }
-        if let Some(k) = (engine == Engine::Cockroach).then(|| crdb_kind(s)).flatten() {
-            c.kinds.insert(k);
-            c.last_is_query = false;
+        if g.scan.is_some_and(|scan| scan(s, &words, c)) {
             continue;
         }
         match first {
@@ -411,50 +433,21 @@ fn keywords(s: &[Token]) -> (Vec<Keyword>, Keyword) {
     (words, first)
 }
 
-/// Tokens cut into statements at top-level semicolons, whitespace and comments left out. `split` cuts the text at
-/// the same semicolons.
-fn statements(tokens: Vec<Token>) -> Vec<Vec<Token>> {
-    let mut stmts: Vec<Vec<Token>> = vec![vec![]];
-    let mut depth = 0i32;
-    for t in tokens {
-        match &t {
-            Token::Whitespace(_) => continue,
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            Token::SemiColon if depth <= 0 => {
-                stmts.push(vec![]);
-                continue;
-            }
-            _ => {}
-        }
-        stmts.last_mut().unwrap().push(t);
-    }
-    stmts.retain(|s| !s.is_empty());
-    stmts
-}
-
 /// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
-/// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. None: read it as PostgreSQL.
-fn crdb_kind(s: &[Token]) -> Option<usize> {
-    let mut w = s.iter().filter_map(|t| if let Token::Word(w) = t { Some(w.value.as_str()) } else { None });
-    let (a, b, c) = (w.next().unwrap_or(""), w.next().unwrap_or(""), w.next().unwrap_or(""));
-    let is = |w: &str, k: &str| w.eq_ignore_ascii_case(k);
-    if is(a, "UPSERT") || (is(a, "IMPORT") && is(b, "INTO")) {
-        Some(INSERT)
-    } else if (is(a, "SET") || is(a, "RESET")) && is(b, "CLUSTER") && is(c, "SETTING") {
-        Some(CLUSTER_SETTING)
+/// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. False: read it as PostgreSQL.
+fn crdb_scan(s: &[Token], _: &[Keyword], c: &mut Classified) -> bool {
+    let mut w = words(s.iter());
+    let (a, b, d) = (w.next().unwrap_or_default(), w.next().unwrap_or_default(), w.next().unwrap_or_default());
+    let k = if a == "UPSERT" || (a == "IMPORT" && b == "INTO") {
+        INSERT
+    } else if (a == "SET" || a == "RESET") && b == "CLUSTER" && d == "SETTING" {
+        CLUSTER_SETTING
     } else {
-        None
-    }
-}
-
-/// A token's location (1-based line, 1-based character column) as a byte offset into `sql`; past the end: its length
-pub(crate) fn locator(sql: &str) -> impl Fn(u64, u64) -> usize + '_ {
-    let line_starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
-    move |line, col| {
-        let Some(&start) = line_starts.get(line.saturating_sub(1) as usize) else { return sql.len() };
-        sql[start..].char_indices().nth(col.saturating_sub(1) as usize).map(|(i, _)| start + i).unwrap_or(sql.len())
-    }
+        return false;
+    };
+    c.kinds.insert(k);
+    c.last_is_query = false;
+    true
 }
 
 /// Where the statement text ends: before a trailing semicolon and anything after it that is only
@@ -482,57 +475,12 @@ pub fn split(sql: &str, engine: Engine) -> Vec<String> {
     }
 }
 
-/// The run cut at top-level semicolons (a semicolon in a string, identifier or comment is inside its own token; one
-/// inside parentheses is no cut, as in `statements`). Untokenizable text stays one piece.
+/// The run cut at top-level semicolons, as the guard reads it (`tokens::pieces`). Untokenizable text stays one piece.
 fn split_plain(sql: &str, engine: Engine) -> Vec<String> {
     match pieces(sql, engine) {
         Some(p) if !p.is_empty() => p.iter().map(|p| sql[p.text.clone()].to_string()).collect(),
         _ => vec![sql.trim().to_string()],
     }
-}
-
-/// One statement of a run: where it sits in the text, trimmed, and its tokens, without whitespace and comments
-struct Piece {
-    text: std::ops::Range<usize>,
-    tokens: Vec<Token>,
-}
-
-/// The run's statements, cut at top-level semicolons as `split_plain` cuts them, each with its tokens as `statements`
-/// gives them: one tokenizing for both the text and what the guard reads. None when the text doesn't tokenize.
-fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
-    let d = dialect(engine);
-    let tokens = Tokenizer::new(&*d, sql).tokenize_with_location().ok()?;
-    let offset = locator(sql);
-    // the range without the whitespace at either end
-    let trim = |from: usize, to: usize| {
-        let part = &sql[from..to];
-        let start = from + (part.len() - part.trim_start().len());
-        start..start + part.trim().len()
-    };
-    let mut out = vec![];
-    let (mut from, mut depth, mut cur) = (0, 0i32, vec![]);
-    for t in tokens {
-        match &t.token {
-            Token::SemiColon if depth <= 0 => {
-                let at = offset(t.span.start.line, t.span.start.column);
-                if !cur.is_empty() {
-                    out.push(Piece { text: trim(from, at.max(from)), tokens: std::mem::take(&mut cur) });
-                }
-                from = (at + 1).min(sql.len());
-                continue;
-            }
-            Token::Whitespace(_) => continue,
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            _ => {}
-        }
-        cur.push(t.token);
-    }
-    // the last statement, when no semicolon ends it (the tokenizer gives no EOF token)
-    if !cur.is_empty() {
-        out.push(Piece { text: trim(from, sql.len()), tokens: cur });
-    }
-    Some(out)
 }
 
 /// The statement changes data or structure (any kind the guard knows as a write)
@@ -682,7 +630,7 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
         Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Qdrant => crate::qd_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
+        _ => engine.is_sql() && asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
     }
 }
 
@@ -816,7 +764,7 @@ pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>) -
 #[tauri::command]
 pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Result<(), String> {
     if !cfg!(target_os = "macos") {
-        return Err(reset_elsewhere());
+        return Err(crate::keychain::passphrase_removal_hint().unwrap_or_else(|| "Resetting a forgotten passphrase is only available on macOS.".into()));
     }
     if new.is_empty() {
         return Err("The passphrase cannot be empty.".into());
@@ -828,18 +776,6 @@ pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Resu
     tokio::task::spawn_blocking(move || crate::keychain::set_passphrase(&new)).await.map_err(|e| e.to_string())??;
     guard.reset();
     Ok(())
-}
-
-/// Where to remove a forgotten passphrase by hand, off macOS (APP_DIR, so a dev build names ypacapy_dev).
-fn reset_elsewhere() -> String {
-    let dir = crate::paths::APP_DIR;
-    if cfg!(windows) {
-        format!("Open Credential Manager › Windows Credentials and remove {dir}:app-passphrase, then set a new one.")
-    } else if cfg!(target_os = "linux") {
-        format!("Remove the '{dir}: app-passphrase' item in Seahorse or KWallet Manager (or run `secret-tool clear service {dir} username app-passphrase`), then set a new one.")
-    } else {
-        "Resetting a forgotten passphrase is only available on macOS.".into()
-    }
 }
 
 /// Opens a Strict connection for lowering changes until lock_protect (the connection dialog closes).

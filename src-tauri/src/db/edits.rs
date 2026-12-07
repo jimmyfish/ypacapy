@@ -37,11 +37,13 @@ pub(super) async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bo
                     })
                     .await;
                 let missed = match r {
-                    Ok(n) if ddl || n == 1 => {
-                        total += 1;
-                        continue;
-                    }
-                    Ok(n) => Applied::Miss { index, n },
+                    Ok(n) => match missed(index, ddl, n) {
+                        Some(m) => m,
+                        None => {
+                            total += 1;
+                            continue;
+                        }
+                    },
                     Err(err) => Applied::Failed { index, err },
                 };
                 // nothing is kept: roll back now (dropping the transaction would too, a moment later)
@@ -137,6 +139,16 @@ pub(in crate::db) enum Applied<E> {
     Miss { index: usize, n: u64 },
     Failed { index: usize, err: E },
     TimedOut,
+}
+
+/// A grid save's rule for one statement: it must change exactly one row; DDL only has to run. None: it counts
+/// as applied; otherwise the miss that rolls the save back.
+pub(in crate::db) fn missed<E>(index: usize, ddl: bool, n: u64) -> Option<Applied<E>> {
+    if ddl || n == 1 {
+        None
+    } else {
+        Some(Applied::Miss { index, n })
+    }
 }
 
 /// A save on any SQL engine around its driver's `apply`: the write guard, the statement timeout, the outcome

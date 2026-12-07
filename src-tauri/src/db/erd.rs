@@ -138,7 +138,15 @@ fn among(engine: Engine, col: &str, picked: Option<&[String]>, first: usize) -> 
             Engine::Postgres | Engine::Cockroach | Engine::Duckdb => format!("${i}"),
             Engine::Sqlite => format!("?{i}"),
             Engine::Mssql => format!("@P{i}"),
-            _ => "?".into(),
+            Engine::Mysql
+            | Engine::Mariadb
+            | Engine::Mongo
+            | Engine::Redis
+            | Engine::Elasticsearch
+            | Engine::Opensearch
+            | Engine::Qdrant
+            | Engine::Clickhouse
+            | Engine::Cassandra => "?".into(),
         })
         .collect();
     format!("{col} in ({})", marks.join(", "))

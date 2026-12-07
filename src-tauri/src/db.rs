@@ -209,7 +209,7 @@ impl ResultSet {
 // ---------- connecting ----------
 
 async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
-    if matches!(conn.engine, Engine::Sqlite | Engine::Duckdb) || conn.id.is_empty() {
+    if conn.engine.file_based() || conn.id.is_empty() {
         return Ok(None);
     }
     let account = crate::keychain::conn_account(&conn.id);
@@ -249,7 +249,16 @@ fn pinned(conn: &Conn) -> Option<&str> {
     match conn.engine {
         // SQLite has no databases; a MongoDB or SQL Server connection's Database is where it starts, not a limit
         Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Cockroach => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
-        _ => None,
+        Engine::Sqlite
+        | Engine::Mongo
+        | Engine::Redis
+        | Engine::Elasticsearch
+        | Engine::Opensearch
+        | Engine::Mssql
+        | Engine::Qdrant
+        | Engine::Clickhouse
+        | Engine::Cassandra
+        | Engine::Duckdb => None,
     }
 }
 
@@ -490,7 +499,18 @@ pub struct SchemaObjects {
 fn quote_ident(engine: Engine, s: &str) -> String {
     match engine {
         Engine::Mysql | Engine::Mariadb => format!("`{}`", s.replace('`', "``")),
-        _ => format!("\"{}\"", s.replace('"', "\"\"")),
+        Engine::Postgres
+        | Engine::Sqlite
+        | Engine::Mongo
+        | Engine::Redis
+        | Engine::Elasticsearch
+        | Engine::Opensearch
+        | Engine::Mssql
+        | Engine::Qdrant
+        | Engine::Cockroach
+        | Engine::Clickhouse
+        | Engine::Cassandra
+        | Engine::Duckdb => format!("\"{}\"", s.replace('"', "\"\"")),
     }
 }
 

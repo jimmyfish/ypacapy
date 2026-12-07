@@ -103,15 +103,7 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
 pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch: Option<(usize, &Batch)>, batches: usize) -> RunOutcome {
     if is_lost(e) {
         let where_ = format!("{}:{}", host_of(conn), conn.port.unwrap_or(1433));
-        return RunOutcome::Error(RunError {
-            title: format!("Lost the connection to {}", conn.name),
-            message: ms_err(e),
-            hint: Some(format!("{where_} stopped answering while the query ran.")),
-            ms,
-            recover: Some(Recover::Reconnect),
-            messages: before.to_vec(),
-            ..Default::default()
-        });
+        return RunOutcome::Error(RunError { messages: before.to_vec(), ..RunError::connection_lost(conn, ms_err(e), format!("{where_} stopped answering while the query ran."), ms) });
     }
     let TError::Server(t) = e else {
         return RunOutcome::Error(RunError { title: "The query did not run".into(), message: ms_err(e), ms, messages: before.to_vec(), ..Default::default() });

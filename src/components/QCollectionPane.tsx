@@ -7,14 +7,12 @@ import { QD_DOCS, deletePointReq, pointDoc, pointsOf, qdOf, rangeIndexReq, searc
 import { badBox } from "../lib/tabPages";
 import { QD_REST, qdPointsReq } from "../lib/qdTab";
 import { duration } from "../lib/time";
-import { keyLabel } from "../lib/platform";
 import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
-import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards, type CardExtra } from "./DocCards";
-import { Box, DocResults, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
-import { ChevronDown, ChevronRight, Funnel, Layers, ListTree, MoveUpRight, RotateCcw, ScanSearch, SearchX, Shredder, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
+import { Box, DocResults, FindBar, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { ChevronDown, Funnel, Layers, ListTree, MoveUpRight, ScanSearch, SearchX, Shredder, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
 /** a point's vectors, read when its card asks (one GET points/<id>); by the point's id */
@@ -224,89 +222,91 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
   const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
-      <div className="mq-bar qd-bar" role="group" aria-label={`Find points in ${tab.table}`}>
-        <div className="mq-row">
-          <span className="seg qd-mode" role="group" aria-label="Find points by">
-            {MODES.map(([m, label, title]) => (
-              <button key={m} type="button" aria-pressed={qd.mode === m} title={title} disabled={m !== "browse" && !vectors.length && !!tree} onClick={() => setQd({ mode: m })}>
-                {label}
-              </button>
-            ))}
-          </span>
-          <Box id={`mq-f-${tab.id}`} label="filter" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder='{ "must": [ … ] }' value={tab.where} invalid={bad === "filter"} onChange={(v) => put({ where: v })} />
-        </div>
-        <div className="mq-actions">
-          <button type="button" className="btn btn--quiet mq-more mq-ico-btn" aria-label="Options" aria-expanded={showOpts} aria-controls={`mq-opts-${tab.id} mq-paging-${tab.id}`} title="Payload, vectors, order and limit" onClick={() => setOptsOpen(!showOpts)}>
-            <ChevronRight {...icoC("mq-more-ico")} />
-            <SlidersHorizontal {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Options</span>
-            {!showOpts && optsSet > 0 && (
-              <span className="mq-set" title={`${optsSet} option${optsSet > 1 ? "s" : ""} set`}>
-                {optsSet}
-              </span>
-            )}
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title="Back to Browse with no filter" aria-label="Reset" onClick={reset}>
-            <RotateCcw {...icoC("mq-narrow-ico")} />
-            <span className="btn-label">Reset</span>
-          </button>
-          <button type="button" className="btn btn--quiet mq-ico-btn" title="Open this as a request in a new query tab" aria-label="Open as a request" onClick={() => void asRequest()}>
-            <SquareCode {...ico} />
-            <span className="btn-label">Open as a request</span>
-          </button>
-          <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd={keyLabel("⌘↵")} />
-        </div>
-        {!browse && (
-          <div className="mq-row qd-target">
-            {qd.mode === "similar" ? (
-              <label className="mq-field qd-point-f" htmlFor={`qd-p-${tab.id}`}>
-                <span className="mq-k">point</span>
-                <input id={`qd-p-${tab.id}`} className="mq-in" spellCheck={false} autoComplete="off" placeholder="a point's id, a number or a UUID" aria-invalid={bad === "point" || undefined} value={qd.point ?? ""} onChange={(e) => setQd({ point: e.target.value })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
-              </label>
+      <FindBar
+        id={tab.id}
+        label={`Find points in ${tab.table}`}
+        className="qd-bar"
+        filter={
+          <>
+            <span className="seg qd-mode" role="group" aria-label="Find points by">
+              {MODES.map(([m, label, title]) => (
+                <button key={m} type="button" aria-pressed={qd.mode === m} title={title} disabled={m !== "browse" && !vectors.length && !!tree} onClick={() => setQd({ mode: m })}>
+                  {label}
+                </button>
+              ))}
+            </span>
+            <Box id={`mq-f-${tab.id}`} label="filter" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder='{ "must": [ … ] }' value={tab.where} invalid={bad === "filter"} onChange={(v) => put({ where: v })} />
+          </>
+        }
+        target={
+          !browse && (
+            <div className="mq-row qd-target">
+              {qd.mode === "similar" ? (
+                <label className="mq-field qd-point-f" htmlFor={`qd-p-${tab.id}`}>
+                  <span className="mq-k">point</span>
+                  <input id={`qd-p-${tab.id}`} className="mq-in" spellCheck={false} autoComplete="off" placeholder="a point's id, a number or a UUID" aria-invalid={bad === "point" || undefined} value={qd.point ?? ""} onChange={(e) => setQd({ point: e.target.value })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
+                </label>
+              ) : (
+                <Box id={`qd-v-${tab.id}`} label="vector" className="qd-vec-f" placeholder="[0.0213, -0.0871, …]" value={qd.vector ?? ""} invalid={bad === "vector"} onChange={(v) => setQd({ vector: v })} />
+              )}
+              {named && (
+                <label className="mq-field mq-using" htmlFor={`qd-u-${tab.id}`}>
+                  <span className="mq-k">using</span>
+                  <select id={`qd-u-${tab.id}`} className="mq-sel" aria-label="Vector to search by" value={using?.name ?? ""} onChange={(e) => setQd({ using: e.target.value })}>
+                    {vectors
+                      .filter((v) => v.name)
+                      .map((v) => (
+                        <option key={v.name} value={v.name}>
+                          {v.name} ({v.sparse ? "sparse" : v.size}
+                          {v.distance ? `, ${v.distance}` : ""})
+                        </option>
+                      ))}
+                  </select>
+                  <ChevronDown {...icoC("mq-sel-chev")} />
+                </label>
+              )}
+            </div>
+          )
+        }
+        opts={
+          <>
+            <Box id={`mq-p-${tab.id}`} label="payload" placeholder='["name", "price"]' value={tab.project ?? ""} invalid={bad === "payload"} onChange={(v) => put({ project: v })} />
+            {browse ? (
+              <Box id={`mq-s-${tab.id}`} label="order" className="qd-order" placeholder='{ "key": "price", "direction": "asc" }' value={tab.sort ?? ""} invalid={bad === "order"} onChange={(v) => put({ sort: v })} />
             ) : (
-              <Box id={`qd-v-${tab.id}`} label="vector" className="qd-vec-f" placeholder="[0.0213, -0.0871, …]" value={qd.vector ?? ""} invalid={bad === "vector"} onChange={(v) => setQd({ vector: v })} />
-            )}
-            {named && (
-              <label className="mq-field mq-using" htmlFor={`qd-u-${tab.id}`}>
-                <span className="mq-k">using</span>
-                <select id={`qd-u-${tab.id}`} className="mq-sel" aria-label="Vector to search by" value={using?.name ?? ""} onChange={(e) => setQd({ using: e.target.value })}>
-                  {vectors
-                    .filter((v) => v.name)
-                    .map((v) => (
-                      <option key={v.name} value={v.name}>
-                        {v.name} ({v.sparse ? "sparse" : v.size}
-                        {v.distance ? `, ${v.distance}` : ""})
-                      </option>
-                    ))}
-                </select>
-                <ChevronDown {...icoC("mq-sel-chev")} />
+              <label className="mq-field mq-num qd-thr">
+                <span className="mq-k">score ≥</span>
+                <input className="mq-in" inputMode="decimal" placeholder="any" spellCheck={false} autoComplete="off" value={qd.threshold ?? ""} onChange={(e) => setQd({ threshold: e.target.value.replace(/[^\d.-]/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
               </label>
             )}
-          </div>
-        )}
-        <div className="mq-row mq-opts" id={`mq-opts-${tab.id}`} hidden={!showOpts}>
-          <Box id={`mq-p-${tab.id}`} label="payload" placeholder='["name", "price"]' value={tab.project ?? ""} invalid={bad === "payload"} onChange={(v) => put({ project: v })} />
-          {browse ? (
-            <Box id={`mq-s-${tab.id}`} label="order" className="qd-order" placeholder='{ "key": "price", "direction": "asc" }' value={tab.sort ?? ""} invalid={bad === "order"} onChange={(v) => put({ sort: v })} />
-          ) : (
-            <label className="mq-field mq-num qd-thr">
-              <span className="mq-k">score ≥</span>
-              <input className="mq-in" inputMode="decimal" placeholder="any" spellCheck={false} autoComplete="off" value={qd.threshold ?? ""} onChange={(e) => setQd({ threshold: e.target.value.replace(/[^\d.-]/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
+          </>
+        }
+        paging={
+          <>
+            <label className="mq-field mq-num qd-vswitch" title="Off: each point's vectors are read when you open them. On: every page carries them">
+              <span className="mq-k">vectors</span>
+              <input type="checkbox" className="switch" role="switch" checked={!!qd.vectors} onChange={(e) => setQd({ vectors: e.target.checked })} />
             </label>
-          )}
-        </div>
-        <div className="mq-paging" id={`mq-paging-${tab.id}`} hidden={!showOpts}>
-          <label className="mq-field mq-num qd-vswitch" title="Off: each point's vectors are read when you open them. On: every page carries them">
-            <span className="mq-k">vectors</span>
-            <input type="checkbox" className="switch" role="switch" checked={!!qd.vectors} onChange={(e) => setQd({ vectors: e.target.checked })} />
-          </label>
-          <label className="mq-field mq-num">
-            <span className="mq-k">limit</span>
-            <input className="mq-in" inputMode="numeric" placeholder={String(rowLimit)} spellCheck={false} autoComplete="off" value={tab.limit ?? ""} onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
-          </label>
-        </div>
-      </div>
+            <label className="mq-field mq-num">
+              <span className="mq-k">limit</span>
+              <input className="mq-in" inputMode="numeric" placeholder={String(rowLimit)} spellCheck={false} autoComplete="off" value={tab.limit ?? ""} onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
+            </label>
+          </>
+        }
+        showOpts={showOpts}
+        optsSet={optsSet}
+        optsTitle="Payload, vectors, order and limit"
+        onOpts={setOptsOpen}
+        resetTitle="Back to Browse with no filter"
+        onReset={reset}
+        openLabel="Open as a request"
+        openTitle="Open this as a request in a new query tab"
+        onOpen={() => void asRequest()}
+        busy={busy}
+        live={session.status === "open"}
+        onRefresh={() => read()}
+        onRun={() => read(0)}
+      />
       <div className="req-title">
         <span className="name name--static">{tab.table}</span>
         <span className="path">

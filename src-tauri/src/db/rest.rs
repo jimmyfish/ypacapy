@@ -347,8 +347,9 @@ pub fn segment(name: &str, what: &str) -> Result<String, PageErr> {
 
 // ---------- JSON as a table ----------
 
-/// A JSON value as a table cell: text as is, null as none, objects and arrays as compact JSON
-fn cell(v: &Value) -> Option<String> {
+/// A JSON value as a table cell: text as is, null as none, objects and arrays as compact JSON (ClickHouse's
+/// numbers as it wrote them, its maps and tuples too)
+pub(in crate::db) fn cell(v: &Value) -> Option<String> {
     match v {
         Value::Null => None,
         Value::String(s) => Some(s.clone()),
@@ -458,10 +459,8 @@ pub trait Console: RestClient {
     fn says(r: &Resp) -> Said;
     /// a reply in a few words for the console history: "8 hits", "completed"
     fn short(r: &Resp) -> String;
-    /// a parse error's message, with this engine's examples
-    fn parse_message(m: String) -> String {
-        m
-    }
+    /// the examples a parse error gives: Elasticsearch's, unless the engine has its own
+    const EXAMPLES: &'static es_req::Examples = &es_req::ES_EXAMPLES;
     /// "Elasticsearch 8.15.1", "Qdrant 1.16.2"
     fn server(&self) -> String;
     /// "Elasticsearch", "OpenSearch", "Qdrant"
@@ -495,11 +494,11 @@ pub async fn run<C: Console>(
     let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let t = Instant::now();
     let ms = |t: &Instant| t.elapsed().as_millis() as u64;
-    let reqs = match es_req::parse(&req.sql) {
+    let reqs = match es_req::parse_with(&req.sql, C::EXAMPLES) {
         Ok(r) => r,
         Err(e) => {
             let line = req.sql.lines().nth(e.line).unwrap_or("");
-            let message = C::parse_message(e.message);
+            let message = e.message;
             return Ok(RunOutcome::Error(RunError {
                 title: "Capy couldn't make sense of the request".into(),
                 says: Some(format!("{message} at line {}\n{line}", e.line + 1)),
@@ -555,14 +554,7 @@ pub async fn run<C: Console>(
             match got {
                 Err(e) if lost(&e) => {
                     state.lose(conn).await;
-                    RunOutcome::Error(RunError {
-                        title: format!("Lost the connection to {}", conn.name),
-                        message: err_text(&e),
-                        hint: Some(ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into())),
-                        ms: elapsed,
-                        recover: Some(Recover::Reconnect),
-                        ..Default::default()
-                    })
+                    RunOutcome::Error(RunError::connection_lost(conn, err_text(&e), ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into()), elapsed))
                 }
                 Err(e) => RunOutcome::Error(RunError { title: "The request didn't get an answer".into(), message: err_text(&e), hint: ran, ms: elapsed, ..Default::default() }),
                 Ok(resp) => {

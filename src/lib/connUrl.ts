@@ -163,11 +163,50 @@ const HTTP_URL = new RegExp(String.raw`^(https?):\/\/${AUTHORITY}(?:\/([^?]*))?`
 const REDIS_URL = new RegExp(String.raw`^(rediss?|valkeys?):\/\/${AUTHORITY}(?:\/(\d*))?`, "i");
 const SQL_URL = new RegExp(String.raw`^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
 
+/** SQL Server's connection string with a port after the server (Server=host,1433) */
+const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
+
+/** a URL's scheme and what may sit after it before :// (postgresql+asyncpg, mongodb+srv) */
+const SCHEME = /^([a-z][a-z0-9.-]*)(\+[a-z0-9.-]+)?:\/\//i;
+/** schemes other clients write for an engine ypacapy reads under another */
+const SCHEME_ALIAS: Record<string, string> = { postgis: "postgresql", pgsql: "postgresql", crdb: "cockroachdb" };
+
+/** A URL as other clients write it, put the way parseUrl reads it: jdbc: goes; postgresql+asyncpg://, mysql+pymysql://:
+ *  the driver part goes (mongodb+srv:// stays); postgis:// and pgsql:// are postgresql://, crdb:// is cockroachdb://.
+ *  scheme: as the value wrote it, without jdbc: or the driver ("" for SQL Server's string); hier: it has :// */
+export function normUrl(raw: string): { url: string; jdbc: boolean; scheme: string; hier: boolean } {
+  let v = raw.trim();
+  const jdbc = /^jdbc:/i.test(v);
+  if (jdbc) v = v.slice(5);
+  const sm = SCHEME.exec(v);
+  let scheme = sm ? sm[1].toLowerCase() : /^(sqlite|duckdb):/i.test(v) ? v.split(":")[0].toLowerCase() : "";
+  if (sm) {
+    // postgresql+asyncpg://, mysql+pymysql://: the driver part goes; mongodb+srv:// stays
+    const srv = scheme === "mongodb" && /^\+srv$/i.test(sm[2] ?? "");
+    if (srv) scheme = "mongodb+srv";
+    const base = SCHEME_ALIAS[scheme] ?? scheme;
+    v = base + v.slice(sm[0].length - 3);
+  }
+  return { url: v, jdbc, scheme, hier: !!sm };
+}
+
+/** Whether a URL (as normUrl gives it) wrote its port, which parseUrl fills in when it didn't: after the host (or in a
+ *  seed list), after a SQL Server JDBC URL's host or instance, after a connection string's server */
+export function portWritten(url: string, hier: boolean, engine: Engine | undefined): boolean {
+  // SQL Server, JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
+  const ss = MSSQL_JDBC.exec(url);
+  if (ss) return !!ss[3];
+  if (!hier && engine === "mssql") return ADO_PORT.test(url);
+  const authority = (url.split("://")[1] ?? "").split(/[/?;]/)[0];
+  return /:\d+(,|$)/.test(authority.slice(authority.lastIndexOf("@") + 1));
+}
+
 /** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one.
+ *  It reads what other clients write too (normUrl: jdbc:, a +driver, postgis://, pgsql://, crdb://).
  *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked.
  *  note: what the reading changed, to tell the user (ClickHouse's native port read as its HTTP one). */
 export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string; note?: string }) | null {
-  const t = v.trim();
+  const t = normUrl(v).url;
   // SQL Server, JDBC's way: read as the connection string it says
   const ss = MSSQL_JDBC.exec(t);
   if (ss) {

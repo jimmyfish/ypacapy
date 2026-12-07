@@ -9,10 +9,10 @@ import { lostRun, type ColMeta, type TableTab } from "../types";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { mongoColl } from "./Sidebar";
-import { Box, DocResults, FieldPath, FindBar, InfoState, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
+import { mongoColl } from "../lib/mongosh";
+import { Box, DocResults, FieldPath, FindBar, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { Braces, Funnel, Key, KeyRound, Link, Plus, SearchX, ico, icoC } from "./Icon";
-import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
+import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 
 /**
  * A MongoDB collection: its documents under the query bar (find(filter, project).sort().skip().limit(), no sort

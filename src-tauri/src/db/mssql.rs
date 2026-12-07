@@ -192,33 +192,31 @@ async fn version(c: &mut MsClient) -> Result<(String, String), TError> {
 impl DbState {
     /// The pool for a connection and database, opened on first use with one client (its version query).
     pub(super) async fn mssql(&self, conn: &Conn, database: &str) -> Result<Arc<SOpen>, TError> {
-        // a connection with a Database field opens that database only
-        let database = pool_db(conn, database).map_err(|e| TError::Conversion(e.into()))?;
-        let key = (conn.id.clone(), database.to_string());
-        if let Some(o) = self.mssql.lock().await.get(&key) {
-            return Ok(o.clone());
-        }
-        let password = password_for(conn).await.map_err(|e| TError::Conversion(e.into()))?;
-        let cfg = config(conn, database, password);
-        let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
-        let wait = conn.connect_wait();
-        // whatever asked for the pool, signing in and its version query are part of connecting
-        let (client, server) = console::again("Connect", async {
-            let mut c = dial(&cfg, named, wait).await?;
-            let v = version(&mut c).await.map(|v| v.0).unwrap_or_else(|_| "SQL Server".into());
-            Ok::<_, TError>((c, v))
+        // the Database field is where a SQL Server connection starts, not a limit (see `pinned`): any database asked
+        // for opens
+        kept(&self.mssql, (conn.id.clone(), database.to_string()), async {
+            let password = password_for(conn).await.map_err(|e| TError::Conversion(e.into()))?;
+            let cfg = config(conn, database, password);
+            let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
+            let wait = conn.connect_wait();
+            // whatever asked for the pool, signing in and its version query are part of connecting
+            let (client, server) = console::again("Connect", async {
+                let mut c = dial(&cfg, named, wait).await?;
+                let v = version(&mut c).await.map(|v| v.0).unwrap_or_else(|_| "SQL Server".into());
+                Ok::<_, TError>((c, v))
+            })
+            .await?;
+            Ok(SOpen {
+                cfg,
+                named,
+                wait,
+                idle: std::sync::Mutex::new(vec![(client, Instant::now())]),
+                slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)),
+                server,
+                heartbeat: conn.heartbeat,
+            })
         })
-        .await?;
-        let open = Arc::new(SOpen {
-            cfg,
-            named,
-            wait,
-            idle: std::sync::Mutex::new(vec![(client, Instant::now())]),
-            slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)),
-            server,
-            heartbeat: conn.heartbeat,
-        });
-        Ok(self.mssql.lock().await.entry(key).or_insert(open).clone())
+        .await
     }
 
     pub(super) async fn drop_mssql(&self, id: &str) {
@@ -287,11 +285,8 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.mssql(conn, database).await.map_err(|e| connect_err(&e))?;
     let first_col = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect::<Vec<_>>();
-    let databases = match pinned(conn) {
-        Some(db) => vec![db.to_string()],
-        // the person's databases first, then master, model, msdb and tempdb
-        None => first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?),
-    };
+    // the person's databases first, then master, model, msdb and tempdb
+    let databases = first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?);
     let cur = catalog(&open, "select db_name(), schema_name()", &[]).await?;
     let schemas = first_col(
         catalog(&open, "select name from sys.schemas where schema_id < 16384 and name not in ('sys', 'INFORMATION_SCHEMA', 'guest') order by name", &[]).await?,

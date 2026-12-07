@@ -113,11 +113,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   // Fold: one pane at a time, so folding the second opens the first; the drag ratio stays and comes back with it
   const fold = tab.fold;
   const toggleFold = (which: Fold) => st.updateTab(tab.id, { fold: fold === which ? undefined : which });
-  // a run never answers into a folded pane: the results open when one starts, whatever started it
-  useEffect(() => {
-    if (busy && fold === "results") st.updateTab(tab.id, { fold: undefined });
-    // only a run starting opens the results; folding them during a run keeps them folded
-  }, [busy]);
+  // a run never answers into a folded pane: the store opens the results when one starts (patchTab)
 
   const selection = () => {
     const el = editor.current;

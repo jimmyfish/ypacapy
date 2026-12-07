@@ -1,0 +1,74 @@
+# Checks every push to a release branch (v0.1.5 …) and every pull request to master:
+# the frontend typechecks and its tests pass, the Rust tests pass on Linux, and the
+# Windows and macOS cfg code compiles before release.yml ever builds it.
+
+name: check
+
+on:
+  push:
+    branches: ["v*.*.*"]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+
+      # The same packages release.yml installs: webkit2gtk-sys and friends link against them
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
+
+      - uses: oven-sh/setup-bun@v2
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      # Saves on pushes only: a pull request's cache is invisible to every other ref
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: check-linux
+          save-if: ${{ github.event_name == 'push' }}
+
+      - run: bun install --frozen-lockfile
+      # typecheck, then dist/, which tauri::generate_context! wants to exist
+      - run: bun run build
+      - run: bun test
+      - run: cargo test
+        working-directory: src-tauri
+
+  # Compiles only: the Windows and macOS halves of every cfg(target_os)
+  compile:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          shared-key: check-${{ runner.os }}
+          save-if: ${{ github.event_name == 'push' }}
+
+      # tauri::generate_context! wants frontendDist to exist; cargo check needs none of what's in it
+      - run: mkdir -p dist
+      - run: cargo check
+        working-directory: src-tauri

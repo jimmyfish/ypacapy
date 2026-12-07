@@ -1,12 +1,11 @@
 import "./ConnectModal.css";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
-import { api, errText } from "../lib/api";
+import { errText } from "../lib/api";
 import { READ_PREFS, connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { tlsDefault, portless } from "../lib/connRules";
+import { buildConn, draftTls, namesApp, newDraft, restForm, urlPatch, type ConnDraft } from "../lib/connDraft";
 import { caps, isFile, PORTS } from "../lib/caps";
-import { pgWire } from "../lib/sql";
-import { DEFAULT_LEVEL, type Consistency, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel } from "../types";
+import { DEFAULT_LEVEL, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { family, kindsOf, queryWords } from "../lib/engines";
 import { GroupSelect } from "./GroupPicker";
@@ -16,21 +15,17 @@ import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
 import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
 import type { ImportSeed, MissingField } from "../lib/connImport";
-import { storedList, optNum, numText, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, SecuritySection, strictOnly, QueryLimits, protectionOf, warnOf, useProtectLock } from "./ConnFields";
+import { storedList, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
 import { ConnImportNote } from "./ConnImportNote";
 import { ConnTestLine, useConnTest } from "./ConnTest";
-import { ConnTls, pickFile, restForm } from "./ConnTls";
+import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
-/** Cassandra's consistency levels, as the Options list them; Local one is what a connection without one runs at */
-const CASS_CONSISTENCY: [Consistency, string][] = [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]];
 type ConnTab = "general" | "options" | "ssl" | "advanced";
 
 const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
-
-const optStr = (s: string) => s.trim() || undefined;
 
 /** The fields an import fills or says are missing: each carries data-imp (filled) or data-imp-miss until it's edited */
 type ImpField = "name" | "engine" | "host" | "port" | "database" | "user" | "password" | "file" | "authSource" | "instance";
@@ -56,14 +51,6 @@ const seedKey = (s: ImportSeed) => {
 };
 
 type ConnectProps = { conn?: Conn; group?: string; imported?: ImportSeed; onClose: () => void };
-
-/** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
- *  picked (tlsNow is what it will be). The guard's level, what it asks about, the warnings and the three-way switches
- *  keep their own state, shaped as the Options rows take them */
-export type ConnDraft = Required<
-  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "consistency">
-> &
-  Record<"port" | "rowLimit" | "statementTimeout" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | "" };
 
 export function ConnectModal(props: ConnectProps) {
   // an import is always a new connection: with conn, it's an edit and the import is ignored
@@ -108,54 +95,9 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const groups = [...new Set(conns.map((c) => c.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
   const settings = useStore((s) => s.settings);
   const [tab, setTab] = useState<ConnTab>("general");
-  const [draft, setDraft] = useState<ConnDraft>(() => ({
-    name: seed.name ?? "",
-    engine: seedEngine,
-    color: conn?.color ?? (conns.length % CONN_COLOR_COUNT) + 1,
-    // Home groups it under this name; a group's menu or New connection card starts it there
-    group: conn?.group ?? initialGroup ?? "",
-    file: seed.file ?? "",
-    // a Host or Port the clipboard didn't have starts empty, so its mark shows something's to fill in
-    host: seed.host ?? (impMiss.has("host") ? "" : "localhost"),
-    port: String(seed.port ?? (impMiss.has("port") ? "" : PORTS[seedEngine] ?? "")),
-    database: seed.database ?? "",
-    user: seed.user ?? "",
-    rowLimit: numText(conn?.rowLimit),
-    statementTimeout: numText(conn?.statementTimeout),
-    sslMode: seed.sslMode ?? "prefer",
-    sslCa: seed.sslCa ?? "",
-    appName: seed.appName ?? "",
-    connectTimeout: numText(seed.connectTimeout),
-    // MongoDB
-    srv: !!seed.srv,
-    authSource: seed.authSource ?? "",
-    tls: seed.tls ?? "",
-    tlsCert: seed.tlsCert ?? "",
-    // CockroachDB: the client certificate's key (the certificate is tlsCert)
-    tlsKey: seed.tlsKey ?? "",
-    replicaSet: seed.replicaSet ?? "",
-    readPref: seed.readPref ?? "primary",
-    direct: !!seed.direct,
-    serverCheck: numText(seed.serverCheck),
-    // Redis
-    keySep: seed.keySep ?? ":",
-    scanCount: numText(seed.scanCount),
-    // Elasticsearch and OpenSearch
-    cloudId: seed.cloudId ?? "",
-    auth:
-      // an imported Qdrant signs in with its API key: it has no password sign-in
-      seed.auth ?? (cand && restForm(seedEngine)?.password === false ? "key" : conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"),
-    pathPrefix: seed.pathPrefix ?? "",
-    // SQL Server
-    instance: seed.instance ?? "",
-    readIntent: !!seed.readIntent,
-    // DuckDB: the file read only, and extensions downloaded on their own
-    readOnly: !!seed.readOnly,
-    extensions: !!seed.extensions,
-    // Cassandra
-    datacenter: seed.datacenter ?? "",
-    consistency: seed.consistency ?? "LOCAL_ONE",
-  }));
+  const [draft, setDraft] = useState<ConnDraft>(() =>
+    newDraft(seed, { conn, color: (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing }),
+  );
   // each change is a patch merged into the fields as they are by then, so several in one event all land
   const set = (patch: Partial<ConnDraft>) => setDraft((d) => ({ ...d, ...patch }));
   const { engine, name } = draft;
@@ -214,8 +156,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // ClickHouse: over its HTTP interface, http on 8123 or https on 8443
   const ch = engine === "clickhouse";
   const cass = engine === "cassandra";
-  // the engines that tell the server an application name (Advanced)
-  const appNamed = pgWire(engine) || mongo || redis || ms;
+  const appNamed = namesApp(engine);
   const can = caps(engine);
   // the help under Host, Password and the database field, where the engine has some
   const { help } = can;
@@ -223,10 +164,8 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const hasUrl = can.url;
   // Elastic Cloud: the Cloud ID holds the host and port (Elasticsearch only)
   const cloudOn = cloud && engine === "elasticsearch";
-  // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
-  // its own for a new connection; a saved one without it is off. Redis and Cassandra: off until picked (redis://; a
-  // CA file doesn't turn Cassandra's on). MongoDB and the rest: on with an SRV record or a certificate.
-  const tlsNow: TlsMode = draft.tls || tlsDefault(engine, { port: Number(draft.port) || undefined, srv: draft.srv, sslCa: draft.sslCa, tlsCert: draft.tlsCert }, !!conn && !!restForm(conn.engine));
+  // TLS as it will be, when it wasn't set (draftTls)
+  const tlsNow: TlsMode = draftTls(draft, !!conn && !!restForm(conn.engine));
   // only an engine with a URL shows one (caps `url`)
   const url = !hasUrl
     ? ""
@@ -271,25 +210,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     // the fields it fills are the URL's now, not the clipboard's
     edit("host", "port", "database", "user", "file", ...(p.password !== undefined ? (["password"] as const) : []));
     if (p.engine && p.engine !== engine) pickEngine(p.engine);
-    if (p.engine === "sqlite") return set({ file: p.file ?? "" });
-    if (p.engine === "duckdb") return set({ file: p.file ?? "", readOnly: !!p.readOnly });
-    // the engine's own fields, then what every server URL has
-    const f: Partial<ConnDraft> =
-      p.engine === "mongo"
-        ? { srv: !!p.srv, authSource: p.authSource ?? "", replicaSet: p.replicaSet ?? "", readPref: p.readPref ?? "primary" }
-        : p.engine === "mssql"
-          ? { instance: p.instance ?? "", tls: p.tlsMode ?? "on", readIntent: !!p.readIntent }
-          : {};
-    // http(s)://: Elasticsearch, OpenSearch or Qdrant's address with its path prefix; on another engine it is not one
-    if (p.prefix !== undefined) {
-      if (!rest && !restForm(p.engine)) return set(f);
-      f.pathPrefix = p.prefix;
-      setCloud(false);
-    }
-    // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
-    // scheme agrees
-    if (p.tls !== undefined && !p.tlsMode) f.tls = p.tls ? (draft.tls === "insecure" ? "insecure" : "on") : "off";
-    set({ ...f, user: p.user ?? "", host: p.host ?? "", port: p.port ?? "", database: p.database ?? "", ...(p.sslMode ? { sslMode: p.sslMode } : {}) });
+    const patch = urlPatch(p, draft);
+    if (!patch) return;
+    set(patch);
+    if (patch.pathPrefix !== undefined) setCloud(false);
     // a password typed into the URL goes to the keychain field and out of the URL
     if (p.password !== undefined) {
       setPassword(p.password);
@@ -297,81 +221,20 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     }
   };
 
-  // what an engine keeps beside the fields every server connection has
-  const ownFields: Partial<Record<Engine, () => Partial<Conn>>> = {
-    mongo: () => ({
-      srv: draft.srv || undefined,
-      authSource: optStr(draft.authSource),
-      tls: draft.tls || undefined,
-      tlsCert: optStr(draft.tlsCert),
-      replicaSet: optStr(draft.replicaSet),
-      readPref: draft.readPref === "primary" ? undefined : draft.readPref,
-      direct: draft.direct || undefined,
-      serverCheck: optNum(draft.serverCheck),
-    }),
-    redis: () => ({
-      tls: draft.tls && draft.tls !== "off" ? draft.tls : undefined,
-      tlsCert: optStr(draft.tlsCert),
-      keySep: draft.keySep === ":" ? undefined : draft.keySep,
-      scanCount: optNum(draft.scanCount),
-    }),
-    // TLS written even when on: the dialog reads a missing one as on
-    mssql: () => ({ instance: optStr(draft.instance), tls: tlsNow, readIntent: draft.readIntent || undefined }),
-    cockroach: () => ({ tlsCert: optStr(draft.tlsCert), tlsKey: optStr(draft.tlsKey) }),
-    clickhouse: () => ({ tls: tlsNow }),
-    cassandra: () => ({
-      tls: tlsNow === "off" ? undefined : tlsNow,
-      tlsCert: optStr(draft.tlsCert),
-      datacenter: optStr(draft.datacenter),
-      consistency: draft.consistency === "LOCAL_ONE" ? undefined : draft.consistency,
-    }),
-  };
-
-  const build = (): Conn => ({
-    id: conn?.id ?? "",
-    name: name.trim(),
-    engine,
-    color: draft.color,
-    group: draft.group.trim() || undefined,
-    level,
-    protect: storedList(protection.list, engine),
-    // Touch ID and the unlock window mean something only under Strict
-    ...strictOnly(level, protection),
-    rowLimit: optNum(draft.rowLimit),
-    statementTimeout: optNum(draft.statementTimeout),
-    heartbeat: lite ? undefined : fromTri(heartbeat),
-    keepHistory: fromTri(keepHistory),
-    warnBigLimit: sql ? fromTri(warn.limit) : undefined,
-    warnUpdateAll: sql ? fromTri(warn.update) : undefined,
-    ...(lite
-      ? { file: draft.file.trim(), ...(dk ? { readOnly: draft.readOnly || undefined, extensions: draft.extensions || undefined } : {}) }
-      : rest
-        ? {
-            host: draft.host.trim() || "localhost",
-            port: Number(draft.port) || PORTS[engine],
-            user: draft.auth === "basic" ? draft.user.trim() || undefined : undefined,
-            auth: draft.auth === "basic" ? undefined : draft.auth,
-            // the Cloud ID's address is https; a cluster's own is what TLS says (written even when off: missing reads as off)
-            tls: tlsNow,
-            sslCa: optStr(draft.sslCa),
-            tlsCert: optStr(draft.tlsCert),
-            cloudId: cloudOn ? optStr(draft.cloudId) : undefined,
-            pathPrefix: optStr(draft.pathPrefix.replace(/^\/+|\/+$/g, "")),
-            connectTimeout: optNum(draft.connectTimeout),
-          }
-        : {
-          host: draft.host.trim() || "localhost",
-          // SQL Server: a named instance without a port asks SQL Server Browser for it
-          port: portless(engine, { srv: draft.srv, instance: draft.instance, port: draft.port }) ? undefined : Number(draft.port) || PORTS[engine],
-          database: draft.database.trim() || undefined,
-          user: draft.user.trim() || undefined,
-          sslMode: mongo || draft.sslMode === "prefer" ? undefined : draft.sslMode,
-          sslCa: optStr(draft.sslCa),
-          appName: appNamed ? optStr(draft.appName) : undefined,
-          connectTimeout: optNum(draft.connectTimeout),
-          ...ownFields[engine]?.(),
-          }),
-  });
+  const build = (): Conn =>
+    buildConn(draft, {
+      id: conn?.id ?? "",
+      tls: tlsNow,
+      cloud: cloudOn,
+      level,
+      protect: storedList(protection.list, engine),
+      // Touch ID and the unlock window mean something only under Strict
+      ...strictOnly(level, protection),
+      heartbeat: fromTri(heartbeat),
+      keepHistory: fromTri(keepHistory),
+      warnBigLimit: fromTri(warn.limit),
+      warnUpdateAll: fromTri(warn.update),
+    });
 
   const chooseFile = async () => {
     const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", (v) => set({ file: v }));
@@ -396,15 +259,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
       return void test.run(c, password || null, lite ? `Opening ${draft.file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
     }
     try {
-      // a new connection without a password stores none; an edit keeps the keychain's when the field is empty
-      const saved = await api.saveConnection(c, lite ? null : password ? password : conn ? null : "");
-      const st = useStore.getState();
-      await st.refreshConns();
-      onClose();
+      // a new connection without a password stores none; an edit keeps the keychain's when the field is empty.
       // Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
-      if (st.sessions[saved.id]) void st.reconnect(saved.id);
-      else if (action === "connect") void st.openConn(saved.id);
+      await useStore.getState().saveConn(c, lite ? null : password ? password : conn ? null : "", { saved: onClose, reconnect: true, open: action === "connect" });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
     }
@@ -716,17 +574,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   <TriSelect id="c-beat" value={heartbeat} onChange={setHeartbeat} on={heartbeatOn(settings)} />
                 </SetItem>
               )}
-              {cass && (
-                <SetItem label="Consistency" desc="For every read and write on this connection. Local quorum waits for most replicas in the datacenter" htmlFor="c-cl">
-                  <Select id="c-cl" className="field set-choice" value={draft.consistency} onChange={(e) => set({ consistency: e.target.value as Consistency })}>
-                    {CASS_CONSISTENCY.map(([v, t]) => (
-                      <option key={v} value={v}>
-                        {t}
-                      </option>
-                    ))}
-                  </Select>
-                </SetItem>
-              )}
+              {cass && <ConsistencyItem id="c-cl" value={draft.consistency} onChange={(v) => set({ consistency: v })} />}
               <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="c-hist">
                 <TriSelect id="c-hist" value={keepHistory} onChange={setKeepHistory} on={settings.keepHistory !== false} />
               </SetItem>

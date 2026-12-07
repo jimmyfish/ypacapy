@@ -1,5 +1,5 @@
-//! Token helpers the guard and its engine parts share: the run cut at top-level semicolons, a statement's words, a
-//! LIMIT of its own, and token locations as byte offsets.
+//! Token helpers the guard and its engine parts share: the run cut at top-level semicolons, a statement's words (and
+//! a word's keyword), a LIMIT of its own, and token locations as byte offsets.
 
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer};
@@ -60,6 +60,12 @@ pub(super) fn statements(sql: &str, engine: Engine) -> Option<Vec<Vec<Token>>> {
 /// The tokens' words, in capitals
 pub(super) fn words<'a>(tokens: impl Iterator<Item = &'a Token> + 'a) -> impl Iterator<Item = String> + 'a {
     tokens.filter_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None })
+}
+
+/// A word in capitals as sqlparser's keyword (NoKeyword when it is none), the way its tokenizer reads one
+pub(super) fn keyword(word: &str) -> Keyword {
+    use sqlparser::keywords::{ALL_KEYWORDS, ALL_KEYWORDS_INDEX};
+    ALL_KEYWORDS.binary_search_by(|k| (*k).cmp(word)).map_or(Keyword::NoKeyword, |i| ALL_KEYWORDS_INDEX[i])
 }
 
 /// The tokens outside any parentheses

@@ -1,4 +1,3 @@
-import "./ResultGrid.css";
 import { useEffect, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";

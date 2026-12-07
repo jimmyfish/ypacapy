@@ -114,9 +114,27 @@ impl RunError {
         RunError { title: format!("Lost the connection to {}", conn.name), message, hint: Some(hint), ms, recover: Some(Recover::Reconnect), ..Default::default() }
     }
 
+    /// "Couldn't connect to {name}": the client never opened, with Reconnect under it
+    pub fn no_connect(conn: &Conn, message: String, ms: u64) -> RunError {
+        RunError { title: format!("Couldn't connect to {}", conn.name), message, ms, recover: Some(Recover::Reconnect), ..Default::default() }
+    }
+
+    /// The text couldn't be read: Capy reads it before sending, so nothing was sent
+    pub fn unread(conn: &Conn, title: impl Into<String>, says: Option<String>, message: String, ms: u64) -> RunError {
+        RunError { title: title.into(), says, message, hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)), ms, ..Default::default() }
+    }
+
     pub fn lost(&self) -> bool {
         matches!(self.recover, Some(Recover::Reconnect))
     }
+}
+
+/// How a run of one request or command after another ended: every reply (the item, its reply, its ms); the replies
+/// before the one that failed, its index and why; or Cancel or the timeout (true) stopped it
+pub(in crate::db) enum Step<I, R, E> {
+    Done(Vec<(I, R, u64)>),
+    Failed(Vec<(I, R, u64)>, usize, E),
+    Cancelled(bool),
 }
 
 /// The one way on the app offers under an error

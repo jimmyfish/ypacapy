@@ -5,10 +5,9 @@
 // SOURCE_DB_PASSWORD under SOURCE_DB_, database.host under database. Pure: no clipboard, no store.
 // The readers are in import/readers.ts, the key words in import/vocab.ts, a group as a candidate in import/group.ts.
 
-import type { Conn, Engine, SecurityLevel, TlsMode } from "../types";
+import type { Conn, Engine, SecurityLevel } from "../types";
 import { PORTS, isFile } from "./caps";
-import { family } from "./engines";
-import { portless, tlsDefault } from "./connRules";
+import { buildConn, draftTls, newDraft } from "./connDraft";
 import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
 import { keyInfo, type KeyInfo } from "./import/vocab";
 import { buildGroup, nameOf } from "./import/group";
@@ -246,36 +245,14 @@ export function dupeOf(c: ImportCandidate, conns: Conn[]): Conn | undefined {
 }
 
 /** A candidate as a new connection to save (id ""), with the colour and security level a new one gets.
- * Only for a candidate whose engine is known. */
+ * Only for a candidate whose engine is known. It's built as the New connection form builds it when the import fills it
+ * (lib/connDraft.ts), so it keeps every field the form keeps. */
 export function toConn(c: ImportCandidate, color: number, level: SecurityLevel): Conn {
   const engine = c.engine;
   if (!engine) throw new Error("toConn: the candidate has no engine yet");
-  const f = c.conn;
-  const base: Conn = { id: "", name: c.name, engine, color, level };
-  if (isFile(engine)) return { ...base, file: (f.file ?? "").trim(), ...(engine === "duckdb" && f.readOnly ? { readOnly: true } : {}) };
-  const host = f.host?.trim() || "localhost";
-  const port = f.port ?? PORTS[engine];
-  // Elasticsearch, OpenSearch and Qdrant: TLS is written even when off (missing reads as off)
-  if (family(engine).rest) {
-    const tls: TlsMode = f.tls ?? tlsDefault(engine, f, false);
-    return { ...base, host, port, user: f.user || undefined, tls, ...(f.pathPrefix ? { pathPrefix: f.pathPrefix } : {}) };
-  }
-  const mongo = engine === "mongo";
-  const out: Conn = {
-    ...base,
-    host,
-    port: portless(engine, f) ? undefined : port,
-    database: f.database || undefined,
-    user: f.user || undefined,
-    sslMode: mongo || !f.sslMode || f.sslMode === "prefer" ? undefined : f.sslMode,
-  };
-  const tls = f.tls;
-  if (mongo) Object.assign(out, { srv: f.srv || undefined, authSource: f.authSource || undefined, tls: tls || undefined, replicaSet: f.replicaSet || undefined, readPref: f.readPref && f.readPref !== "primary" ? f.readPref : undefined });
-  else if (engine === "redis" || engine === "cassandra") out.tls = tls && tls !== "off" ? tls : undefined;
-  else if (engine === "mssql") Object.assign(out, { instance: f.instance || undefined, tls: tls ?? tlsDefault(engine, f, false), readIntent: f.readIntent || undefined });
-  else if (engine === "clickhouse") out.tls = tls ?? tlsDefault(engine, { ...f, port }, false);
+  const d = newDraft({ ...c.conn, name: c.name, engine }, { color, imported: true, missing: c.missing });
   // drop the fields left undefined, so the saved object stays small
-  return dropUndefined(out);
+  return dropUndefined(buildConn(d, { id: "", level, tls: draftTls(d, false), cloud: !!d.cloudId }));
 }
 
 /** o without its fields that are undefined */

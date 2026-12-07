@@ -464,7 +464,7 @@ fn to_level(c: &mut Conn, has_pass: bool, app_list: &Option<Vec<String>>) {
 
 fn store(conns: Vec<Conn>) -> Result<(), String> {
     let text = toml::to_string_pretty(&ConnFile { connections: conns }).map_err(|e| e.to_string())?;
-    write_atomic(&path()?, &format!("# ypacapy connections. Passwords are in the macOS login keychain, never here.\n\n{text}"))
+    write_atomic(&path()?, &format!("# ypacapy connections. Passwords are in the system keychain, never here.\n\n{text}"))
 }
 
 pub fn find(id: &str) -> Result<Conn, String> {

@@ -7,10 +7,11 @@
 //! The row limit is the page size the driver asks for, so any one SELECT without a LIMIT of its own takes it; the
 //! text goes as written.
 
+use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::tokens::{own_limit, Piece};
-use super::{pieces, Classified, Kind};
+use super::tokens::{keyword, own_limit, Piece};
+use super::{keyword_kinds, pieces, Classified, Kind};
 use crate::conns::Engine;
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
@@ -70,20 +71,13 @@ fn after_batch_head(words: &[String]) -> &[String] {
     }
 }
 
-/// A statement's kind of write by its first word; None for reads and the rest (USE, LIST, DESCRIBE)
-fn kind_of(lead: &str) -> Option<Kind> {
-    Some(match lead {
-        "INSERT" => Kind::Insert,
-        "UPDATE" => Kind::Update,
-        "DELETE" => Kind::Delete,
-        "TRUNCATE" => Kind::Truncate,
-        "DROP" => Kind::Drop,
-        "ALTER" => Kind::Alter,
-        "CREATE" => Kind::Create,
-        "GRANT" => Kind::Grant,
-        "REVOKE" => Kind::Revoke,
-        _ => return None,
-    })
+/// A statement's kinds of write by its first word, from the shared keyword_kinds but for MERGE (no CQL statement);
+/// none for reads and the rest (USE, LIST, DESCRIBE)
+fn kinds_of(lead: &str) -> &'static [Kind] {
+    match keyword(lead) {
+        Keyword::MERGE => &[],
+        k => keyword_kinds(k),
+    }
 }
 
 /// The text read once: its statements (a batch is one, read inside, so a DELETE in a BATCH asks as a DELETE), the
@@ -103,15 +97,13 @@ pub(super) fn classify(sql: &str) -> Classified {
             for (j, s) in group.iter().enumerate() {
                 let all = words(&s.tokens);
                 let w = if j == 0 { after_batch_head(&all) } else { &all[..] };
-                if let Some(k) = w.first().and_then(|l| kind_of(l)) {
-                    c.kinds.insert(k);
+                if let Some(l) = w.first() {
+                    c.kinds.extend(kinds_of(l));
                 }
             }
             continue;
         }
-        if let Some(k) = kind_of(lead) {
-            c.kinds.insert(k);
-        }
+        c.kinds.extend(kinds_of(lead));
         if lead == "SELECT" {
             match select_limit(&group[0].tokens) {
                 Some(n) => c.limits.push(n),

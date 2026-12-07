@@ -9,21 +9,54 @@ use crate::conns::Conn;
 use crate::guard::{Approval, GuardState};
 use crate::keychain;
 
+/// What a passphrase or Touch ID approval came to
+pub enum Verdict {
+    /// the passphrase matched, or Touch ID passed
+    Approved,
+    /// a wrong passphrase, or Touch ID didn't pass: why
+    Refused(String),
+    /// nothing to check: no approval, Confirm, or Touch ID where it isn't allowed
+    Missing,
+}
+
+impl Verdict {
+    /// For the commands: anything but Approved is an error, `missing` the one when nothing was given
+    fn or(self, missing: &str) -> Result<(), String> {
+        match self {
+            Verdict::Approved => Ok(()),
+            Verdict::Refused(why) => Err(why),
+            Verdict::Missing => Err(missing.into()),
+        }
+    }
+}
+
+/// The one check of a passphrase or Touch ID approval, for the guard (a protected run) and every command here.
+/// `touch`: what Touch ID's prompt says it's for, None where Touch ID isn't allowed. Err: the keychain couldn't be read.
+pub async fn verify(approval: Option<Approval>, touch: Option<&str>) -> Result<Verdict, String> {
+    Ok(match (approval, touch) {
+        (Some(Approval::TouchId), Some(reason)) => match authenticate(reason.into()).await {
+            Ok(()) => Verdict::Approved,
+            Err(e) => Verdict::Refused(e),
+        },
+        (Some(Approval::Passphrase { passphrase }), _) => {
+            if keychain::check_passphrase(&passphrase).await? {
+                Verdict::Approved
+            } else {
+                Verdict::Refused("That passphrase is not right.".into())
+            }
+        }
+        _ => Verdict::Missing,
+    })
+}
+
 /// Lowering a connection from Strict: the passphrase, or Touch ID when that connection allows it.
 pub async fn approve_lowering(conn: &Conn, approval: Option<Approval>) -> Result<(), String> {
-    match approval {
-        Some(Approval::TouchId) if conn.touch_id => authenticate("lower the security level".into()).await,
-        Some(Approval::Passphrase { passphrase }) => verify(passphrase).await,
-        _ => Err("Enter the passphrase to lower the security level.".into()),
-    }
+    verify(approval, conn.touch_id.then_some("lower the security level")).await?.or("Enter the passphrase to lower the security level.")
 }
 
 /// Lowering the default level for new connections from Strict: the passphrase.
 pub async fn approve_default_lowering(approval: Option<Approval>) -> Result<(), String> {
-    match approval {
-        Some(Approval::Passphrase { passphrase }) => verify(passphrase).await,
-        _ => Err("Enter the passphrase to lower the default security level.".into()),
-    }
+    verify(approval, None).await?.or("Enter the passphrase to lower the default security level.")
 }
 
 // ---------- commands ----------
@@ -44,14 +77,6 @@ pub async fn passphrase_status() -> Result<PassStatus, String> {
     Ok(PassStatus { set, touch_id_available: available(), reset_available: no_reset().is_none() })
 }
 
-async fn verify(passphrase: String) -> Result<(), String> {
-    if keychain::check_passphrase(&passphrase).await? {
-        Ok(())
-    } else {
-        Err("That passphrase is not right.".into())
-    }
-}
-
 /// Set a passphrase, or change it (then `current` must match).
 #[tauri::command]
 pub async fn set_passphrase(new: String, current: Option<String>) -> Result<(), String> {
@@ -59,7 +84,7 @@ pub async fn set_passphrase(new: String, current: Option<String>) -> Result<(), 
         return Err("The passphrase cannot be empty.".into());
     }
     if keychain::has_passphrase().await? {
-        verify(current.ok_or("Enter the current passphrase.")?).await?;
+        verify(current.map(|passphrase| Approval::Passphrase { passphrase }), None).await?.or("Enter the current passphrase.")?;
     }
     keychain::set_passphrase(&new).await
 }
@@ -67,7 +92,7 @@ pub async fn set_passphrase(new: String, current: Option<String>) -> Result<(), 
 /// Disable the passphrase: Strict connections become Low.
 #[tauri::command]
 pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>) -> Result<(), String> {
-    verify(current).await?;
+    verify(Some(Approval::Passphrase { passphrase: current }), None).await?.or("Enter the current passphrase.")?;
     keychain::clear_passphrase().await?;
     guard.reset();
     crate::conns::strict_to_low()
@@ -111,11 +136,9 @@ pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Resu
 #[tauri::command]
 pub async fn unlock_protect(conn_id: String, passphrase: Option<String>, touch_id: bool, guard: State<'_, GuardState>) -> Result<(), String> {
     let allows_touch = crate::conns::find(&conn_id).map(|c| c.touch_id).unwrap_or(false);
-    if touch_id && allows_touch {
-        authenticate("change a Strict connection's settings".into()).await?;
-    } else {
-        verify(passphrase.unwrap_or_default()).await?;
-    }
+    // Touch ID asked for where it isn't allowed: the passphrase decides
+    let approval = if touch_id && allows_touch { Approval::TouchId } else { Approval::Passphrase { passphrase: passphrase.unwrap_or_default() } };
+    verify(Some(approval), allows_touch.then_some("change a Strict connection's settings")).await?.or("Enter the passphrase.")?;
     guard.set_protect_unlocked(true);
     Ok(())
 }

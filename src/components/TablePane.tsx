@@ -12,7 +12,7 @@ import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
 import { ChevronDown, CircleStop, KeyRound, Link, RotateCcw, Rows3, SearchX, TimerOff, ico } from "./Icon";
-import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
+import { EmptyRow, EmptyState, InfoState, Obj, QueryChip, ReadingState } from "./EmptyState";
 import { isMod, keyLabel } from "../lib/platform";
 
 /**
@@ -132,15 +132,11 @@ export function TablePane({ tab }: { tab: TableTab }) {
   let rowsBody;
   if (busy)
     rowsBody = (
-      <div className="state">
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading {tab.table}</strong>
-          <span>
-            {conn.name}, {tab.schema}.{tab.table}
-          </span>
-        </div>
-      </div>
+      <ReadingState title={`Reading ${tab.table}`}>
+        <span>
+          {conn.name}, {tab.schema}.{tab.table}
+        </span>
+      </ReadingState>
     );
   else if (o?.kind === "error") rowsBody = <ErrorState o={o} onReconnect={() => void st.reconnect(conn.id).then(() => st.readTable(tab.id))} />;
   else if (o?.kind === "cancelled")
@@ -226,19 +222,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const info = tab.info;
   const structure =
     view === "rows" ? null : !info ? (
-      <div className="state">
-        {tab.infoError ? (
-          <div className="error-box">
-            <strong>Could not read the catalog</strong>
-            <span className="msg">{tab.infoError}</span>
-          </div>
-        ) : (
-          <div className="empty">
-            <span className="spinner" />
-            <strong>Reading the catalog</strong>
-          </div>
-        )}
-      </div>
+      <InfoState what="catalog" error={tab.infoError} />
     ) : view === "columns" ? (
       <ColumnEditor tab={tab} conn={conn} />
     ) : (

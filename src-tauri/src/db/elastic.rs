@@ -63,26 +63,6 @@ pub fn base_url(conn: &Conn) -> Result<String, String> {
     Ok(rest::with_prefix(conn, root))
 }
 
-
-
-async fn connect(conn: &Conn, password: Option<String>) -> Result<EOpen, String> {
-    let password = password.filter(|p| !p.is_empty());
-    let sign = match (conn.auth, trimmed(&conn.user)) {
-        (Some(SearchAuth::None), _) => Sign::None,
-        (Some(SearchAuth::Key), _) => Sign::Header("Authorization", format!("ApiKey {}", password.clone().ok_or("Paste the API key. It's kept in the macOS login keychain.")?)),
-        (_, Some(u)) => Sign::Basic(u, password),
-        (_, None) => Sign::None,
-    };
-    let http = Http::new(conn, base_url(conn)?, sign)?;
-    let mut open = EOpen { http, server: conn.engine.label().into(), product: "Elasticsearch", cluster: String::new() };
-    let root = open.http.read("GET", "", None).await?;
-    open.product = if root.pointer("/version/distribution").and_then(Value::as_str) == Some("opensearch") { "OpenSearch" } else { "Elasticsearch" };
-    let version = root.pointer("/version/number").and_then(Value::as_str).unwrap_or("");
-    open.server = format!("{} {version}", open.product).trim().to_string();
-    open.cluster = root.get("cluster_name").and_then(Value::as_str).unwrap_or("").to_string();
-    Ok(open)
-}
-
 // ---------- connections ----------
 
 // ---------- the tree ----------
@@ -448,8 +428,22 @@ impl RestClient for EOpen {
     fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
         &state.elastic
     }
-    fn connect(conn: &Conn, secret: Option<String>) -> impl std::future::Future<Output = Result<Self, String>> + Send {
-        connect(conn, secret)
+    async fn connect(conn: &Conn, password: Option<String>) -> Result<Self, String> {
+        let password = password.filter(|p| !p.is_empty());
+        let sign = match (conn.auth, trimmed(&conn.user)) {
+            (Some(SearchAuth::None), _) => Sign::None,
+            (Some(SearchAuth::Key), _) => Sign::Header("Authorization", format!("ApiKey {}", password.clone().ok_or("Paste the API key. It's kept in the system keychain.")?)),
+            (_, Some(u)) => Sign::Basic(u, password),
+            (_, None) => Sign::None,
+        };
+        let http = Http::new(conn, base_url(conn)?, sign)?;
+        let mut open = EOpen { http, server: conn.engine.label().into(), product: "Elasticsearch", cluster: String::new() };
+        let root = open.http.read("GET", "", None).await?;
+        open.product = if root.pointer("/version/distribution").and_then(Value::as_str) == Some("opensearch") { "OpenSearch" } else { "Elasticsearch" };
+        let version = root.pointer("/version/number").and_then(Value::as_str).unwrap_or("");
+        open.server = format!("{} {version}", open.product).trim().to_string();
+        open.cluster = root.get("cluster_name").and_then(Value::as_str).unwrap_or("").to_string();
+        Ok(open)
     }
     fn http(&self) -> &Http<Self> {
         &self.http
@@ -652,12 +646,12 @@ mod tests {
         let conn: Conn = serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none" })).unwrap();
         let t = rest::test::<EOpen>(&conn, None).await.expect("test");
         assert!(t.server.contains(", cluster "), "{}", t.server);
-        let o = connect(&conn, None).await.expect("connect");
+        let o = EOpen::connect(&conn, None).await.expect("connect");
         assert!(o.server.starts_with("Elasticsearch") || o.server.starts_with("OpenSearch"), "{}", o.server);
 
         // TLS on, to a cluster that speaks plain HTTP: the error says so
         let tls: Conn = serde_json::from_value(json!({ "id": "t2", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none", "tls": "on" })).unwrap();
-        let e = connect(&tls, None).await.err().expect("TLS to plain HTTP fails");
+        let e = EOpen::connect(&tls, None).await.err().expect("TLS to plain HTTP fails");
         assert!(e.contains("plain HTTP"), "{e}");
 
         // hits: _id, then _source flattened; docs are the hits as sent

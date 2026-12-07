@@ -111,9 +111,6 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx);
     let mut stmts = guard::split(&run.text, Engine::Duckdb);
-    if stmts.iter().all(|s| s.trim().is_empty()) {
-        return Err("Nothing to run.".into());
-    }
     let adds = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
     let mut notes = vec![];
     if adds {
@@ -170,31 +167,29 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
         move || statements(&c, &stmts, cap, &stop, col, notes)
     });
     tokio::pin!(job);
-    let sleep = async {
-        match run.timeout_s {
-            0 => std::future::pending::<()>().await,
-            s => tokio::time::sleep(Duration::from_secs(s)).await,
-        }
-    };
-    tokio::pin!(sleep);
     let mut tick = tokio::time::interval(Duration::from_millis(100));
-    let timeout = loop {
-        tokio::select! {
-            r = &mut job => {
-                let (col, notes, res) = r.map_err(|e| DkErr(e.to_string()))?;
-                g.col = col;
-                g.notes = notes;
-                return res.map(|_| None);
-            }
-            _ = token.cancelled() => break false,
-            _ = &mut sleep => break true,
-            _ = tick.tick() => {
-                let p = progress.query_progress();
-                if let Some(percent) = p.percentage() {
-                    console::emit("run:progress", Progress { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent });
+    // the statements, and their progress every tick while they run
+    let work = async {
+        loop {
+            tokio::select! {
+                r = &mut job => break r,
+                _ = tick.tick() => {
+                    let p = progress.query_progress();
+                    if let Some(percent) = p.percentage() {
+                        console::emit("run:progress", Progress { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent });
+                    }
                 }
             }
         }
+    };
+    let timeout = match race(work, &token, run.timeout_s).await {
+        Ok(r) => {
+            let (col, notes, res) = r.map_err(|e| DkErr(e.to_string()))?;
+            g.col = col;
+            g.notes = notes;
+            return res.map(|_| None);
+        }
+        Err(timeout) => timeout,
     };
     // DuckDB checks the interrupt between chunks; the flag stops a run between statements
     stop.store(true, Ordering::Relaxed);

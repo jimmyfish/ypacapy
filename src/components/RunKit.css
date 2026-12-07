@@ -1,5 +1,5 @@
 /* RunKit.tsx: its own rules, moved out of src/components/QueryPane.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
-.btn--primary.joined-tail { margin-left: 0; border-left: 1px solid var(--color-on-accent-rule); }
+.joined > .btn--primary.joined-tail { margin-left: 0; border-left: 1px solid var(--color-on-accent-rule); }
 .request-line .joined-tail { padding: 0; }
 /* Run: play icon, bold label, its shortcut inside the button. While a run is out the button is disabled
  * and a turning loader-circle takes the play icon's place. */
@@ -11,5 +11,5 @@
 @media (prefers-reduced-motion: reduce) { .btn--run .run-spin { animation-duration: 2.4s; } }
 .rk-bar .mq-row .btn--run { min-height: 32px; }
 @container mq-bar (max-width: 760px) {
-  .mq-actions .btn--run { padding-inline: var(--space-sm); }
+  .mq-bar .mq-actions .btn--run { padding-inline: var(--space-sm); }
 }

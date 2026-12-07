@@ -119,3 +119,30 @@ export function EmptyRow({ icon: Icon, title, line }: { icon: LucideIcon; title:
     </div>
   );
 }
+
+/** A pane's place while it reads or runs: a spinner, what it does, and any line or button under that */
+export function ReadingState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="state">
+      <div className="empty">
+        <span className="spinner" />
+        <strong>{title}</strong>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** An Info view's place while it reads, or why it couldn't */
+export function InfoState({ what, error }: { what: string; error?: string }) {
+  return error ? (
+    <div className="state">
+      <div className="error-box">
+        <strong>Could not read the {what}</strong>
+        <span className="msg">{error}</span>
+      </div>
+    </div>
+  ) : (
+    <ReadingState title={`Reading the ${what}`} />
+  );
+}

@@ -171,3 +171,64 @@ fn writes_in_follows_the_kinds_order() {
     // reads only: nothing to ask about
     assert!(writes_in(&[], &["set", "del"]).is_empty());
 }
+
+// ---------- DuckDB's FROM-first queries read like the shared scan ----------
+
+#[test]
+fn duckdb_from_first_reads() {
+    let dk = Engine::Duckdb;
+    for q in ["FROM t SELECT *", "from t select * where id > 2", "FROM t"] {
+        assert!(kinds(q, dk).is_empty(), "{q}: {:?}", kinds(q, dk));
+        assert!(classify(q, dk).last_is_query, "{q}");
+    }
+    // unparsed (the scan's way): still a read
+    let q = "from t select * where id > 2 some nonsense ((";
+    assert!(kinds(q, dk).is_empty(), "{q}: {:?}", kinds(q, dk));
+    assert!(classify(q, dk).last_is_query, "{q}");
+}
+
+/// FOR UPDATE locks rows, it changes none: not an UPDATE, parsed or not (the shared scan skips it too)
+#[test]
+fn duckdb_from_first_for_update_is_no_update() {
+    let dk = Engine::Duckdb;
+    for q in ["FROM t SELECT * FOR UPDATE", "from t select * for update some nonsense ((", "from t select * for no key update some nonsense (("] {
+        assert!(!kinds(q, dk).contains(&"UPDATE"), "{q}: {:?}", kinds(q, dk));
+    }
+    // the shared scan reads the same text, starting with SELECT, the same way
+    assert!(!kinds("select * from t for update some nonsense ((", Engine::Postgres).contains(&"UPDATE"));
+}
+
+/// A data-modifying INSERT, DELETE or UPDATE inside a FROM-first query counts, as the shared scan counts it in a query
+#[test]
+fn duckdb_from_first_writes_count() {
+    let dk = Engine::Duckdb;
+    assert!(kinds("from (insert into t values (1) returning *) select *", dk).contains(&"INSERT"));
+    assert!(kinds("from (delete from t returning *) select *", dk).contains(&"DELETE"));
+    // unparsed: the scan reads them
+    assert_eq!(kinds("from (insert into t values (1) returning *) select * some nonsense ((", dk), ["INSERT"]);
+    assert_eq!(kinds("from (delete from t returning *) select * some nonsense ((", dk), ["DELETE"]);
+    assert_eq!(kinds("from (update t set x = 1 where id = 2 returning *) select * some nonsense ((", dk), ["UPDATE"]);
+    // the shared scan, for the same words led by SELECT
+    assert_eq!(kinds("select * from (delete from t returning *) d some nonsense ((", Engine::Postgres), ["DELETE"]);
+    // an UPDATE without WHERE in it changes every row, as in the shared scan
+    assert!(classify("from (update t set x = 1 returning *) select * some nonsense ((", dk).update_all);
+}
+
+/// A plain SELECT reads as it always has, on DuckDB and on the shared reading
+#[test]
+fn plain_select_classified_as_before() {
+    for e in [Engine::Duckdb, Engine::Postgres] {
+        let c = classify("select 1", e);
+        assert!(c.kinds.is_empty(), "{e:?}");
+        assert_eq!(c.count, 1, "{e:?}");
+        assert!(!c.unreadable, "{e:?}");
+        assert!(c.last_is_query, "{e:?}");
+        assert!(c.limitable, "{e:?}");
+        assert_eq!(c.end, "select 1".len(), "{e:?}");
+        assert!(c.limits.is_empty(), "{e:?}");
+        assert_eq!(c.unlimited, 1, "{e:?}");
+        assert!(!c.update_all, "{e:?}");
+        assert!(!c.ordered, "{e:?}");
+        assert!(!c.ddl(), "{e:?}");
+    }
+}

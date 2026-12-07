@@ -2,8 +2,8 @@ import { errText } from "../lib/api";
 import { changeCount } from "../lib/alter";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
 import { editCount } from "../lib/edit";
-import type { QueryTab, RunOutcome, Session, Tab } from "../types";
-import type { AskSubject, State } from "./types";
+import type { Approval, Ask, QueryTab, RunOutcome, Session, Tab } from "../types";
+import type { AskSubject, Modal, State } from "./types";
 
 /** Helpers store.ts and its slices share. */
 
@@ -14,6 +14,11 @@ export const lostLink = (s: Session): Partial<Session> => ({ link: "disconnected
 
 /** a console run or write that lost the connection: Disconnected, and the tree cleared so it reads again on the way back */
 export const lostRunLink = (s: Session): Partial<Session> => ({ tree: {}, columns: {}, ...lostLink(s) });
+
+/** The guard asked before a run or write: its ask opens, and approving it runs `again` with the approval. more: the
+ *  ask's other parts (a REST engine's words, a second way on, the write ypacapy built, what Cancel does) */
+export const askGuard = (get: () => State, ask: Ask, connName: string, again: (a: Approval) => void, more: Omit<Extract<Modal, { kind: "guard" }>, "kind" | "ask" | "connName" | "onApprove"> = {}) =>
+  get().openModal({ kind: "guard", ask, connName, onApprove: again, ...more });
 
 /** a call that threw, as a run's error */
 export const failed = (e: unknown): RunOutcome => ({ kind: "error", title: "The query did not run", says: null, message: errText(e), hint: null, ms: 0 });

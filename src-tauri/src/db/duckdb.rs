@@ -180,20 +180,18 @@ impl DkOpen {
 impl DbState {
     /// The connection's DuckDB file, opened on first use and kept for the session
     pub(super) async fn duckdb(&self, conn: &Conn) -> Result<Arc<DkOpen>, String> {
-        if let Some(o) = self.duckdb.lock().await.get(&conn.id) {
-            return Ok(o.clone());
-        }
-        let c = conn.clone();
-        let (db, server) = tokio::task::spawn_blocking(move || {
-            let db = open_db(&c)?;
-            let server = version(&db)?;
-            Ok::<_, String>((db, server))
+        kept(&self.duckdb, conn.id.clone(), async {
+            let c = conn.clone();
+            let (db, server) = tokio::task::spawn_blocking(move || {
+                let db = open_db(&c)?;
+                let server = version(&db)?;
+                Ok::<_, String>((db, server))
+            })
+            .await
+            .map_err(|e| e.to_string())??;
+            Ok(DkOpen { db, server })
         })
         .await
-        .map_err(|e| e.to_string())??;
-        let open = Arc::new(DkOpen { db, server });
-        let mut map = self.duckdb.lock().await;
-        Ok(map.entry(conn.id.clone()).or_insert(open).clone())
     }
     /// Lets go of the connection's file: its database closes once no other connection or run holds it
     pub(super) async fn drop_duckdb(&self, id: &str) {

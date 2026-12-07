@@ -12,13 +12,28 @@
 //!
 //! The console takes redis-cli text (redis_cli parses it). Redis cannot stop a command it started: Cancel and
 //! the command timeout stop the wait here and drop the console's connection, so the next run opens a new one.
+//!
+//! This file holds the connection, the tab commands and the heartbeat. `values` prints replies as redis-cli does
+//! and shapes them into tables, `keys` reads the tree and the key tab, `run` is the console's run.
 
 use ::redis::aio::MultiplexedConnection;
 use ::redis::{AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
 
 use super::*;
 use crate::conns::TlsMode;
-use crate::redis_cli::{self, Cmd, Kind};
+
+mod keys;
+mod run;
+mod values;
+
+#[cfg(test)]
+mod tests;
+
+pub use run::run;
+pub use values::{raw, text};
+
+use keys::{redis_key_in, redis_key_info_in, redis_scan_in};
+use values::{quoted, summary};
 
 /// A string value is read up to this many bytes; the rest is left on the server
 const STRING_CAP: i64 = 1 << 20;
@@ -204,13 +219,12 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, String>
 
 impl DbState {
     pub(super) async fn redis(&self, conn: &Conn) -> Result<Arc<ROpen>, String> {
-        if let Some(o) = self.redis.lock().await.get(&conn.id) {
-            return Ok(o.clone());
-        }
-        let password = password_for(conn).await?;
-        // whatever asked for it, opening is part of connecting
-        let open = Arc::new(console::again("Connect", connect(conn, password)).await?);
-        Ok(self.redis.lock().await.entry(conn.id.clone()).or_insert(open).clone())
+        kept(&self.redis, conn.id.clone(), async {
+            let password = password_for(conn).await?;
+            // whatever asked for it, opening is part of connecting
+            console::again("Connect", connect(conn, password)).await
+        })
+        .await
     }
     pub(super) async fn drop_redis(&self, id: &str) {
         // dropping the last handle closes the sockets
@@ -250,238 +264,6 @@ impl ROpen {
     async fn drop_console(&self) {
         *self.console.lock().await = None;
     }
-}
-
-// ---------- values, as redis-cli shows them ----------
-
-/// A value as text: itself when it is UTF-8, else redis-cli's escapes (\x00)
-pub fn text(b: &[u8]) -> String {
-    match std::str::from_utf8(b) {
-        Ok(s) => s.to_string(),
-        Err(_) => escaped(b),
-    }
-}
-
-fn escaped(b: &[u8]) -> String {
-    let mut s = String::new();
-    for ch in String::from_utf8_lossy(b).chars() {
-        if ch == char::REPLACEMENT_CHARACTER {
-            // the bytes behind it are not UTF-8: show them one by one
-            break;
-        }
-        s.push(ch);
-    }
-    if s.len() == b.len() || std::str::from_utf8(b).is_ok() {
-        return s;
-    }
-    b.iter().map(|&c| if c.is_ascii_graphic() || c == b' ' { (c as char).to_string() } else { format!("\\x{c:02x}") }).collect()
-}
-
-/// redis-cli's quoted string: "a\"b\n"
-fn quoted(b: &[u8]) -> String {
-    let mut s = String::from("\"");
-    let t = std::str::from_utf8(b);
-    match t {
-        Ok(t) => {
-            for ch in t.chars() {
-                match ch {
-                    '"' => s += "\\\"",
-                    '\\' => s += "\\\\",
-                    '\n' => s += "\\n",
-                    '\r' => s += "\\r",
-                    '\t' => s += "\\t",
-                    '\u{7}' => s += "\\a",
-                    '\u{8}' => s += "\\b",
-                    c if c.is_control() => s += &format!("\\x{:02x}", c as u32),
-                    c => s.push(c),
-                }
-            }
-        }
-        Err(_) => {
-            for &c in b {
-                match c {
-                    b'"' => s += "\\\"",
-                    b'\\' => s += "\\\\",
-                    c if c.is_ascii_graphic() || c == b' ' => s.push(c as char),
-                    c => s += &format!("\\x{c:02x}"),
-                }
-            }
-        }
-    }
-    s.push('"');
-    s
-}
-
-/// The reply as redis-cli prints it, one line per entry, nested arrays indented under their number
-fn raw_lines(v: &Value) -> Vec<String> {
-    match v {
-        Value::Nil => vec!["(nil)".into()],
-        Value::Int(n) => vec![format!("(integer) {n}")],
-        Value::BulkString(b) => vec![quoted(b)],
-        Value::SimpleString(s) => vec![s.clone()],
-        Value::Okay => vec!["OK".into()],
-        Value::Double(d) => vec![format!("(double) {d}")],
-        Value::Boolean(b) => vec![format!("({b})")],
-        Value::VerbatimString { text, .. } => text.lines().map(String::from).collect(),
-        Value::ServerError(e) => vec![format!("(error) {} {}", e.code(), e.details().unwrap_or(""))],
-        Value::Attribute { data, .. } => raw_lines(data),
-        Value::Array(a) | Value::Set(a) | Value::Push { data: a, .. } => numbered(a.iter().map(raw_lines).collect(), ")"),
-        Value::Map(m) => numbered(m.iter().map(|(k, v)| { let mut l = raw_lines(k); let r = raw_lines(v); let last = l.pop().unwrap_or_default(); l.push(format!("{last} => {}", r.first().cloned().unwrap_or_default())); l.extend(r.into_iter().skip(1)); l }).collect(), "#"),
-        other => vec![format!("{other:?}")],
-    }
-}
-
-fn numbered(items: Vec<Vec<String>>, mark: &str) -> Vec<String> {
-    if items.is_empty() {
-        return vec!["(empty array)".into()];
-    }
-    let w = items.len().to_string().len();
-    let mut out = vec![];
-    for (i, lines) in items.into_iter().enumerate() {
-        let p = format!("{:>w$}{mark} ", i + 1);
-        for (j, l) in lines.into_iter().enumerate() {
-            out.push(if j == 0 { format!("{p}{l}") } else { format!("{}{l}", " ".repeat(p.len())) });
-        }
-    }
-    out
-}
-
-pub fn raw(v: &Value) -> String {
-    raw_lines(v).join("\n")
-}
-
-/// One value for a table cell: text as it is; a nested reply on one line
-fn cell(v: &Value) -> Option<String> {
-    match v {
-        Value::Nil => None,
-        Value::Int(n) => Some(n.to_string()),
-        Value::BulkString(b) => Some(text(b)),
-        Value::SimpleString(s) => Some(s.clone()),
-        Value::Okay => Some("OK".into()),
-        Value::Double(d) => Some(d.to_string()),
-        Value::Boolean(b) => Some(b.to_string()),
-        Value::VerbatimString { text, .. } => Some(text.clone()),
-        Value::Array(a) | Value::Set(a) => Some(format!("[{}]", a.iter().map(|x| match x { Value::BulkString(b) => quoted(b), o => cell(o).unwrap_or_else(|| "nil".into()) }).collect::<Vec<_>>().join(", "))),
-        other => Some(raw(other).replace('\n', " ")),
-    }
-}
-
-fn col(name: &str, ty: &str) -> ColMeta {
-    ColMeta::new(name, ty)
-}
-
-fn items(v: &Value) -> Option<&Vec<Value>> {
-    match v {
-        Value::Array(a) | Value::Set(a) => Some(a),
-        _ => None,
-    }
-}
-
-/// pairs of a flat array: field value field value …
-fn pairs(a: &[Value], left: &str, right: (&str, &str)) -> Table {
-    (vec![col(left, "string"), col(right.0, right.1)], a.chunks(2).map(|p| vec![cell(&p[0]), p.get(1).and_then(cell)]).collect())
-}
-
-/// A stream's entries ([id, [field, value, …]] each): the id, then a column per field in first-seen order
-/// columns and rows of a table
-type Table = (Vec<ColMeta>, Vec<Vec<Option<String>>>);
-
-fn entries(a: &[Value]) -> Option<Table> {
-    let mut fields: Vec<String> = vec![];
-    let mut parsed = vec![];
-    for e in a {
-        let pair = items(e)?;
-        let (id, kv) = (pair.first().and_then(cell)?, items(pair.get(1)?)?);
-        let kv: Vec<(String, Option<String>)> = kv.chunks(2).map(|p| (cell(&p[0]).unwrap_or_default(), p.get(1).and_then(cell))).collect();
-        for (k, _) in &kv {
-            if !fields.contains(k) {
-                fields.push(k.clone());
-            }
-        }
-        parsed.push((id, kv));
-    }
-    let mut cols = vec![col("id", "stream id")];
-    cols.extend(fields.iter().map(|f| col(f, "string")));
-    let rows = parsed.into_iter().map(|(id, kv)| std::iter::once(Some(id)).chain(fields.iter().map(|f| kv.iter().find(|(k, _)| k == f).and_then(|(_, v)| v.clone()))).collect()).collect();
-    Some((cols, rows))
-}
-
-/// The table for one reply, shaped by the command that asked: pairs for HGETALL and WITHSCORES, the items of a
-/// SCAN, the fields of INFO, a column per field for stream entries, else one row per element. Also a note.
-fn table(c: &Cmd, v: &Value) -> (Vec<ColMeta>, Vec<Vec<Option<String>>>, Option<String>) {
-    let name = c.name();
-    let n = name.as_str();
-    let scalar = |ty: &str| (vec![col("value", ty)], vec![vec![cell(v)]], None);
-    match v {
-        Value::Int(_) => return (vec![col("integer", "integer")], vec![vec![cell(v)]], None),
-        Value::Double(_) => return scalar("double"),
-        Value::BulkString(b) if n == "INFO" || (n == "CLIENT" && c.upper(1).as_deref() == Some("LIST")) => {
-            let t = text(b);
-            if n == "INFO" {
-                let rows = t.lines().filter_map(|l| l.split_once(':')).map(|(k, x)| vec![Some(k.to_string()), Some(x.trim().to_string())]).collect();
-                return (vec![col("field", "string"), col("value", "string")], rows, None);
-            }
-            return (vec![col("client", "string")], t.lines().map(|l| vec![Some(l.to_string())]).collect(), None);
-        }
-        Value::Array(_) | Value::Set(_) => {}
-        _ => return scalar("string"),
-    }
-    let a = items(v).unwrap();
-    // SCAN family: [cursor, [items]]
-    if matches!(n, "SCAN" | "HSCAN" | "SSCAN" | "ZSCAN") && a.len() == 2 {
-        let cursor = cell(&a[0]).unwrap_or_default();
-        let note = Some(if cursor == "0" { "Cursor 0, so the scan is done".to_string() } else { format!("Next cursor {cursor}. Run again with it for the next batch") });
-        let list = items(&a[1]).cloned().unwrap_or_default();
-        let (cols, rows) = match n {
-            "HSCAN" if !c.has("NOVALUES") => pairs(&list, "field", ("value", "string")),
-            "ZSCAN" => pairs(&list, "member", ("score", "double")),
-            "SCAN" => (vec![col("key", "string")], list.iter().map(|x| vec![cell(x)]).collect()),
-            _ => (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()),
-        };
-        return (cols, rows, note);
-    }
-    let with_scores = c.has("WITHSCORES") || matches!(n, "ZPOPMIN" | "ZPOPMAX");
-    if n.starts_with('Z') && with_scores && a.iter().all(|x| !matches!(x, Value::Array(_))) {
-        let (c, r) = pairs(a, "member", ("score", "double"));
-        return (c, r, None);
-    }
-    if matches!(n, "HGETALL" | "CONFIG") || (n == "HRANDFIELD" && c.has("WITHVALUES")) {
-        let (c, r) = pairs(a, "field", ("value", "string"));
-        return (c, r, None);
-    }
-    if matches!(n, "XRANGE" | "XREVRANGE") {
-        if let Some((c, r)) = entries(a) {
-            return (c, r, None);
-        }
-    }
-    let head = match n {
-        "KEYS" => "key",
-        "SMEMBERS" | "SRANDMEMBER" | "SINTER" | "SUNION" | "SDIFF" | "ZRANGE" | "ZREVRANGE" | "ZRANGEBYSCORE" | "ZREVRANGEBYSCORE" | "ZRANGEBYLEX" | "ZREVRANGEBYLEX" => "member",
-        "HKEYS" => "field",
-        _ => "value",
-    };
-    (vec![col(head, "string")], a.iter().map(|x| vec![cell(x)]).collect(), None)
-}
-
-fn summary(v: &Value) -> String {
-    match v {
-        Value::Nil => "(nil)".into(),
-        Value::Int(n) => format!("(integer) {n}"),
-        Value::Okay => "OK".into(),
-        Value::SimpleString(s) => s.clone(),
-        Value::BulkString(b) => format!("a string of {} byte{}", b.len(), if b.len() == 1 { "" } else { "s" }),
-        Value::Array(a) | Value::Set(a) => console::count(a.len(), "element"),
-        Value::Double(d) => format!("(double) {d}"),
-        _ => "a reply".into(),
-    }
-}
-
-fn query(c: &Cmd) -> ::redis::Cmd {
-    let mut q = ::redis::cmd(&String::from_utf8_lossy(&c.args[0]));
-    for a in &c.args[1..] {
-        q.arg(a.as_slice());
-    }
-    q
 }
 
 // ---------- connections ----------
@@ -537,64 +319,6 @@ pub async fn redis_scan(id: String, cursor: String, pattern: Option<String>, sta
     console::scope(&id, Who::App, "Key tree", redis_scan_in(&id, cursor, pattern, &state)).await
 }
 
-async fn redis_scan_in(id: &str, cursor: String, pattern: Option<String>, state: &DbState) -> Result<ScanPage, String> {
-    let conn = conns::find(id)?;
-    let open = state.redis(&conn).await?;
-    let mut c = open.browse();
-    let count = conn.scan_count.filter(|n| *n > 0).unwrap_or(1000);
-    let mut q = ::redis::cmd("SCAN");
-    let from = cursor.trim().parse::<u64>().unwrap_or(0);
-    q.arg(from);
-    let mut line = format!("SCAN {from}");
-    if let Some(p) = pattern.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-        q.arg("MATCH").arg(p);
-        line += &format!(" MATCH {}", arg_text(p.as_bytes()));
-    }
-    q.arg("COUNT").arg(count);
-    line += &format!(" COUNT {count}");
-    let res = async {
-        let (next, keys) = console::sent(line).run(q.query_async::<(String, Vec<Vec<u8>>)>(&mut c), |(_, keys)| console::count(keys.len(), "key"), err_text).await?;
-        let mut p = ::redis::pipe();
-        p.ignore_errors();
-        for k in &keys {
-            p.cmd("TYPE").arg(k.as_slice()).cmd("PTTL").arg(k.as_slice());
-        }
-        p.cmd("DBSIZE");
-        let line = if keys.is_empty() { "DBSIZE".to_string() } else { format!("TYPE/PTTL ×{} + DBSIZE (pipeline)", keys.len()) };
-        let got = console::sent(line).run(p.query_async::<Vec<Value>>(&mut c), replies, err_text).await?;
-        Ok::<_, RedisError>((next, keys, got))
-    }
-    .await;
-    let (next, keys, got) = match res {
-        Ok(r) => r,
-        Err(e) => {
-            if lost(&e) {
-                state.lose(&conn).await;
-            }
-            return Err(err_text(&e));
-        }
-    };
-    let int = |v: Option<&Value>| match v {
-        Some(Value::Int(n)) => *n,
-        _ => -1,
-    };
-    let keys = keys
-        .iter()
-        .enumerate()
-        .map(|(i, k)| ScanKey {
-            key: text(k),
-            kind: match got.get(i * 2) {
-                Some(Value::SimpleString(s)) => s.clone(),
-                Some(Value::Okay) => "string".into(),
-                _ => "none".into(),
-            },
-            ttl_ms: int(got.get(i * 2 + 1)),
-        })
-        .filter(|k| k.kind != "none")
-        .collect();
-    Ok(ScanPage { cursor: next, keys, total: int(got.last()).max(0) })
-}
-
 // ---------- the key tab ----------
 
 #[derive(Deserialize)]
@@ -639,118 +363,11 @@ pub struct KeyPage {
     ms: u64,
 }
 
-async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page: i64) -> Result<KeyPage, RedisError> {
-    let key = r.key.as_bytes();
-    // console history: each command as sent, the key as redis-cli would take it
-    let k = arg_text(key);
-    let (kind, ttl) = console::sent(format!("TYPE {k}; PTTL {k} (pipeline)")).run(::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async::<(String, i64)>(c), |(t, _)| t.clone(), err_text).await?;
-    let mut p = KeyPage { kind: kind.clone(), ttl_ms: ttl, ..Default::default() };
-    let len_cmd = match kind.as_str() {
-        "string" => "STRLEN",
-        "hash" => "HLEN",
-        "list" => "LLEN",
-        "set" => "SCARD",
-        "zset" => "ZCARD",
-        "stream" => "XLEN",
-        _ => return Ok(p),
-    };
-    let len = console::sent(format!("{len_cmd} {k}")).run(::redis::cmd(len_cmd).arg(key).query_async::<i64>(c), |n| format!("(integer) {n}"), err_text).await;
-    p.len = len.ok();
-    let pattern = r.pattern.as_deref().map(str::trim).filter(|x| !x.is_empty() && *x != "*");
-    let cursor = r.cursor.as_deref().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
-    let offset = r.offset.unwrap_or(0).max(0);
-    let next_offset = |n: usize| if (n as i64) < page { None } else { Some((offset + page).to_string()) };
-    match kind.as_str() {
-        "string" => {
-            let v = console::sent(format!("GETRANGE {k} 0 {}", STRING_CAP - 1))
-                .run(::redis::cmd("GETRANGE").arg(key).arg(0).arg(STRING_CAP - 1).query_async::<Vec<u8>>(c), |v| console::count(v.len(), "byte"), err_text)
-                .await?;
-            p.binary = std::str::from_utf8(&v).is_err();
-            p.cut = p.len.is_some_and(|l| l > STRING_CAP);
-            p.value = Some(text(&v));
-        }
-        "hash" | "set" => {
-            let name = if kind == "hash" { "HSCAN" } else { "SSCAN" };
-            let mut q = ::redis::cmd(name);
-            q.arg(key).arg(cursor);
-            let mut line = format!("{name} {k} {cursor}");
-            if let Some(m) = pattern {
-                q.arg("MATCH").arg(m);
-                line += &format!(" MATCH {}", arg_text(m.as_bytes()));
-            }
-            q.arg("COUNT").arg(page);
-            line += &format!(" COUNT {page}");
-            let what = if kind == "hash" { "field" } else { "member" };
-            let (next, list) = console::sent(line).run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if kind == "hash" { l.len() / 2 } else { l.len() }, what), err_text).await?;
-            let (cols, rows) = if kind == "hash" { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
-            (p.columns, p.rows) = (cols, rows);
-            p.next = Some(next).filter(|n| n != "0");
-        }
-        "list" => {
-            let list = console::sent(format!("LRANGE {k} {offset} {}", offset + page - 1))
-                .run(::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async::<Vec<Value>>(c), |l| console::count(l.len(), "element"), err_text)
-                .await?;
-            p.columns = vec![col("index", "integer"), col("value", "string")];
-            p.rows = list.iter().enumerate().map(|(i, x)| vec![Some((offset + i as i64).to_string()), cell(x)]).collect();
-            p.next = next_offset(list.len());
-        }
-        "zset" => {
-            let mut q = ::redis::cmd("ZRANGE");
-            q.arg(key).arg(offset).arg(offset + page - 1);
-            if !r.ascending {
-                q.arg("REV");
-            }
-            let list = console::sent(format!("ZRANGE {k} {offset} {}{} WITHSCORES", offset + page - 1, if r.ascending { "" } else { " REV" }))
-                .run(q.arg("WITHSCORES").query_async::<Vec<Value>>(c), |l| console::count(l.len() / 2, "member"), err_text)
-                .await?;
-            p.columns = vec![col("rank", "integer"), col("member", "string"), col("score", "double")];
-            p.rows = list.chunks(2).enumerate().map(|(i, x)| vec![Some((offset + i as i64 + 1).to_string()), cell(&x[0]), x.get(1).and_then(cell)]).collect();
-            p.next = next_offset(list.len() / 2);
-        }
-        "stream" => {
-            let start = r.after.as_deref().map(|id| format!("({id}")).unwrap_or_else(|| "+".into());
-            let line = format!("XREVRANGE {k} {} - COUNT {page}", arg_text(start.as_bytes()));
-            let list = console::sent(line)
-                .run(::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async::<Vec<Value>>(c), |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }), err_text)
-                .await?;
-            let (cols, rows) = entries(&list).unwrap_or_default();
-            p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
-            (p.columns, p.rows) = (cols, rows);
-        }
-        _ => {}
-    }
-    Ok(p)
-}
-
 /// One page of a key, read for its type. Run again for the next page with the `next` it gave.
 #[tauri::command]
 pub async fn redis_key(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, String> {
     let (id, what) = (req.conn_id.clone(), format!("{} · Read", req.key));
     console::scope(&id, Who::App, what, redis_key_in(req, state, settings)).await
-}
-
-async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, String> {
-    let conn = conns::find(&req.conn_id)?;
-    let t = Instant::now();
-    let open = state.redis(&conn).await?;
-    let page = (conn.row_limit(&settings) as i64).clamp(1, 10_000);
-    let (token, running) = state.track(&req.run_id);
-    let mut c = open.browse();
-    let out = race(read_key(&mut c, &req, page), &token, 0).await;
-    drop(running);
-    match out {
-        Err(_) => Err("Stopped reading the key.".into()),
-        Ok(Ok(mut p)) => {
-            p.ms = t.elapsed().as_millis() as u64;
-            Ok(p)
-        }
-        Ok(Err(e)) => {
-            if lost(&e) {
-                state.lose(&conn).await;
-            }
-            Err(err_text(&e))
-        }
-    }
 }
 
 #[derive(Serialize, Default)]
@@ -775,215 +392,6 @@ pub async fn redis_key_info(id: String, key: String, state: State<'_, DbState>) 
     console::scope(&id, Who::App, format!("{key} · Info"), redis_key_info_in(&id, &key, &state)).await
 }
 
-async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> Result<KeyInfo, String> {
-    let conn = conns::find(id)?;
-    let open = state.redis(&conn).await?;
-    let mut c = open.browse();
-    let k = key.as_bytes();
-    let kt = arg_text(k);
-    let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(|e| err_text(&e))?;
-    let len_cmd = match kind.as_str() {
-        "string" => Some("STRLEN"),
-        "hash" => Some("HLEN"),
-        "list" => Some("LLEN"),
-        "set" => Some("SCARD"),
-        "zset" => Some("ZCARD"),
-        "stream" => Some("XLEN"),
-        _ => None,
-    };
-    let mut p = ::redis::pipe();
-    p.ignore_errors();
-    p.cmd("OBJECT").arg("ENCODING").arg(k).cmd("PTTL").arg(k).cmd("MEMORY").arg("USAGE").arg(k).arg("SAMPLES").arg(5).cmd("OBJECT").arg("IDLETIME").arg(k);
-    if let Some(l) = len_cmd {
-        p.cmd(l).arg(k);
-    }
-    let len_text = len_cmd.map(|l| format!("; {l} {kt}")).unwrap_or_default();
-    let got = console::sent(format!("OBJECT ENCODING {kt}; PTTL {kt}; MEMORY USAGE {kt} SAMPLES 5; OBJECT IDLETIME {kt}{len_text} (pipeline)"))
-        .run(p.query_async::<Vec<Value>>(&mut c), replies, err_text)
-        .await
-        .map_err(|e| err_text(&e))?;
-    let int = |i: usize| match got.get(i) {
-        Some(Value::Int(n)) => Some(*n),
-        _ => None,
-    };
-    Ok(KeyInfo {
-        encoding: match got.first() {
-            Some(Value::BulkString(b)) => Some(text(b)),
-            Some(Value::SimpleString(s)) => Some(s.clone()),
-            _ => None,
-        },
-        ttl_ms: int(1).unwrap_or(-2),
-        memory: int(2),
-        idle: int(3),
-        len: if len_cmd.is_some() { int(4) } else { None },
-        kind,
-        read_at: conns::now_ms(),
-    })
-}
-
-// ---------- the console ----------
-
-enum Step {
-    Done(Vec<(Cmd, Value, u64)>),
-    /// a command failed; the replies before it, then which and why
-    Failed(Vec<(Cmd, Value, u64)>, usize, RedisError),
-    Cancelled(bool),
-}
-
-/// For WRONGTYPE: the command that reads the key's real type whole
-fn reader(kind: &str, key: &str) -> Option<String> {
-    let k = if key.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'') { quoted(key.as_bytes()) } else { key.to_string() };
-    Some(match kind {
-        "string" => format!("GET {k}"),
-        "hash" => format!("HGETALL {k}"),
-        "list" => format!("LRANGE {k} 0 -1"),
-        "set" => format!("SMEMBERS {k}"),
-        "zset" => format!("ZRANGE {k} 0 -1 WITHSCORES"),
-        "stream" => format!("XRANGE {k} - +"),
-        _ => return None,
-    })
-}
-
-const TYPE_WORDS: &[(&str, &str)] = &[("string", "a string"), ("hash", "a hash"), ("list", "a list"), ("set", "a set"), ("zset", "a sorted set"), ("stream", "a stream")];
-
-pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let Ctx { db: state, settings, guard: guard_state, store } = cx;
-    let t = Instant::now();
-    let ms = |t: &Instant| t.elapsed().as_millis() as u64;
-    let cmds = match redis_cli::parse(&req.sql) {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(RunOutcome::Error(RunError {
-                title: "Capy couldn't make sense of the command".into(),
-                says: Some(e.says(&req.sql)),
-                message: e.message.clone(),
-                hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                ms: ms(&t),
-                ..Default::default()
-            }))
-        }
-    };
-    let (ops, unknown) = match redis_cli::kinds(&cmds) {
-        Ok(k) => k,
-        Err((i, why)) => {
-            return Ok(RunOutcome::Error(RunError { title: format!("Capy won't send {}", cmds[i].name()), message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ms: ms(&t), ..Default::default() }))
-        }
-    };
-    let writes = guard::writes_in(&ops, &redis_cli::KINDS);
-    if let Some(ask) = guard::check_kinds(writes, unknown, Some(ops), &conn, req.approval, guard_state).await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let timeout_s = conn.timeout_s(settings);
-    let (token, running) = state.track(&req.run_id);
-    let started_at = conns::now_ms();
-    let open = match state.redis(&conn).await {
-        Ok(o) => o,
-        Err(e) => {
-            return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
-        }
-    };
-    // console history: one entry per command, as each replies; the one in flight when Cancel or the timeout
-    // drops the work is told after (console::stopped)
-    let work = async {
-        let mut con = match open.console().await {
-            Ok(c) => c,
-            Err(e) => return Step::Failed(vec![], 0, e),
-        };
-        let mut done = vec![];
-        for (i, c) in cmds.iter().enumerate() {
-            let t1 = Instant::now();
-            let got = console::sent(line_text(&c.args))
-                .flag_if(matches!(redis_cli::kind(c), Kind::Write(_)), console::Flag::Write)
-                .run(query(c).query_async::<Value>(&mut con), Value::short, err_text)
-                .await;
-            match got {
-                Ok(v) => done.push((c.clone(), v, t1.elapsed().as_millis() as u64)),
-                Err(e) => return Step::Failed(done, i, e),
-            }
-        }
-        Step::Done(done)
-    };
-    let step = race(work, &token, timeout_s).await.unwrap_or_else(Step::Cancelled);
-    drop(running);
-    let elapsed = ms(&t);
-    if let Step::Cancelled(timeout) = step {
-        console::stopped(timeout);
-    }
-    let outcome = match step {
-        Step::Cancelled(timeout) => {
-            // the command may still be running on the server; this connection is not used again
-            open.drop_console().await;
-            RunOutcome::Cancelled { ms: elapsed, timeout }
-        }
-        Step::Failed(before, i, e) => {
-            let ran = if before.is_empty() { None } else { Some(format!("The {} before it ran.", if before.len() == 1 { "command".to_string() } else { format!("{} commands", before.len()) })) };
-            if lost(&e) {
-                open.drop_console().await;
-                state.lose(&conn).await;
-                RunOutcome::Error(RunError::connection_lost(&conn, err_text(&e), ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into()), elapsed))
-            } else {
-                let c = &cmds[i];
-                let msg = err_text(&e);
-                let (mut title, mut hint, mut fix) = (capitalise(msg.lines().next().unwrap_or("")), ran.clone(), None);
-                if e.code() == Some("WRONGTYPE") && c.args.len() > 1 {
-                    let key = text(&c.args[1]);
-                    let mut b = open.browse();
-                    // the app asks this, not the person: under the key's own label
-                    let mut ty = ::redis::cmd("TYPE");
-                    ty.arg(&c.args[1]);
-                    let ask = console::sent(format!("TYPE {}", arg_text(&c.args[1]))).run(ty.query_async::<String>(&mut b), String::clone, err_text);
-                    let real = console::again(&format!("{key} · Info"), ask).await.ok();
-                    if let Some((ty, words)) = real.as_deref().and_then(|r| TYPE_WORDS.iter().find(|(k, _)| *k == r)) {
-                        title = format!("{key} is {words}, and {} does not read {}", c.name(), if *ty == "string" { "strings" } else { "that type" });
-                        fix = reader(ty, &key);
-                        hint = Some(format!("Redis checked the key's type and read nothing.{}{}", fix.as_ref().map(|f| format!(" {} reads {words} whole.", f.split(' ').next().unwrap_or(""))).unwrap_or_default(), ran.map(|r| format!(" {r}")).unwrap_or_default()));
-                    }
-                }
-                RunOutcome::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, ms: elapsed, recover: fix.map(|command| Recover::use_and_run(command, None)), ..Default::default() })
-            }
-        }
-        Step::Done(replies) => {
-            let mut messages = vec![];
-            let mut sets = vec![];
-            let mut ddl = false;
-            for (c, v, t1) in &replies {
-                messages.push(format!("{} replied {} in {t1} ms", c.name(), summary(v)));
-                if let Some(note) = table(c, v).2 {
-                    messages.push(note);
-                }
-                if matches!(redis_cli::kind(c), Kind::Write("keys" | "flush")) {
-                    ddl = true;
-                }
-                let (columns, mut rows, _) = table(c, v);
-                let truncated = rows.len() > HARD_CAP;
-                rows.truncate(HARD_CAP);
-                sets.push(ResultSet { columns, rows, truncated, raw: Some(raw(v)), ..Default::default() });
-            }
-            messages.push(format!("From {}, db{} ({})", conn.name, open.db, open.server));
-            let (last_c, last_v, _) = replies.last().expect("at least one command");
-            let wrote = matches!(redis_cli::kind(last_c), Kind::Write(_));
-            RunOutcome::Done(RunDone {
-                affected: match (wrote, last_v) {
-                    (true, Value::Int(n)) if *n >= 0 => Some(*n as u64),
-                    _ => None,
-                },
-                last_is_query: !wrote,
-                sets,
-                messages: infos(messages),
-                ms: elapsed,
-                limit: None,
-                ddl,
-                server: open.server.clone(),
-                ..Default::default()
-            })
-        }
-    };
-    if req.history && conn.keeps_history(settings) {
-        remember(store, &conn, open.db.to_string(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.rows.len() as i64))).await;
-    }
-    Ok(outcome)
-}
-
 /// The optional heartbeat: PING on each open Redis connection that has it on; one that doesn't answer
 /// gets a new connection in its place, if the server answers that.
 pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
@@ -997,96 +405,5 @@ pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::B
         })
         .await;
         beat.done(&id, Some(up));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn c(s: &str) -> Cmd {
-        redis_cli::parse(s).unwrap().remove(0)
-    }
-    fn b(s: &str) -> Value {
-        Value::BulkString(s.as_bytes().to_vec())
-    }
-
-    #[test]
-    fn console_history_masks_passwords() {
-        let l = |s: &str| line_text(&c(s).args);
-        assert_eq!(l("AUTH hunter2"), "AUTH ••••••••");
-        assert_eq!(l("auth admin hunter2"), "auth admin ••••••••");
-        assert_eq!(l("HELLO 3 AUTH admin hunter2 SETNAME x"), "HELLO 3 AUTH admin •••••••• SETNAME x");
-        assert_eq!(l("MIGRATE h 6379 k 0 5000 AUTH2 u pw KEYS a"), "MIGRATE h 6379 k 0 5000 AUTH2 u •••••••• KEYS a");
-        assert_eq!(l("MIGRATE h 6379 k 0 5000 AUTH pw"), "MIGRATE h 6379 k 0 5000 AUTH ••••••••");
-        assert_eq!(l("CONFIG SET requirepass s3cret maxmemory 1gb"), "CONFIG SET requirepass •••••••• maxmemory 1gb");
-        assert_eq!(l("ACL SETUSER bob on >pw ~* +@all"), "ACL SETUSER bob on >•••••••• ~* +@all");
-        assert_eq!(l("SET \"a key\" v"), "SET \"a key\" v");
-        assert_eq!(l("SCAN 0 MATCH * COUNT 500"), "SCAN 0 MATCH * COUNT 500");
-    }
-
-    #[test]
-    fn prints_like_redis_cli() {
-        assert_eq!(raw(&Value::Nil), "(nil)");
-        assert_eq!(raw(&Value::Int(3)), "(integer) 3");
-        assert_eq!(raw(&b("a\"b\n")), r#""a\"b\n""#);
-        assert_eq!(raw(&Value::Array(vec![])), "(empty array)");
-        let nested = Value::Array(vec![b("x"), Value::Array(vec![b("a"), b("b")])]);
-        assert_eq!(raw(&nested), "1) \"x\"\n2) 1) \"a\"\n   2) \"b\"");
-        let ten = Value::Array((0..10).map(|i| b(&i.to_string())).collect());
-        assert!(raw(&ten).starts_with(" 1) \"0\"\n"));
-        assert_eq!(quoted(&[0xff, b'a']), "\"\\xffa\"");
-    }
-
-    #[test]
-    fn shapes_replies_into_tables() {
-        let (cols, rows, _) = table(&c("ZRANGE lb 0 1 REV WITHSCORES"), &Value::Array(vec![b("mei"), b("4820"), b("ana"), b("4415")]));
-        assert_eq!((cols[0].name.as_str(), cols[1].ty.as_str(), rows.len()), ("member", "double", 2));
-        let (cols, rows, _) = table(&c("HGETALL user:1"), &Value::Array(vec![b("email"), b("a@b"), b("city"), b("Osaka")]));
-        assert_eq!((cols[0].name.as_str(), rows[1][1].as_deref()), ("field", Some("Osaka")));
-        let (cols, rows, note) = table(&c("SCAN 0 MATCH s:*"), &Value::Array(vec![b("17"), Value::Array(vec![b("s:1"), b("s:2")])]));
-        assert_eq!((cols[0].name.as_str(), rows.len()), ("key", 2));
-        assert!(note.unwrap().contains("17"));
-        let entry = |id: &str, kv: &[&str]| Value::Array(vec![b(id), Value::Array(kv.iter().map(|s| b(s)).collect())]);
-        let (cols, rows, _) = table(&c("XRANGE ev - +"), &Value::Array(vec![entry("1-0", &["a", "1"]), entry("2-0", &["b", "2"])]));
-        assert_eq!(cols.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["id", "a", "b"]);
-        assert_eq!(rows[1], vec![Some("2-0".into()), None, Some("2".into())]);
-        let (cols, _, _) = table(&c("DEL a"), &Value::Int(1));
-        assert_eq!(cols[0].name, "integer");
-    }
-
-    #[test]
-    fn reads_the_database_number() {
-        let mut conn: Conn = toml::from_str("id = \"\"\nname = \"t\"\nengine = \"redis\"\n").unwrap();
-        assert_eq!(db_of(&conn), Ok(0));
-        conn.database = Some("3".into());
-        assert_eq!(db_of(&conn), Ok(3));
-        conn.database = Some("main".into());
-        assert!(db_of(&conn).is_err());
-    }
-
-    /// A Redis to run against, with nothing in it worth keeping: it uses database 15 and flushes it.
-    /// YPACAPY_TEST_REDIS=localhost:6379 cargo test --lib redis -- --ignored
-    #[tokio::test]
-    #[ignore]
-    async fn against_a_server() {
-        let host = std::env::var("YPACAPY_TEST_REDIS").unwrap_or_else(|_| "localhost:6379".into());
-        let (h, p) = host.split_once(':').unwrap_or((&host, "6379"));
-        let conn: Conn = toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"redis\"\nhost = \"{h}\"\nport = {p}\ndatabase = \"15\"\nconnectTimeout = 5\n")).unwrap();
-        let open = connect(&conn, None).await.expect("a Redis at YPACAPY_TEST_REDIS");
-        assert!(open.server.starts_with("Redis ") || open.server.starts_with("Valkey "));
-        let mut con = open.browse();
-        let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
-        let _: () = ::redis::pipe().cmd("HSET").arg("user:1").arg("email").arg("a@b").arg("city").arg("Osaka").ignore().cmd("SET").arg("s:1").arg("{\"a\":1}").arg("EX").arg(600).ignore().cmd("RPUSH").arg("q").arg("x").arg("y").ignore().query_async(&mut con).await.unwrap();
-        let req = |key: &str| KeyRequest { run_id: String::new(), conn_id: String::new(), key: key.into(), cursor: None, offset: None, after: None, pattern: None, ascending: false };
-        let h = read_key(&mut con, &req("user:1"), 20).await.unwrap();
-        assert_eq!((h.kind.as_str(), h.len, h.rows.len(), h.ttl_ms), ("hash", Some(2), 2, -1));
-        let s = read_key(&mut con, &req("s:1"), 20).await.unwrap();
-        assert!(s.ttl_ms > 0 && s.value.as_deref() == Some("{\"a\":1}"));
-        let l = read_key(&mut con, &req("q"), 1).await.unwrap();
-        assert_eq!((l.rows.len(), l.next.as_deref()), (1, Some("1")));
-        let gone = read_key(&mut con, &req("nope"), 20).await.unwrap();
-        assert_eq!(gone.kind, "none");
-        let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
     }
 }

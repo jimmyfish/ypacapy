@@ -104,9 +104,6 @@ pub(super) type Gathered = sql_run::Gathered;
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Cassandra);
-    if stmts.iter().all(|s| s.trim().is_empty()) {
-        return Err("Nothing to run.".into());
-    }
     // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state
     let paged = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
     let notes: Vec<Note> = if paged { vec![] } else { sql_run::as_written(run.rows.adds(), &run.c, "limit").into_iter().collect() };

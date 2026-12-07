@@ -115,8 +115,12 @@ impl<'a> SqlRun<'a> {
     }
 
     /// The guard's question, if it has one. `adds`: this run adds the row limit. The console's first page warns
-    /// about size; table tabs and the console's later pages read a page at a time.
+    /// about size; table tabs and the console's later pages read a page at a time. Text with nothing but whitespace
+    /// in it is no run: every engine's split gives it no statement, so it ends here, before the guard reads it.
     pub async fn ask(&mut self, adds: bool) -> Result<Option<Ask>, String> {
+        if self.text.trim().is_empty() {
+            return Err("Nothing to run.".into());
+        }
         let added = adds.then_some(self.row_limit as u64);
         guard::check_sql(&self.c, self.conn, self.cx.settings, self.rows.warns(), added, self.approval.take(), self.cx.guard).await
     }
@@ -170,9 +174,7 @@ impl<'a> SqlRun<'a> {
             Ok(Some(timeout)) => RunOutcome::Cancelled { ms, timeout },
             Err(e) => {
                 let out = match e {
-                    Failed::Connect { message, lost } => {
-                        RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", self.conn.name), message, ms, recover: lost.then_some(Recover::Reconnect), ..Default::default() })
-                    }
+                    Failed::Connect { message, lost } => RunOutcome::Error(RunError { recover: lost.then_some(Recover::Reconnect), ..RunError::no_connect(self.conn, message, ms) }),
                     Failed::Run(e) => error(&e, ms, &notes),
                 };
                 if out.lost() {

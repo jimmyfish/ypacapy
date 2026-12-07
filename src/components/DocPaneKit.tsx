@@ -8,7 +8,7 @@ import { ErrorState, RefreshBtn, RunGroup } from "./RunKit";
 import { ResultGrid } from "./ResultGrid";
 import { DocsActions } from "./ResultExport";
 import { Braces, ChevronRight, CircleStop, RotateCcw, SlidersHorizontal, SquareCode, Table2, TimerOff, ico, icoC } from "./Icon";
-import { EmptyState } from "./EmptyState";
+import { EmptyState, ReadingState } from "./EmptyState";
 import { isMod, keyLabel } from "../lib/platform";
 
 /**
@@ -188,15 +188,11 @@ export function DocResults({
   const o = tab.run.outcome;
   if (tab.run.status === "running")
     return (
-      <div className="state">
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading {tab.table}</strong>
-          <span>
-            {conn.name}, {reading}
-          </span>
-        </div>
-      </div>
+      <ReadingState title={`Reading ${tab.table}`}>
+        <span>
+          {conn.name}, {reading}
+        </span>
+      </ReadingState>
     );
   if (o?.kind === "error") {
     const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void st.reconnect(conn.id).then(() => st.readTable(tab.id))} actions={actions} />;
@@ -394,7 +390,6 @@ export function PagerTotal({
   );
 }
 
-/** An Info view's place while it reads, or why it couldn't */
 /** A dotted field path (a.b.c) with its parents quieter than the field */
 export function FieldPath({ path }: { path: string }) {
   const parts = path.split(".");
@@ -407,24 +402,6 @@ export function FieldPath({ path }: { path: string }) {
       ))}
       {parts[parts.length - 1]}
     </>
-  );
-}
-
-export function InfoState({ what, error }: { what: string; error?: string }) {
-  return (
-    <div className="state">
-      {error ? (
-        <div className="error-box">
-          <strong>Could not read the {what}</strong>
-          <span className="msg">{error}</span>
-        </div>
-      ) : (
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading the {what}</strong>
-        </div>
-      )}
-    </div>
   );
 }
 

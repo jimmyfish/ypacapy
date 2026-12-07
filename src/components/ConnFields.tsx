@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DEFAULT_ROW_LIMIT, useStore } from "../store";
 import { api } from "../lib/api";
-import { LEVELS, STATEMENTS, stmtOn, type Approval, type Conn, type Engine, type SecurityLevel } from "../types";
+import { LEVELS, STATEMENTS, stmtOn, type Approval, type Conn, type Consistency, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, kindsOf, queryWords } from "../lib/engines";
@@ -19,11 +19,6 @@ import { Lock, LockOpen, ico } from "./Icon";
 
 /** a What to protect list as stored: missing when it holds every kind */
 export const storedList = (l: string[], e: Engine) => (l.length === kindsOf(e).length ? undefined : l);
-
-export const optNum = (s: string) => (s.trim() && Number(s) > 0 ? Number(s) : undefined);
-
-/** A saved number as its field shows it: empty when missing (or 0) */
-export const numText = (n?: number) => (n ? String(n) : "");
 
 /** A number field with its unit where empty means "use the value in Settings" (shown as the placeholder). */
 export function OptUnit({ id, value, unit, placeholder, onChange }: { id: string; value: string; unit: string; placeholder: string; onChange: (v: string) => void }) {
@@ -80,6 +75,24 @@ export function QueryLimits({ id, engine, rowLimit, onRowLimit, stmtTimeout, onS
         <OptUnit id={`${id}-timeout`} unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={onStmtTimeout} />
       </SetItem>
     </>
+  );
+}
+
+/** Cassandra's consistency levels, as the Options list them; Local one is what a connection without one runs at */
+const CASS_CONSISTENCY: [Consistency, string][] = [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]];
+
+/** Cassandra's Consistency: the Connect dialog's Options and Settings › Connection › Queries */
+export function ConsistencyItem({ id, value, onChange }: { id: string; value: Consistency; onChange: (v: Consistency) => void }) {
+  return (
+    <SetItem label="Consistency" desc="For every read and write on this connection. Local quorum waits for most replicas in the datacenter" htmlFor={id}>
+      <Select id={id} className="field set-choice" value={value} onChange={(e) => onChange(e.target.value as Consistency)}>
+        {CASS_CONSISTENCY.map(([v, t]) => (
+          <option key={v} value={v}>
+            {t}
+          </option>
+        ))}
+      </Select>
+    </SetItem>
   );
 }
 

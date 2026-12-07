@@ -76,3 +76,6 @@ export function mongoStatementAt(src: string, cursor: number): string {
   if (onlyNotes()) return "";
   return lines.slice(a, b + 1).join("\n").trim();
 }
+
+/** db.<name> when the name allows it, db.getCollection("…") otherwise */
+export const mongoColl = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) && !["getCollection", "runCommand"].includes(name) ? `db.${name}` : `db.getCollection(${JSON.stringify(name)})`);

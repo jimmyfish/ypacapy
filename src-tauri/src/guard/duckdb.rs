@@ -75,8 +75,8 @@ pub(super) fn scan(s: &[Token], words: &[Keyword], c: &mut Classified) -> bool {
         }
         // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
         "FROM" | "DESCRIBE" | "DESC" | "SUMMARIZE" | "PIVOT" | "UNPIVOT" | "SHOW" | "CALL" | "PRAGMA" => {
-            if first == "FROM" && words.contains(&Keyword::UPDATE) {
-                c.kinds.insert(Kind::Update);
+            if first == "FROM" {
+                super::scan_query(words, c);
             }
             c.last_is_query = true;
         }

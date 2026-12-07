@@ -468,3 +468,101 @@ fn page_notes_count_pages_from_one() {
         "Page 3: ypacapy ran it again with offset 200 rows fetch next 100 rows only, after your order by."
     );
 }
+
+// ---------- a table's info, every engine's driver, the run errors ----------
+
+/// A column row as the catalog reads it: an int, not null, no default
+fn col_row(name: &str) -> ColRow {
+    (name.into(), "int".into(), false, None, None)
+}
+
+/// A composite key marks each of its columns: (a, b) referencing other(x, y) gives both a and b that reference, and
+/// a primary key over (a, b) makes both primary. A single-column key still works.
+#[test]
+fn table_info_marks_every_column_of_a_composite_key() {
+    let cols = vec![col_row("a"), col_row("b"), col_row("c"), col_row("d")];
+    let idx: Vec<IdxRow> = vec![("t_pkey".into(), "a, b".into(), "btree".into(), true, true), ("t_d".into(), "d".into(), "btree".into(), false, false)];
+    let fks: Vec<KeyRow> = vec![
+        ("fk".into(), "a, b".into(), "other(x, y)".into(), "NO ACTION".into()),
+        ("fk_c".into(), "c".into(), "users(id)".into(), "CASCADE".into()),
+    ];
+    let info = build_info(cols, idx, fks);
+    let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
+    assert_eq!(col("a").references.as_deref(), Some("other(x, y)"));
+    assert_eq!(col("b").references.as_deref(), Some("other(x, y)"));
+    assert_eq!(col("c").references.as_deref(), Some("users(id)"));
+    assert_eq!(col("d").references, None);
+    assert!(col("a").primary);
+    assert!(col("b").primary);
+    assert!(!col("c").primary);
+    assert!(!col("d").primary);
+    // the columns keep their order; the indexes and keys stay as read, one row each
+    assert_eq!(info.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
+    assert_eq!(info.indexes.len(), 2);
+    assert_eq!(info.foreign_keys.iter().map(|k| (k.column.as_str(), k.references.as_str())).collect::<Vec<_>>(), [("a, b", "other(x, y)"), ("c", "users(id)")]);
+}
+
+#[test]
+fn table_info_single_column_key() {
+    let info = build_info(
+        vec![col_row("id"), col_row("user_id")],
+        vec![("pk".into(), "id".into(), "btree".into(), true, true)],
+        vec![("fk_user".into(), "user_id".into(), "users(id)".into(), "NO ACTION".into())],
+    );
+    let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
+    assert!(col("id").primary);
+    assert_eq!(col("id").references, None);
+    assert!(!col("user_id").primary);
+    assert_eq!(col("user_id").references.as_deref(), Some("users(id)"));
+}
+
+/// Each Engine variant's slot in ENGINES. The match has no wildcard: a new variant fails to compile here until it's
+/// given a slot, and `engines_lists_every_variant_once` fails until ENGINES holds it.
+fn engine_slot(e: Engine) -> usize {
+    match e {
+        Engine::Postgres => 0,
+        Engine::Mysql => 1,
+        Engine::Mariadb => 2,
+        Engine::Sqlite => 3,
+        Engine::Mongo => 4,
+        Engine::Redis => 5,
+        Engine::Elasticsearch => 6,
+        Engine::Opensearch => 7,
+        Engine::Mssql => 8,
+        Engine::Qdrant => 9,
+        Engine::Cockroach => 10,
+        Engine::Clickhouse => 11,
+        Engine::Cassandra => 12,
+        Engine::Duckdb => 13,
+    }
+}
+
+#[test]
+fn engines_lists_every_variant_once() {
+    for (i, e) in ENGINES.iter().enumerate() {
+        assert_eq!(engine_slot(*e), i, "{}", e.label());
+    }
+}
+
+/// "Couldn't connect to {name}" offers Reconnect; text that couldn't be read says nothing was sent
+#[test]
+fn no_connect_and_unread_errors() {
+    let mut c = conn(Engine::Postgres);
+    c.name = "orders-db".into();
+    let e = RunError::no_connect(&c, "m".into(), 5);
+    assert_eq!(e.title, "Couldn't connect to orders-db");
+    assert_eq!(e.message, "m");
+    assert_eq!(e.ms, 5);
+    assert_eq!(e.recover, Some(Recover::Reconnect));
+    assert!(e.lost());
+
+    let u = RunError::unread(&c, "T", Some("s".into()), "m".into(), 5);
+    assert_eq!(u.title, "T");
+    assert_eq!(u.says.as_deref(), Some("s"));
+    assert_eq!(u.message, "m");
+    assert_eq!(u.hint.as_deref(), Some("Capy reads it before sending, so nothing was sent to orders-db."));
+    assert_eq!(u.ms, 5);
+    // nothing was sent: the connection is fine, no Reconnect
+    assert_eq!(u.recover, None);
+    assert!(!u.lost());
+}

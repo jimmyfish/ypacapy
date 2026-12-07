@@ -181,13 +181,12 @@ impl<C: Console> Http<C> {
 
 /// A connection's open client, opened on demand and kept for the session
 pub(super) async fn open<C: RestClient>(state: &DbState, conn: &Conn) -> Result<Arc<C>, String> {
-    if let Some(o) = C::cache(state).lock().await.get(&conn.id) {
-        return Ok(o.clone());
-    }
-    let secret = password_for(conn).await?;
-    // whatever asked for it, opening is part of connecting
-    let open = Arc::new(console::again("Connect", C::connect(conn, secret)).await?);
-    Ok(C::cache(state).lock().await.entry(conn.id.clone()).or_insert(open).clone())
+    kept(C::cache(state), conn.id.clone(), async {
+        let secret = password_for(conn).await?;
+        // whatever asked for it, opening is part of connecting
+        console::again("Connect", C::connect(conn, secret)).await
+    })
+    .await
 }
 
 /// A connection's open client, for a tab's read. One that fails to open is lost: opening is part of connecting.
@@ -497,13 +496,6 @@ pub trait Console: RestClient {
     }
 }
 
-enum Step {
-    Done(Vec<(Req, Resp, u64)>),
-    /// the replies before it, the failed one's index, and the answer or the transport error
-    Failed(Vec<(Req, Resp, u64)>, usize, Result<Resp, reqwest::Error>),
-    Cancelled(bool),
-}
-
 /// A console run on a REST engine. The engine's client opens only once the guard let the run through.
 pub async fn run<C: Console>(
     req: RunRequest,
@@ -518,14 +510,7 @@ pub async fn run<C: Console>(
         Err(e) => {
             let line = req.sql.lines().nth(e.line).unwrap_or("");
             let message = e.message;
-            return Ok(RunOutcome::Error(RunError {
-                title: "Capy couldn't make sense of the request".into(),
-                says: Some(format!("{message} at line {}\n{line}", e.line + 1)),
-                message,
-                hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                ms: ms(&t),
-                ..Default::default()
-            }));
+            return Ok(RunOutcome::Error(RunError::unread(conn, "Capy couldn't make sense of the request", Some(format!("{message} at line {}\n{line}", e.line + 1)), message, ms(&t))));
         }
     };
     let ops = C::ops(&reqs);
@@ -539,9 +524,10 @@ pub async fn run<C: Console>(
     let open = match open::<C>(state, conn).await {
         Ok(o) => o,
         Err(e) => {
-            return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: e, ms: ms(&t), recover: Some(Recover::Reconnect), ..Default::default() }));
+            return Ok(RunOutcome::Error(RunError::no_connect(conn, e, ms(&t))));
         }
     };
+    // Step::Failed holds the answer the server refused with, or the transport error
     let work = async {
         let mut done = vec![];
         for (i, r) in reqs.iter().enumerate() {

@@ -136,6 +136,12 @@ export interface State {
   setSide(v: SideView): void;
 
   refreshConns(): Promise<void>;
+  /**
+   * Saves a connection (password null keeps the keychain's) and reads the list again; then `saved` runs. reconnect: a
+   * live session reconnects so it runs on what was saved; open: one that isn't live opens. A failed save throws,
+   * before any of that. Resolves to the connection as saved.
+   */
+  saveConn(conn: Conn, password: string | null, opts?: { saved?: () => void; reconnect?: boolean; open?: boolean }): Promise<Conn>;
   /** Import from clipboard: reads the clipboard once. One connection opens New connection filled; two or more, or
    * none, open the import list. The text isn't kept. */
   importClipboard(): Promise<void>;

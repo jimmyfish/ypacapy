@@ -38,3 +38,15 @@ export function redisCommandAt(src: string, cursor: number): string {
   while (row > 0 && !isCmd(row)) row--;
   return isCmd(row) ? lines[row].trim() : "";
 }
+
+/** Redis: an argument as redis-cli reads it, in double quotes when it has spaces or quotes */
+export const redisArg = (k: string) => (/^[^\s"'\\]+$/.test(k) && k ? k : `"${k.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
+/** Redis: the command that reads a key whole, by type */
+export const READ_WHOLE: Record<string, (k: string) => string> = {
+  string: (k) => `GET ${k}`,
+  hash: (k) => `HGETALL ${k}`,
+  list: (k) => `LRANGE ${k} 0 -1`,
+  set: (k) => `SMEMBERS ${k}`,
+  zset: (k) => `ZRANGE ${k} 0 -1 REV WITHSCORES`,
+  stream: (k) => `XREVRANGE ${k} + - COUNT 100`,
+};

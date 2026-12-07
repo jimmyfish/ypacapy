@@ -1,7 +1,7 @@
 import { api } from "../lib/api";
 import { family } from "../lib/engines";
 import { lostRun, type Approval, type RunOutcome } from "../types";
-import { failed, lostRunLink, uid } from "./kit";
+import { askGuard, failed, lostRunLink, uid } from "./kit";
 import type { Ctx, State, WriteWhat } from "./types";
 
 /** The writes ypacapy builds for you (a document's, a key's, a REST engine's), each through the write guard. */
@@ -17,14 +17,7 @@ export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRe
     const out = await api.runQuery({ runId: uid(), connId, approval, history: true, ...req }).catch(failed);
     if (out.kind === "ask")
       return new Promise((resolve) =>
-        get().openModal({
-          kind: "guard",
-          ask: out,
-          connName: conn.name,
-          write: { ...what, cmd: req.sql },
-          onApprove: (a) => void guardedWrite(connId, req, what, a).then(resolve),
-          onCancel: () => resolve(undefined),
-        }),
+        askGuard(get, out, conn.name, (a) => void guardedWrite(connId, req, what, a).then(resolve), { write: { ...what, cmd: req.sql }, onCancel: () => resolve(undefined) }),
       );
     if (out.kind === "error") {
       if (lostRun(out)) patchSession(connId, lostRunLink);

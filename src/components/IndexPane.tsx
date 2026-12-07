@@ -7,10 +7,10 @@ import type { TableTab } from "../types";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box, DocResults, FieldPath, FindBar, InfoState, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, FindBar, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
 import { ArrowDownToLine, ArrowUpDown, Braces, ChevronsLeft, Funnel, ListTree, SearchX, ico, icoC } from "./Icon";
-import { EmptyRow, EmptyState, Obj } from "./EmptyState";
+import { EmptyRow, EmptyState, InfoState, Obj } from "./EmptyState";
 
 /** the query box empty, or match_all: nothing to count, the index's own docs.count stands */
 const noQuery = (q: string) => /^\s*(\{\s*"match_all"\s*:\s*\{\s*\}\s*\})?\s*$/.test(q);

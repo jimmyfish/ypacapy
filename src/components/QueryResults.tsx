@@ -17,7 +17,7 @@ import { ShellText } from "./ResultCells";
 import { DocsActions } from "./ResultExport";
 import { hasNextPage, Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, CircleStop, FileCode, Inbox, MessageSquareText, Play, RotateCcw, Table2, TimerOff, ico } from "./Icon";
-import { EmptyState, Keys, Obj } from "./EmptyState";
+import { EmptyState, Keys, Obj, ReadingState } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { Elapsed, ErrorState, RunMeta } from "./RunKit";
 
@@ -200,17 +200,13 @@ function messagesBody(o: RunOutcome | undefined, name: string): ReactNode {
 function runningBody(tab: QueryTab, name: string): ReactNode {
   const st = useStore.getState();
   return (
-    <div className="state">
-      <div className="empty">
-        <span className="spinner" />
-        <strong>Running on {name}</strong>
-        <Elapsed since={tab.run.startedAt} />
-        <ReadProgress runId={tab.run.runId} />
-        <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
-          Cancel
-        </button>
-      </div>
-    </div>
+    <ReadingState title={`Running on ${name}`}>
+      <Elapsed since={tab.run.startedAt} />
+      <ReadProgress runId={tab.run.runId} />
+      <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
+        Cancel
+      </button>
+    </ReadingState>
   );
 }
 

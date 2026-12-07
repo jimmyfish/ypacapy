@@ -1,0 +1,60 @@
+use super::exec::{exec, ExecErr, Out};
+use super::*;
+use crate::mongo_shell;
+
+/// A MongoDB to run against, with nothing in it worth keeping: it uses the database ypacapy_test.
+/// YPACAPY_TEST_MONGO=localhost:27017 cargo test --lib mongo -- --ignored
+fn conn() -> Conn {
+    let host = std::env::var("YPACAPY_TEST_MONGO").unwrap_or_else(|_| "localhost:27017".into());
+    toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"mongo\"\nhost = \"{host}\"\nconnectTimeout = 5\n")).unwrap()
+}
+
+async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, ExecErr> {
+    let open = state.mongo(c).await.unwrap();
+    let cmd = mongo_shell::parse_command(src).unwrap();
+    exec(&open.client.database("ypacapy_test"), &open.client, &cmd, limit, 0, Duration::from_secs(10)).await
+}
+
+#[tokio::test]
+#[ignore]
+async fn console_against_a_server() {
+    let (state, c) = (DbState::default(), conn());
+    let open = state.mongo(&c).await.expect("a MongoDB at YPACAPY_TEST_MONGO");
+    assert!(open.server.starts_with("MongoDB "));
+    open.client.database("ypacapy_test").drop().await.unwrap();
+
+    let w = run(&state, &c, r#"db.orders.insertMany([{ n: 1, s: "paid", at: ISODate("2026-11-01") }, { n: 2, s: "paid" }, { n: 3, s: "lost", tags: ["a"] }])"#, 0).await.unwrap();
+    assert_eq!(w.affected, Some(3));
+
+    // a find without a limit gets the row limit, and says so
+    let f = run(&state, &c, "db.orders.find({ s: 'paid' }).sort({ n: -1 })", 1).await.unwrap();
+    let (docs, _) = f.docs.unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].get_i32("n").unwrap(), 2);
+    assert_eq!(f.limit, Some(1));
+
+    // a pipeline without $limit gets one; with $merge it writes and gets none
+    let a = run(&state, &c, "db.orders.aggregate([{ $match: {} }])", 2).await.unwrap();
+    assert_eq!(a.docs.unwrap().0.len(), 2);
+    let m = run(&state, &c, "db.orders.aggregate([{ $group: { _id: '$s', c: { $sum: 1 } } }, { $merge: { into: 'by_status' } }])", 2).await.unwrap();
+    assert!(m.ddl && m.docs.is_none());
+
+    // the server's own error, by its code name
+    let Err(ExecErr::Mongo(e)) = run(&state, &c, "db.orders.find({ s: { $inn: ['paid'] } })", 10).await else { panic!("the server's error") };
+    assert_eq!(code_name(&e), Some("BadValue"));
+
+    let d = run(&state, &c, "db.orders.deleteMany({ s: 'lost' })", 0).await.unwrap();
+    assert_eq!(d.affected, Some(1));
+
+    // the tree, indexes and Info
+    let objs = collections(&state, &c, "ypacapy_test").await.unwrap();
+    assert!(objs.tables.iter().any(|t| t.name == "orders" && t.estimate == Some(2)));
+    let ix = indexes(&state, &c, "ypacapy_test", "orders").await.unwrap();
+    assert_eq!(ix.indexes[0].name, "_id_");
+    // Info: the server's own numbers, summed from $collStats
+    let st = stats(&open.client.database("ypacapy_test"), "orders").await.unwrap();
+    assert_eq!((st.kind.as_str(), st.count), ("collection", Some(2)));
+    assert!(st.data_size.unwrap() > 0 && st.storage_size.is_some() && st.index_size.is_some());
+    assert_eq!(st.indexes[0].0, "_id_");
+    open.client.database("ypacapy_test").drop().await.unwrap();
+}

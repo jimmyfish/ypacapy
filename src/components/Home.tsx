@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES, isFile } from "../lib/caps";
 import { when } from "../lib/time";
-import { namedInstance, portOf } from "../lib/connUrl";
+import { serverOf } from "../lib/connUrl";
 import type { Conn } from "../types";
 import { family } from "../lib/engines";
 import { ConnTile } from "./ConnTile";
@@ -21,18 +21,19 @@ function address(c: Conn): [string, string] {
     return [f.slice(0, f.length - name.length), name];
   }
   const db = c.database ? ` / ${c.database}` : "";
-  // MongoDB: an SRV name or a seed list has no single port to show
-  if (c.engine === "mongo" && (c.srv || c.host?.includes(","))) return [c.host || "localhost", db];
   // Elastic Cloud: the deployment's name, from the Cloud ID
   if (c.engine === "elasticsearch" && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
+  const host = c.host || "localhost";
+  // serverOf's host:port, split so the port stays in the tail; without a port, the head alone:
+  // MongoDB: an SRV name or a seed list has no single port to show
   // SQL Server: a named instance stands where the port would
-  const named = namedInstance(c);
-  if (named) return [named, db];
-  const port = portOf(c);
-  if (family(c.engine).rest) return [c.host || "localhost", `:${port}${c.pathPrefix?.trim() ? "/" + c.pathPrefix.trim().replace(/^\/+|\/+$/g, "") : ""}`];
+  const server = serverOf(c);
+  if (!server.startsWith(host + ":")) return [server, db];
+  const port = server.slice(host.length);
+  if (family(c.engine).rest) return [host, `${port}${c.pathPrefix?.trim() ? "/" + c.pathPrefix.trim().replace(/^\/+|\/+$/g, "") : ""}`];
   // Redis: the database is a number, shown as db0
-  if (c.engine === "redis") return [c.host || "localhost", `:${port} / db${c.database?.trim() || "0"}`];
-  return [c.host || "localhost", `:${port}${db}`];
+  if (c.engine === "redis") return [host, `${port} / db${c.database?.trim() || "0"}`];
+  return [host, `${port}${db}`];
 }
 
 /** what the search looks through: name, address, engine (its name and the words people type for it) and group */

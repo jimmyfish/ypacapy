@@ -2,7 +2,7 @@
 // text order. And the URLs in the values.
 
 import type { Engine } from "../../types";
-import { ADO_SERVER, GEN_URL, MSSQL_JDBC, parseUrl, type UrlParts } from "../connUrl";
+import { ADO_SERVER, GEN_URL, MSSQL_JDBC, normUrl, parseUrl, portWritten, type UrlParts } from "../connUrl";
 import { PORTS } from "../caps";
 import { family } from "../engines";
 
@@ -243,7 +243,7 @@ export function readRows(lines: string[], alternating: boolean): Entry[] {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// URLs: parseUrl's, plus what it leaves out (jdbc:, +driver schemes)
+// URLs: parseUrl's, plus what the import asks of them (the scheme as written, whether the port was)
 
 export type Parts = Partial<UrlParts> & { password?: string; note?: string };
 
@@ -255,9 +255,6 @@ interface UrlRead {
   explicitPort: boolean;
   http: boolean;
 }
-
-/** SQL Server's connection string with a port after the server (Server=host,1433) */
-const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
 
 const DB_SCHEMES = /^(postgres(ql)?|postgis|pgsql|cockroachdb|crdb|mysql|mariadb|mongodb(\+srv)?|rediss?|valkeys?|clickhouses?|ch|sqlserver|mssql|cassandra|scylla|sqlite|duckdb)$/i;
 
@@ -275,34 +272,19 @@ export function dbUrl(v: string): boolean {
 }
 
 export function readUrl(raw: string, hint: Engine | null): UrlRead | null {
-  let v = raw.trim();
-  const jdbc = /^jdbc:/i.test(v);
-  if (jdbc) v = v.slice(5);
-  const sm = /^([a-z][a-z0-9.-]*)(\+[a-z0-9.-]+)?:\/\//i.exec(v);
-  let scheme = sm ? sm[1].toLowerCase() : /^(sqlite|duckdb):/i.test(v) ? v.split(":")[0].toLowerCase() : "";
-  if (sm) {
-    // postgresql+asyncpg://, mysql+pymysql://: the driver part goes; mongodb+srv:// stays
-    const srv = scheme === "mongodb" && /^\+srv$/i.test(sm[2] ?? "");
-    if (srv) scheme = "mongodb+srv";
-    const base = ({ postgis: "postgresql", pgsql: "postgresql", crdb: "cockroachdb" } as Record<string, string>)[scheme] ?? (srv ? "mongodb+srv" : scheme);
-    v = base + v.slice(sm[0].length - 3);
-  }
-  const authority = (v.split("://")[1] ?? "").split(/[/?;]/)[0];
-  const hostPart = authority.slice(authority.lastIndexOf("@") + 1);
-  let explicitPort = /:\d+(,|$)/.test(hostPart);
-  // SQL Server, JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
-  const ss = MSSQL_JDBC.exec(v);
-  if (ss) explicitPort = !!ss[3];
+  // jdbc:, the +driver and the scheme aliases: parseUrl reads them too (normUrl); here the scheme as written is kept
+  const { url: v, jdbc, scheme, hier } = normUrl(raw);
   const current: Engine = hint === "clickhouse" || hint === "mariadb" ? hint : "postgres";
   const parts = parseUrl(v, current);
   if (!parts) return null;
+  const explicitPort = portWritten(v, hier, parts.engine);
   const http = /^https?$/.test(scheme);
   if (http && !parts.engine && hint && family(hint).rest) {
     parts.engine = hint;
     if (hint === "qdrant" && !explicitPort) parts.port = String(PORTS.qdrant);
   }
-  if (!sm && parts.engine === "mssql") explicitPort = ADO_PORT.test(v);
   // clickhouse://, cassandra://, sqlserver://user@host: the scheme as written, without jdbc:
+  const ss = MSSQL_JDBC.test(v);
   const own = !ss && GEN_URL.test(v);
   return { parts, scheme: (jdbc && !own ? "jdbc:" : "") + (ss ? "sqlserver" : scheme), explicitPort, http };
 }

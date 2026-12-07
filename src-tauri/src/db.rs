@@ -57,7 +57,7 @@ mod sql_run;
 
 use history::{remember, sql_rows};
 pub use outcome::{Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome};
-use outcome::infos;
+use outcome::{infos, Step};
 use run_log::{Collected, End, Outcome};
 use sql_run::{Finish, SqlRun};
 use driver::driver;
@@ -215,6 +215,20 @@ async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
     crate::keychain::get_string(&crate::keychain::conn_account(&conn.id)).await
 }
 
+/// A client kept per key (a connection, or a connection and database), opened on first use. `open` runs only when
+/// none is kept yet; two calls at once may both open, and the first one in is kept.
+async fn kept<K: Eq + std::hash::Hash, T, E>(
+    map: &tokio::sync::Mutex<HashMap<K, Arc<T>>>,
+    key: K,
+    open: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<Arc<T>, E> {
+    if let Some(o) = map.lock().await.get(&key) {
+        return Ok(o.clone());
+    }
+    let open = Arc::new(open.await?);
+    Ok(map.lock().await.entry(key).or_insert(open).clone())
+}
+
 fn host_of(conn: &Conn) -> String {
     conn.host.clone().filter(|h| !h.trim().is_empty()).unwrap_or_else(|| "localhost".into())
 }
@@ -346,18 +360,14 @@ impl DbState {
     async fn get(&self, conn: &Conn, database: &str) -> Result<Arc<Open>, sqlx::Error> {
         // a connection with a Database field opens that database only
         let database = pool_db(conn, database).map_err(|e| sqlx::Error::Configuration(e.into()))?;
-        let key = (conn.id.clone(), database.to_string());
-        if let Some(o) = self.open.lock().await.get(&key) {
-            return Ok(o.clone());
-        }
-        let password = password_for(conn).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
-        let pool = connect(conn, database, password, false, 4).await?;
-        // whatever asked for the pool, its version query is part of connecting
-        let server = console::again("Connect", server_version(&pool)).await.unwrap_or_else(|_| conn.engine.label().to_string());
-        let open = Arc::new(Open { pool, server, heartbeat: conn.heartbeat });
-        let mut map = self.open.lock().await;
-        // another call may have connected meanwhile: keep the first
-        Ok(map.entry(key).or_insert(open).clone())
+        kept(&self.open, (conn.id.clone(), database.to_string()), async {
+            let password = password_for(conn).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
+            let pool = connect(conn, database, password, false, 4).await?;
+            // whatever asked for the pool, its version query is part of connecting
+            let server = console::again("Connect", server_version(&pool)).await.unwrap_or_else(|_| conn.engine.label().to_string());
+            Ok(Open { pool, server, heartbeat: conn.heartbeat })
+        })
+        .await
     }
 
     /// A run lost the connection: drop what was open and leave it to the heartbeat to open again
@@ -636,7 +646,8 @@ fn build_info(cols: Vec<ColRow>, idx: Vec<IdxRow>, fks: Vec<KeyRow>) -> TableInf
         .map(|(name, ty, nullable, default, mysql)| TableColumn {
             mysql,
             primary: pk_cols.contains(&name),
-            references: fks.iter().find(|f| f.1 == name).map(|f| f.2.clone()),
+            // a key's columns are one text, "a, b": a column in a composite key references it too
+            references: fks.iter().find(|f| f.1.split(", ").any(|c| c == name)).map(|f| f.2.clone()),
             name,
             ty,
             nullable,

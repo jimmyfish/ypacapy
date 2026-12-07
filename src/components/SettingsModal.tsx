@@ -21,7 +21,8 @@ import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, optNum, numText, Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, protectionOf, warnOf, useProtectLock } from "./ConnFields";
+import { storedList, Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
+import { optNum, numText } from "../lib/connDraft";
 
 function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {
   return (
@@ -104,17 +105,16 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
 function useConnSave(id: string) {
   const chain = useRef(Promise.resolve());
   const [err, setErr] = useState("");
-  const save = (patch: Partial<Conn>, opts: { done?: () => void; failed?: () => void } = {}) => {
+  /** reconnect: a live session reconnects once it's saved, to pick the change up */
+  const save = (patch: Partial<Conn>, opts: { reconnect?: boolean; failed?: () => void } = {}) => {
     chain.current = chain.current.then(async () => {
       const st = useStore.getState();
       const cur = st.conns.find((c) => c.id === id);
       if (!cur) return;
       try {
         // null keeps the keychain password as it is
-        await api.saveConnection({ ...cur, ...patch }, null);
-        await st.refreshConns();
+        await st.saveConn({ ...cur, ...patch }, null, { reconnect: opts.reconnect });
         setErr("");
-        opts.done?.();
       } catch (e) {
         setErr(errText(e));
         opts.failed?.();
@@ -190,6 +190,7 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
   const [stmtTimeout, setStmtTimeout] = useState(numText(conn.statementTimeout));
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn.keepHistory));
   const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn.heartbeat));
+  const [consistency, setConsistency] = useState(conn.consistency ?? "LOCAL_ONE");
   // the two numbers save once typing pauses, and when the pane closes
   const nums = useRef({ rowLimit, stmtTimeout });
   nums.current = { rowLimit, stmtTimeout };
@@ -233,19 +234,21 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
               onChange={(v) => {
                 setHeartbeat(v);
                 // the heartbeat is read when the connection opens: a live one reconnects to pick it up
-                save(
-                  { heartbeat: fromTri(v) },
-                  {
-                    done: () => {
-                      const st = useStore.getState();
-                      if (st.sessions[conn.id]) void st.reconnect(conn.id);
-                    },
-                    failed: () => setHeartbeat(tri(conn.heartbeat)),
-                  },
-                );
+                save({ heartbeat: fromTri(v) }, { reconnect: true, failed: () => setHeartbeat(tri(conn.heartbeat)) });
               }}
             />
           </SetItem>
+        )}
+        {conn.engine === "cassandra" && (
+          <ConsistencyItem
+            id="cn-cl"
+            value={consistency}
+            onChange={(v) => {
+              setConsistency(v);
+              // the session takes its consistency when it opens: a live one reconnects to pick it up
+              save({ consistency: v === "LOCAL_ONE" ? undefined : v }, { reconnect: true, failed: () => setConsistency(conn.consistency ?? "LOCAL_ONE") });
+            }}
+          />
         )}
       </div>
       {err && (

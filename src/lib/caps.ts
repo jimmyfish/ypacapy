@@ -68,6 +68,9 @@ export interface EngineCaps {
   matview: "materialized view" | "view";
   /** what Cancel did, under Cancelled; null: the database was asked to stop the statement */
   cancelled: string | null;
+  /** how Stop goes, for the task manager: `via`, when the server stops the statement itself (how ypacapy asks), and
+   *  `write`, what a stopped write leaves behind; null: nothing worth saying before Stop */
+  stop: { via?: string; write: string } | null;
   /** what the statement timeout did; null: Settings › Queries sets it */
   timedOut: string | null;
   /** the wire protocol and SQL of an engine it shares a driver with: "pg" (PostgreSQL, CockroachDB), "my" (MySQL,
@@ -78,12 +81,13 @@ export interface EngineCaps {
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public" } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public" } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
 const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
 const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
 const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
+const ROLLS_BACK = "Stopping rolls back the statement it's on. Statements before it stay done.";
 const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up waiting and grabs a fresh connection for the next one.";
 
 /** The engines by group, in list order: the engine field's groups, and the order engines are listed anywhere */
@@ -99,13 +103,13 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
 const CAPS: Record<Engine, EngineCaps> = {
-  postgres: { ...SQL, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
-  mysql: { ...SQL, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  postgres: { ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
+  mysql: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
-  mariadb: { ...SQL, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  mariadb: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   sqlite: { ...SQL, defaultSchema: "main", name: "SQLite", label: "SQLITE", words: "sqlite file", port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   mssql: {
-    ...SQL,
+    ...SQL, stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
     name: "SQL Server",
     label: "MS",
     words: "sql server sqlserver mssql microsoft azure t-sql tsql",
@@ -124,7 +128,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     queries: ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"],
   },
   cockroach: {
-    ...SQL,
+    ...SQL, stop: { via: "CANCEL QUERIES", write: ROLLS_BACK },
     wire: "pg",
     schemaPick: true,
     name: "CockroachDB",
@@ -137,7 +141,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     matview: "materialized view",
   },
   clickhouse: {
-    ...SQL,
+    ...SQL, stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
     name: "ClickHouse",
     label: "CH",
     words: "clickhouse ch olap columnar analytics",
@@ -157,7 +161,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     cancelled: "Capy sent KILL QUERY for this query's id on a second request. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.",
   },
   cassandra: {
-    ...SQL,
+    ...SQL, stop: { write: "Cassandra can't stop a request it started, so this write may still land after you stop it." },
     name: "Cassandra",
     fullName: "Cassandra / ScyllaDB",
     label: "CA",
@@ -188,7 +192,7 @@ const CAPS: Record<Engine, EngineCaps> = {
   },
   // a .duckdb file on this Mac, opened in-process: PostgreSQL's query tab, DuckDB's own SQL and types
   duckdb: {
-    ...SQL,
+    ...SQL, stop: { via: "an interrupt", write: ROLLS_BACK },
     name: "DuckDB",
     label: "DUCK",
     words: "duckdb duck parquet olap columnar analytics file",
@@ -203,7 +207,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     cancelled: "Capy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.",
     timedOut: "Capy interrupted the query at the statement timeout. Anything it had changed is rolled back.",
   },
-  mongo: { ...OWN, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"] },
+  mongo: { ...OWN, stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"] },
   redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },
   elasticsearch: { ...OWN, family: "es", name: "Elasticsearch", label: "ES", words: "elasticsearch elastic search es", port: 9200, lang: "Query DSL" },
   opensearch: { ...OWN, family: "es", name: "OpenSearch", label: "OS", words: "opensearch search os", port: 9200, lang: "Query DSL" },

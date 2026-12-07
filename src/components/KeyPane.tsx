@@ -6,13 +6,14 @@ import type { Edits } from "../lib/edit";
 import type { KeyTab, ResultSet } from "../types";
 import { RunGroup } from "./RunKit";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
-import { READ_WHOLE, RedisType, redisArg } from "./Sidebar";
+import { READ_WHOLE, redisArg } from "../lib/rediscli";
+import { RedisType } from "./RedisType";
 import { Select } from "./Select";
 import { useDismiss } from "./useDismiss";
 import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/sql";
 import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
-import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { EmptyState, Obj, QueryChip, ReadingState } from "./EmptyState";
 import { isMod, keyLabel } from "../lib/platform";
 
 /** what a key's value is made of, by type */
@@ -412,15 +413,11 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   let body;
   if (busy && !d)
     body = (
-      <div className="state">
-        <div className="empty">
-          <span className="spinner" />
-          <strong>Reading {tab.key}</strong>
-          <span>
-            {conn.name}, {db}
-          </span>
-        </div>
-      </div>
+      <ReadingState title={`Reading ${tab.key}`}>
+        <span>
+          {conn.name}, {db}
+        </span>
+      </ReadingState>
     );
   else if (tab.error)
     body = (

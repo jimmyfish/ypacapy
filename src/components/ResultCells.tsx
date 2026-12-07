@@ -1,4 +1,4 @@
-import "./ResultGrid.css";
+import "./ResultCells.css";
 import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { boolOf, tsParts, type Kind } from "../lib/cells";
 import { shellTokens } from "../lib/bson";

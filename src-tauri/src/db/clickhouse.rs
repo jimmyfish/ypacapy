@@ -518,9 +518,6 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Clickhouse);
-    if stmts.iter().all(|s| s.trim().is_empty()) {
-        return Err("Nothing to run.".into());
-    }
     let (limit, notes) = plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit);
     if let Some(ask) = run.ask(limit.is_some()).await? {
         return Ok(RunOutcome::Ask(ask));

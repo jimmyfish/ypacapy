@@ -5,7 +5,7 @@ import { api, errText } from "../lib/api";
 import { bytes } from "../lib/cells";
 import type { Engine, CollInfo, KeyInfo } from "../types";
 import { ConnTile } from "./ConnTile";
-import { RedisType } from "./Sidebar";
+import { RedisType } from "./RedisType";
 import { ttlLeft } from "../lib/time";
 import { Clock, Layers, LoaderCircle, ShieldCheck, ico, RefreshCw, TimerOff } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";

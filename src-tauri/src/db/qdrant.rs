@@ -31,27 +31,6 @@ pub struct QOpen {
     pub peers: u64,
 }
 
-async fn connect(conn: &Conn, key: Option<String>) -> Result<QOpen, String> {
-    let sign = match (conn.auth, key.filter(|k| !k.is_empty())) {
-        (Some(SearchAuth::None), _) | (_, None) => Sign::None,
-        (_, Some(k)) => Sign::Header("api-key", k),
-    };
-    let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign)?;
-    let mut open = QOpen { http, server: "Qdrant".into(), peers: 1 };
-    let root = open.http.read("GET", "", None).await?;
-    let title = root.get("title").and_then(Value::as_str).unwrap_or("");
-    if !title.to_lowercase().contains("qdrant") {
-        let what = if root.pointer("/version/number").is_some() { "Elasticsearch or OpenSearch" } else { "something else" };
-        return Err(format!("{} answered, but it's {what}, not Qdrant. Qdrant's REST API is on port 6333.", open.http.base));
-    }
-    let version = root.get("version").and_then(Value::as_str).unwrap_or("");
-    open.server = format!("Qdrant {version}").trim().to_string();
-    // the cluster's peers; this read also needs the API key, so a wrong one fails here and not on the tree
-    let cluster = open.http.read("GET", "cluster", None).await?;
-    open.peers = cluster.get("peers").and_then(Value::as_object).map_or(1, |p| p.len().max(1) as u64);
-    Ok(open)
-}
-
 /// "Qdrant 1.16.2, 3 peers", or "Qdrant 1.16.2" on one node
 fn server_line(o: &QOpen) -> String {
     if o.peers > 1 {
@@ -602,8 +581,25 @@ impl RestClient for QOpen {
     fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
         &state.qdrant
     }
-    fn connect(conn: &Conn, secret: Option<String>) -> impl std::future::Future<Output = Result<Self, String>> + Send {
-        connect(conn, secret)
+    async fn connect(conn: &Conn, key: Option<String>) -> Result<Self, String> {
+        let sign = match (conn.auth, key.filter(|k| !k.is_empty())) {
+            (Some(SearchAuth::None), _) | (_, None) => Sign::None,
+            (_, Some(k)) => Sign::Header("api-key", k),
+        };
+        let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign)?;
+        let mut open = QOpen { http, server: "Qdrant".into(), peers: 1 };
+        let root = open.http.read("GET", "", None).await?;
+        let title = root.get("title").and_then(Value::as_str).unwrap_or("");
+        if !title.to_lowercase().contains("qdrant") {
+            let what = if root.pointer("/version/number").is_some() { "Elasticsearch or OpenSearch" } else { "something else" };
+            return Err(format!("{} answered, but it's {what}, not Qdrant. Qdrant's REST API is on port 6333.", open.http.base));
+        }
+        let version = root.get("version").and_then(Value::as_str).unwrap_or("");
+        open.server = format!("Qdrant {version}").trim().to_string();
+        // the cluster's peers; this read also needs the API key, so a wrong one fails here and not on the tree
+        let cluster = open.http.read("GET", "cluster", None).await?;
+        open.peers = cluster.get("peers").and_then(Value::as_object).map_or(1, |p| p.len().max(1) as u64);
+        Ok(open)
     }
     fn http(&self) -> &Http<Self> {
         &self.http
@@ -805,7 +801,7 @@ mod tests {
         let conn: Conn = serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "qdrant", "host": "localhost", "port": 6333, "auth": "none" })).unwrap();
         let t = rest::test::<QOpen>(&conn, None).await.expect("test");
         assert!(t.server.starts_with("Qdrant ") && t.note.as_deref().is_some_and(|n| n.contains("collection")), "{}", t.server);
-        let o = connect(&conn, None).await.expect("connect");
+        let o = QOpen::connect(&conn, None).await.expect("connect");
 
         let page = |coll: &str, mode: Mode| PointsRequest {
             id: "t".into(),

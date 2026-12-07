@@ -11,9 +11,9 @@ import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards, type CardExtra } from "./DocCards";
-import { Box, DocResults, FindBar, InfoState, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
+import { Box, DocResults, FindBar, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { ChevronDown, Funnel, Layers, ListTree, MoveUpRight, ScanSearch, SearchX, Shredder, ico, icoC } from "./Icon";
-import { EmptyRow, EmptyState, Obj } from "./EmptyState";
+import { EmptyRow, EmptyState, InfoState, Obj } from "./EmptyState";
 
 /** a point's vectors, read when its card asks (one GET points/<id>); by the point's id */
 type VecState = { busy?: boolean; vec?: Record<string, unknown> | null; err?: string };

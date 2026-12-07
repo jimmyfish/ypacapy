@@ -10,36 +10,14 @@ import type { Engine, Saved, ScanKey, TreeTable } from "../types";
 import { caps } from "../lib/caps";
 import { family, type Family } from "../lib/engines";
 import { COPY } from "../lib/platform";
+import { mongoColl } from "../lib/mongosh";
+import { READ_WHOLE, redisArg } from "../lib/rediscli";
+import { RedisType } from "./RedisType";
 import { Row, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
 import { Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Layers, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
-
-/** db.<name> when the name allows it, db.getCollection("…") otherwise */
-export const mongoColl = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) && !["getCollection", "runCommand"].includes(name) ? `db.${name}` : `db.getCollection(${JSON.stringify(name)})`);
-
-/** Redis: an argument as redis-cli reads it, in double quotes when it has spaces or quotes */
-export const redisArg = (k: string) => (/^[^\s"'\\]+$/.test(k) && k ? k : `"${k.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
-/** Redis: the command that reads a key whole, by type */
-export const READ_WHOLE: Record<string, (k: string) => string> = {
-  string: (k) => `GET ${k}`,
-  hash: (k) => `HGETALL ${k}`,
-  list: (k) => `LRANGE ${k} 0 -1`,
-  set: (k) => `SMEMBERS ${k}`,
-  zset: (k) => `ZRANGE ${k} 0 -1 REV WITHSCORES`,
-  stream: (k) => `XREVRANGE ${k} + - COUNT 100`,
-};
-/** Redis: a key's type as a badge, coloured from the connection palette (River, Amethyst, Emerald, Carrot, Sunflower, Turquoise) */
-const TYPE_BADGE: Record<string, [string, number]> = { string: ["STR", 1], hash: ["HASH", 4], list: ["LIST", 2], set: ["SET", 3], zset: ["ZSET", 7], stream: ["STREAM", 5] };
-export function RedisType({ type }: { type: string }) {
-  const [label, n] = TYPE_BADGE[type] ?? [type.replace(/[^A-Za-z]/g, "").slice(0, 6).toUpperCase() || "?", 8];
-  return (
-    <span className="rtype" style={{ "--fg": `var(--proj-${n}-fg)`, "--bg": `var(--proj-${n}-bg)` } as React.CSSProperties} title={type}>
-      {label}
-    </span>
-  );
-}
 
 type TreeKind = TreeTable["kind"];
 

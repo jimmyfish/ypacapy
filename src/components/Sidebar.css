@@ -21,7 +21,6 @@
 .tree .tree-note { padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--indent, 0); color: var(--color-muted); font-size: var(--text-sm); }
 .tree .tree-note.err { color: var(--color-error); }
 /* Redis: key type badges in the tree and the key head, the tree's scan line and TTL marks, the key tab's head */
-.rtype { display: inline-block; flex-shrink: 0; box-sizing: border-box; min-width: 46px; margin-right: var(--space-xs); padding: 1px var(--space-3xs); border-radius: 4px; background: var(--bg); color: var(--fg); font: 700 10px/1.5 var(--font-ui); letter-spacing: 0.04em; text-align: center; }
 .scan-more { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
 /* Redis: the scan line, pinned under the tree */
 .side-foot { flex-shrink: 0; padding: var(--space-2xs) var(--space-xs); border-top: 1px solid var(--color-rule); }

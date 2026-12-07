@@ -227,11 +227,7 @@ impl COpen {
     /// The session in `keyspace` ("" is the connection's own), opened on first use
     async fn session(&self, keyspace: &str) -> Result<Arc<Session>, CErr> {
         let ks = if keyspace.is_empty() { self.home.as_str() } else { keyspace };
-        if let Some(s) = self.sessions.lock().await.get(ks) {
-            return Ok(s.clone());
-        }
-        let s = console::again("Connect", open_in(&self.template, ks)).await.map_err(CErr::Other)?;
-        Ok(self.sessions.lock().await.entry(ks.to_string()).or_insert(Arc::new(s)).clone())
+        kept(&self.sessions, ks.to_string(), async { console::again("Connect", open_in(&self.template, ks)).await.map_err(CErr::Other) }).await
     }
     /// The session catalog reads go through: any will do, the names are all written out
     async fn any(&self) -> Result<Arc<Session>, CErr> {
@@ -250,12 +246,12 @@ impl COpen {
 impl DbState {
     /// The connection's sessions, opened on first use with its own keyspace's
     pub(super) async fn cassandra(&self, conn: &Conn) -> Result<Arc<COpen>, String> {
-        if let Some(o) = self.cassandra.lock().await.get(&conn.id) {
-            return Ok(o.clone());
-        }
-        let password = password_for(conn).await?;
-        let (open, _) = console::again("Connect", connect(conn, password)).await?;
-        Ok(self.cassandra.lock().await.entry(conn.id.clone()).or_insert(Arc::new(open)).clone())
+        kept(&self.cassandra, conn.id.clone(), async {
+            let password = password_for(conn).await?;
+            let (open, _) = console::again("Connect", connect(conn, password)).await?;
+            Ok::<_, String>(open)
+        })
+        .await
     }
     pub(super) async fn drop_cassandra(&self, id: &str) {
         // a run still holding a session keeps it until it ends

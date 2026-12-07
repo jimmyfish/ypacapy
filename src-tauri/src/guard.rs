@@ -15,6 +15,7 @@ use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::{Token, Tokenizer};
 
+use crate::auth::Verdict;
 use crate::conns::{Conn, Engine, SecurityLevel};
 
 mod cassandra;
@@ -96,6 +97,11 @@ impl Kind {
             Kind::Grant => "GRANT",
             Kind::Revoke => "REVOKE",
         }
+    }
+
+    /// It deletes or overwrites: the ask says it cannot be undone
+    pub const fn is_final(self) -> bool {
+        matches!(self, Kind::Update | Kind::Delete | Kind::Replace | Kind::Alter | Kind::Drop | Kind::Truncate)
     }
 }
 
@@ -376,6 +382,8 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {
         Statement::RenameTable { .. } => {
             out.insert(Kind::Alter);
         }
+        // a query writes nothing of its own (what it nests is visited too), and it's the commonest: no Debug text for it
+        Statement::Query(_) => {}
         _ => {
             // the Create*, Alter* and Drop* families have dozens of AST variants: go by the variant's name
             let dbg = format!("{s:?}");
@@ -422,15 +430,7 @@ fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) 
                 // a data-modifying CTE or EXPLAIN ANALYZE of a write still writes
                 let explain_only = first == Keyword::EXPLAIN && !words.contains(&Keyword::ANALYZE);
                 if !explain_only {
-                    for (i, &k) in words.iter().enumerate() {
-                        let prev = if i > 0 { words[i - 1] } else { Keyword::NoKeyword };
-                        match k {
-                            Keyword::INSERT | Keyword::DELETE => scan_keyword(k, &words[i..], c),
-                            // FOR UPDATE / FOR NO KEY UPDATE lock rows, they do not change them
-                            Keyword::UPDATE if !matches!(prev, Keyword::FOR | Keyword::KEY) => scan_keyword(k, &words[i..], c),
-                            _ => {}
-                        }
-                    }
+                    scan_query(&words, c);
                 }
                 c.last_is_query = first != Keyword::EXPLAIN;
                 continue;
@@ -447,8 +447,22 @@ fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) 
     }
 }
 
-/// The kinds a keyword writes in both keyword scans: the shared one reads a statement's first keyword, SQL Server's
-/// every keyword. Each adds its own words besides (COPY, REPLACE …; EXEC, DENY).
+/// A query's data-modifying words, wherever they sit in it: INSERT, DELETE and UPDATE (a data-modifying CTE, EXPLAIN
+/// ANALYZE of a write). The shared scan's and DuckDB's FROM-first queries.
+fn scan_query(words: &[Keyword], c: &mut Classified) {
+    for (i, &k) in words.iter().enumerate() {
+        let prev = if i > 0 { words[i - 1] } else { Keyword::NoKeyword };
+        match k {
+            Keyword::INSERT | Keyword::DELETE => scan_keyword(k, &words[i..], c),
+            // FOR UPDATE / FOR NO KEY UPDATE lock rows, they do not change them
+            Keyword::UPDATE if !matches!(prev, Keyword::FOR | Keyword::KEY) => scan_keyword(k, &words[i..], c),
+            _ => {}
+        }
+    }
+}
+
+/// The kinds a keyword writes in every keyword scan: the shared one and Cassandra's read a statement's first keyword,
+/// SQL Server's every keyword. Each adds its own words besides (COPY, REPLACE …; EXEC, DENY).
 fn keyword_kinds(k: Keyword) -> &'static [Kind] {
     match k {
         Keyword::INSERT => &[Kind::Insert],
@@ -683,7 +697,7 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
         Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
         Engine::Qdrant => crate::qd_req::is_final(asked),
         Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        _ => engine.is_sql() && asked.iter().any(|k| matches!(*k, "UPDATE" | "DELETE" | "REPLACE" | "ALTER" | "DROP" | "TRUNCATE")),
+        _ => engine.is_sql() && Kind::ALL.iter().any(|k| k.is_final() && asked.contains(&k.name())),
     }
 }
 
@@ -738,23 +752,13 @@ pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Optio
     if guard.unlocked(&conn.id) {
         return Ok(None);
     }
-    match approval {
-        Some(Approval::Passphrase { passphrase }) => {
-            if crate::keychain::check_passphrase(&passphrase).await? {
-                guard.note_unlock(&conn.id, window);
-                Ok(None)
-            } else {
-                Ok(Some(ask(Some("That passphrase is not right.".into()))))
-            }
+    match crate::auth::verify(approval, touch.then_some("run a write")).await? {
+        Verdict::Approved => {
+            guard.note_unlock(&conn.id, window);
+            Ok(None)
         }
-        Some(Approval::TouchId) if touch => match crate::auth::authenticate("run a write".into()).await {
-            Ok(()) => {
-                guard.note_unlock(&conn.id, window);
-                Ok(None)
-            }
-            Err(e) => Ok(Some(ask(Some(e)))),
-        },
-        _ => Ok(Some(ask(None))),
+        Verdict::Refused(why) => Ok(Some(ask(Some(why)))),
+        Verdict::Missing => Ok(Some(ask(None))),
     }
 }
 

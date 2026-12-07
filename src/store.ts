@@ -12,7 +12,7 @@ import { CONN_COLOR_COUNT } from "./lib/connColors";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
 import type { Ctx, State } from "./store/types";
-import { failed, lostLink, lostRunLink, tabSubject, uid } from "./store/kit";
+import { askGuard, failed, lostLink, lostRunLink, tabSubject, uid } from "./store/kit";
 import { flushSoon, flushWorkspace, forgetWritten, readWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
@@ -45,7 +45,16 @@ export const useStore = create<State>()((set, get) => {
   const patchTab = (tabId: string, patch: Partial<QueryTab> | Partial<TableTab> | Partial<KeyTab> | Partial<DiagramTab>) => {
     const hit = sessionOfTab(tabId);
     if (!hit) return;
-    patchSession(hit[0], (s) => ({ tabs: s.tabs.map((t) => (t.id === tabId ? ({ ...t, ...patch } as Tab) : t)) }));
+    patchSession(hit[0], (s) => ({
+      tabs: s.tabs.map((t) => {
+        if (t.id !== tabId) return t;
+        const next = { ...t, ...patch } as Tab;
+        // a run never answers into a folded pane: the results open when one starts, whatever started it. Only a run
+        // starting opens them; folding them during a run keeps them folded
+        const starts = patch.run?.status === "running" && t.run.status !== "running";
+        return starts && next.kind === "query" && next.fold === "results" ? { ...next, fold: undefined } : next;
+      }),
+    }));
   };
   const editKeys = (tabId: string) => Object.keys(get().edits).filter((k) => k.startsWith(tabId + ":"));
   const pendingIn = (tabId: string) => editKeys(tabId).reduce((n, k) => n + editCount(get().edits[k]), 0);
@@ -81,6 +90,36 @@ export const useStore = create<State>()((set, get) => {
   /** a REST engine's tree, read again into its slot */
   const loadRestTree = (id: string, rest: RestSpec) => {
     if (get().sessions[id]) void rest.tree.load(id, (f) => patchSession(id, f));
+  };
+  /**
+   * The tree, read: Elasticsearch and Qdrant read their own (their server stands in for a schema and has none), Redis
+   * SCANs its keys from the start with the pattern it had, SQL and MongoDB read `schemas`.
+   * open: a session just opened. back: the connection is back after a run lost it; only what isn't loaded (or what
+   * that run cleared) reads again. refresh: everything again, and for SQL and MongoDB the databases and schemas too
+   * (one catalog read), so one made or dropped elsewhere shows up.
+   */
+  const loadTree = (id: string, how: "open" | "back" | "refresh", schemas: string[]) => {
+    const s = get().sessions[id];
+    if (!s) return;
+    const engine = engineOf(id);
+    // Elasticsearch (_cat/indices, _data_stream, _alias) and Qdrant (collections, aliases)
+    const rest = family(engine).rest;
+    if (rest) {
+      if (how !== "back" || !rest.tree.loaded(s)) loadRestTree(id, rest);
+      return;
+    }
+    // Redis: the keys are read again from the start, with the same pattern
+    if (engine === "redis") {
+      if (how !== "back" || !s.keys || s.keys.state === "error") void get().scanKeys({ connId: id });
+      return;
+    }
+    if (how === "back" && Object.keys(s.tree).length) return;
+    if (how === "refresh" && s.status === "open")
+      void api.openConnection(id, s.database || undefined).then(
+        (info) => patchSession(id, () => ({ info })),
+        () => {},
+      );
+    for (const schema of schemas) void get().loadSchema(schema, id);
   };
   /** a read's update, made from the tab as it is when the read lands (each spec keeps what changed meanwhile) */
   const landOnTab = (tabId: string, update: TabUpdate) => {
@@ -247,6 +286,15 @@ export const useStore = create<State>()((set, get) => {
       get().showToast(errors.length ? `Saved ${saved} of ${cands.length}. ${errors[0]}` : saved === 1 ? "Saved 1 connection" : `Saved ${saved} connections`);
     },
 
+    async saveConn(c, password, opts = {}) {
+      const saved = await api.saveConnection(c, password);
+      await get().refreshConns();
+      opts.saved?.();
+      if (opts.reconnect && get().sessions[saved.id]) void get().reconnect(saved.id);
+      else if (opts.open) void get().openConn(saved.id);
+      return saved;
+    },
+
     async refreshConns() {
       try {
         set({ conns: await api.listConnections() });
@@ -314,8 +362,7 @@ export const useStore = create<State>()((set, get) => {
         restored.add(id);
       }
       void api.touchConnection(id).then(() => get().refreshConns());
-      const engine = get().conns.find((c) => c.id === id)?.engine;
-      const mongo = engine === "mongo";
+      const mongo = engineOf(id) === "mongo";
       try {
         const info = await api.openConnection(id);
         const schema = info.defaultSchema;
@@ -336,12 +383,8 @@ export const useStore = create<State>()((set, get) => {
             return { tabs: [t], activeTabId: t.id };
           })()),
         }));
-        // Elasticsearch and Qdrant read their own tree; their server stands in for a schema and has none
-        const rest = family(engine).rest;
-        if (rest) loadRestTree(id, rest);
-        else if (schema) void get().loadSchema(schema, id);
-        // Redis: the tree's first SCAN
-        if (engine === "redis") void get().scanKeys({ connId: id });
+        // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own
+        loadTree(id, "open", schema ? [schema] : []);
         // pinned table tabs kept from last time read their rows and columns now that the pool is open
         for (const t of get().sessions[id]?.tabs ?? []) {
           if (t.kind === "key") {
@@ -387,16 +430,14 @@ export const useStore = create<State>()((set, get) => {
       if (!s || s.status !== "open" || s.link === link) return;
       patchSession(id, (x) => ({ link, downAt: link === "connected" ? undefined : x.downAt ?? Date.now() }));
       // back after a run lost it: the tree that run cleared reads again
-      if (link !== "connected") return;
-      const rest = family(engineOf(id)).rest;
-      if (rest) {
-        if (!rest.tree.loaded(s)) loadRestTree(id, rest);
-      } else if (s.schema && !Object.keys(s.tree).length) void get().loadSchema(s.schema, id);
+      if (link === "connected") loadTree(id, "back", s.schema ? [s.schema] : []);
     },
 
     async setDatabase(db) {
       const id = get().currentId;
       if (!id) return;
+      // what the session names until the pool has switched, put back if it doesn't
+      const was = get().sessions[id];
       patchSession(id, () => ({ database: db, tree: {}, columns: {} }));
       try {
         const info = await api.openConnection(id, db);
@@ -406,6 +447,8 @@ export const useStore = create<State>()((set, get) => {
         patchSession(id, () => ({ info, database: info.database || db, schema, tree: {}, columns: {}, expanded: { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } }));
         if (schema) void get().loadSchema(schema, id);
       } catch (e) {
+        // the pool is still on the database it had: the session says so again (unless another switch came since)
+        if (was) patchSession(id, (x) => (x.database === db ? { database: was.database, schema: was.schema, tree: was.tree, columns: was.columns, expanded: was.expanded } : {}));
         get().showToast(errText(e));
       }
     },
@@ -461,12 +504,15 @@ export const useStore = create<State>()((set, get) => {
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
+      const { database } = s;
       patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "loading" } } }));
+      // an answer for a database the session has left since (setDatabase) is dropped
+      const land = (entry: Session["tree"][string]) => patchSession(id, (x) => (x.database === database ? { tree: { ...x.tree, [schema]: entry } } : {}));
       try {
-        const data = await api.loadSchema(id, s.database, schema);
-        patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "loaded", data } } }));
+        const data = await api.loadSchema(id, database, schema);
+        land({ state: "loaded", data });
       } catch (e) {
-        patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "error", error: errText(e) } } }));
+        land({ state: "error", error: errText(e) });
       }
     },
 
@@ -497,24 +543,7 @@ export const useStore = create<State>()((set, get) => {
       if (!s) return;
       const open = Object.keys(s.tree);
       patchSession(id, () => ({ tree: {}, columns: {} }));
-      // Elasticsearch (_cat/indices, _data_stream, _alias) and Qdrant (collections, aliases): read again
-      const rest = family(engineOf(id)).rest;
-      if (rest) {
-        loadRestTree(id, rest);
-        return;
-      }
-      // Redis: the keys are read again from the start, with the same pattern
-      if (get().conns.find((c) => c.id === id)?.engine === "redis") {
-        void get().scanKeys({ connId: id, pattern: s.keys?.pattern ?? "" });
-        return;
-      }
-      // the databases and schemas too (one catalog read), so one made or dropped elsewhere shows up
-      if (s.status === "open")
-        void api.openConnection(id, s.database || undefined).then(
-          (info) => patchSession(id, () => ({ info })),
-          () => {},
-        );
-      for (const schema of open) void get().loadSchema(schema, id);
+      loadTree(id, "refresh", open);
     },
 
     async readTreeRow(connId, name) {
@@ -744,7 +773,7 @@ export const useStore = create<State>()((set, get) => {
               },
             }
           : undefined;
-        get().openModal({ kind: "guard", ask: out, connName: conn?.name ?? "", engine: conn?.engine, onApprove: (approval) => void get().run(tabId, { ...opts, approval }), alt });
+        askGuard(get, out, conn?.name ?? "", (approval) => void get().run(tabId, { ...opts, approval }), { engine: conn?.engine, alt });
         return;
       }
       dropEdits(tabId);
@@ -810,14 +839,17 @@ export const useStore = create<State>()((set, get) => {
       // SQL Server pages with offset … fetch, which needs an order: with no column picked it's the primary key, so
       // a later page waits for the table's info. Only a table without one (or whose info failed) goes in any order.
       let info = tab.info;
+      let prev = tab.run;
       if (conn.engine === "mssql" && offset > 0 && !order && !info) {
         await get().loadTableInfo(tabId);
         const now = sessionOfTab(tabId)?.[2];
-        info = now?.kind === "table" ? now.info : undefined;
+        // a read that started while the info loaded (a second click) goes on alone; this one stops
+        if (now?.kind !== "table" || now.run.status === "running") return;
+        info = now.info;
+        prev = now.run;
       }
       const sql = mongo ? `find(${tab.where.trim() || "{}"})` : tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, offset, order, tableKey(info));
       const runId = uid();
-      const prev = tab.run;
       patchTab(tabId, { offset, view: "rows", run: { status: "running", runId, startedAt: Date.now(), outcome: prev.outcome, text: mongo ? `db.${tab.table}.${sql}` : sql } });
       // MongoDB: find on the collection (its "schema" is its database); the boxes are read in Rust before anything is sent
       const out = await (mongo
@@ -841,7 +873,7 @@ export const useStore = create<State>()((set, get) => {
       if (out.kind === "ask") {
         // the where clause carried a statement that changes data
         patchTab(tabId, { run: prev });
-        get().openModal({ kind: "guard", ask: out, connName: conn.name, onApprove: (approval) => void get().readTable(tabId, { offset, approval, discard: true }) });
+        askGuard(get, out, conn.name, (approval) => void get().readTable(tabId, { offset, approval, discard: true }));
         return;
       }
       dropEdits(tabId);

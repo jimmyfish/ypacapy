@@ -1,9 +1,8 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ENGINE_NAME, isFile } from "../lib/caps";
-import { family } from "../lib/engines";
+import { restForm, type ConnDraft } from "../lib/connDraft";
 import { COPY } from "../lib/platform";
-import type { Engine, SslMode, TlsMode } from "../types";
-import type { ConnDraft } from "./ConnectModal";
+import type { SslMode, TlsMode } from "../types";
 import { Select } from "./Select";
 import { FolderOpen, ico } from "./Icon";
 
@@ -15,9 +14,6 @@ const TLS_CHOICES: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecu
 
 /** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
 const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
-
-/** A REST engine's form; null for any other */
-export const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
 
 /** Picks a file for set; the path, or null when the dialog was closed */
 export async function pickFile(title: string, set: (f: string) => void): Promise<string | null> {

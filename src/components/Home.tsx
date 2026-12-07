@@ -1,36 +1,41 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../store";
-import { ENGINE_LABEL, ENGINE_NAME } from "../lib/sql";
+import { topModal, useStore } from "../store";
+import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES, isFile } from "../lib/caps";
 import { when } from "../lib/time";
+import { portOf } from "../lib/connUrl";
+import { connSpec } from "../lib/connSpec";
 import type { Conn } from "../types";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { useDismiss } from "./useDismiss";
-import { Check, ChevronDown, ChevronRight, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { SEP, type MenuSep } from "./menuSep";
+import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
 function address(c: Conn): [string, string] {
-  if (c.engine === "sqlite") {
+  if (isFile(c.engine)) {
     const f = c.file ?? "";
-    const i = f.lastIndexOf("/");
-    return i < 0 ? ["", f] : [f.slice(0, i + 1), f.slice(i + 1)];
+    const name = basename(f);
+    return [f.slice(0, f.length - name.length), name];
   }
-  const db = c.database ? ` / ${c.database}` : "";
-  // MongoDB: an SRV name or a seed list has no single port to show
-  if (c.engine === "mongo" && (c.srv || c.host?.includes(","))) return [c.host || "localhost", db];
-  const port = c.port ?? (c.engine === "mysql" ? 3306 : c.engine === "mongo" ? 27017 : c.engine === "redis" ? 6379 : 5432);
-  // Redis: the database is a number, shown as db0
-  if (c.engine === "redis") return [c.host || "localhost", `:${port} / db${c.database?.trim() || "0"}`];
-  return [c.host || "localhost", `:${port}${db}`];
+  const spec = connSpec(c.engine);
+  // Elastic Cloud: the deployment's name, from the Cloud ID
+  if (spec.cloud && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
+  // without a port, the server's line alone, then the database: MongoDB's SRV name or seed list has no single port to
+  // show; a SQL Server named instance stands where the port would
+  const line = spec.noPort?.(c);
+  if (line) return [line, c.database ? ` / ${c.database}` : ""];
+  // the host, and the port with what the engine adds (the database, a path prefix, Redis's db0) in the tail
+  return [c.host || "localhost", spec.tail(c, `:${portOf(c)}`)];
 }
 
-/** what the search looks through: name, address, engine (its label and the short names people type) and group */
-const ENGINE_WORDS = { postgres: "postgresql postgres pg", mysql: "mysql mariadb", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis valkey cache" } as const;
+/** what the search looks through: name, address, engine (its name and the words people type for it) and group */
 const haystack = (c: Conn) => {
   const [head, tail] = address(c);
-  return `${c.name} ${head}${tail} ${c.user ?? ""} ${ENGINE_WORDS[c.engine]} ${c.group ?? ""}`.toLowerCase();
+  return `${c.name} ${head}${tail} ${c.user ?? ""} ${caps(c.engine).words} ${c.group ?? ""}`.toLowerCase();
 };
 
 /** Where a dragged card lands: a group by name, out of every group, into a new one, or Pinned. */
@@ -39,17 +44,19 @@ const dropAttr = (d: DropKey) => (d.kind === "group" ? `group:${d.name}` : d.kin
 const parseDrop = (v: string | undefined): DropKey | null =>
   !v ? null : v === "none" || v === "new" || v === "pinned" ? { kind: v } : v.startsWith("group:") ? { kind: "group", name: v.slice(6) } : null;
 
-interface MenuItem {
-  label: string;
-  icon: React.ReactNode;
-  run: () => void;
-  checked?: boolean;
-  sep?: boolean;
-  /** a muted line naming the items below it, as "Move to group" */
-  heading?: boolean;
-  /** red: it deletes for good */
-  danger?: boolean;
-}
+type MenuItem =
+  | {
+      label: string;
+      icon: React.ReactNode;
+      run: () => void;
+      checked?: boolean;
+      sep?: undefined;
+      /** a muted line naming the items below it, as "Move to group" */
+      heading?: boolean;
+      /** red: it deletes for good */
+      danger?: boolean;
+    }
+  | MenuSep;
 
 /** An icon button with its menu below it (the tabs bar's level menu, the tree's "…" menu). */
 function MenuButton({ label, title, icon, note, items, menuClass, onOpenChange }: { label: string; title: string; icon: React.ReactNode; note?: string; items: MenuItem[]; menuClass?: string; onOpenChange?: (open: boolean) => void }) {
@@ -175,11 +182,25 @@ export function Home() {
   // ⌘F finds, while Home is showing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key.toLowerCase() === "f" && !useStore.getState().modal) {
+      if (isMod(e) && e.key.toLowerCase() === "f" && !topModal(useStore.getState())) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ⌘V imports from the clipboard, while Home is showing with no dialog open and no field taking the paste
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!isMod(e) || isOtherMod(e) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v" || e.repeat || e.defaultPrevented) return;
+      if (topModal(useStore.getState())) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select"))) return;
+      e.preventDefault();
+      void useStore.getState().importClipboard();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -196,15 +217,15 @@ export function Home() {
     st.openModal({
       kind: "confirm",
       title: `Remove ${c.name}?`,
-      message: "Capy wipes it from this Mac.",
+      message: `Capy wipes it from ${COPY.here}.`,
       confirmLabel: "Remove",
-      final: c.engine === "sqlite" ? true : "It can't be undone. To get it back, add it again with its password.",
+      final: isFile(c.engine) ? true : "It can't be undone. To get it back, add it again with its password.",
       icon: "unplug",
-      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: c.engine === "sqlite" },
+      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: isFile(c.engine) },
       effects:
-        c.engine === "sqlite"
+        isFile(c.engine)
           ? [["off", "unplug", "The connection", "goes"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "hard-drive", "The database file", "stays put"]]
-          : [["off", "unplug", "The connection and its keychain password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
+          : [["off", "unplug", isMac ? "The connection and its keychain password" : "The connection and its saved password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
       onConfirm: () => void st.deleteConn(c.id),
     });
 
@@ -277,7 +298,10 @@ export function Home() {
       }
       const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-drop]");
       const next = el && el.dataset.drop !== from ? el.dataset.drop! : null;
-      if (next !== target) setDrop((target = next));
+      if (next !== target) {
+        target = next;
+        setDrop(next);
+      }
     };
     const end = (commit: boolean) => {
       window.removeEventListener("mousemove", move);
@@ -285,7 +309,7 @@ export function Home() {
       window.removeEventListener("keydown", key, true);
       if (!active) return;
       // the click that ends a drag must not also open the card
-      const swallow = (ev: MouseEvent) => (ev.stopPropagation(), ev.preventDefault());
+      const swallow = (ev: MouseEvent) => { ev.stopPropagation(); ev.preventDefault(); };
       window.addEventListener("click", swallow, true);
       setTimeout(() => window.removeEventListener("click", swallow, true), 0);
       document.body.classList.remove("cards-dragging");
@@ -349,12 +373,12 @@ export function Home() {
               { label: "Edit connection", icon: <Settings2 {...ico} />, run: () => st.openModal({ kind: "connect", conn: c }) },
               { label: "Duplicate", icon: <Copy {...ico} />, run: () => void st.duplicateConn(c.id) },
               c.pinned ? { label: "Unpin", icon: <PinOff {...ico} />, run: () => void st.setPinned(c.id, false) } : { label: "Pin to top", icon: <Pin {...ico} />, run: () => void st.setPinned(c.id, true) },
-              { label: "sep", icon: null, sep: true, run: () => {} },
+              SEP,
               { label: "Move to group", icon: null, heading: true, run: () => {} },
               ...groupNames.map((g) => ({ label: g, icon: <Folder {...ico} />, checked: g === c.group, run: () => void (g !== c.group && st.setGroup([c.id], g)) })),
               { label: "New group…", icon: <FolderPlus {...ico} />, run: () => newGroupFor(c) },
               ...(c.group ? [{ label: "Remove from group", icon: <FolderMinus {...ico} />, run: () => void st.setGroup([c.id], null) }] : []),
-              { label: "sep", icon: null, sep: true, run: () => {} },
+              SEP,
               // a shredder, not an X: the connection, its keychain password and history go for good
               { label: "Remove connection", icon: <Shredder {...ico} />, danger: true, run: () => remove(c) },
             ]}
@@ -383,7 +407,7 @@ export function Home() {
         <div className="home-head">
           <div>
             <h1>Connections</h1>
-            <p className="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p>
+            <p className="muted">Everything stays on {COPY.here}, in {COPY.dataDir}.</p>
           </div>
           <div className="home-actions">
             {conns.length > 0 && (
@@ -422,10 +446,15 @@ export function Home() {
                     <X {...ico} />
                   </button>
                 ) : (
-                  <kbd aria-hidden="true">⌘F</kbd>
+                  <kbd aria-hidden="true">{keyLabel("⌘F")}</kbd>
                 )}
               </div>
             )}
+            {/* shown with no connections too: an import is a quick way to the first one */}
+            <button type="button" className="btn home-import" title={`${keyLabel("⌘V")} on Home does the same`} onClick={() => void st.importClipboard()}>
+              <ClipboardPaste {...ico} />
+              Import from clipboard
+            </button>
             {/* with no connections the welcome below has the button */}
             {conns.length > 0 && (
               <button type="button" className="btn btn--primary" onClick={() => st.openModal({ kind: "connect" })}>
@@ -444,7 +473,7 @@ export function Home() {
             size="xl"
             capy
             title="No connections yet"
-            line="Add a database and Capy keeps it here. Passwords stay in the macOS keychain."
+            line={isMac ? "Add a database and Capy keeps it here. Passwords stay in the macOS keychain." : `Add a database and Capy keeps it here. Passwords stay in ${COPY.store}.`}
             actions={
               <>
                 <button type="button" className="btn btn--primary" onClick={() => st.openModal({ kind: "connect" })}>
@@ -452,7 +481,7 @@ export function Home() {
                   New connection
                 </button>
                 <ul className="es-engines" aria-label="Engines">
-                  {(["postgres", "mysql", "sqlite", "mongo", "redis"] as const).map((e) => (
+                  {ENGINES.map((e) => (
                     <li key={e}>
                       <EngineIcon engine={e} />
                       {ENGINE_NAME[e]}
@@ -469,7 +498,7 @@ export function Home() {
             icon={SearchX}
             title={
               <>
-                No connection matches <QueryChip q={q.trim()} label="Clear the search" onClear={() => (setQ(""), searchRef.current?.focus())} />
+                No connection matches <QueryChip q={q.trim()} label="Clear the search" onClear={() => { setQ(""); searchRef.current?.focus(); }} />
               </>
             }
             line="Searches names, hosts, users, databases, files, engines and groups."
@@ -502,7 +531,7 @@ export function Home() {
                 <section key={g} className={`conn-group${d.className ? ` ${d.className}` : ""}`} data-drop={d["data-drop"]} aria-label={g}>
                   <div className="group-head">
                     {renaming === g ? (
-                      <GroupRename initial={g} onDone={(name) => (setRenaming(null), name && renameGroup(g, name, list))} />
+                      <GroupRename initial={g} onDone={(name) => { setRenaming(null); if (name) renameGroup(g, name, list); }} />
                     ) : (
                       <button type="button" className="group-toggle" aria-expanded={!folded} onClick={() => !needle && setFold(g, !folded)}>
                         {folded ? <ChevronRight {...icoC("g-caret")} /> : <ChevronDown {...icoC("g-caret")} />}
@@ -529,8 +558,8 @@ export function Home() {
                         items={[
                           { label: "New connection here", icon: <Plus {...ico} />, run: () => st.openModal({ kind: "connect", group: g }) },
                           { label: "Rename group", icon: <Pencil {...ico} />, run: () => setRenaming(g) },
-                          ...(live.length ? [{ label: `Close ${live.length} open`, icon: <X {...ico} />, run: () => live.forEach((c) => void st.closeConn(c.id)) }] : []),
-                          { label: "sep", icon: null, sep: true, run: () => {} },
+                          ...(live.length ? [{ label: `Close ${live.length} open`, icon: <X {...ico} />, run: () => void st.closeConns(live.map((c) => c.id)) }] : []),
+                          SEP,
                           { label: "Ungroup", icon: <FolderMinus {...ico} />, run: () => ungroup(g, list) },
                         ]}
                       />
@@ -548,9 +577,9 @@ export function Home() {
 
             {/* Ungrouped (or, before any group exists, the one list) shows while it has connections, and as a drop target while a grouped card is dragged */}
             {(shownUngrouped.length > 0 || (!needle && !hasGroups) || ((dragged?.group || dragged?.pinned) && !needle)) && (
-              <section className={`conn-group${drop === "none" ? " drop-target" : ""}`} data-drop="none" aria-label={hasGroups ? "Ungrouped" : "On this Mac"}>
+              <section className={`conn-group${drop === "none" ? " drop-target" : ""}`} data-drop="none" aria-label={hasGroups ? "Ungrouped" : COPY.onHere}>
                 <div className="group-head">
-                  <h2>{hasGroups ? "Ungrouped" : "On this Mac"}</h2>
+                  <h2>{hasGroups ? "Ungrouped" : COPY.onHere}</h2>
                   {hasGroups && <span className="group-count">{needle ? `${shownUngrouped.length} of ${ungrouped.length}` : ungrouped.length}</span>}
                   <span className="drop-note">Drop to remove from its group</span>
                 </div>

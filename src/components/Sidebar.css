@@ -7,11 +7,6 @@
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-sm) var(--space-md) var(--space-2xs); }
 .side-head h2 { font-size: var(--text-xl); font-weight: 600; letter-spacing: 0; }
 .side-tools { display: flex; gap: var(--space-xs); padding: var(--space-2xs) var(--space-md) var(--space-xs); }
-/* one "more" button per row, shown on hover, keyboard focus, or while its menu is open */
-.row-more { display: none; min-width: 24px; min-height: 24px; margin-right: var(--space-3xs); border-radius: 6px; }
-.row:hover .row-more, .row:focus-within .row-more, .row.menu-open .row-more { display: inline-grid; }
-.row.menu-open { background: var(--color-paper-3); }
-.row.menu-open .row-more { background: var(--color-paper-2); color: var(--color-ink); }
 .hstatus { margin-left: auto; padding-right: var(--space-xs); font: 600 var(--text-xs) var(--font-mono); }
 .recent .hstatus { margin: 0; padding: 0; }
 /* ---- from voidHTTP src/styles.css lines 757,759 (history row time) ---- */
@@ -26,7 +21,6 @@
 .tree .tree-note { padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--indent, 0); color: var(--color-muted); font-size: var(--text-sm); }
 .tree .tree-note.err { color: var(--color-error); }
 /* Redis: key type badges in the tree and the key head, the tree's scan line and TTL marks, the key tab's head */
-.rtype { display: inline-block; flex-shrink: 0; box-sizing: border-box; min-width: 46px; margin-right: var(--space-xs); padding: 1px var(--space-3xs); border-radius: 4px; background: var(--bg); color: var(--fg); font: 700 10px/1.5 var(--font-ui); letter-spacing: 0.04em; text-align: center; }
 .scan-more { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
 /* Redis: the scan line, pinned under the tree */
 .side-foot { flex-shrink: 0; padding: var(--space-2xs) var(--space-xs); border-top: 1px solid var(--color-rule); }

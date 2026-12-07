@@ -1,5 +1,5 @@
 /* Preview copy of src/lib/themes.ts, itself taken from voidHTTP's src/lib/themes.ts: Ghostty colour schemes turned into the
- * colour tokens of tokens.css. ypacapy ships the Ayu and Atom One families beside its own two. Keep the copies in step. */
+ * colour tokens of tokens.css. ypacapy ships all of voidHTTP's schemes, plus Xcode, beside its own two. Keep the copies in step. */
 (() => {
   const G = (bg, fg, p) => ({ bg, fg, p: p.split(" ") });
   const SCHEMES = [
@@ -10,6 +10,33 @@
   { id: "atom-one-dark", name: "Atom One Dark", family: "Atom", g: G("#21252b", "#abb2bf", "#21252b #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #abb2bf #767676 #e06c75 #98c379 #e5c07b #61afef #c678dd #56b6c2 #abb2bf") },
   { id: "xcode-light", name: "Xcode Light", family: "Xcode", g: G("#ffffff", "#262626", "#b4d8fd #d12f1b #3e8087 #78492a #0f68a0 #ad3da4 #804fb8 #262626 #8a99a6 #d12f1b #23575c #78492a #0b4f79 #ad3da4 #4b21b0 #262626") },
   { id: "xcode-dark", name: "Xcode Dark", family: "Xcode", g: G("#292a30", "#dfdfe0", "#414453 #ff8170 #78c2b3 #d9c97c #4eb0cc #ff7ab2 #b281eb #dfdfe0 #7f8c98 #ff8170 #acf2e4 #ffa14f #6bdfff #ff7ab2 #dabaff #dfdfe0") },
+  { id: "everforest-light-hard", name: "Everforest Light Hard", family: "Everforest", g: G("#f2efdf", "#5c6a72", "#7a8478 #e67e80 #9ab373 #ceaf72 #7fbbb3 #d699b6 #83c092 #b2af9f #a6b0a0 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #fffbef") },
+  { id: "everforest-dark-hard", name: "Everforest Dark Hard", family: "Everforest", g: G("#1e2326", "#d3c6aa", "#7a8478 #e67e80 #a7c080 #dbbc7f #7fbbb3 #d699b6 #83c092 #f2efdf #a6b0a0 #f85552 #8da101 #dfa000 #3a94c5 #df69ba #35a77c #fffbef") },
+  { id: "gruvbox-light", name: "Gruvbox Light", family: "Gruvbox", g: G("#fbf1c7", "#3c3836", "#fbf1c7 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #7c6f64 #928374 #9d0006 #79740e #b57614 #076678 #8f3f71 #427b58 #3c3836") },
+  { id: "gruvbox-material", name: "Gruvbox Material", family: "Gruvbox", g: G("#1d2021", "#d4be98", "#141617 #ea6926 #c1d041 #eecf75 #6da3ec #fd9bc1 #fe9d6e #ffffff #4c4c4c #d3573b #c1d041 #eecf75 #2c86ff #fd9bc1 #92a5df #ffffff") },
+  { id: "gruvbox-dark", name: "Gruvbox Dark", family: "Gruvbox", g: G("#282828", "#ebdbb2", "#282828 #cc241d #98971a #d79921 #458588 #b16286 #689d6a #a89984 #928374 #fb4934 #b8bb26 #fabd2f #83a598 #d3869b #8ec07c #ebdbb2") },
+  { id: "monokai-pro-light", name: "Monokai Pro Light", family: "Monokai", g: G("#faf4f2", "#29242a", "#faf4f2 #e14775 #269d69 #cc7a0a #e16032 #7058be #1c8ca8 #29242a #a59fa0 #e14775 #269d69 #cc7a0a #e16032 #7058be #1c8ca8 #29242a") },
+  { id: "monokai-pro-light-sun", name: "Monokai Pro Light Sun", family: "Monokai", g: G("#f8efe7", "#2c232e", "#f8efe7 #ce4770 #218871 #b16803 #d4572b #6851a2 #2473b6 #2c232e #a59c9c #ce4770 #218871 #b16803 #d4572b #6851a2 #2473b6 #2c232e") },
+  { id: "monokai-classic", name: "Monokai Classic", family: "Monokai", g: G("#272822", "#fdfff1", "#272822 #f92672 #a6e22e #e6db74 #fd971f #ae81ff #66d9ef #fdfff1 #6e7066 #f92672 #a6e22e #e6db74 #fd971f #ae81ff #66d9ef #fdfff1") },
+  { id: "monokai-pro", name: "Monokai Pro", family: "Monokai", g: G("#2d2a2e", "#fcfcfa", "#2d2a2e #ff6188 #a9dc76 #ffd866 #fc9867 #ab9df2 #78dce8 #fcfcfa #727072 #ff6188 #a9dc76 #ffd866 #fc9867 #ab9df2 #78dce8 #fcfcfa") },
+  { id: "monokai-pro-machine", name: "Monokai Pro Machine", family: "Monokai", g: G("#273136", "#f2fffc", "#273136 #ff6d7e #a2e57b #ffed72 #ffb270 #baa0f8 #7cd5f1 #f2fffc #6b7678 #ff6d7e #a2e57b #ffed72 #ffb270 #baa0f8 #7cd5f1 #f2fffc") },
+  { id: "monokai-pro-octagon", name: "Monokai Pro Octagon", family: "Monokai", g: G("#282a3a", "#eaf2f1", "#282a3a #ff657a #bad761 #ffd76d #ff9b5e #c39ac9 #9cd1bb #eaf2f1 #696d77 #ff657a #bad761 #ffd76d #ff9b5e #c39ac9 #9cd1bb #eaf2f1") },
+  { id: "monokai-pro-ristretto", name: "Monokai Pro Ristretto", family: "Monokai", g: G("#2c2525", "#fff1f3", "#2c2525 #fd6883 #adda78 #f9cc6c #f38d70 #a8a9eb #85dacc #fff1f3 #72696a #fd6883 #adda78 #f9cc6c #f38d70 #a8a9eb #85dacc #fff1f3") },
+  { id: "monokai-pro-spectrum", name: "Monokai Pro Spectrum", family: "Monokai", g: G("#222222", "#f7f1ff", "#222222 #fc618d #7bd88f #fce566 #fd9353 #948ae3 #5ad4e6 #f7f1ff #69676c #fc618d #7bd88f #fce566 #fd9353 #948ae3 #5ad4e6 #f7f1ff") },
+  { id: "monokai-remastered", name: "Monokai Remastered", family: "Monokai", g: G("#0c0c0c", "#d9d9d9", "#1a1a1a #f4005f #98e024 #fd971f #9d65ff #f4005f #58d1eb #c4c5b5 #625e4c #f4005f #98e024 #e0d561 #9d65ff #f4005f #58d1eb #f6f6ef") },
+  { id: "monokai-soda", name: "Monokai Soda", family: "Monokai", g: G("#1a1a1a", "#c4c5b5", "#1a1a1a #f4005f #98e024 #fa8419 #9d65ff #f4005f #58d1eb #c4c5b5 #625e4c #f4005f #98e024 #e0d561 #9d65ff #f4005f #58d1eb #f6f6ef") },
+  { id: "monokai-sublimetext", name: "Monokai SublimeText", family: "Monokai", g: G("#272822", "#f8f8f2", "#333333 #c4265e #86b42b #b3b42b #6a7ec8 #8c6bc8 #56adbc #e3e3dd #666666 #f92672 #a6e22e #e2e22e #819aff #ae81ff #66d9ef #f8f8f2") },
+  { id: "monokai-vivid", name: "Monokai Vivid", family: "Monokai", g: G("#121212", "#f9f9f9", "#121212 #fa2934 #98e123 #fff30a #0443ff #f800f8 #01b6ed #ffffff #838383 #f6669d #b1e05f #fff26d #0443ff #f200f6 #51ceff #ffffff") },
+  { id: "dimmed-monokai", name: "Dimmed Monokai", family: "Monokai", g: G("#1f1f1f", "#b9bcba", "#3a3d43 #be3f48 #879a3b #c5a635 #4f76a1 #855c8d #578fa4 #b9bcba #888987 #fb001f #0f722f #c47033 #186de3 #fb0067 #2e706d #fdffb9") },
+  { id: "dracula", name: "Dracula", family: "Dracula", g: G("#282a36", "#f8f8f2", "#21222c #ff5555 #50fa7b #f1fa8c #bd93f9 #ff79c6 #8be9fd #f8f8f2 #6272a4 #ff6e6e #69ff94 #ffffa5 #d6acff #ff92df #a4ffff #ffffff") },
+  { id: "dracula-plus", name: "Dracula+", family: "Dracula", g: G("#212121", "#f8f8f2", "#21222c #ff5555 #50fa7b #ffcb6b #82aaff #c792ea #8be9fd #f8f8f2 #545454 #ff6e6e #69ff94 #ffcb6b #d6acff #ff92df #a4ffff #f8f8f2") },
+  { id: "jetbrains-darcula", name: "JetBrains Darcula", family: "Darcula", g: G("#202020", "#adadad", "#000000 #fa5355 #126e00 #c2c300 #4581eb #fa54ff #33c2c1 #adadad #555555 #fb7172 #67ff4f #ffff00 #6d9df1 #fb82ff #60d3d1 #eeeeee") },
+  { id: "solarized-darcula", name: "Solarized Darcula", family: "Darcula", g: G("#3d3f41", "#d2d8d9", "#25292a #f24840 #629655 #b68800 #2075c7 #797fd4 #15968d #d2d8d9 #65696a #f24840 #629655 #b68800 #2075c7 #797fd4 #15968d #d2d8d9") },
+  { id: "solarized-light", name: "Solarized Light", family: "Solarized", g: G("#fdf6e3", "#657b83", "#073642 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #bbb5a2 #002b36 #cb4b16 #586e75 #657b83 #839496 #6c71c4 #93a1a1 #fdf6e3") },
+  { id: "solarized-dark", name: "Solarized Dark", family: "Solarized", g: G("#002b36", "#839496", "#073642 #dc322f #859900 #b58900 #268bd2 #d33682 #2aa198 #eee8d5 #335e69 #cb4b16 #586e75 #657b83 #839496 #6c71c4 #93a1a1 #fdf6e3") },
+  { id: "solarized-dark-higher-contrast", name: "Solarized Dark Higher Contrast", family: "Solarized", g: G("#001e27", "#9cc2c3", "#002831 #d11c24 #6cbe6c #a57706 #2176c7 #c61c6f #259286 #eae3cb #006488 #f5163b #51ef84 #b27e28 #178ec8 #e24d8e #00b39e #fcf4dc") },
+  { id: "solarized-dark-patched", name: "Solarized Dark Patched", family: "Solarized", g: G("#001e27", "#708284", "#002831 #d11c24 #738a05 #a57706 #2176c7 #c61c6f #259286 #eae3cb #475b62 #bd3613 #475b62 #536870 #708284 #5956ba #819090 #fcf4dc") },
+  { id: "solarized-osaka-night", name: "Solarized Osaka Night", family: "Solarized", g: G("#1a1b26", "#c0caf5", "#15161e #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #a9b1d6 #414868 #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #c0caf5") },
   ];
   /** The two built-in schemes: tokens.css itself, light and dark (voidHTTP's, renamed). */
   const BUILTIN = {

@@ -1,0 +1,14 @@
+/* ResultCells.tsx: its own rules, moved out of src/components/ResultGrid.css in their original order. Rules shared
+   with other components (.cell-input, which EnumEditor uses too) stay there. */
+.grid td.cell-sel { background: var(--color-accent-soft); box-shadow: inset 0 0 0 2px var(--color-focus); }
+.null-pill { display: inline-block; padding: 0 var(--space-2xs); border: 1px dashed var(--color-edge-aa); border-radius: 4px; color: var(--color-placeholder); font: italic var(--text-xs)/1.5 var(--font-ui); }
+.jk { color: var(--j-key); }
+/* Editing result rows: a changed cell is green, a row marked for deletion red and struck through (ResultGrid.css) */
+.grid td.cell-edit.cell-sel { background: color-mix(in srgb, var(--color-ok) 26%, var(--color-paper)); }
+.grid tr.row-del td.cell-sel { background: color-mix(in srgb, var(--color-error) 22%, var(--color-paper)); }
+.grid td.cell-editing { position: relative; padding: 0; overflow: visible; box-shadow: inset 0 0 0 2px var(--color-focus); background: var(--color-paper); }
+/* Save failed: on the row, not in a banner. The row whose statement failed is tinted red and its edited cells
+   stronger (red, where green means waiting to save). The edit bar's part is in ResultGrid.css. */
+.grid tbody tr.row-fail td, .grid tbody tr.row-fail:is(:hover, [aria-selected]) td { background: color-mix(in srgb, var(--color-error) 7%, var(--color-paper)); }
+.grid tbody tr.row-fail td.cell-edit { background: color-mix(in srgb, var(--color-error) 18%, var(--color-paper)); color: var(--color-ink); }
+.grid tbody tr.row-fail td.cell-sel { box-shadow: inset 0 0 0 2px var(--color-error); }

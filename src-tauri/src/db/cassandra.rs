@@ -1,0 +1,289 @@
+//! Cassandra (and ScyllaDB, which speaks the same protocol), over CQL's native protocol (9042) through the scylla
+//! driver. The same rule as the other engines: ypacapy only runs catalog reads and limited reads on its own.
+//! - one driver session per keyspace a connection uses, kept for the session: `USE` changes a whole session's
+//!   keyspace, so tabs on different keyspaces each have their own. A `USE ks` in the console moves the rest of that
+//!   run to ks's session; it isn't sent.
+//! - a Datacenter left empty is the one the first node answering is in; every request stays in that datacenter
+//!   (no failover), at the connection's consistency (Local one unless its Options say otherwise)
+//! - the row limit is the page size: one SELECT without a LIMIT of its own reads one page, and Next sends the
+//!   paging state Cassandra gave back, kept per text and page. A page whose state wasn't kept (the app restarted)
+//!   is reached by reading the pages before it again, one page at a time. Every other statement that returns rows
+//!   reads one page of HARD_CAP rows at most. Nothing is ever counted.
+//! - ypacapy never adds ALLOW FILTERING. The error offers it as a fix the person picks.
+//! - Cancel and the statement timeout stop waiting: CQL has no way to stop a request already sent, so a write
+//!   may still land
+//! - writes answer with nothing to count: they finish as Done, never "0 rows affected"
+//! - a node advertises the address it listens on. Behind Docker, a port-forward or an SSH tunnel that address
+//!   doesn't answer from here: with one node in Host, a node whose address doesn't answer is reached through it.
+//! - TLS: the driver dials nodes by their IP address (the cluster names its peers by IP). With a CA file the chain
+//!   is checked against that CA only, and any name goes; without one, against the macOS roots, and the certificate
+//!   must name the IP or a name in Host
+//!
+//! This file holds the connection: its sessions, signing in, Test and the heartbeat. `net` reaches the nodes (Host,
+//! addresses, TLS), `errors` reads what went wrong, `values` turns cells into text, `catalog` reads the tree and a
+//! table's columns, `run` is the console's run.
+
+use std::collections::VecDeque;
+use std::num::NonZeroUsize;
+
+use scylla::client::execution_profile::ExecutionProfile;
+use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
+use scylla::client::PoolSize;
+use scylla::policies::load_balancing::DefaultPolicy;
+use scylla::response::PagingState;
+use scylla::statement::Consistency;
+
+use super::*;
+
+mod catalog;
+mod errors;
+mod net;
+mod run;
+mod values;
+
+#[cfg(test)]
+mod tests;
+
+pub use catalog::{open_info, schema_objects, table_columns, table_info};
+pub use run::run;
+
+use catalog::query_rows;
+use errors::{connect_err, CErr};
+use super::sql_run::RunErr;
+
+/// Paging states kept per connection; past this the oldest go
+const KEPT_PAGES: usize = 400;
+
+/// A keyspace Cassandra keeps for itself: system and every system_* (src/lib/caps.ts lists them for the tree)
+fn is_system(ks: &str) -> bool {
+    ks == "system" || ks.starts_with("system_")
+}
+
+/// The connection's consistency (its Options); Local one when unset
+fn consistency_of(conn: &Conn) -> Consistency {
+    match conn.consistency.unwrap_or_default() {
+        conns::Consistency::LocalOne => Consistency::LocalOne,
+        conns::Consistency::LocalQuorum => Consistency::LocalQuorum,
+        conns::Consistency::One => Consistency::One,
+        conns::Consistency::Quorum => Consistency::Quorum,
+        conns::Consistency::All => Consistency::All,
+    }
+}
+
+/// LOCAL_QUORUM, as cqlsh writes it
+fn cl_name(c: Consistency) -> &'static str {
+    match c {
+        Consistency::Any => "ANY",
+        Consistency::One => "ONE",
+        Consistency::Two => "TWO",
+        Consistency::Three => "THREE",
+        Consistency::Quorum => "QUORUM",
+        Consistency::All => "ALL",
+        Consistency::LocalQuorum => "LOCAL_QUORUM",
+        Consistency::EachQuorum => "EACH_QUORUM",
+        Consistency::Serial => "SERIAL",
+        Consistency::LocalSerial => "LOCAL_SERIAL",
+        Consistency::LocalOne => "LOCAL_ONE",
+    }
+}
+
+// ---------- sessions ----------
+
+/// A paging state's place: keyspace, text, page size, and the offset of the page it fetches
+type PageKey = (String, String, usize, u64);
+
+/// The paging states a connection kept, by place; past KEPT_PAGES the first kept go
+#[derive(Default)]
+struct Pages {
+    states: HashMap<PageKey, PagingState>,
+    order: VecDeque<PageKey>,
+}
+
+impl Pages {
+    fn get(&self, key: &PageKey) -> Option<PagingState> {
+        self.states.get(key).cloned()
+    }
+    fn keep(&mut self, key: PageKey, state: PagingState) {
+        if self.states.insert(key.clone(), state).is_none() {
+            self.order.push_back(key);
+        }
+        while self.order.len() > KEPT_PAGES {
+            if let Some(old) = self.order.pop_front() {
+                self.states.remove(&old);
+            }
+        }
+    }
+}
+
+pub struct COpen {
+    /// what every session of the connection is built from: the nodes that answered, the user, TLS, the address
+    /// translator, and one execution profile handle (consistency, datacenter) its sessions all share
+    template: SessionBuilder,
+    /// the datacenter every request stays in
+    pub dc: String,
+    pub cluster: String,
+    /// "Cassandra 5.0.6"
+    pub server: String,
+    pub heartbeat: Option<bool>,
+    /// by keyspace; "" is the session without one
+    sessions: tokio::sync::Mutex<HashMap<String, Arc<Session>>>,
+    /// where the connection's own keyspace (its Keyspace field) went
+    home: String,
+    pages: std::sync::Mutex<Pages>,
+}
+
+/// Requests at the connection's consistency, in `dc` with no failover; no timeout of the driver's own (the run's
+/// statement timeout is the wait)
+fn profile(conn: &Conn, dc: Option<&str>) -> ExecutionProfile {
+    let mut p = ExecutionProfile::builder().consistency(consistency_of(conn)).request_timeout(None);
+    if let Some(dc) = dc {
+        p = p.load_balancing_policy(DefaultPolicy::builder().prefer_datacenter(dc.to_string()).permit_dc_failover(false).build());
+    }
+    p.build()
+}
+
+/// The connection's session settings, with no datacenter preference yet: the first answer says which ones there are
+async fn template(conn: &Conn, password: Option<String>) -> Result<SessionBuilder, String> {
+    let tls = net::tls_config(conn)?;
+    let nodes = net::reachable(conn).await?;
+    let reach = Arc::new(net::Reach::new(&nodes));
+    let mut b = SessionBuilder::new()
+        .known_nodes_addr(nodes)
+        .connection_timeout(conn.connect_wait())
+        .fetch_schema_metadata(false)
+        .pool_size(PoolSize::PerHost(NonZeroUsize::new(1).expect("one is not zero")))
+        .default_execution_profile_handle(profile(conn, None).into_handle())
+        .tls_context(tls)
+        .address_translator(reach);
+    if let Some(u) = trimmed(&conn.user) {
+        b = b.user(u, password.unwrap_or_default());
+    }
+    Ok(b)
+}
+
+/// One session from the template, in `keyspace` when it isn't empty
+async fn open_in(template: &SessionBuilder, keyspace: &str) -> Result<Session, String> {
+    let b = if keyspace.is_empty() { template.clone() } else { template.clone().use_keyspace(keyspace, true) };
+    b.build().await.map_err(|e| connect_err(&e, keyspace))
+}
+
+/// What `select … from system.local` says: version, cluster and datacenter of the node that answered
+async fn local(s: &Session) -> Result<(String, String, String), CErr> {
+    let rows = query_rows(s, "select release_version, cluster_name, data_center from system.local", &[]).await?;
+    let r = rows.first().cloned().unwrap_or_default();
+    Ok((col(&r, 0), col(&r, 1), col(&r, 2)))
+}
+
+/// "Cassandra 5.0.6", or "ScyllaDB 2025.1.2" when system.versions says so. The probe isn't in the console: on
+/// Cassandra, which has no such table, it fails every time, and that's the answer.
+async fn version(s: &Session, release: &str) -> String {
+    let scylla = async {
+        let r = s.query_unpaged("select version from system.versions where key = 'local'", ()).await.ok()?;
+        values::rows_of(r).ok()??.1.first().map(|r| col(r, 0)).filter(|v| !v.is_empty())
+    };
+    match scylla.await {
+        Some(v) => format!("ScyllaDB {v}"),
+        None => format!("Cassandra {release}"),
+    }
+}
+
+/// Signing in: a session in the connection's keyspace, its version, cluster and datacenter. An empty Datacenter
+/// field is the datacenter of the node that answered; one the cluster doesn't have is an error naming the ones it does.
+async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize), String> {
+    let home = trimmed(&conn.database).unwrap_or_default();
+    let template = template(conn, password).await?;
+    let s = open_in(&template, &home).await?;
+    let (release, cluster, here) = local(&s).await.map_err(|e| e.text())?;
+    let members = s.get_cluster_state().get_nodes_info().to_vec();
+    let mut dcs: Vec<String> = members.iter().filter_map(|n| n.datacenter.clone()).collect();
+    dcs.sort();
+    dcs.dedup();
+    let dc = match trimmed(&conn.datacenter) {
+        Some(d) if !dcs.contains(&d) => {
+            return Err(format!("There's no datacenter {d} in {cluster}. It has {}.", dcs.join(", ")));
+        }
+        Some(d) => d,
+        // stay where the first answer came from
+        None => here,
+    };
+    // the handle is shared by the template and every session built from it: mapping it once moves them all
+    s.get_default_execution_profile_handle().clone().map_to_another_profile(profile(conn, Some(&dc)));
+    let n = members.iter().filter(|x| x.datacenter.as_deref() == Some(dc.as_str())).count();
+    let server = version(&s, &release).await;
+    let open = COpen {
+        template,
+        dc,
+        cluster,
+        server,
+        heartbeat: conn.heartbeat,
+        sessions: tokio::sync::Mutex::new(HashMap::from([(home.clone(), Arc::new(s))])),
+        home,
+        pages: Default::default(),
+    };
+    Ok((open, n))
+}
+
+impl COpen {
+    /// The session in `keyspace` ("" is the connection's own), opened on first use
+    async fn session(&self, keyspace: &str) -> Result<Arc<Session>, CErr> {
+        let ks = if keyspace.is_empty() { self.home.as_str() } else { keyspace };
+        kept(&self.sessions, ks.to_string(), async { console::again("Connect", open_in(&self.template, ks)).await.map_err(CErr::Other) }).await
+    }
+    /// The session catalog reads go through: any will do, the names are all written out
+    async fn any(&self) -> Result<Arc<Session>, CErr> {
+        self.session("").await
+    }
+    fn page_state(&self, key: &PageKey) -> Option<PagingState> {
+        self.pages.lock().ok()?.get(key)
+    }
+    fn keep_page(&self, key: PageKey, state: PagingState) {
+        if let Ok(mut p) = self.pages.lock() {
+            p.keep(key, state);
+        }
+    }
+}
+
+/// A connection's sessions, opened on first use with its own keyspace's
+impl Kept for COpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.cassandra
+    }
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
+        Ok(connect(conn, secret).await?.0)
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// `select release_version from system.local` through the session its catalog reads use (the connection's own
+    /// keyspace's, open since connecting)
+    async fn beat(&self) -> Option<bool> {
+        let s = self.sessions.lock().await.get(&self.home).cloned()?;
+        let sql = "select release_version from system.local";
+        Some(console::ping(sql, BEAT_WAIT, async { s.query_unpaged(sql, ()).await.map_err(CErr::from) }, |_| "1 row".into(), CErr::text).await)
+    }
+}
+
+impl sql_run::Served for COpen {
+    fn server(&self) -> &str {
+        &self.server
+    }
+}
+
+// ---------- connections ----------
+
+/// New connection > Test: a session, the version, cluster and datacenter, closed again
+pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+    let t = Instant::now();
+    let (open, n) = connect(conn, password).await?;
+    let ms = t.elapsed().as_millis() as u64;
+    let note = format!("cluster {}, datacenter {} ({})", open.cluster, open.dc, console::count(n, "node"));
+    Ok(TestResult { server: open.server.clone(), ms, note: Some(note), mismatch: None })
+}

@@ -1,0 +1,62 @@
+/* InfoModals.tsx: its own rules, moved out of Modals.css in their original order. */
+/* Info (.inf-dlg), in the asks' family: the connection's tile as the badge, figures in tiles (.inf-stat), inset cards
+ * (.inf-card) for storage and indexes with bars, Collection facts as scope rows, the read time over Refresh | Close.
+ * Reading keeps the same shape: quiet blocks (.sk) where the tiles go, with a sweep. AuthDialog.css and Ask.css load
+ * after this file, so the rules that meet theirs start at .dialog.auth.inf-dlg. */
+.dialog.auth.inf-dlg .auth-head .proj-tile { width: 40px; height: 40px; border-radius: 12px; }
+.dialog.auth.inf-dlg .auth-head .proj-tile .engine-ico { width: 20px; height: 20px; }
+.inf-dlg .auth-head h2 { overflow-wrap: anywhere; min-width: 0; }
+.inf-dlg .auth-head p strong { color: var(--color-ink-2); font-weight: 600; }
+.inf-dlg .info-body .empty, .inf-dlg .info-body > .es { min-height: 240px; }
+.dialog .inf-h { margin: var(--space-sm) 0 var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); font-weight: 500; }
+.dialog .info-body > .inf-h:first-child { margin-top: 0; }
+.inf-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2xs); margin-bottom: var(--space-xs); }
+.inf-stat { display: grid; align-content: start; gap: var(--space-3xs); min-width: 0; padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.inf-k { color: var(--color-muted); font-size: var(--text-xs); }
+.inf-v { display: flex; align-items: center; min-height: 26px; color: var(--color-ink); font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.inf-v .rtype { margin-right: 0; font-size: 11px; }
+.inf-stat small { color: var(--color-muted); font-size: var(--text-xs); line-height: 1.35; }
+.inf-card { margin-bottom: var(--space-xs); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.inf-card > small { display: block; margin-top: var(--space-2xs); color: var(--color-muted); font-size: var(--text-xs); }
+.inf-store-head { display: flex; align-items: baseline; gap: var(--space-2xs); margin-bottom: var(--space-2xs); }
+.inf-store-head strong { color: var(--color-ink); font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.inf-store-head .inf-k { margin-right: auto; font-size: var(--text-sm); }
+.inf-of { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+.inf-bar, .inf-idx-bar { display: block; height: 8px; overflow: hidden; border-radius: 4px; background: var(--color-paper-3); }
+.inf-bar > span, .inf-idx-bar > span { display: block; width: var(--w); height: 100%; border-radius: inherit; background: var(--color-accent); }
+.inf-card-head { display: flex; align-items: baseline; gap: var(--space-2xs); margin-bottom: var(--space-2xs); color: var(--color-ink); font-size: var(--text-sm); font-weight: 600; }
+.inf-card-head small { color: var(--color-muted); font-size: var(--text-xs); font-weight: 400; }
+.inf-idx { display: grid; gap: 6px; max-height: 196px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.inf-idx li { display: grid; grid-template-columns: minmax(0, 1fr) 72px 56px; align-items: center; gap: var(--space-xs); }
+.inf-idx code { overflow: hidden; color: var(--color-ink-2); font: var(--text-code) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.inf-idx-bar { height: 6px; background: var(--color-paper); }
+.inf-idx-bar > span { background: color-mix(in srgb, var(--color-accent) 55%, var(--color-paper)); }
+.inf-idx-v { color: var(--color-ink); font-size: var(--text-sm); font-variant-numeric: tabular-nums; text-align: right; }
+.inf-dlg .auth-scope.inf-facts { margin-bottom: 0; }
+.inf-facts li > span { min-width: 0; }
+.inf-muted { margin-left: var(--space-3xs); color: var(--color-muted); }
+.dialog .inf-when { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-xs); }
+.inf-when .ico { flex-shrink: 0; width: 13px; height: 13px; }
+.inf-when .ico.spin { animation: spin 0.7s linear infinite; }
+.dialog.auth.inf-dlg .auth-actions { margin-top: var(--space-md); }
+.dialog.auth.inf-dlg #info-refresh[aria-busy="true"] { color: var(--color-muted); }
+/* reading: quiet blocks where the figures go, and one soft band sweeping across each, a beat apart */
+.sk { display: block; border-radius: 4px; background: color-mix(in srgb, var(--color-ink) 9%, transparent); }
+.inf-skel .inf-stat, .inf-skel-card { position: relative; overflow: hidden; }
+.inf-skel .inf-stat::after, .inf-skel-card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 20%, light-dark(color-mix(in srgb, var(--color-paper) 75%, transparent), color-mix(in srgb, var(--color-ink) 8%, transparent)) 50%, transparent 80%); transform: translateX(-100%); animation: sk-sweep 1.6s ease-in-out infinite; pointer-events: none; }
+.inf-skel .inf-stat:nth-child(2)::after { animation-delay: 0.08s; }
+.inf-skel .inf-stat:nth-child(3)::after { animation-delay: 0.16s; }
+.inf-skel .inf-stat:nth-child(4)::after { animation-delay: 0.24s; }
+.info-body > .inf-skel-card::after { animation-delay: 0.16s; }
+.info-body > .inf-skel-card + .inf-skel-card::after { animation-delay: 0.32s; }
+.info-body > .inf-skel-card + .inf-skel-card + .inf-skel-card::after { animation-delay: 0.48s; }
+.sk-k { width: 40%; height: 10px; }
+.sk-v { width: 64%; height: 18px; margin: 6px 0 var(--space-2xs); }
+.sk-n { width: 80%; height: 10px; }
+.sk-bar { width: 100%; height: 8px; margin-top: var(--space-xs); }
+.sk-row { width: 100%; height: 12px; }
+.sk-row + .sk-row { margin-top: 10px; }
+.inf-skel-card { padding-block: var(--space-sm); }
+.inf-skel-tall { min-height: 120px; }
+@keyframes sk-sweep { from { transform: translateX(-100%); } 70%, to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) { .inf-skel .inf-stat::after, .inf-skel-card::after { animation: none; opacity: 0; } .inf-when .ico.spin { animation: none; } }

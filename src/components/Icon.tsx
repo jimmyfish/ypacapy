@@ -3,6 +3,12 @@ import { createLucideIcon } from "lucide-react";
 
 /** Icons: Lucide (lucide-react 1.75.0), one stroke weight everywhere. */
 export {
+  // About: the Support us note
+  HandHeart,
+  // Import from clipboard: Home's button and the import list (Paste), the Connect form's note (Check), nothing found (X)
+  ClipboardPaste,
+  ClipboardCheck,
+  ClipboardX,
   // the Task manager (TaskManager.tsx): its button, and Stop on a run
   Activity,
   CircleStop,
@@ -109,9 +115,19 @@ export {
   Undo2,
   ZoomIn,
   ZoomOut,
-  // empty states (EmptyState.tsx)
+  // Info dialogs (Modals.tsx): a collection's kind, the read time
+  Layers,
+  // Qdrant: a vector (a point's vector rows), Find similar, Create snapshot
+  MoveUpRight,
+  ScanSearch,
+  Camera,
+  Clock,
+  // empty states (EmptyState.tsx); ArrowDownToLine: Elasticsearch's paging limit
+  ArrowDownToLine,
   ChevronsLeft,
   CircleSlash,
+  // console history: a failed statement's outcome
+  CircleX,
   Inbox,
   MessageSquareText,
   Rows3,

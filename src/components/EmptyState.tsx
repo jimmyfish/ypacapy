@@ -2,12 +2,15 @@ import "./EmptyState.css";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { X, ico } from "./Icon";
+import { keyParts } from "../lib/platform";
+import { Onsen } from "./Onsen";
 
 /**
  * Empty states: one family in three sizes (preview .hallmark/preview/empty.html). A tinted mark in water rings, like
  * the icon's onsen; the title with the thing's name in mono (<Obj>); one line; the way out as a real button. The tone
  * says why it's empty: yet (Turquoise) nothing yet, empty (River) the read worked and came back empty, match (Carrot)
- * a filter found nothing. Only for nothing to show: loading, a run's outcome and errors keep .empty and .error-box.
+ * a filter found nothing. A run's outcome uses it too: done (Emerald) says what the statement did, stop (Asphalt) what
+ * happened to it, error (Alizarin) a read that failed outside the error box. Loading and .error-box keep their own.
  * The capybara (capy) only greets: no connections, no tab open.
  */
 export function EmptyState({
@@ -18,9 +21,10 @@ export function EmptyState({
   line,
   keys,
   actions,
+  extra,
   size,
 }: {
-  tone?: "yet" | "empty" | "match";
+  tone?: "yet" | "empty" | "match" | "done" | "stop" | "error";
   icon?: LucideIcon;
   capy?: boolean;
   title: ReactNode;
@@ -28,23 +32,15 @@ export function EmptyState({
   /** shortcut, then what it runs: [["⌘↵", "the whole editor"]] */
   keys?: [string, ReactNode][];
   actions?: ReactNode;
+  /** under the line: the server's own reply to a write, as <pre className="db-says es-says"> */
+  extra?: ReactNode;
   /** sm: a sidebar or a list in a dialog; xl: Home */
   size?: "sm" | "xl";
 }) {
   return (
     <div className={`es${size ? ` es--${size}` : ""}`} data-tone={tone}>
       {capy ? (
-        <span className="es-capy about-onsen ping" aria-hidden="true">
-          <span className="steam">
-            <b />
-            <b />
-            <b />
-          </span>
-          <i />
-          <i />
-          <i />
-          <img src="/app-icon.png" alt="" />
-        </span>
+        <Onsen className="es-capy" still />
       ) : (
         Icon && (
           <span className="es-mark" aria-hidden="true">
@@ -56,6 +52,7 @@ export function EmptyState({
       )}
       <strong className="es-title">{title}</strong>
       {line && <p className="es-line">{line}</p>}
+      {extra}
       {keys && (
         <dl className="es-keys">
           {keys.map(([k, d]) => (
@@ -73,11 +70,11 @@ export function EmptyState({
   );
 }
 
-/** A shortcut drawn as keys, one cap per symbol: <Keys k="⇧⌘↵" /> */
+/** A shortcut drawn as keys: one cap per symbol on macOS (<Keys k="⇧⌘↵" />), one per word elsewhere (Ctrl Shift Enter). */
 export function Keys({ k }: { k: string }) {
   return (
     <>
-      {[...k].map((c, i) => (
+      {keyParts(k).map((c, i) => (
         <kbd key={i}>{c}</kbd>
       ))}
     </>
@@ -111,5 +108,32 @@ export function EmptyRow({ icon: Icon, title, line }: { icon: LucideIcon; title:
         {line && <> {line}</>}
       </p>
     </div>
+  );
+}
+
+/** A pane's place while it reads or runs: a spinner, what it does, and any line or button under that */
+export function ReadingState({ title, children }: { title: string; children?: ReactNode }) {
+  return (
+    <div className="state">
+      <div className="empty">
+        <span className="spinner" />
+        <strong>{title}</strong>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+/** An Info view's place while it reads, or why it couldn't */
+export function InfoState({ what, error }: { what: string; error?: string }) {
+  return error ? (
+    <div className="state">
+      <div className="error-box">
+        <strong>Could not read the {what}</strong>
+        <span className="msg">{error}</span>
+      </div>
+    </div>
+  ) : (
+    <ReadingState title={`Reading the ${what}`} />
   );
 }

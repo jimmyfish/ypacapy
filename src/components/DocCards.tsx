@@ -1,5 +1,5 @@
 import "./DocCards.css";
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "../store";
 import { fieldsOf, shellInline, shellPretty, typeOf } from "../lib/bson";
 import {
@@ -20,8 +20,10 @@ import {
   updateOf,
   type Field,
 } from "../lib/docEdit";
-import { ShellText } from "./ResultGrid";
+import { copyText } from "../lib/copyText";
+import { ShellText } from "./ResultCells";
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePlus, Copy, CopyPlus, Lock, Pencil, Shredder, Undo2, WandSparkles, ico } from "./Icon";
+import { isMod, keyLabel } from "../lib/platform";
 
 /**
  * MongoDB's JSON view, as Compass shows it: a card per document, a line per field. Objects and arrays fold
@@ -55,11 +57,11 @@ const EMPTY: Partial<Record<Field["type"], () => string>> = {
 const live = (fs: Field[] | undefined) => (fs ?? []).filter((k) => !k.removed);
 
 /** a closed object: Object and its field names; a closed array: Array (n) and its first values */
-function Peek({ f }: { f: Field }) {
+function Peek({ f, json }: { f: Field; json?: boolean }) {
   const kids = live(f.kids);
   const peek =
     f.type === "array"
-      ? kids.map((k) => (isContainer(k) ? (k.type === "array" ? `[…]` : `{ ${live(k.kids).map((x) => x.key).join(", ")} }`) : scalarText(k))).join(", ")
+      ? kids.map((k) => (isContainer(k) ? (k.type === "array" ? `[…]` : `{ ${live(k.kids).map((x) => x.key).join(", ")} }`) : scalarText(k, json))).join(", ")
       : kids.map((k) => k.key).join(", ");
   return (
     <>
@@ -69,9 +71,10 @@ function Peek({ f }: { f: Field }) {
   );
 }
 
-/** a scalar in mongosh's words, from the draft (what is shown when not editing) */
-function scalarText(f: Field): string {
+/** a scalar in mongosh's words, from the draft (what is shown when not editing); json: as JSON writes it (Elasticsearch) */
+function scalarText(f: Field, json?: boolean): string {
   if (f.locked !== undefined) return f.locked;
+  if (json) return f.type === "string" ? JSON.stringify(f.text) : f.type === "null" ? "null" : f.text;
   if (f.orig && f.orig.type === f.type && f.orig.text === f.text && typeOf(f.orig.value) === f.type) return shellInline(f.orig.value);
   switch (f.type) {
     case "string":
@@ -95,29 +98,43 @@ function scalarText(f: Field): string {
 const WRAP: Partial<Record<Field["type"], [string, string]>> = { string: ["'", "'"], int64: ["Long('", "')"], decimal128: ["Decimal128('", "')"], objectId: ["ObjectId('", "')"], date: ["ISODate('", "')"] };
 
 /**
- * addKey: set (non-zero) to open an empty new document at the top; onAdded says it was taken. onDrafting: whether a
- * new document is open, so the page can keep this list up for it even when the page has no documents.
+ * adding: an empty new document is open at the top (the toolbar's Add document); onAdding(false) says it closed
+ * (Cancel, Escape). The page keeps this list up for it even when the page has no documents. A new page remounts the
+ * cards (the caller's key), which closes it with everything else open.
  */
-export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void }) {
+/** json: plain JSON documents (Elasticsearch), shown and copied as JSON writes them, not as mongosh does */
+/** extra: more on each card (Qdrant: Find similar and Delete point in the toolbar, a row per vector under the
+ *  fields); noun: what a card is called (point) */
+export interface CardExtra {
+  acts?: (at: number) => ReactNode;
+  /** after Copy: a delete */
+  last?: (at: number) => ReactNode;
+  rows?: (at: number) => ReactNode;
+  noun?: string;
+}
+export function DocCards({ docs, label, edit, adding = false, onAdding, json, extra }: { docs: unknown[]; label: string; edit?: DocEdit; adding?: boolean; onAdding?: (on: boolean) => void; json?: boolean; extra?: CardExtra }) {
   const st = useStore.getState();
   const drafts = useMemo(() => docs.map(toDraft), [docs]);
-  // open objects and arrays, by document and field path; a new page closes them all
+  // open objects and arrays, by document and field path; the caller remounts this for a new page, which closes them
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [copied, setCopied] = useState<number | null>(null);
-  useEffect(() => {
-    setOpen((o) => (Object.keys(o).length ? {} : o));
-    setMode(null);
-  }, [docs]);
-  // Add document (the toolbar's +): after the reset above, so a fresh mount keeps it
-  useEffect(() => {
-    if (!addKey || !edit) return;
+  // Add document: an empty new document at the top, from the first draw when the cards mount for it
+  const blank = (): Mode => {
     const f = newField("field");
-    setMode({ kind: "new", at: -1, draft: [f], focus: f.id, blank: true, note: "New document, not inserted yet" });
-    onAdded?.();
-  }, [addKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drafting = mode?.kind === "new";
-  useEffect(() => onDrafting?.(drafting), [drafting]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { kind: "new", at: -1, draft: [f], focus: f.id, blank: true, note: "New document, not inserted yet" };
+  };
+  const [mode, setMode] = useState<Mode | null>(() => (adding && edit ? blank() : null));
+  // adding turned on while these cards are up: the new document opens in place of whatever was open
+  const [wasAdding, setWasAdding] = useState(adding);
+  if (adding !== wasAdding) {
+    setWasAdding(adding);
+    if (adding && edit) setMode(blank());
+  }
+  /** Cancel or Escape: the card goes back to how it reads; the new document at the top closing tells the page */
+  const close = () => {
+    if (mode?.kind === "new" && mode.at === -1) onAdding?.(false);
+    setMode(null);
+  };
+  const [copied, setCopied] = useState<number | null>(null);
 
   // Opening slides (styles: .jv-kids). Nested fields mount on first open and stay; one never opened is not drawn,
   // so a long array costs nothing until it is. A first open mounts closed, then opens on the next frame, so it
@@ -151,6 +168,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
     setMode({ kind, at, focus, draft: kind === "new" ? asNew(d) : d.map((f) => ({ ...f })) });
   };
   const doc = (i: number) => docs[i] as Record<string, unknown>;
+  const noun = extra?.noun ?? "document";
   const idOf = (i: number) => doc(i)?._id;
 
   async function send() {
@@ -170,7 +188,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
 
   const onKey = (e: KeyboardEvent) => {
     if (!mode) return;
-    if (e.key === "Enter" && e.metaKey) {
+    if (e.key === "Enter" && isMod(e)) {
       e.preventDefault();
       e.stopPropagation();
       if (canSend) void send();
@@ -180,7 +198,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      setMode(null);
+      close();
     }
   };
 
@@ -205,7 +223,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
 
     let value: ReactNode;
     if (fixedId && mode?.kind === "new" && editing) value = <span className="jv-newid">new ObjectId, made on insert</span>;
-    else if (isContainer(f)) value = kids.length ? <Peek f={f} /> : <span className="jp">{f.type === "array" ? "[]" : "{}"}</span>;
+    else if (isContainer(f)) value = kids.length ? <Peek f={f} json={json} /> : <span className="jp">{f.type === "array" ? "[]" : "{}"}</span>;
     else if (canEdit && f.type !== "null") {
       const [pre, post] = WRAP[f.type] ?? ["", ""];
       value = (
@@ -225,7 +243,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
           {post && <span className={f.type === "string" ? "js" : "jf"}>{post}</span>}
         </>
       );
-    } else value = <ShellText s={scalarText(f)} />;
+    } else value = <ShellText s={scalarText(f, json)} />;
 
     return (
       <div key={f.id} className={`jv-node${f.removed ? " jv-del" : ""}`}>
@@ -401,9 +419,9 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
     const hasId = idOf(at) !== undefined;
     const noId = "The projection leaves _id out, so this document can't be picked out to change";
     return (
-      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `Document ${at + 1}`} onKeyDown={onKey}>
+      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`} onKeyDown={onKey}>
         {!mine && (
-          <div className="jv-acts" role="toolbar" aria-label={`Document ${at + 1}`}>
+          <div className="jv-acts" role="toolbar" aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`}>
             <button
               type="button"
               className="icon-btn"
@@ -424,13 +442,15 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
                 </button>
               </>
             )}
+            {extra?.acts?.(at)}
             <button
               type="button"
               className="icon-btn"
-              title={copied === at ? "Copied" : "Copy document"}
-              aria-label="Copy document"
+              title={copied === at ? "Copied" : `Copy ${noun}`}
+              aria-label={`Copy ${noun}`}
               onClick={() =>
-                void navigator.clipboard?.writeText(shellPretty(docs[at])).then(() => {
+                void copyText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at]), `the ${noun}`).then((ok) => {
+                  if (!ok) return;
                   setCopied(at);
                   setTimeout(() => setCopied((c) => (c === at ? null : c)), 1200);
                 })
@@ -438,6 +458,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
             >
               {copied === at ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
+            {extra?.last?.(at)}
             {edit && (
               <button type="button" className="icon-btn jv-danger" title={hasId ? "Delete document" : noId} aria-label="Delete document" disabled={!hasId || !!mode} onClick={() => setMode({ kind: "del", at, draft: drafts[at] })}>
                 <Shredder {...ico} />
@@ -447,6 +468,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
         )}
         <div className="jv-body">
           {fields.map((f) => line(f, 0, `.${f.orig?.key ?? f.id}`, at, editing, false, fresh))}
+          {!fresh && extra?.rows?.(at)}
         </div>
         {editing && (
           <button
@@ -481,7 +503,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
                 Example from fields
               </button>
             )}
-            <button type="button" className="btn" disabled={mine.busy} onClick={() => setMode(null)}>
+            <button type="button" className="btn" disabled={mine.busy} onClick={close}>
               Cancel
             </button>
             <button
@@ -489,7 +511,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting }: { d
               className={`btn ${mine.kind === "del" ? "btn--danger" : "btn--primary"}`}
               disabled={!canSend}
               aria-busy={mine.busy || undefined}
-              title={`${mine.kind === "del" ? "Delete" : mine.kind === "new" ? "Insert" : "Update"}  ⌘↵`}
+              title={`${mine.kind === "del" ? "Delete" : mine.kind === "new" ? "Insert" : "Update"}  ${keyLabel("⌘↵")}`}
               onClick={() => void send()}
             >
               {mine.busy && <span className="spinner" />}

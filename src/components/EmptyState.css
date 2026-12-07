@@ -1,6 +1,7 @@
 /* ---- empty states (preview .hallmark/preview/empty.html): one family in three sizes ----
    A tinted mark in water rings, like the icon's onsen; the title with the thing's name in mono; one line; the way out
-   as a real button. The tone says why it's empty: Turquoise nothing yet, River nothing in it, Carrot no match. */
+   as a real button. The tone says why it's empty: Turquoise nothing yet, River nothing in it, Carrot no match; a run's outcome:
+   Emerald done, Asphalt stopped, Alizarin a failed read. */
 .es {
   --fg: var(--proj-5-fg); --bg: var(--proj-5-bg);
   flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-xs);
@@ -8,6 +9,12 @@
 }
 .es[data-tone="empty"] { --fg: var(--proj-1-fg); --bg: var(--proj-1-bg); }
 .es[data-tone="match"] { --fg: var(--proj-3-fg); --bg: var(--proj-3-bg); }
+/* a run's outcome: done (Emerald) says what the statement did, stop (Asphalt) what happened to it */
+.es[data-tone="done"] { --fg: var(--proj-2-fg); --bg: var(--proj-2-bg); }
+.es[data-tone="stop"] { --fg: var(--proj-8-fg); --bg: var(--proj-8-bg); }
+.es[data-tone="error"] { --fg: var(--proj-6-fg); --bg: var(--proj-6-bg); }
+/* the server's own reply under a write's title (.db-says in styles.css) */
+.es .es-says { width: min(100%, 60ch); margin-top: var(--space-xs); text-align: left; }
 .es-mark {
   position: relative; display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: var(--space-sm);
   border-radius: 16px; background: var(--bg); color: var(--fg); isolation: isolate;

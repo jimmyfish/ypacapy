@@ -3,9 +3,11 @@
  * A result is editable only when it reads one table plainly (no join, group, union or distinct) and has
  * every primary key column of that table among its columns, unrenamed.
  */
-import type { Engine, ResultSet, TableColumn } from "../types";
+import type { Conn, Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
-import { quoteIdent } from "./sql";
+import { qualified, quoteIdent } from "./sql";
+import { editLock } from "./caps";
+import { alterDialect } from "./alter";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -22,6 +24,8 @@ export interface EditTarget {
   engine: Engine;
   /** schema-qualified, quoted */
   from: string;
+  /** the table's own name, as shown */
+  table: string;
   /** the table column behind each result column; null: not editable (an expression, a rename, bytes) */
   cols: (string | null)[];
   /** result column indexes of the primary key */
@@ -72,11 +76,11 @@ function ident(t: Tok, engine: Engine): string {
     const close = q === "[" ? "]" : q;
     return t.v.slice(1, t.v.endsWith(close) ? -1 : undefined).replaceAll(close + close, close);
   }
-  return engine === "postgres" ? t.v.toLowerCase() : t.v;
+  return alterDialect(engine).foldsLower ? t.v.toLowerCase() : t.v;
 }
 
 const isName = (t: Tok | undefined) => t?.t === "id" || t?.t === "qid";
-const AFTER_FROM = ["where", "order", "limit", "offset", "fetch", "for"];
+const AFTER_FROM = ["where", "order", "limit", "offset", "fetch", "for", "option"];
 const NOT_ALIAS = new Set([...AFTER_FROM, "join", "inner", "left", "right", "full", "cross", "natural", "group", "having", "union", "intersect", "except", "window", "using", "on", "lateral", "tablesample"]);
 
 export interface Source {
@@ -86,12 +90,30 @@ export interface Source {
   items: "*" | (string | null)[];
 }
 
+/** SQL Server: past a `top (n) [percent] [with ties]` at `i`, if there is one. It limits the rows; they're
+ *  still the same table's. */
+function afterTop(s: Tok[], i: number): number {
+  if (!kw(s[i], "top")) return i;
+  i++;
+  if (s[i]?.t === "p" && s[i].v === "(") {
+    for (let d = 0; i < s.length; i++) {
+      if (s[i].t === "p" && s[i].v === "(") d++;
+      else if (s[i].t === "p" && s[i].v === ")" && --d === 0) break;
+    }
+  }
+  i++;
+  if (kw(s[i], "percent")) i++;
+  if (kw(s[i], "with") && kw(s[i + 1], "ties")) i += 2;
+  return i;
+}
+
 /** The one table a plain select reads, or why its rows cannot be edited. */
 export function sourceOf(s: Tok[], engine: Engine): Source | string {
   if (!kw(s[0], "select")) return "Only the rows of a plain select can be edited.";
   let i = 1;
   if (kw(s[i], "all")) i++;
   if (kw(s[i], "distinct")) return "A select distinct has no row to change.";
+  if (alterDialect(engine).top) i = afterTop(s, i);
   // the select list, to the top-level from
   const items: Tok[][] = [[]];
   let depth = 0;
@@ -161,12 +183,11 @@ function column(cols: TableColumn[], name: string): TableColumn | undefined {
   return ci.length === 1 ? ci[0] : undefined;
 }
 
-export function qualified(engine: Engine, schema: string, table: string): string {
-  return engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
-}
-
 /** Ties a result's columns to the table's: every primary key column must be there. */
-export function targetOf(engine: Engine, schema: string, table: string, items: Source["items"], set: ResultSet, columns: TableColumn[]): EditTarget | string {
+export function targetOf(conn: Conn, schema: string, table: string, items: Source["items"], set: ResultSet, columns: TableColumn[]): EditTarget | string {
+  const ro = editLock(conn);
+  if (ro) return ro;
+  const engine = conn.engine;
   if (!columns.length) return `Could not read the columns of ${table}.`;
   const pkCols = columns.filter((c) => c.primary);
   if (!pkCols.length) return `${table} has no primary key, so a row cannot be picked out to change.`;
@@ -183,18 +204,13 @@ export function targetOf(engine: Engine, schema: string, table: string, items: S
     if (at < 0) return `Add the primary key column ${k.name} to the select to edit these rows.`;
     pk.push(at);
   }
-  return { engine, from: qualified(engine, schema, table), cols, pk };
+  return { engine, from: qualified(engine, schema, table), table, cols, pk };
 }
 
 // ---------- writing the changes ----------
 
-export function literal(engine: Engine, v: string | null): string {
-  if (v === null) return "null";
-  let s = v.replace(/'/g, "''");
-  // MySQL reads backslash escapes in strings unless NO_BACKSLASH_ESCAPES is set
-  if (engine === "mysql") s = s.replace(/\\/g, "\\\\");
-  return `'${s}'`;
-}
+/** a value as its dialect writes a string (alterDialect's str: MySQL's backslashes, SQL Server's N'…') */
+export const literal = (engine: Engine, v: string | null): string => (v === null ? "null" : alterDialect(engine).str(v));
 
 /** One UPDATE or DELETE per changed row, keyed by the row's primary key values as read, each with the row it
  * changes (an index into set.rows), in the order they run. A failed save names its statement; this names the row. */
@@ -213,9 +229,15 @@ export function editPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string
   return out;
 }
 
-/** The statements of editPlan, SQL only. */
-export function editStatements(t: EditTarget, set: ResultSet, e: Edits): string[] {
-  return editPlan(t, set, e).map((p) => p.sql);
+/**
+ * A cell editor is done. keep: the text (or `pick`, the value an enum list set) is kept; move: a column step after
+ * Tab; blurred: focus went elsewhere, leave it there.
+ */
+export interface CellDone {
+  keep: boolean;
+  move?: number;
+  blurred?: boolean;
+  pick?: string;
 }
 
 /** The result after the changes were saved: edited values in, deleted rows out. */

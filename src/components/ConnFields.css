@@ -1,0 +1,12 @@
+/* ConnFields.tsx: its own rules (the sub-rows under a switch, What to protect), moved out of SettingsModal.css in their
+ * original order. The settings rows it shares with Settings and the Connect dialog are in src/styles.css. */
+/* ---- from voidHTTP src/styles.css line 1306: a setting that only exists while its switch is on ---- */
+.set-item.set-item--sub { padding-left: calc(var(--space-md) * 2); }
+/* What to protect: a heading with its lock beside it, then one statement per row */
+.protect-head { display: flex; align-items: center; justify-content: space-between; margin-top: var(--space-lg); margin-bottom: var(--space-sm); }
+.protect-head h3 { margin: 0; }
+.protect-head[hidden], .stmts[hidden] { display: none; }
+.stmts .set-item { min-height: 40px; }
+.stmts .tag { color: var(--color-muted); font: var(--text-sm) var(--font-ui); }
+.cx-protect-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--space-xs); }
+.dialog .cx-protect-head .cx-h { margin: 0; }

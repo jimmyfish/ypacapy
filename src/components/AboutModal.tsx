@@ -1,11 +1,13 @@
 import "./AboutModal.css";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useUpdates } from "../updates";
 import { RELEASES_URL, REPO_URL, mb, noteLines, releaseDate } from "../lib/updater";
 import { ago } from "../lib/time";
 import { DEV_BUILD, type DevBuild } from "../build";
-import { ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, LoaderCircle, RefreshCw, X, ico } from "./Icon";
+import { Dialog } from "./Dialog";
+import { Onsen } from "./Onsen";
+import { ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, HandHeart, LoaderCircle, RefreshCw, X, ico } from "./Icon";
 
 /** Notes longer than this fold behind "Show all n changes". */
 const NOTES_SHOWN = 3;
@@ -19,7 +21,6 @@ const NOTES_SHOWN = 3;
 export function AboutModal({ onClose }: { onClose: () => void }) {
   const version = useUpdates((u) => u.version);
   const kind = useUpdates((u) => u.state.kind);
-  const onsen = useRef<HTMLDivElement>(null);
   const [copied, setCopied] = useState(false);
 
   // opening About is a good moment to look: check once if nothing has been checked yet
@@ -43,63 +44,54 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
     void navigator.clipboard.writeText(text).then(() => setCopied(true));
   };
 
-  // a click on the icon drops it back into the water: the rings restart from the middle
-  const ping = () => {
-    const el = onsen.current;
-    if (!el) return;
-    el.classList.remove("ping");
-    void el.offsetWidth;
-    el.classList.add("ping");
-  };
-
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="about" role="dialog" aria-modal="true" aria-labelledby="about-name">
-        <button type="button" className="icon-btn about-close" aria-label="Close" onClick={onClose}>
-          <X {...ico} />
-        </button>
-        <header className="about-hero">
-          <div className="about-onsen ping" ref={onsen} aria-hidden="true" onClick={ping}>
-            <span className="steam">
-              <b />
-              <b />
-              <b />
-            </span>
-            <i />
-            <i />
-            <i />
-            <img src="/app-icon.png" alt="" />
+    <Dialog bare className="about" labelledBy="about-name" onClose={onClose}>
+      <button type="button" className="icon-btn about-close" aria-label="Close" onClick={onClose}>
+        <X {...ico} />
+      </button>
+      <header className="about-hero">
+        {/* a click on the icon drops it back into the water: the rings restart from the middle */}
+        <Onsen />
+        <h2 className="about-name" id="about-name" title="Try reading it backwards">
+          ypa<span>capy</span>
+        </h2>
+        <p className="about-tag">A hot spring for your databases.</p>
+        {shown && (
+          <div className="about-verline">
+            {DEV_BUILD && <span className="build-tag">dev</span>}
+            <button type="button" className="about-ver" title="Copy version" data-copied={copied || undefined} onClick={copyVersion}>
+              {copied ? "Copied" : shown}
+              <Copy {...ico} />
+            </button>
           </div>
-          <h2 className="about-name" id="about-name" title="Try reading it backwards">
-            ypa<span>capy</span>
-          </h2>
-          <p className="about-tag">A hot spring for your databases.</p>
-          {shown && (
-            <div className="about-verline">
-              {DEV_BUILD && <span className="build-tag">dev</span>}
-              <button type="button" className="about-ver" title="Copy version" data-copied={copied || undefined} onClick={copyVersion}>
-                {copied ? "Copied" : shown}
-                <Copy {...ico} />
-              </button>
-            </div>
-          )}
-        </header>
-        <div className="about-body">
-          {DEV_BUILD ? <BuildCard b={DEV_BUILD} /> : <UpdateCard />}
-          <nav className="about-links" aria-label="Links">
-            <button type="button" className="btn btn--quiet" onClick={() => void openUrl(REPO_URL)}>
-              <Github {...ico} />
-              GitHub
-            </button>
-            <button type="button" className="btn btn--quiet" onClick={() => void openUrl(`${REPO_URL}/issues/new`)}>
-              <CircleDot {...ico} />
-              Report an issue
-            </button>
-          </nav>
-          <p className="about-foot">ypacapy is a capy and its reflection in the onsen. Same both ways, calm both ways.</p>
-        </div>
+        )}
+      </header>
+      <div className="about-body">
+        {DEV_BUILD ? <BuildCard b={DEV_BUILD} /> : <UpdateCard />}
+        <nav className="about-links" aria-label="Links">
+          <button type="button" className="btn btn--quiet" onClick={() => void openUrl(REPO_URL)}>
+            <Github {...ico} />
+            GitHub
+          </button>
+          <button type="button" className="btn btn--quiet" onClick={() => void openUrl(`${REPO_URL}/issues/new`)}>
+            <CircleDot {...ico} />
+            Report an issue
+          </button>
+        </nav>
+        {/* no donation link: the owner asks people to give to a charity near them, in ypacapy's or the OSS community's name */}
+        <section className="about-support" aria-labelledby="about-support-h">
+          <h3 className="about-support-h" id="about-support-h">
+            <HandHeart {...ico} />
+            Support us
+          </h3>
+          <p>
+            ypacapy is free, no tip jar. If it's been good to you, give to a charity near you in ypacapy's name or the open-source
+            community's. How much? Whatever your soul asks. Capys share the spring with everyone, so pass the warm water on.
+          </p>
+        </section>
+        <p className="about-foot">ypacapy is a capy and its reflection in the onsen. Same both ways, calm both ways.</p>
       </div>
-    </div>
+    </Dialog>
   );
 }
 

@@ -13,6 +13,13 @@ export function kindOf(type: string): Kind {
   if (/^(int32|int64|decimal128)/.test(t)) return "num";
   if (/^bool/.test(t)) return "bool";
   if (/^(int|integer|smallint|bigint|tinyint|mediumint|serial|bigserial|smallserial|numeric|decimal|real|float|double|money|oid|year)/.test(t)) return "num";
+  // DuckDB: 128-bit and unsigned integers (its lists, structs and maps come as DuckDB writes them, not JSON: text)
+  if (/^(u?hugeint|utinyint|usmallint|uinteger|ubigint|bignum)$/.test(t)) return "num";
+  // Elasticsearch: a _cat column of numbers
+  if (t === "number") return "num";
+  // Cassandra: varint and counter are numbers; its collections and tuples come as JSON
+  if (/^(varint|counter)$/.test(t)) return "num";
+  if (/^(map|set|list|frozen|tuple|vector)</.test(t)) return "json";
   if (/^(timestamp|datetime|date|time)/.test(t)) return "ts";
   if (/^json/.test(t)) return "json";
   if (/^(bytea|blob|binary|varbinary|longblob|mediumblob|tinyblob)/.test(t)) return "bytes";
@@ -35,14 +42,32 @@ export function tsParts(v: string): { d: string; t: string; tz: string } | null 
   return t ? { d: "", t: t[1], tz: t[2] } : null;
 }
 
-/** "~12k", "~3.2k", "~640" */
-export function estimate(n: number | null | undefined): string {
-  if (n === null || n === undefined || n < 0) return "";
-  const f = (x: number, u: string) => `~${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}${u}`;
-  if (n < 1000) return `~${n}`;
+/** "12k", "3.2k", "640": a count short enough for a badge */
+export function shortCount(n: number): string {
+  const f = (x: number, u: string) => `${x >= 10 ? Math.round(x) : Math.round(x * 10) / 10}${u}`;
+  if (n < 1000) return String(n);
   if (n < 1e6) return f(n / 1e3, "k");
   if (n < 1e9) return f(n / 1e6, "M");
   return f(n / 1e9, "B");
+}
+
+/** "~12k", "~3.2k", "~640" */
+export function estimate(n: number | null | undefined): string {
+  return n === null || n === undefined || n < 0 ? "" : `~${shortCount(n)}`;
+}
+
+/** 712 B, 12.4 MB: 1024-based, one decimal from MB up while below 100 */
+export function bytes(n: number | null | undefined): string {
+  if (n === null || n === undefined) return "unknown";
+  if (n < 1024) return `${n} B`;
+  const units = ["KB", "MB", "GB", "TB"];
+  let v = n / 1024;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i++;
+  }
+  return `${v >= 100 || i === 0 ? Math.round(v) : v.toFixed(1)} ${units[i]}`;
 }
 
 // ---------- copy and export ----------
@@ -78,9 +103,9 @@ const tabCell = (v: string | null) => (v === null ? "NULL" : v.replace(/\t/g, " 
 export function render(format: Format, cols: ColMeta[], rows: Rows): string {
   switch (format) {
     case "Plain text":
-      return [cols.map((c) => c.name).join("\t"), ...rows.map((r) => r.map(tabCell).join("\t"))].join("\n") + "\n";
+      return `${[cols.map((c) => c.name).join("\t"), ...rows.map((r) => r.map(tabCell).join("\t"))].join("\n")}\n`;
     case "CSV":
-      return [cols.map((c) => csvCell(c.name)).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n") + "\r\n";
+      return `${[cols.map((c) => csvCell(c.name)).join(","), ...rows.map((r) => r.map(csvCell).join(","))].join("\r\n")}\r\n`;
     case "Markdown table":
       return (
         [`| ${cols.map((c) => mdCell(c.name)).join(" | ")} |`, `| ${cols.map((c) => (kindOf(c.type) === "num" ? "---:" : "---")).join(" | ")} |`, ...rows.map((r) => `| ${r.map(mdCell).join(" | ")} |`)].join("\n") +
@@ -88,7 +113,7 @@ export function render(format: Format, cols: ColMeta[], rows: Rows): string {
       );
     case "JSON": {
       const kinds = cols.map((c) => kindOf(c.type));
-      return JSON.stringify(rows.map((r) => Object.fromEntries(cols.map((c, i) => [c.name, jsonValue(r[i], kinds[i])]))), null, 2) + "\n";
+      return `${JSON.stringify(rows.map((r) => Object.fromEntries(cols.map((c, i) => [c.name, jsonValue(r[i], kinds[i])]))), null, 2)}\n`;
     }
   }
 }

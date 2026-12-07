@@ -1,0 +1,212 @@
+import { api, errText } from "../lib/api";
+import { toConn } from "../lib/connImport";
+import { CONN_COLOR_COUNT } from "../lib/connColors";
+import { newConnLevel } from "../lib/connDefaults";
+import { forgetPages } from "../lib/tabPages";
+import type { Link, Tab } from "../types";
+import { emptySession, newQuery, tabLoss, tabSubject } from "./kit";
+import { flushWorkspace, forgetWritten, readWorkspace, restored } from "./workspace";
+import type { AskEffect, Ctx, State } from "./types";
+
+/** The saved connections (save, import, delete, copy, group, pin) and their sessions (open, close, reconnect). */
+export const connActions = ({ get, set, patchSession, readsOf, loadTree }: Ctx): Pick<
+  State,
+  "saveImported" | "saveConn" | "refreshConns" | "deleteConn" | "duplicateConn" | "setGroup" | "setPinned" | "openConns" | "openConn" | "closeConns" | "closeConn" | "reconnect"
+> => {
+  /** a change to the saved connections: a failure is a toast, and the list is read again either way */
+  const connOp = async (change: () => Promise<unknown>) => {
+    try {
+      await change();
+    } catch (e) {
+      get().showToast(errText(e));
+    }
+    await get().refreshConns();
+  };
+
+  /** the connection's session goes: its pool, its tabs' pages and unsaved edits (their ids come back when the
+   *  workspace is read again, so nothing may wait under them), and its place in the tabs bar */
+  const close = async (id: string) => {
+    await flushWorkspace(id, get().sessions[id], get().showToast);
+    restored.delete(id);
+    await api.closeConnection(id).catch(() => {});
+    const tabIds = get().sessions[id]?.tabs.map((t) => t.id) ?? [];
+    forgetPages(tabIds);
+    set((st) => {
+      const openIds = st.openIds.filter((x) => x !== id);
+      const sessions = { ...st.sessions };
+      delete sessions[id];
+      const edits = { ...st.edits };
+      const colEdits = { ...st.colEdits };
+      for (const t of tabIds) {
+        delete edits[t];
+        delete colEdits[t];
+      }
+      const leaving = st.currentId === id;
+      return { openIds, sessions, edits, colEdits, currentId: leaving ? (openIds[openIds.length - 1] ?? null) : st.currentId, view: leaving && !openIds.length ? "home" : st.view };
+    });
+  };
+
+  return {
+    async saveImported(cands, colors) {
+      const { conns, settings, pass } = get();
+      // the level a new connection gets, as the form starts it
+      const level = newConnLevel(settings, pass.set);
+      let saved = 0;
+      const errors: string[] = [];
+      for (const [i, c] of cands.entries()) {
+        if (!c.engine) continue;
+        try {
+          await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "");
+          saved++;
+        } catch (e) {
+          errors.push(`${c.name}: ${errText(e)}`);
+        }
+      }
+      await get().refreshConns();
+      get().showToast(errors.length ? `Saved ${saved} of ${cands.length}. ${errors[0]}` : saved === 1 ? "Saved 1 connection" : `Saved ${saved} connections`);
+    },
+
+    async saveConn(c, password, opts = {}) {
+      const saved = await api.saveConnection(c, password);
+      await get().refreshConns();
+      opts.saved?.();
+      if (opts.reconnect && get().sessions[saved.id]) void get().reconnect(saved.id);
+      else if (opts.open) void get().openConn(saved.id);
+      return saved;
+    },
+
+    async refreshConns() {
+      try {
+        set({ conns: await api.listConnections() });
+      } catch (e) {
+        get().showToast(errText(e));
+      }
+    },
+
+    async deleteConn(id) {
+      // Delete asked first: its tabs go with it, unsaved changes and all
+      await get().closeConn(id, true);
+      forgetWritten(id);
+      await connOp(async () => {
+        await api.saveWorkspace(id, null);
+        await api.deleteConnection(id);
+      });
+    },
+
+    duplicateConn: (id) =>
+      connOp(async () => {
+        const copy = await api.duplicateConnection(id);
+        get().showToast(`Duplicated as ${copy.name}`);
+      }),
+
+    setGroup: (ids, group) => connOp(() => api.setGroup(ids, group)),
+
+    setPinned: (id, pinned) => connOp(() => api.setPinned(id, pinned)),
+
+    openConns(ids) {
+      if (!ids.length) return;
+      for (const id of ids) void get().openConn(id);
+      set({ currentId: ids[0] });
+    },
+
+    async openConn(id, opts = {}) {
+      set((st) => ({ view: "conn", currentId: id, openIds: st.openIds.includes(id) ? st.openIds : [...st.openIds, id] }));
+      const existing = get().sessions[id];
+      if (existing && existing.status !== "error" && !opts.force) return;
+      // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
+      const link: Link = existing?.info ? "reconnecting" : "connecting";
+      set((st) => ({ sessions: { ...st.sessions, [id]: { ...emptySession(), tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt } } }));
+      if (!restored.has(id)) {
+        const ws = await readWorkspace(id);
+        patchSession(id, (s) => ({ tabs: [...ws.tabs, ...s.tabs], activeTabId: s.activeTabId ?? ws.active, diagrams: { ...ws.diagrams, ...s.diagrams } }));
+        restored.add(id);
+      }
+      void api.touchConnection(id).then(() => get().refreshConns());
+      const opensConsole = readsOf(id).console;
+      try {
+        const info = await api.openConnection(id);
+        const schema = info.defaultSchema;
+        patchSession(id, (s) => ({
+          status: "open",
+          error: undefined,
+          link: "connected",
+          downAt: undefined,
+          info,
+          database: info.database,
+          schema,
+          tree: {},
+          columns: {},
+          expanded: schema ? { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } : {},
+          // MongoDB opens on the empty state: nothing is read until a collection is picked. Redis on its console
+          ...(s.tabs.length || !opensConsole
+            ? {}
+            : (() => {
+                const t = newQuery(1);
+                return { tabs: [t], activeTabId: t.id };
+              })()),
+        }));
+        // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own
+        loadTree(id, "open", schema ? [schema] : []);
+        // pinned table tabs kept from last time read their rows and columns now that the pool is open
+        for (const t of get().sessions[id]?.tabs ?? []) {
+          if (t.kind === "key") {
+            if (t.run.status === "idle") void get().readKey(t.id);
+            continue;
+          }
+          if (t.kind !== "table" || t.run.status !== "idle" || t.info) continue;
+          void get().readTable(t.id);
+          void get().loadTableInfo(t.id);
+        }
+      } catch (e) {
+        patchSession(id, (s) => ({ status: "error", error: errText(e), link: "disconnected", downAt: s.downAt ?? Date.now() }));
+      }
+    },
+
+    async closeConns(ids, force) {
+      if (!ids.length) return true;
+      // what goes with a connection's tabs: grid and column edits, a diagram's layout. A query's text doesn't, it's
+      // kept with the workspace and comes back when the connection opens again
+      const losing = ids.flatMap((id) => {
+        const s = get().sessions[id];
+        const ctx = { edits: get().edits, colEdits: get().colEdits, diagrams: s?.diagrams };
+        return (s?.tabs ?? []).filter((t) => {
+          const loss = tabLoss(t, ctx);
+          return !!loss && loss.kind !== "query";
+        });
+      });
+      if (!force && losing.length) {
+        askClose(ids, losing);
+        return false;
+      }
+      await Promise.all(ids.map(close));
+      return true;
+    },
+
+    closeConn: (id, force) => get().closeConns([id], force),
+
+    async reconnect(id) {
+      await api.closeConnection(id).catch(() => {});
+      await get().openConn(id, { force: true });
+    },
+  };
+
+  /** One ask for every tab that loses changes when its connection closes; Close closes them all */
+  function askClose(ids: string[], losing: Tab[]) {
+    const n = losing.length;
+    const name = ids.length === 1 ? (get().conns.find((c) => c.id === ids[0])?.name ?? "the connection") : `${ids.length} connections`;
+    // one tab: its card; more: a line each
+    const one = n === 1 ? losing[0] : undefined;
+    get().openModal({
+      kind: "confirm",
+      title: `Close ${name}?`,
+      message: `${n === 1 ? "A tab on it has" : `${n} tabs on ${ids.length === 1 ? "it" : "them"} have`} unsaved changes. Close ${ids.length === 1 ? "it" : "them"} and they're gone.`,
+      confirmLabel: "Close",
+      icon: "unplug",
+      actionIcon: "x",
+      ...(one
+        ? { subject: { ...tabSubject(one), meta: "Unsaved changes", mono: false } }
+        : { effects: losing.map((t): AskEffect => ["off", tabSubject(t).icon ?? "x", tabSubject(t).name, "loses its unsaved changes"]) }),
+      onConfirm: () => void get().closeConns(ids, true),
+    });
+  }
+};

@@ -2,7 +2,8 @@
  * SQL for the console: colouring, a light formatter, identifier quoting. This only paints and lays out
  * text; what a statement does is decided in Rust (sqlparser) before anything runs.
  */
-import { format, type SqlLanguage } from "sql-formatter";
+import { format } from "sql-formatter";
+import { caps } from "./caps";
 import type { Engine } from "../types";
 
 export const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -142,9 +143,6 @@ export function statementAt(src: string, cursor: number): string {
   return src.slice(bounds[i], end(i)).trim();
 }
 
-/** MongoDB never reaches the SQL formatter (its Format is lib/bson-free: mongosh is formatted as typed) */
-const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "mysql", sqlite: "sqlite", mongo: "sql", redis: "sql" };
-
 /**
  * Formats SQL in the dialect of the connection, one clause per line with its keyword beside it:
  *   SELECT *
@@ -155,30 +153,70 @@ const DIALECT: Record<Engine, SqlLanguage> = { postgres: "postgresql", mysql: "m
  * Throws when the text cannot be parsed; the caller keeps the text and says why.
  */
 export function formatSql(src: string, engine: Engine): string {
-  const out = format(src, { language: DIALECT[engine], keywordCase: "upper", dataTypeCase: "upper", functionCase: "preserve", identifierCase: "preserve", tabWidth: 2, linesBetweenQueries: 1, expressionWidth: 60 });
+  const out = format(src, { language: caps(engine).dialect, keywordCase: "upper", dataTypeCase: "upper", functionCase: "preserve", identifierCase: "preserve", tabWidth: 2, linesBetweenQueries: 1, expressionWidth: 60 });
   // sql-formatter puts a clause keyword alone on its line with the body two spaces in: bring the first body line up beside it
   const lines = out.split("\n"), joined: string[] = [];
   for (let i = 0; i < lines.length; i++) {
     const m = lines[i].match(/^( *)([A-Z]+(?: [A-Z]+)*)$/), next = lines[i + 1];
-    if (m && next !== undefined && next.startsWith(m[1] + "  ") && !next.startsWith(m[1] + "   ")) {
+    if (m && next?.startsWith(`${m[1]}  `) && !next.startsWith(`${m[1]}   `)) {
       joined.push(`${m[1]}${m[2]} ${next.trim()}`);
       i++;
     } else joined.push(lines[i]);
   }
-  return joined.join("\n") + "\n";
+  return `${joined.join("\n")}\n`;
 }
 
 export function quoteIdent(engine: Engine, name: string): string {
-  return engine === "mysql" ? "`" + name.replace(/`/g, "``") + "`" : '"' + name.replace(/"/g, '""') + '"';
+  switch (caps(engine).quote) {
+    case "bracket":
+      return `[${name.replace(/]/g, "]]")}]`;
+    case "backtick":
+      return `\`${name.replace(/`/g, "``")}\``;
+    case "double":
+      return `"${name.replace(/"/g, '""')}"`;
+  }
 }
 
-/** select * from the table, with the where clause the person typed; no order by they did not choose. */
-export function tableSelect(engine: Engine, schema: string, table: string, where: string, limit: number, offset: number, order?: { col: string; desc?: boolean }): string {
-  const from = engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
+/** The table as a statement names it, quoted: SQLite's main schema is left out. */
+export function qualified(engine: Engine, schema: string, table: string): string {
+  return engine === "sqlite" && schema === "main" ? quoteIdent(engine, table) : `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
+}
+
+/**
+ * select * from the table, with the where clause the person typed; no order by they did not choose.
+ * SQL Server has no limit: the first page is top (n); later pages are offset … fetch, which needs an order by, so
+ * they go by the picked column, else the primary key (`key`), else (select null), SQL Server's "any order".
+ */
+export function tableSelect(engine: Engine, schema: string, table: string, where: string, limit: number, offset: number, order?: { col: string; desc?: boolean }, key?: string[]): string {
+  const from = qualified(engine, schema, table);
   const w = where.trim();
+  if (engine === "mssql") {
+    const filter = w ? `\nwhere ${w}` : "";
+    if (!order && !offset) return `select top (${limit}) * from ${from}${filter}`;
+    const by = order ? `${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : key?.length ? key.map((k) => quoteIdent(engine, k)).join(", ") : "(select null)";
+    return `select * from ${from}${filter}\norder by ${by}\noffset ${offset} rows fetch next ${limit} rows only`;
+  }
+  // paged by state (Cassandra): no offset and no order by off the partition; the page size and the paging state
+  // the server gave back page it (Rust)
+  if (caps(engine).paging === "state") return `select * from ${from}${w ? `\nwhere ${w}` : ""}`;
   const by = order ? `\norder by ${quoteIdent(engine, order.col)}${order.desc ? " desc" : ""}` : "";
   return `select * from ${from}${w ? `\nwhere ${w}` : ""}${by}\nlimit ${limit}${offset ? ` offset ${offset}` : ""}`;
 }
 
-export const ENGINE_LABEL: Record<Engine, string> = { postgres: "PG", mysql: "MYSQL", sqlite: "SQLITE", mongo: "MDB", redis: "REDIS" };
-export const ENGINE_NAME: Record<Engine, string> = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis" };
+/** A table's primary key columns, from its info; undefined until the info is read */
+export const tableKey = (info?: { columns: { name: string; primary: boolean }[] }) => info?.columns.filter((c) => c.primary).map((c) => c.name);
+
+/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL, SQL Server
+ *  and DuckDB take the session's (search_path, the login's default schema, the picked schema), else their own default. */
+export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
+  const c = caps(engine);
+  if (c.dbIsSchema) return s.database;
+  if (engine === "sqlite") return c.defaultSchema;
+  return s.schema || s.info?.defaultSchema || c.defaultSchema;
+}
+
+/** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */
+export const myWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "my";
+
+/** PostgreSQL's wire protocol and SQL: PostgreSQL itself, and CockroachDB on the same driver */
+export const pgWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "pg";

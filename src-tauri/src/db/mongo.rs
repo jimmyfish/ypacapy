@@ -8,15 +8,31 @@
 //!
 //! The console takes mongosh text (mongo_shell parses it). Each run carries maxTimeMS, so the statement
 //! timeout stops the work on the server, not only the wait here.
+//!
+//! This file holds the connection, its errors, the tree, Info and the tab's count. `exec` runs one statement of the
+//! console, `find` is a find as both the console and the tab send it, `run` is the console's run and the collection
+//! tab's find.
 
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
-use mongodb::options::{AuthMechanism, ClientOptions, Credential, Hint, IndexOptions, ReadPreference, ReturnDocument, SelectionCriteria, Tls, TlsOptions, UpdateModifications};
+use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, Tls, TlsOptions};
 use mongodb::{Client, Database, IndexModel};
 
+use super::rest::PageErr;
 use super::*;
-use crate::conns::MongoTls;
-use crate::mongo_shell::{self, Command, Target};
+use crate::conns::TlsMode;
+use crate::mongo_shell;
+
+mod exec;
+mod find;
+mod run;
+
+#[cfg(test)]
+mod tests;
+
+pub use run::run;
+
+use run::mongo_find_in;
 
 /// Above this many collections the tree shows no estimates: each is one more round trip
 const ESTIMATE_MAX: usize = 100;
@@ -28,12 +44,13 @@ pub struct MOpen {
     pub heartbeat: Option<bool>,
 }
 
-fn secs(n: Option<u32>, default: u64) -> Duration {
-    Duration::from_secs(n.filter(|s| *s > 0).map(u64::from).unwrap_or(default))
+/// maxTimeMS for the statement timeout: a day when there is none, so the server never waits on its own
+fn max_time(timeout_s: u64) -> Duration {
+    Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 })
 }
 
-fn trimmed(s: &Option<String>) -> Option<String> {
-    s.as_deref().map(str::trim).filter(|x| !x.is_empty()).map(String::from)
+fn secs(n: Option<u32>, default: u64) -> Duration {
+    Duration::from_secs(n.filter(|s| *s > 0).map(u64::from).unwrap_or(default))
 }
 
 /// The driver's options from a connection's fields. The password never goes into a URI.
@@ -43,13 +60,13 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
         format!("mongodb+srv://{host}/")
     } else {
         // a seed list stays as typed: h1:27017,h2:27017; a host without a port takes the Port field
-        let port = conn.port.unwrap_or(27017);
+        let port = port_of(conn);
         let hosts: Vec<String> = host.split(',').map(str::trim).filter(|h| !h.is_empty()).map(|h| if h.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) && !h.ends_with(']') { h.to_string() } else { format!("{h}:{port}") }).collect();
         format!("mongodb://{}/", hosts.join(","))
     };
     let mut o = ClientOptions::parse(&uri).await.map_err(|e| err_text(&e))?;
     o.app_name = Some(trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()));
-    let wait = secs(conn.connect_timeout, 15);
+    let wait = conn.connect_wait();
     o.connect_timeout = Some(wait);
     o.server_selection_timeout = Some(wait);
     o.heartbeat_freq = Some(secs(conn.server_check, 60));
@@ -72,14 +89,15 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
     }
     let ca = trimmed(&conn.ssl_ca).map(|c| crate::paths::expand_tilde(&c));
     let cert = trimmed(&conn.tls_cert).map(|c| crate::paths::expand_tilde(&c));
-    let tls = conn.tls.or(if conn.srv || ca.is_some() || cert.is_some() { Some(MongoTls::On) } else { None });
+    // an off nobody picked stays unset: no choice, the driver's own default
+    let tls = Some(conn.tls_mode()).filter(|m| conn.tls.is_some() || *m != TlsMode::Off);
     match tls {
-        Some(MongoTls::Off) => o.tls = Some(Tls::Disabled),
+        Some(TlsMode::Off) => o.tls = Some(Tls::Disabled),
         Some(mode) => {
             let mut t = TlsOptions::default();
-            t.ca_file_path = ca.map(Into::into);
-            t.cert_key_file_path = cert.clone().map(Into::into);
-            if mode == MongoTls::Insecure {
+            t.ca_file_path = ca;
+            t.cert_key_file_path = cert.clone();
+            if mode == TlsMode::Insecure {
                 // rustls has one switch: the certificate and its host name both go unchecked
                 t.allow_invalid_certificates = Some(true);
             }
@@ -105,14 +123,9 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
 /// "MongoDB 7.0.14, replica set rs0". Reading buildInfo is what makes the driver connect and sign in.
 async fn server_of(client: &Client) -> Result<String, MError> {
     let admin = client.database("admin");
-    let st = console::start();
-    let info = admin.run_command(doc! { "buildInfo": 1 }).await;
-    logged(&st, "db.adminCommand({ buildInfo: 1 })", &info, |_| "ok".into());
-    let info = info?;
+    let info = console::sent("db.adminCommand({ buildInfo: 1 })").run(admin.run_command(doc! { "buildInfo": 1 }), console::ok, err_text).await?;
     let mut s = format!("MongoDB {}", info.get_str("version").unwrap_or(""));
-    let st = console::start();
-    let hello = admin.run_command(doc! { "hello": 1 }).await;
-    logged(&st, "db.adminCommand({ hello: 1 })", &hello, |_| "ok".into());
+    let hello = console::sent("db.adminCommand({ hello: 1 })").run(admin.run_command(doc! { "hello": 1 }), console::ok, err_text).await;
     if let Ok(h) = hello {
         if let Ok(set) = h.get_str("setName") {
             s += &format!(", replica set {set}");
@@ -133,32 +146,37 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(Client, Strin
     }
 }
 
-impl DbState {
-    pub(super) async fn mongo(&self, conn: &Conn) -> Result<Arc<MOpen>, String> {
-        if let Some(o) = self.mongo.lock().await.get(&conn.id) {
-            return Ok(o.clone());
-        }
-        let password = password_for(conn).await?;
-        // whatever asked for the client, signing in is part of connecting
-        let (client, server) = console::again("Connect", connect(conn, password)).await?;
-        let open = Arc::new(MOpen { client, server, heartbeat: conn.heartbeat });
-        Ok(self.mongo.lock().await.entry(conn.id.clone()).or_insert(open).clone())
+/// One client per connection, for every database on it
+impl Kept for MOpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.mongo
     }
-    pub(super) async fn drop_mongo(&self, id: &str) {
-        let gone = self.mongo.lock().await.remove(id);
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, password: Option<String>) -> Result<Self, OpenErr> {
+        let (client, server) = connect(conn, password).await?;
+        Ok(MOpen { client, server, heartbeat: conn.heartbeat })
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// The optional heartbeat's ping. The driver opens its connections again on its own, so a ping that answers
+    /// after a drop is the reconnect.
+    async fn beat(&self) -> Option<bool> {
+        let admin = self.client.database("admin");
+        Some(console::ping("db.runCommand({ ping: 1 })", BEAT_WAIT, admin.run_command(doc! { "ping": 1 }), console::ok, err_text).await)
+    }
+    fn closed(gone: Vec<Arc<Self>>) {
         // shutdown() waits for the driver's monitors to stop, which can take a heartbeat (seconds):
         // in the background, so closing the tab doesn't wait for it
-        if let Some(o) = gone {
+        for o in gone {
             tauri::async_runtime::spawn(async move { o.client.clone().shutdown().immediate(true).await });
         }
-    }
-}
-
-/// One console history entry for a driver call: `ok` words the result, or the error
-fn logged<T>(st: &console::Started, text: impl Into<String>, r: &Result<T, MError>, ok: impl FnOnce(&T) -> String) {
-    match r {
-        Ok(v) => console::log(st, text).result(ok(v)).send(),
-        Err(e) => console::log(st, text).err(err_text(e)).send(),
     }
 }
 
@@ -204,14 +222,28 @@ fn lost(e: &MError) -> bool {
 
 fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
     if lost(e) {
-        let what = if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) { format!("No server answered for {}", conn.name) } else { format!("Lost the connection to {}", conn.name) };
-        return RunOutcome::Error { title: what, says: None, message: err_text(e), hint: Some("Nothing was changed.".into()), lost: true, ms, fix: None };
+        let gone = RunError::connection_lost(conn, err_text(e), "Nothing was changed.".into(), ms);
+        if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) {
+            return RunOutcome::Error(RunError { title: format!("No server answered for {}", conn.name), ..gone });
+        }
+        return RunOutcome::Error(gone);
     }
     let msg = match e.kind.as_ref() {
         ErrorKind::Command(c) => c.message.clone(),
         _ => err_text(e),
     };
-    RunOutcome::Error { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, hint: None, lost: false, ms, fix: None }
+    RunOutcome::Error(RunError { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, ms, ..Default::default() })
+}
+
+/// A run the server failed: MaxTimeMSExpired is the statement timeout; a lost connection is dropped (lose)
+async fn failed(state: &DbState, conn: &Conn, e: &MError, ms: u64) -> RunOutcome {
+    if code_name(e) == Some("MaxTimeMSExpired") {
+        return RunOutcome::Cancelled { ms, timeout: true };
+    }
+    if lost(e) {
+        state.lose(conn).await;
+    }
+    run_error(e, conn, ms)
 }
 
 /// mongosh's way of printing a value, on one line: { status: 1, created_at: -1 }
@@ -261,16 +293,16 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let (client, server) = connect(conn, password).await?;
     let ms = t.elapsed().as_millis() as u64;
     client.shutdown().immediate(true).await;
-    Ok(TestResult { server, ms })
+    Ok(TestResult { server, ms, note: None, mismatch: None })
 }
 
 /// The databases the user may see (listDatabases with authorizedDatabases), or only the connection's own
 /// database when even that is not allowed. admin, config and local are listed; the sidebar folds them away.
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let open = state.mongo(conn).await?;
-    let st = console::start();
-    let listed = open.client.list_database_names().authorized_databases(true).await;
-    logged(&st, "db.adminCommand({ listDatabases: 1, nameOnly: true, authorizedDatabases: true })", &listed, |d| console::count(d.len(), "db"));
+    let open = state.open::<MOpen>(conn, "").await?;
+    let listed = console::sent("db.adminCommand({ listDatabases: 1, nameOnly: true, authorizedDatabases: true })")
+        .run(open.client.list_database_names().authorized_databases(true), |d| console::count(d.len(), "db"), err_text)
+        .await;
     let mut dbs = listed.unwrap_or_default();
     // no database picked or set on the connection: the first of the user's own (not admin, config or local)
     let cur = if database.trim().is_empty() && trimmed(&conn.database).is_none() {
@@ -287,11 +319,9 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
 
 /// One database of the tree: its collections and views, loaded when it is expanded
 pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result<SchemaObjects, String> {
-    let open = state.mongo(conn).await?;
+    let open = state.open::<MOpen>(conn, "").await?;
     let db = open.client.database(database);
-    let st = console::start();
-    let listed = async { db.list_collections().await?.try_collect::<Vec<_>>().await }.await;
-    logged(&st, "db.getCollectionInfos()", &listed, |c| console::count(c.len(), "coll"));
+    let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
     let mut specs = listed.map_err(|e| err_text(&e))?;
     specs.retain(|s| !s.name.starts_with("system."));
     specs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -331,12 +361,12 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
         }
     }
     let tables = specs.into_iter().zip(kinds).zip(estimates).map(|((s, k), e)| TreeTable { name: s.name, kind: k.into(), estimate: e }).collect();
-    Ok(SchemaObjects { tables, functions: vec![] })
+    Ok(SchemaObjects { tables, functions: vec![], procedures: None })
 }
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
 pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &str) -> Result<TableInfo, String> {
-    let open = state.mongo(conn).await?;
+    let open = state.open::<MOpen>(conn, "").await?;
     let coll = open.client.database(database).collection::<Document>(collection);
     let st = console::start();
     let listed = async { coll.list_indexes().await?.try_collect::<Vec<IndexModel>>().await }.await;
@@ -374,687 +404,10 @@ pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &
             if o.hidden == Some(true) {
                 notes.push("hidden".to_string());
             }
-            TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: shell(&Bson::Document(m.keys)), method: notes.join(", "), name }
+            TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: vec![shell(&Bson::Document(m.keys))], method: notes.join(", "), name }
         })
         .collect();
     Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![] })
-}
-
-// ---------- running ----------
-
-/// What one statement gave back
-#[derive(Debug)]
-struct Out {
-    docs: Option<(Vec<Document>, bool)>,
-    messages: Vec<String>,
-    affected: Option<u64>,
-    /// the row limit ypacapy added
-    limit: Option<usize>,
-    /// a collection, index or database was created or dropped: the tree reloads
-    ddl: bool,
-}
-
-impl Out {
-    fn docs(docs: Vec<Document>, truncated: bool, messages: Vec<String>) -> Self {
-        Out { docs: Some((docs, truncated)), messages, affected: None, limit: None, ddl: false }
-    }
-    fn write(msg: String, n: u64, result: Document) -> Self {
-        Out { docs: Some((vec![result], false)), messages: vec![msg], affected: Some(n), limit: None, ddl: false }
-    }
-    fn ddl(msg: String, result: Document) -> Self {
-        Out { docs: Some((vec![result], false)), messages: vec![msg], affected: None, limit: None, ddl: true }
-    }
-}
-
-fn plural_docs(n: u64) -> String {
-    format!("{n} document{}", if n == 1 { "" } else { "s" })
-}
-
-/// The arguments of a call, read by position, with errors in mongosh's terms
-struct Args<'a> {
-    method: &'a str,
-    args: &'a [Bson],
-}
-
-impl Args<'_> {
-    fn doc(&self, i: usize, what: &str) -> Result<Document, String> {
-        match self.args.get(i) {
-            None | Some(Bson::Null) => Ok(Document::new()),
-            Some(Bson::Document(d)) => Ok(d.clone()),
-            Some(_) => Err(format!("{}() takes {what} as an object, {{ … }}", self.method)),
-        }
-    }
-    fn opt_doc(&self, i: usize, what: &str) -> Result<Option<Document>, String> {
-        match self.args.get(i) {
-            None | Some(Bson::Null) => Ok(None),
-            _ => self.doc(i, what).map(Some),
-        }
-    }
-    fn need_doc(&self, i: usize, what: &str) -> Result<Document, String> {
-        match self.args.get(i) {
-            Some(Bson::Document(d)) => Ok(d.clone()),
-            _ => Err(format!("{}() needs {what}, {{ … }}", self.method)),
-        }
-    }
-    fn string(&self, i: usize, what: &str) -> Result<String, String> {
-        match self.args.get(i) {
-            Some(Bson::String(s)) => Ok(s.clone()),
-            _ => Err(format!("{}() needs {what} in quotes", self.method)),
-        }
-    }
-    fn int(&self, i: usize) -> Result<i64, String> {
-        match self.args.get(i) {
-            Some(Bson::Int32(n)) => Ok(*n as i64),
-            Some(Bson::Int64(n)) => Ok(*n),
-            Some(Bson::Double(n)) if n.fract() == 0.0 => Ok(*n as i64),
-            _ => Err(format!("{}() needs a whole number", self.method)),
-        }
-    }
-    fn none_after(&self, n: usize) -> Result<(), String> {
-        if self.args.len() > n {
-            return Err(format!("{}() takes at most {n} argument{}; Capy doesn't pass the rest", self.method, if n == 1 { "" } else { "s" }));
-        }
-        Ok(())
-    }
-}
-
-/// update's second argument: an update document or a pipeline
-fn modifications(a: &Args, i: usize) -> Result<UpdateModifications, String> {
-    match a.args.get(i) {
-        Some(Bson::Document(d)) => Ok(UpdateModifications::Document(d.clone())),
-        Some(Bson::Array(p)) => p.iter().map(|s| s.as_document().cloned().ok_or_else(|| "An update pipeline holds stages, { … }".to_string())).collect::<Result<Vec<_>, _>>().map(UpdateModifications::Pipeline),
-        _ => Err(format!("{}() needs the update, {{ $set: {{ … }} }}", a.method)),
-    }
-}
-
-/// Options ypacapy passes on (the rest are an error, never dropped quietly)
-fn take_opts(opts: &Option<Document>, known: &[&str], method: &str) -> Result<Document, String> {
-    let d = opts.clone().unwrap_or_default();
-    if let Some(k) = d.keys().find(|k| !known.contains(&k.as_str())) {
-        return Err(format!("Capy doesn't pass the option {k} to {method}() yet"));
-    }
-    Ok(d)
-}
-
-fn is_true(d: &Document, k: &str) -> bool {
-    d.get_bool(k).unwrap_or(false)
-}
-
-async fn collect(mut cursor: mongodb::Cursor<Document>, cap: usize) -> Result<(Vec<Document>, bool), MError> {
-    let mut out = vec![];
-    while let Some(d) = cursor.try_next().await? {
-        if out.len() >= cap {
-            return Ok((out, true));
-        }
-        out.push(d);
-    }
-    Ok((out, false))
-}
-
-/// One statement, on one database. `row_limit` is added to a find or aggregate without a limit of its own;
-/// `offset` (the console's Next) skips that many more documents first, only where the row limit was added.
-async fn exec(db: &Database, client: &Client, cmd: &Command, row_limit: usize, offset: u64, max_time: Duration) -> Result<Result<Out, String>, MError> {
-    let a = Args { method: &cmd.call.name, args: &cmd.call.args };
-    let Target::Coll(name) = &cmd.target else {
-        return exec_db(db, client, cmd, &a, max_time).await;
-    };
-    let coll = db.collection::<Document>(name);
-    let chain_only = |allowed: &[&str]| -> Result<(), String> {
-        match cmd.chain.iter().find(|c| !allowed.contains(&c.name.as_str())) {
-            Some(c) => Err(format!("Capy doesn't run .{}() after {}()", c.name, a.method)),
-            None => Ok(()),
-        }
-    };
-    Ok(Ok(match a.method {
-        "find" => {
-            let filter = match a.doc(0, "the filter") {
-                Ok(f) => f,
-                Err(e) => return Ok(Err(e)),
-            };
-            let mut projection = match a.opt_doc(1, "the projection") {
-                Ok(p) => p,
-                Err(e) => return Ok(Err(e)),
-            };
-            if let Err(e) = chain_only(&["sort", "limit", "skip", "project", "projection", "hint", "maxTimeMS", "toArray", "pretty", "count", "explain"]) {
-                return Ok(Err(e));
-            }
-            let (mut sort, mut limit, mut skip, mut hint) = (None, None, None, None);
-            for c in &cmd.chain {
-                let ca = Args { method: &c.name, args: &c.args };
-                match c.name.as_str() {
-                    "sort" => sort = Some(match ca.need_doc(0, "the sort") {
-                        Ok(d) => d,
-                        Err(e) => return Ok(Err(e)),
-                    }),
-                    "limit" => limit = Some(match ca.int(0) {
-                        Ok(n) => n,
-                        Err(e) => return Ok(Err(e)),
-                    }),
-                    "skip" => skip = Some(match ca.int(0) {
-                        Ok(n) => n.max(0) as u64,
-                        Err(e) => return Ok(Err(e)),
-                    }),
-                    "project" | "projection" => projection = Some(match ca.need_doc(0, "the projection") {
-                        Ok(d) => d,
-                        Err(e) => return Ok(Err(e)),
-                    }),
-                    "hint" => hint = match c.args.first() {
-                        Some(Bson::String(s)) => Some(Hint::Name(s.clone())),
-                        Some(Bson::Document(d)) => Some(Hint::Keys(d.clone())),
-                        _ => return Ok(Err("hint() takes an index name or its keys".into())),
-                    },
-                    _ => {}
-                }
-            }
-            if cmd.chain.iter().any(|c| c.name == "count") {
-                let n = coll.count_documents(filter).max_time(max_time).await?;
-                return Ok(Ok(Out::docs(vec![doc! { "count": n as i64 }], false, vec![format!("{} match", plural_docs(n))])));
-            }
-            if let Some(c) = cmd.chain.iter().find(|c| c.name == "explain") {
-                let mut find = doc! { "find": name, "filter": filter };
-                if let Some(p) = projection {
-                    find.insert("projection", p);
-                }
-                if let Some(s) = sort {
-                    find.insert("sort", s);
-                }
-                if let Some(l) = limit {
-                    find.insert("limit", l);
-                }
-                return explain(db, find, c).await;
-            }
-            let added = limit.is_none_or(|l| l == 0) && row_limit > 0;
-            let lim = if added { Some(row_limit as i64) } else { limit };
-            let mut f = coll.find(filter).max_time(max_time);
-            if let Some(s) = sort {
-                f = f.sort(s);
-            }
-            if let Some(p) = projection {
-                f = f.projection(p);
-            }
-            // a page past the first: the find's own skip, then the pages before this one
-            let skip = if added && offset > 0 { Some(skip.unwrap_or(0) + offset) } else { skip };
-            if let Some(s) = skip {
-                f = f.skip(s);
-            }
-            if let Some(l) = lim {
-                f = f.limit(l.abs());
-            }
-            if let Some(h) = hint {
-                f = f.hint(h);
-            }
-            let cap = lim.map(|l| l.unsigned_abs() as usize).unwrap_or(HARD_CAP);
-            let (docs, cut) = collect(f.await?, cap).await?;
-            let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
-            if added {
-                msgs.push(format!("The find had no limit, so Capy tacked on .limit({row_limit})."));
-            }
-            Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) }
-        }
-        "findOne" => {
-            let (filter, projection) = match (a.doc(0, "the filter"), a.opt_doc(1, "the projection")) {
-                (Ok(f), Ok(p)) => (f, p),
-                (Err(e), _) | (_, Err(e)) => return Ok(Err(e)),
-            };
-            let mut f = coll.find_one(filter).max_time(max_time);
-            if let Some(p) = projection {
-                f = f.projection(p);
-            }
-            let d = f.await?;
-            let n = d.is_some() as u64;
-            Out::docs(d.into_iter().collect(), false, vec![format!("{} returned", plural_docs(n))])
-        }
-        "aggregate" => {
-            let mut stages: Vec<Document> = match a.args.first() {
-                Some(Bson::Array(p)) => match p.iter().map(|s| s.as_document().cloned()).collect::<Option<Vec<_>>>() {
-                    Some(s) => s,
-                    None => return Ok(Err("A pipeline holds stages, { $match: … }".into())),
-                },
-                None => vec![],
-                Some(_) => return Ok(Err("aggregate() takes the pipeline, [ { $match: … }, … ]".into())),
-            };
-            if let Err(e) = chain_only(&["toArray", "pretty", "explain"]) {
-                return Ok(Err(e));
-            }
-            let opts = match a.opt_doc(1, "its options").and_then(|o| take_opts(&o, &["allowDiskUse", "maxTimeMS", "comment", "hint"], "aggregate")) {
-                Ok(o) => o,
-                Err(e) => return Ok(Err(e)),
-            };
-            if let Some(c) = cmd.chain.iter().find(|c| c.name == "explain") {
-                return explain(db, doc! { "aggregate": name, "pipeline": stages.clone(), "cursor": {} }, c).await;
-            }
-            let pipeline: Vec<Bson> = stages.iter().cloned().map(Bson::Document).collect();
-            let writes = mongo_shell::writes_out(&pipeline);
-            let added = !writes && row_limit > 0 && !stages.iter().any(|s| s.contains_key("$limit"));
-            if added {
-                if offset > 0 {
-                    stages.push(doc! { "$skip": offset as i64 });
-                }
-                stages.push(doc! { "$limit": row_limit as i64 });
-            }
-            let mut ag = coll.aggregate(stages).max_time(max_time);
-            if is_true(&opts, "allowDiskUse") {
-                ag = ag.allow_disk_use(true);
-            }
-            let (docs, cut) = collect(ag.await?, if added { row_limit } else { HARD_CAP }).await?;
-            if writes {
-                let target = pipeline.iter().filter_map(Bson::as_document).find_map(|d| d.get("$out").or_else(|| d.get("$merge")).cloned()).map(|t| match t {
-                    Bson::String(s) => s,
-                    Bson::Document(d) => d.get("into").or_else(|| d.get("coll")).map(|x| match x {
-                        Bson::String(s) => s.clone(),
-                        other => shell(other),
-                    }).unwrap_or_default(),
-                    other => shell(&other),
-                });
-                return Ok(Ok(Out { docs: None, messages: vec![format!("The pipeline wrote to {}", target.unwrap_or_default())], affected: None, limit: None, ddl: true }));
-            }
-            let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
-            if added {
-                msgs.push(format!("The pipeline had no $limit, so Capy tacked {{ $limit: {row_limit} }} onto its end."));
-            }
-            Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) }
-        }
-        "countDocuments" => {
-            let filter = match a.doc(0, "the filter") {
-                Ok(f) => f,
-                Err(e) => return Ok(Err(e)),
-            };
-            let n = coll.count_documents(filter).max_time(max_time).await?;
-            Out::docs(vec![doc! { "count": n as i64 }], false, vec![format!("{} match", plural_docs(n))])
-        }
-        "estimatedDocumentCount" => {
-            let n = coll.estimated_document_count().max_time(max_time).await?;
-            Out::docs(vec![doc! { "count": n as i64 }], false, vec![format!("About {}, from collection metadata", plural_docs(n))])
-        }
-        "distinct" => {
-            let (field, filter) = match (a.string(0, "the field name"), a.doc(1, "the filter")) {
-                (Ok(f), Ok(q)) => (f, q),
-                (Err(e), _) | (_, Err(e)) => return Ok(Err(e)),
-            };
-            let vals = coll.distinct(&field, filter).max_time(max_time).await?;
-            let n = vals.len();
-            Out::docs(vals.into_iter().map(|v| doc! { field.clone(): v }).collect(), false, vec![format!("{n} distinct value{}", if n == 1 { "" } else { "s" })])
-        }
-        "getIndexes" => {
-            let list: Vec<IndexModel> = coll.list_indexes().await?.try_collect().await?;
-            let docs = list.into_iter().map(|m| {
-                let mut d = doc! { "key": m.keys };
-                if let Some(o) = m.options.and_then(|o| mongodb::bson::to_document(&o).ok()) {
-                    d.extend(o);
-                }
-                d
-            });
-            let docs: Vec<Document> = docs.collect();
-            let n = docs.len();
-            Out::docs(docs, false, vec![format!("{n} index{}", if n == 1 { "" } else { "es" })])
-        }
-        "insertOne" => {
-            let d = match a.need_doc(0, "the document") {
-                Ok(d) => d,
-                Err(e) => return Ok(Err(e)),
-            };
-            let r = coll.insert_one(d).await?;
-            Out::write(format!("Inserted 1 document into {name}"), 1, doc! { "acknowledged": true, "insertedId": r.inserted_id })
-        }
-        "insertMany" => {
-            let docs = match a.args.first() {
-                Some(Bson::Array(v)) => match v.iter().map(|x| x.as_document().cloned()).collect::<Option<Vec<_>>>() {
-                    Some(d) => d,
-                    None => return Ok(Err("insertMany() takes a list of documents, [ { … }, … ]".into())),
-                },
-                _ => return Ok(Err("insertMany() takes a list of documents, [ { … }, … ]".into())),
-            };
-            let r = coll.insert_many(docs).await?;
-            let n = r.inserted_ids.len() as u64;
-            let ids: Vec<Bson> = (0..r.inserted_ids.len()).filter_map(|i| r.inserted_ids.get(&i).cloned()).collect();
-            Out::write(format!("Inserted {} into {name}", plural_docs(n)), n, doc! { "acknowledged": true, "insertedIds": ids })
-        }
-        "updateOne" | "updateMany" | "replaceOne" => {
-            let filter = match a.need_doc(0, "the filter") {
-                Ok(f) => f,
-                Err(e) => return Ok(Err(e)),
-            };
-            let opts = match a.opt_doc(2, "its options").and_then(|o| take_opts(&o, &["upsert", "arrayFilters"], a.method)) {
-                Ok(o) => o,
-                Err(e) => return Ok(Err(e)),
-            };
-            let upsert = is_true(&opts, "upsert");
-            let filters: Option<Vec<Document>> = opts.get_array("arrayFilters").ok().map(|v| v.iter().filter_map(|x| x.as_document().cloned()).collect());
-            let r = if a.method == "replaceOne" {
-                let repl = match a.need_doc(1, "the new document") {
-                    Ok(d) => d,
-                    Err(e) => return Ok(Err(e)),
-                };
-                coll.replace_one(filter, repl).upsert(upsert).await?
-            } else {
-                let m = match modifications(&a, 1) {
-                    Ok(m) => m,
-                    Err(e) => return Ok(Err(e)),
-                };
-                let mut u = if a.method == "updateOne" { coll.update_one(filter, m) } else { coll.update_many(filter, m) };
-                u = u.upsert(upsert);
-                if let Some(f) = filters {
-                    u = u.array_filters(f);
-                }
-                u.await?
-            };
-            let mut res = doc! { "acknowledged": true, "matchedCount": r.matched_count as i64, "modifiedCount": r.modified_count as i64 };
-            let mut msg = format!("Matched {}, changed {} in {name}", r.matched_count, plural_docs(r.modified_count));
-            if let Some(id) = r.upserted_id {
-                res.insert("upsertedId", id);
-                msg += ", inserted 1";
-            }
-            Out::write(msg, r.modified_count, res)
-        }
-        "deleteOne" | "deleteMany" => {
-            let filter = match a.need_doc(0, "the filter ({} deletes every document)") {
-                Ok(f) => f,
-                Err(e) => return Ok(Err(e)),
-            };
-            let r = if a.method == "deleteOne" { coll.delete_one(filter).await? } else { coll.delete_many(filter).await? };
-            Out::write(format!("Deleted {} from {name}", plural_docs(r.deleted_count)), r.deleted_count, doc! { "acknowledged": true, "deletedCount": r.deleted_count as i64 })
-        }
-        "findOneAndUpdate" | "findOneAndReplace" | "findOneAndDelete" => {
-            let filter = match a.need_doc(0, "the filter") {
-                Ok(f) => f,
-                Err(e) => return Ok(Err(e)),
-            };
-            let at = if a.method == "findOneAndDelete" { 1 } else { 2 };
-            let opts = match a.opt_doc(at, "its options").and_then(|o| take_opts(&o, &["upsert", "sort", "projection", "returnDocument", "returnNewDocument"], a.method)) {
-                Ok(o) => o,
-                Err(e) => return Ok(Err(e)),
-            };
-            let after = opts.get_str("returnDocument").is_ok_and(|v| v == "after") || is_true(&opts, "returnNewDocument");
-            let ret = if after { ReturnDocument::After } else { ReturnDocument::Before };
-            let (sort, projection) = (opts.get_document("sort").ok().cloned(), opts.get_document("projection").ok().cloned());
-            let got = match a.method {
-                "findOneAndDelete" => {
-                    let mut f = coll.find_one_and_delete(filter).max_time(max_time);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-                "findOneAndReplace" => {
-                    let repl = match a.need_doc(1, "the new document") {
-                        Ok(d) => d,
-                        Err(e) => return Ok(Err(e)),
-                    };
-                    let mut f = coll.find_one_and_replace(filter, repl).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-                _ => {
-                    let m = match modifications(&a, 1) {
-                        Ok(m) => m,
-                        Err(e) => return Ok(Err(e)),
-                    };
-                    let mut f = coll.find_one_and_update(filter, m).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-            };
-            let n = got.is_some() as u64;
-            let verb = match a.method {
-                "findOneAndDelete" => "Deleted",
-                "findOneAndReplace" => "Replaced",
-                _ => "Updated",
-            };
-            Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("{verb} {} in {name}", plural_docs(n))], affected: Some(n), limit: None, ddl: false }
-        }
-        "drop" => {
-            if let Err(e) = a.none_after(0) {
-                return Ok(Err(e));
-            }
-            coll.drop().await?;
-            Out::ddl(format!("Dropped the collection {name}"), doc! { "ok": 1 })
-        }
-        "createIndex" => {
-            let keys = match a.need_doc(0, "the keys, { field: 1 }") {
-                Ok(k) => k,
-                Err(e) => return Ok(Err(e)),
-            };
-            let opts: Option<IndexOptions> = match a.opt_doc(1, "its options") {
-                Ok(Some(o)) => match mongodb::bson::from_document(o) {
-                    Ok(o) => Some(o),
-                    Err(e) => return Ok(Err(format!("createIndex() options: {e}"))),
-                },
-                Ok(None) => None,
-                Err(e) => return Ok(Err(e)),
-            };
-            let r = coll.create_index(IndexModel::builder().keys(keys).options(opts).build()).max_time(max_time).await?;
-            Out::ddl(format!("Created the index {} on {name}", r.index_name), doc! { "ok": 1, "name": r.index_name })
-        }
-        "dropIndex" => {
-            match a.args.first() {
-                Some(Bson::String(s)) => coll.drop_index(s).await?,
-                Some(Bson::Document(keys)) => {
-                    db.run_command(doc! { "dropIndexes": name, "index": keys.clone() }).await?;
-                }
-                _ => return Ok(Err("dropIndex() takes the index name in quotes, or its keys".into())),
-            }
-            Out::ddl(format!("Dropped the index from {name}"), doc! { "ok": 1 })
-        }
-        "renameCollection" => {
-            let to = match a.string(0, "the new name") {
-                Ok(t) => t,
-                Err(e) => return Ok(Err(e)),
-            };
-            let drop_target = matches!(a.args.get(1), Some(Bson::Boolean(true)));
-            let dbn = db.name();
-            client.database("admin").run_command(doc! { "renameCollection": format!("{dbn}.{name}"), "to": format!("{dbn}.{to}"), "dropTarget": drop_target }).await?;
-            Out::ddl(format!("Renamed {name} to {to}"), doc! { "ok": 1 })
-        }
-        "stats" => {
-            let r = db.run_command(doc! { "collStats": name }).await?;
-            Out::docs(vec![r], false, vec![])
-        }
-        "bulkWrite" => return Ok(Err("Capy can't run bulkWrite() yet. Run each write on its own.".into())),
-        m => return Ok(Err(format!("Capy doesn't know db.{name}.{m}()"))),
-    }))
-}
-
-async fn exec_db(db: &Database, client: &Client, cmd: &Command, a: &Args<'_>, max_time: Duration) -> Result<Result<Out, String>, MError> {
-    let _ = max_time;
-    if !cmd.chain.is_empty() {
-        return Ok(Err(format!("Capy doesn't run .{}() after db.{}()", cmd.chain[0].name, a.method)));
-    }
-    Ok(Ok(match a.method {
-        "runCommand" | "adminCommand" => {
-            let c = match a.need_doc(0, "the command") {
-                Ok(c) => c,
-                Err(e) => return Ok(Err(e)),
-            };
-            let target = if a.method == "adminCommand" { client.database("admin") } else { db.clone() };
-            let (kinds, _) = mongo_shell::kinds(cmd);
-            let r = target.run_command(c).await?;
-            Out { ddl: kinds.iter().any(|(k, _)| matches!(*k, "drop" | "create" | "rename")), ..Out::docs(vec![r], false, vec![]) }
-        }
-        "getCollectionNames" => {
-            let mut names = db.list_collection_names().await?;
-            names.sort();
-            let n = names.len();
-            Out::docs(names.into_iter().map(|x| doc! { "name": x }).collect(), false, vec![format!("{n} collection{}", if n == 1 { "" } else { "s" })])
-        }
-        "createCollection" => {
-            let name = match a.string(0, "the collection name") {
-                Ok(n) => n,
-                Err(e) => return Ok(Err(e)),
-            };
-            let mut c = doc! { "create": name.clone() };
-            match a.opt_doc(1, "its options") {
-                Ok(Some(o)) => c.extend(o),
-                Ok(None) => {}
-                Err(e) => return Ok(Err(e)),
-            }
-            db.run_command(c).await?;
-            Out::ddl(format!("Created the collection {name}"), doc! { "ok": 1 })
-        }
-        "dropDatabase" => {
-            db.drop().await?;
-            Out::ddl(format!("Dropped the database {}", db.name()), doc! { "ok": 1 })
-        }
-        "stats" => Out::docs(vec![db.run_command(doc! { "dbStats": 1 }).await?], false, vec![]),
-        "getName" => Out::docs(vec![doc! { "name": db.name() }], false, vec![]),
-        m => return Ok(Err(format!("Capy doesn't know db.{m}()"))),
-    }))
-}
-
-/// .explain(): the plan, never the run, unless executionStats or allPlansExecution is asked for by name
-async fn explain(db: &Database, command: Document, c: &mongo_shell::Call) -> Result<Result<Out, String>, MError> {
-    let verbosity = match c.args.first() {
-        None => "queryPlanner".to_string(),
-        Some(Bson::String(s)) if ["queryPlanner", "executionStats", "allPlansExecution"].contains(&s.as_str()) => s.clone(),
-        Some(Bson::Boolean(true)) => "allPlansExecution".into(),
-        Some(Bson::Boolean(false)) => "queryPlanner".into(),
-        _ => return Ok(Err("explain() takes queryPlanner, executionStats or allPlansExecution".into())),
-    };
-    let r = db.run_command(doc! { "explain": command, "verbosity": verbosity.clone() }).await?;
-    Ok(Ok(Out::docs(vec![r], false, vec![format!("The plan ({verbosity})")])))
-}
-
-enum Got {
-    Done(Out, String),
-    /// ypacapy did not send it (an argument it cannot pass)
-    Refused(String),
-    Failed(MError),
-    NoConn(String),
-    Cancelled(bool),
-}
-
-/// The console's run: parse, ask the guard, run with maxTimeMS, record it in history.
-pub async fn run(req: RunRequest, conn: Conn, state: &DbState, settings: &SettingsState, guard_state: &GuardState, store: &LocalStore) -> Result<RunOutcome, String> {
-    let t = Instant::now();
-    let cmd = match mongo_shell::parse_command(&req.sql) {
-        Ok(c) => c,
-        Err(e) => {
-            return Ok(RunOutcome::Error {
-                title: "Capy couldn't make sense of the query".into(),
-                says: Some(e.says(&req.sql)),
-                message: e.message.clone(),
-                hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                lost: false,
-                ms: t.elapsed().as_millis() as u64, fix: None,
-            })
-        }
-    };
-    let (ops, unreadable) = mongo_shell::kinds(&cmd);
-    let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
-    writes.dedup();
-    // console history: a run with a write method in it is flagged write when it works
-    let wrote = !writes.is_empty();
-    if let Some(ask) = guard::check_kinds(writes, unreadable, Some(ops), &conn, req.approval, guard_state).await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let row_limit = if req.add_limit { conn.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100)) as usize } else { 0 };
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let database = database_of(&conn, req.database.as_deref());
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
-    let started_at = conns::now_ms();
-    let st = console::start();
-    let res = match state.mongo(&conn).await {
-        Ok(open) => {
-            let db = open.client.database(&database);
-            // the server stops at maxTimeMS; the wait here stops a little later, or on Cancel
-            let max_time = Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 });
-            let fut = exec(&db, &open.client, &cmd, row_limit, req.offset, max_time);
-            tokio::pin!(fut);
-            let sleep = async {
-                if timeout_s > 0 {
-                    tokio::time::sleep(Duration::from_secs(timeout_s + 2)).await
-                } else {
-                    std::future::pending::<()>().await
-                }
-            };
-            tokio::select! {
-                r = &mut fut => match r {
-                    Ok(Ok(out)) => Got::Done(out, open.server.clone()),
-                    Ok(Err(msg)) => Got::Refused(msg),
-                    Err(e) => Got::Failed(e),
-                },
-                _ = token.cancelled() => Got::Cancelled(false),
-                _ = sleep => Got::Cancelled(true),
-            }
-        }
-        Err(e) => Got::NoConn(e),
-    };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
-    let ms = t.elapsed().as_millis() as u64;
-    // nothing reached the server: no console history entry
-    let refused = matches!(res, Got::Refused(_) | Got::NoConn(_));
-    let outcome = match res {
-        Got::Cancelled(timeout) => RunOutcome::Cancelled { ms, timeout },
-        Got::Failed(e) if code_name(&e) == Some("MaxTimeMSExpired") => RunOutcome::Cancelled { ms, timeout: true },
-        Got::Failed(e) => {
-            let out = run_error(&e, &conn, ms);
-            if lost(&e) {
-                state.lose(&conn).await;
-            }
-            out
-        }
-        Got::NoConn(msg) => RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: msg, hint: None, lost: true, ms, fix: None },
-        Got::Refused(msg) => RunOutcome::Error { title: msg.clone(), says: None, message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), lost: false, ms, fix: None },
-        Got::Done(out, server) => {
-            let docs = out.docs;
-            RunOutcome::Done {
-                last_is_query: docs.is_some(),
-                sets: docs.map(|(d, cut)| vec![docs_set(d, cut)]).unwrap_or_default(),
-                messages: out.messages,
-                ms,
-                limit: out.limit,
-                affected: out.affected,
-                ddl: out.ddl,
-                server,
-            }
-        }
-    };
-    // console history: the text as typed, one entry (the parse and the guard sent nothing; a refusal neither)
-    if !refused {
-        let l = console::log(&st, req.sql.trim());
-        match &outcome {
-            RunOutcome::Done { sets, affected, messages, .. } => {
-                let docs = sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len());
-                let result = match (affected, docs) {
-                    (Some(n), _) => format!("{n} affected"),
-                    (None, Some(n)) => console::count(n, "doc"),
-                    _ => messages.first().cloned().unwrap_or_else(|| "ok".into()),
-                };
-                l.result(result).flag_if(wrote, console::Flag::Write).send()
-            }
-            RunOutcome::Error { message, .. } => l.err(message.clone()).send(),
-            RunOutcome::Cancelled { timeout, .. } => l.cancelled(*timeout).send(),
-            RunOutcome::Ask(_) => {}
-        }
-    }
-    if req.history && conn.keeps_history(&settings) {
-        let (status, rows, error) = match &outcome {
-            RunOutcome::Done { sets, affected, .. } => ("ok", affected.map(|a| a as i64).or(sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len() as i64)), None),
-            RunOutcome::Error { title, .. } => ("error", None, Some(title.clone())),
-            _ => ("cancelled", None, None),
-        };
-        let _ = store
-            .add_history(HistoryEntry { id: 0, conn_id: conn.id.clone(), conn_name: conn.name.clone(), engine: conn.engine, database, sql: req.sql.clone(), started_at, ms: ms as i64, rows, status: status.into(), error })
-            .await;
-    }
-    Ok(outcome)
 }
 
 // ---------- commands: the collection tab and Info ----------
@@ -1084,109 +437,28 @@ pub async fn mongo_find(req: FindRequest, state: State<'_, DbState>, settings: S
     console::scope(&id, Who::App, what, mongo_find_in(req, state, settings)).await
 }
 
-async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<RunOutcome, String> {
-    let conn = conns::find(&req.conn_id)?;
-    let t = Instant::now();
-    let mut parsed = vec![];
-    for (label, text) in [("Filter", &req.filter), ("Project", &req.projection), ("Sort", &req.sort)] {
-        match mongo_shell::parse_doc(text, label) {
-            Ok(d) => parsed.push(d),
-            Err(e) => {
-                return Ok(RunOutcome::Error {
-                    title: format!("The {} is not valid", label.to_lowercase()),
-                    says: Some(e.says(text)),
-                    message: e.message.clone(),
-                    hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
-                    lost: false,
-                    ms: t.elapsed().as_millis() as u64, fix: None,
-                })
-            }
-        }
-    }
-    let (filter, projection, sort) = (parsed[0].take().unwrap_or_default(), parsed[1].take(), parsed[2].take());
-    let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit.map(i64::from).unwrap_or_else(|| settings.u64("rowLimit", 100) as i64));
-    let timeout_s = conn.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30));
-    let token = CancellationToken::new();
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.insert(req.run_id.clone(), token.clone());
-    }
-    // console history: the find as sent, in mongosh's words
-    let text = console::on().then(|| {
-        let mut t = format!("{}.find({}", coll_text(&req.collection), shell(&Bson::Document(filter.clone())));
-        if let Some(p) = &projection {
-            t += &format!(", {}", shell(&Bson::Document(p.clone())));
-        }
-        t.push(')');
-        if let Some(s) = &sort {
-            t += &format!(".sort({})", shell(&Bson::Document(s.clone())));
-        }
-        if let Some(s) = req.skip.filter(|s| *s > 0) {
-            t += &format!(".skip({s})");
-        }
-        t + &format!(".limit({limit})")
-    });
-    let st = console::start();
-    let res = match state.mongo(&conn).await {
-        Ok(open) => {
-            let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
-            let mut f = coll.find(filter).limit(limit).max_time(Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 }));
-            if let Some(p) = projection {
-                f = f.projection(p);
-            }
-            if let Some(s) = sort {
-                f = f.sort(s);
-            }
-            if let Some(s) = req.skip.filter(|s| *s > 0) {
-                f = f.skip(s);
-            }
-            let work = async { collect(f.await?, limit as usize).await };
-            tokio::select! {
-                r = work => Ok(r.map(|d| (d, open.server.clone()))),
-                _ = token.cancelled() => Err(false),
-            }
-        }
-        Err(e) => Ok(Err(MError::custom(e))),
-    };
-    if let Ok(mut runs) = state.runs.lock() {
-        runs.remove(&req.run_id);
-    }
-    let ms = t.elapsed().as_millis() as u64;
-    if let Some(text) = text {
-        let l = console::log(&st, text);
-        match &res {
-            Err(timeout) => l.cancelled(*timeout).send(),
-            Ok(Err(e)) if code_name(e) == Some("MaxTimeMSExpired") => l.cancelled(true).send(),
-            // could not open: the connect entries say why, and the find was never sent
-            Ok(Err(e)) if matches!(e.kind.as_ref(), ErrorKind::Custom(_)) => {}
-            Ok(Err(e)) => l.err(err_text(e)).send(),
-            Ok(Ok(((docs, cut), _))) => l.result(format!("{}{}", console::count(docs.len(), "doc"), if *cut { "+" } else { "" })).send(),
-        }
-    }
-    Ok(match res {
-        Err(timeout) => RunOutcome::Cancelled { ms, timeout },
-        Ok(Err(e)) if code_name(&e) == Some("MaxTimeMSExpired") => RunOutcome::Cancelled { ms, timeout: true },
-        Ok(Err(e)) => {
-            if let ErrorKind::Custom(c) = e.kind.as_ref() {
-                if let Some(s) = c.downcast_ref::<String>() {
-                    return Ok(RunOutcome::Error { title: format!("Could not open {}", conn.name), says: None, message: s.clone(), hint: None, lost: true, ms, fix: None });
-                }
-            }
-            if lost(&e) {
+/// The documents the collection tab's filter matches: one countDocuments, only when asked. The filter is read as
+/// the tab's find reads it, so a typo never reaches the server.
+#[tauri::command]
+pub async fn mongo_count(id: String, database: String, collection: String, filter: String, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<u64, PageErr> {
+    console::scope(&id, Who::App, format!("{collection} · Count"), async {
+        let conn = conns::find(&id).map_err(PageErr::server)?;
+        let filter = mongo_shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
+        // could not open: lost, as any tab read's
+        let open = state.open::<MOpen>(&conn, "").await.map_err(|e| PageErr::Lost { message: e.into() })?;
+        let coll = open.client.database(&database_of(&conn, Some(&database))).collection::<Document>(&collection);
+        let text = format!("{}.countDocuments({})", coll_text(&collection), shell(&Bson::Document(filter.clone())));
+        let n = console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(&settings))), |n| console::thousands(*n), err_text).await;
+        match n {
+            Ok(n) => Ok(n),
+            Err(e) if lost(&e) => {
                 state.lose(&conn).await;
+                Err(PageErr::Lost { message: err_text(&e) })
             }
-            run_error(&e, &conn, ms)
+            Err(e) => Err(PageErr::server(err_text(&e))),
         }
-        Ok(Ok(((docs, cut), server))) => RunOutcome::Done {
-            messages: vec![format!("{} returned", plural_docs(docs.len() as u64))],
-            sets: vec![docs_set(docs, cut)],
-            ms,
-            limit: Some(limit as usize),
-            affected: None,
-            ddl: false,
-            last_is_query: true,
-            server,
-        },
     })
+    .await
 }
 
 #[derive(Serialize, Default)]
@@ -1221,7 +493,7 @@ pub struct CollInfo {
 pub async fn mongo_stats(id: String, database: Option<String>, collection: String, state: State<'_, DbState>) -> Result<CollInfo, String> {
     let conn = conns::find(&id)?;
     console::scope(&id, Who::App, format!("{collection} · Info"), async {
-        let open = state.mongo(&conn).await?;
+        let open = state.open::<MOpen>(&conn, "").await?;
         stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await
     })
     .await
@@ -1230,9 +502,9 @@ pub async fn mongo_stats(id: String, database: Option<String>, collection: Strin
 async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
     let collection = collection.to_string();
     let mut info = CollInfo { read_at: conns::now_ms(), kind: "collection".into(), ..Default::default() };
-    let st = console::start();
-    let listed = db.run_command(doc! { "listCollections": 1, "filter": { "name": collection.clone() }, "nameOnly": false }).await;
-    logged(&st, format!("db.getCollectionInfos({{ name: {} }})", shell(&Bson::String(collection.clone()))), &listed, |_| "ok".into());
+    let listed = console::sent(format!("db.getCollectionInfos({{ name: {} }})", shell(&Bson::String(collection.clone()))))
+        .run(db.run_command(doc! { "listCollections": 1, "filter": { "name": collection.clone() }, "nameOnly": false }), console::ok, err_text)
+        .await;
     let spec: Option<Document> = listed
         .ok()
         .and_then(|r| r.get_document("cursor").ok().and_then(|c| c.get_array("firstBatch").ok()).and_then(|b| b.first().and_then(Bson::as_document).cloned()));
@@ -1253,15 +525,15 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
     let shards: Vec<Document> = match db.collection::<Document>(&collection).aggregate([doc! { "$collStats": { "storageStats": {} } }]).await {
         Ok(c) => {
             let r = c.try_collect::<Vec<Document>>().await;
-            logged(&st, agg, &r, |d| console::count(d.len(), "shard"));
+            console::log(&st, agg).of(&r, |d| console::count(d.len(), "shard"), err_text).send();
             r.map_err(|e| err_text(&e))?
         }
         // older servers and some hosted tiers: the collStats command
         Err(e) => {
             console::log(&st, agg).err(err_text(&e)).send();
-            let st = console::start();
-            let r = db.run_command(doc! { "collStats": collection.clone() }).await;
-            logged(&st, format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))), &r, |_| "ok".into());
+            let r = console::sent(format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))))
+                .run(db.run_command(doc! { "collStats": collection.clone() }), console::ok, err_text)
+                .await;
             vec![doc! { "storageStats": r.map_err(|e| err_text(&e))? }]
         }
     };
@@ -1292,88 +564,4 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
         _ => None,
     };
     Ok(info)
-}
-
-/// The optional heartbeat: ping on each open MongoDB connection that has it on. The driver opens its
-/// connections again on its own, so a ping that answers after a drop is the reconnect.
-pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let opens: Vec<(String, Arc<MOpen>)> = state.mongo.lock().await.iter().filter(|(_, o)| o.heartbeat.unwrap_or(global)).map(|(id, o)| (id.clone(), o.clone())).collect();
-    for (id, o) in opens {
-        beat.start(&id);
-        let st = console::start();
-        let r = tokio::time::timeout(super::BEAT_WAIT, o.client.database("admin").run_command(doc! { "ping": 1 })).await;
-        let up = matches!(r, Ok(Ok(_)));
-        console::scope(&id, Who::App, "Heartbeat", async {
-            let l = console::log(&st, "db.runCommand({ ping: 1 })");
-            match r {
-                Ok(Ok(_)) => l.result("ok").flag(console::Flag::Ping).send(),
-                Ok(Err(e)) => l.err(err_text(&e)).send(),
-                Err(_) => l.err(format!("No answer in {} s", super::BEAT_WAIT.as_secs())).send(),
-            }
-        })
-        .await;
-        beat.done(&id, Some(up));
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// A MongoDB to run against, with nothing in it worth keeping: it uses the database ypacapy_test.
-    /// YPACAPY_TEST_MONGO=localhost:27017 cargo test --lib mongo -- --ignored
-    fn conn() -> Conn {
-        let host = std::env::var("YPACAPY_TEST_MONGO").unwrap_or_else(|_| "localhost:27017".into());
-        toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"mongo\"\nhost = \"{host}\"\nconnectTimeout = 5\n")).unwrap()
-    }
-
-    async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Result<Out, String>, MError> {
-        let open = state.mongo(c).await.unwrap();
-        let cmd = mongo_shell::parse_command(src).unwrap();
-        exec(&open.client.database("ypacapy_test"), &open.client, &cmd, limit, 0, Duration::from_secs(10)).await
-    }
-
-    #[tokio::test]
-    #[ignore]
-    async fn console_against_a_server() {
-        let (state, c) = (DbState::default(), conn());
-        let open = state.mongo(&c).await.expect("a MongoDB at YPACAPY_TEST_MONGO");
-        assert!(open.server.starts_with("MongoDB "));
-        open.client.database("ypacapy_test").drop().await.unwrap();
-
-        let w = run(&state, &c, r#"db.orders.insertMany([{ n: 1, s: "paid", at: ISODate("2026-11-01") }, { n: 2, s: "paid" }, { n: 3, s: "lost", tags: ["a"] }])"#, 0).await.unwrap().unwrap();
-        assert_eq!(w.affected, Some(3));
-
-        // a find without a limit gets the row limit, and says so
-        let f = run(&state, &c, "db.orders.find({ s: 'paid' }).sort({ n: -1 })", 1).await.unwrap().unwrap();
-        let (docs, _) = f.docs.unwrap();
-        assert_eq!(docs.len(), 1);
-        assert_eq!(docs[0].get_i32("n").unwrap(), 2);
-        assert_eq!(f.limit, Some(1));
-
-        // a pipeline without $limit gets one; with $merge it writes and gets none
-        let a = run(&state, &c, "db.orders.aggregate([{ $match: {} }])", 2).await.unwrap().unwrap();
-        assert_eq!(a.docs.unwrap().0.len(), 2);
-        let m = run(&state, &c, "db.orders.aggregate([{ $group: { _id: '$s', c: { $sum: 1 } } }, { $merge: { into: 'by_status' } }])", 2).await.unwrap().unwrap();
-        assert!(m.ddl && m.docs.is_none());
-
-        // the server's own error, by its code name
-        let e = run(&state, &c, "db.orders.find({ s: { $inn: ['paid'] } })", 10).await.unwrap_err();
-        assert_eq!(code_name(&e), Some("BadValue"));
-
-        let d = run(&state, &c, "db.orders.deleteMany({ s: 'lost' })", 0).await.unwrap().unwrap();
-        assert_eq!(d.affected, Some(1));
-
-        // the tree, indexes and Info
-        let objs = collections(&state, &c, "ypacapy_test").await.unwrap();
-        assert!(objs.tables.iter().any(|t| t.name == "orders" && t.estimate == Some(2)));
-        let ix = indexes(&state, &c, "ypacapy_test", "orders").await.unwrap();
-        assert_eq!(ix.indexes[0].name, "_id_");
-        // Info: the server's own numbers, summed from $collStats
-        let st = stats(&open.client.database("ypacapy_test"), "orders").await.unwrap();
-        assert_eq!((st.kind.as_str(), st.count), ("collection", Some(2)));
-        assert!(st.data_size.unwrap() > 0 && st.storage_size.is_some() && st.index_size.is_some());
-        assert_eq!(st.indexes[0].0, "_id_");
-        open.client.database("ypacapy_test").drop().await.unwrap();
-    }
 }

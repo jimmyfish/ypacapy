@@ -7,8 +7,14 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | PostgreSQL 13+ | `postgres.sql` | schemas `sanctuary`, `shop`, `lab` in the database you pick |
 | MySQL 8.0+ / MariaDB 10.6+ | `mysql.sql` | databases `capy_sanctuary`, `capy_shop`, `capy_lab` |
 | SQLite 3.37+ | `sqlite.sql` | tables in the file you pick (`shop_`, `lab_` prefixes stand in for schemas) |
+| SQL Server 2019+ / Azure SQL Edge | `mssql.sql` | database `capy` with schemas `sanctuary`, `shop`, `lab` |
+| CockroachDB 24.1+ | `cockroach.sql` | schemas `sanctuary`, `shop` and the enum `public.capy_mood` in the database you pick |
+| ClickHouse 24.8+ | `clickhouse.sql` | databases `capy_sanctuary` (2M sightings, a dictionary, a materialized view) and `capy_lab` |
+| Cassandra 4.1+ / ScyllaDB | `cassandra.cql` | keyspaces `capy_sanctuary` (a user type, collections, a static column, a counter table, 24 sightings in one partition for paging) and `capy_lab` |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
+| Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
+| Qdrant 1.10+ | `qdrant.sh` | collections `capy_capybaras`, `capy_sounds`, `capy_empty`, alias `capy_live` |
 
 ## Load it
 
@@ -20,8 +26,25 @@ psql -d capy -f dev/seed/postgres.sql
 # MySQL / MariaDB
 mysql -u root -p < dev/seed/mysql.sql
 
+# MariaDB in Docker (a local one: docker run -d --name capy-maria -e MARIADB_ROOT_PASSWORD=capy -p 3307:3306 mariadb:11.8)
+docker exec -i capy-maria mariadb -uroot -pcapy < dev/seed/mysql.sql
+
 # SQLite
 sqlite3 ~/capy.sqlite < dev/seed/sqlite.sql
+
+# SQL Server (sqlcmd 18+ checks the certificate: -C trusts a local server's self-signed one)
+sqlcmd -S localhost,1433 -U sa -P '<pw>' -C -i dev/seed/mssql.sql
+
+# CockroachDB (a local one: docker run -d -p 26257:26257 cockroachdb/cockroach start-single-node --insecure)
+psql "postgresql://root@localhost:26257/defaultdb?sslmode=disable" -c 'create database if not exists capy'
+psql "postgresql://root@localhost:26257/capy?sslmode=disable" -f dev/seed/cockroach.sql
+
+# ClickHouse (a local one: docker run -d --name capy-ch -p 8123:8123 -e CLICKHOUSE_PASSWORD=capy clickhouse/clickhouse-server:25.8)
+docker exec -i capy-ch clickhouse-client --password capy --multiquery < dev/seed/clickhouse.sql
+
+# Cassandra (a local one: docker run -d --name capy-cass -p 9042:9042 cassandra:5.0; sign-in is off unless
+# cassandra.yaml sets authenticator: PasswordAuthenticator, then the role is cassandra / cassandra)
+docker exec -i capy-cass cqlsh -u cassandra -p cassandra < dev/seed/cassandra.cql
 
 # MongoDB
 mongosh "mongodb://localhost:27017" dev/seed/mongo.js
@@ -29,6 +52,14 @@ mongosh "mongodb://localhost:27017" dev/seed/mongo.js
 # Redis (any redis-cli flags pass through)
 bash dev/seed/redis.sh
 bash dev/seed/redis.sh -h 127.0.0.1 -p 6380 -a secret
+
+# Elasticsearch / OpenSearch (the base URL, then any curl flags)
+bash dev/seed/elastic.sh
+bash dev/seed/elastic.sh https://localhost:9200 -u elastic:secret -k
+
+# Qdrant (the base URL, then any curl flags)
+bash dev/seed/qdrant.sh
+bash dev/seed/qdrant.sh https://localhost:6333 -H 'api-key: <key>'
 ```
 
 No local server? Pipe the file into a container instead:
@@ -38,9 +69,23 @@ docker exec -i <mysql-container> mysql -uroot -p<pw> < dev/seed/mysql.sql
 docker exec -i <mongo-container> mongosh --quiet --file /dev/stdin < dev/seed/mongo.js
 ```
 
+No SQL Server on an Apple Silicon Mac? SQL Server 2022's image needs Rosetta (colima: `colima start --vm-type vz --vz-rosetta`). Azure SQL Edge runs natively on arm64 and takes the seed as is:
+
+```sh
+docker run -d --name capy-mssql -e ACCEPT_EULA=Y -e 'MSSQL_SA_PASSWORD=<pw>' -p 1433:1433 mcr.microsoft.com/azure-sql-edge
+```
+
+Connect from ypacapy with Encrypt set to "On, without checking the certificate".
+
+The Azure SQL Edge image ships no `sqlcmd`. Without one on the Mac, seed it through ypacapy's own `GO` split, from `src-tauri`:
+
+```sh
+YPACAPY_TEST_MSSQL=localhost:1433 YPACAPY_TEST_MSSQL_PW='<pw>' YPACAPY_TEST_MSSQL_SEED=1 cargo test --lib seed_script_runs -- --ignored
+```
+
 ## What to test where
 
-Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite uses `<table>`, `shop_<table>` or `lab_<table>`.
+Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite uses `<table>`, `shop_<table>` or `lab_<table>`. SQL Server uses the Postgres names in database `capy`.
 
 ### Schema tree and connections
 
@@ -122,6 +167,23 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | Write hidden in a CTE / `EXPLAIN ANALYZE` | `WITH d AS (DELETE FROM lab.scratch WHERE id < 5 RETURNING *) SELECT * FROM d;` |
 | `ALTER`, `CREATE`, `GRANT`, `REVOKE` | `lab.alter_me` |
 
+### SQL Server (`capy`)
+
+| Feature | Try |
+| --- | --- |
+| `top` added, Next with `offset … fetch` | `select * from lab.events order by id;` |
+| No `order by`: one page, the pager says why | `select * from lab.events;` |
+| A `top` of its own runs as written | `select top (500) * from sanctuary.feedings;` (and the more-than-100-rows warning) |
+| Several result sets and `PRINT` in Messages | `exec sanctuary.capy_report 1;` |
+| `GO` batches, `GO n` | `print 'one'`, `go`, `print 'again'`, `go 3`, each on its own line |
+| Cancel and the statement timeout (attention) | `exec lab.nap 60;` |
+| `Msg 208` with the script's line and batch | `select 1`, `go`, `select * from sanctuary.capybara;`, each on its own line |
+| Guard: `EXEC` asks, `#temp` doesn't | `exec lab.reset_scratch;` vs `create table #t (id int); insert #t values (1);` |
+| `CREATE PROCEDURE` is one create | `create procedure lab.p as begin update lab.scratch set n = 0 end` |
+| Every type the grid reads | `select * from lab.type_zoo;` |
+| `N'…'` edits, no primary key, column editor | `lab.type_zoo`, `lab.no_pk`, `lab.alter_me` |
+| ER diagram across schemas | `shop` (`shop.adoptions` points at `sanctuary.capybaras`), self link on `sanctuary.capybaras` |
+
 ### MongoDB (`capy`)
 
 | Feature | Use |
@@ -158,3 +220,33 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | `WRONGTYPE` offers the right command | `GET capy:capybara:1` |
 | Write guard, `KEYS` ask | `DEL capy:scratch:1`, `KEYS capy:*` |
 | Database number | db 1 has `capy:db1:*` |
+
+### Elasticsearch and OpenSearch
+
+| Feature | Use |
+| --- | --- |
+| Tree: indices, data streams, aliases | `capy_*`; `capy-metrics` (data stream); `capy_current` (one index), `capy_logs` (3 indices) |
+| Daily indices fold into one row | `capy-logs-2026.12.01` … `03` show as `capy-logs-2026.12.*` |
+| Health chip (only when not green), closed | `capy_feedings` (yellow on one node: its replica has nowhere to go), `capy_closed` |
+| Show hidden | `.capy-hidden` |
+| Pager `1 – 20 of ~N`, count with a query | `capy_feedings` (5,000) with `{ "term": { "food": "orange" } }` |
+| Past 10,000 without a sort, then with one (search_after) | `capy_events` (12,000): size 1000, Next ten times; then sort `[{ "seq": "asc" }]` |
+| Mapping: object, nested, multi-field, scaled_float, date format, not indexed | `capy_capybaras` |
+| Query box errors: not JSON, 400 from the server | `{ "term": { "mood" "calm" } }`; `{ "range": { "weight_kg": { "gte": "lots" } } }` on `capy_capybaras` |
+| Console: hits, aggregation buckets, `_cat` as a table and as text | `GET capy_capybaras/_search`; `GET capy_feedings/_search` with `"size": 0, "aggs": { "by_food": { "terms": { "field": "food" } } }`; `GET _cat/indices/capy*?v` |
+| "did you mean" fix | `GET capy_capybaras/_search` with `{ "query": { "match_phrse": { "name": "capy 1" } } }` |
+| Write guard | `POST capy_scratch/_delete_by_query` with `{ "query": { "range": { "n": { "lt": 50 } } } }`; `DELETE capy_scratch`; `POST _bulk` |
+
+### Qdrant
+
+| Feature | Use |
+| --- | --- |
+| Tree: collections, aliases | `capy_capybaras`, `capy_sounds`, `capy_empty`; `capy_live` points at `capy_capybaras` |
+| Named, sparse and on-disk vectors | `capy_capybaras`: `text` (8), `photo` (4, on disk), `tags` (sparse, IDF) |
+| Browse pages on `next_page_offset` | `capy_sounds` (1,500): limit 1000, Next |
+| Filter, count with a filter | `capy_live` with `{ "must": [{ "key": "habitat.name", "match": { "value": "river" } }] }` (4 points) |
+| Order by an indexed field, and one without an index | `age` on `capy_capybaras`; `weight_kg` offers Create an index |
+| Similar to, Vector, wrong length | Find similar on any card; paste `[1, 0, 0, 0, 0, 0]` on `capy_sounds`, then a 5-number list |
+| Info, Payload index | `capy_capybaras` (`habitat.name` keyword, `age` integer) |
+| Empty state | `capy_empty` |
+| Write guard | `POST collections/capy_sounds/points/delete` with `{ "points": [1] }`; `DELETE collections/capy_empty` |

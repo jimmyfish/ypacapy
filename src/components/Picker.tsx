@@ -1,19 +1,13 @@
 import "./Picker.css";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePopover, type Place } from "../lib/usePopover";
 import type { Engine } from "../types";
 import { CONN_COLORS, connColor } from "../lib/connColors";
 import { ConnTile } from "./ConnTile";
-import { Check, ChevronDown, ico } from "./Icon";
+import { Check, ChevronDown, Search, ico } from "./Icon";
 import { EngineIcon } from "./EngineIcon";
+import { caps, ENGINE_FULL_NAME, ENGINE_GROUPS } from "../lib/caps";
 
 export interface PickerOption<T> {
   value: T;
@@ -21,6 +15,25 @@ export interface PickerOption<T> {
   /** shown before the label, in the field and in the list */
   icon: ReactNode;
 }
+
+/** the list under its field, or above it when there is no room below */
+const placeUnder: Place = (r, menu) => {
+  const h = menu?.offsetHeight ?? 0;
+  const gap = 4;
+  const below = window.innerHeight - r.bottom - gap;
+  const up = below < h + 8 && r.top > below;
+  return { left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }) };
+};
+
+/** the engine list: as placeUnder, kept within the window by its height, at most 420px */
+const placeEngines: Place = (r, menu) => {
+  const gap = 6;
+  const below = window.innerHeight - r.bottom - gap - 12;
+  const above = r.top - gap - 12;
+  const h = menu?.scrollHeight ?? 0;
+  const up = below < Math.min(h, 280) && above > below;
+  return { left: r.left, width: r.width, maxHeight: Math.min(420, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }) };
+};
 
 /**
  * A select drawn by hand, so every option can carry an icon: a field-styled button showing the current option,
@@ -45,13 +58,10 @@ export function Picker<T extends string | number>({
   className?: string;
   onChange: (value: T) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const optRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const ref = useRef<HTMLSpanElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const { open, show: pop, close, pos, menuRef, rootRef } = usePopover<HTMLSpanElement>(triggerRef, placeUnder);
   const curIdx = Math.max(
     0,
     options.findIndex((o) => o.value === value),
@@ -66,57 +76,14 @@ export function Picker<T extends string | number>({
   };
   const show = () => {
     setActive(curIdx);
-    setOpen(true);
+    pop();
     // the list renders on this update; focus its current option once it is in the DOM
     requestAnimationFrame(() => optRefs.current[curIdx]?.focus());
-  };
-  const close = (refocus = true) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus();
   };
   const pick = (v: T) => {
     if (v !== value) onChange(v);
     close();
   };
-
-  // place the list against the field; follow it when anything scrolls or the window resizes
-  useLayoutEffect(() => {
-    if (!open) return setPos(null);
-    const place = () => {
-      const r = triggerRef.current?.getBoundingClientRect();
-      if (!r) return;
-      const h = menuRef.current?.offsetHeight ?? 0;
-      const gap = 4;
-      const below = window.innerHeight - r.bottom - gap;
-      const up = below < h + 8 && r.top > below;
-      setPos({
-        left: r.left,
-        width: r.width,
-        ...(up
-          ? { bottom: window.innerHeight - r.top + gap }
-          : { top: r.bottom + gap }),
-      });
-    };
-    place();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-  }, [open]);
-
-  // a press outside both the field and the list closes it; the list is portalled, so it is checked on its own
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!ref.current?.contains(t) && !menuRef.current?.contains(t))
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
 
   const onTriggerKey = (e: KeyboardEvent) => {
     if (open) return;
@@ -126,16 +93,13 @@ export function Picker<T extends string | number>({
     }
   };
   const onListKey = (e: KeyboardEvent) => {
+    // Escape and Tab close it (usePopover)
     const keys: Record<string, () => void> = {
       ArrowDown: () => focusAt(active + 1),
       ArrowUp: () => focusAt(active - 1),
       Home: () => focusAt(0),
       End: () => focusAt(options.length - 1),
-      // preventDefault keeps the dialog's own Escape handler from closing the whole dialog
-      Escape: () => close(),
     };
-    // back on the field before the browser moves focus, so Tab goes to the field after it, not the end of <body>
-    if (e.key === "Tab") return close();
     const run = keys[e.key];
     if (!run) return;
     e.preventDefault();
@@ -144,7 +108,7 @@ export function Picker<T extends string | number>({
   };
 
   return (
-    <span ref={ref} className={`picker${className ? " " + className : ""}`}>
+    <span ref={rootRef} className={`picker${className ? ` ${className}` : ""}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -164,7 +128,7 @@ export function Picker<T extends string | number>({
         createPortal(
           <div
             ref={menuRef}
-            className={`menu picker-menu${className ? " " + className + "-menu" : ""}`}
+            className={`menu picker-menu${className ? ` ${className}-menu` : ""}`}
             id={listId}
             role="listbox"
             aria-label={label}
@@ -232,16 +196,16 @@ export function ColorPicker({
   );
 }
 
-export const ENGINE_LABELS: Record<Engine, string> = {
-  postgres: "PostgreSQL",
-  mysql: "MySQL / MariaDB",
-  sqlite: "SQLite",
-  mongo: "MongoDB",
-  redis: "Redis",
-};
+const familyOf = (e: Engine) => ENGINE_GROUPS.find(([, list]) => list.includes(e))?.[0] ?? "";
 
-const ENGINES: Engine[] = ["postgres", "mysql", "sqlite", "mongo", "redis"];
-
+/**
+ * The engine field: the current engine's glyph, name and family, over a list grouped by family with a filter on top,
+ * so it keeps working past 20 engines, where a row of chips stops at about 8.
+ * Like Picker, the list is portalled to <body> at a fixed position under the field (above it when there is no room
+ * below), so the scrolling .cx-panel cannot clip it.
+ * Keyboard: Enter, Space or Down opens it with the filter focused; Down goes into the list, Enter takes the first match;
+ * the arrows walk the options in reading order (Up from the first goes back to the filter); Escape or Tab closes.
+ */
 export function EnginePicker({
   id,
   value,
@@ -251,19 +215,145 @@ export function EnginePicker({
   value: Engine;
   onChange: (e: Engine) => void;
 }) {
-  const options = ENGINES.map((e) => ({
-    value: e,
-    label: ENGINE_LABELS[e],
-    icon: <EngineIcon engine={e} />,
-  }));
+  const [q, setQ] = useState("");
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const findRef = useRef<HTMLInputElement>(null);
+  const optRefs = useRef(new Map<Engine, HTMLButtonElement>());
+  const { open, show: pop, close, pos, menuRef, rootRef } = usePopover<HTMLSpanElement>(triggerRef, placeEngines);
+  const listId = `${id}-list`;
+
+  const query = q.trim().toLowerCase();
+  const groups = ENGINE_GROUPS.map(
+    ([fam, list]) =>
+      [
+        fam,
+        list.filter((e) => !query || `${ENGINE_FULL_NAME[e]} ${e} ${caps(e).words} ${fam}`.toLowerCase().includes(query)),
+      ] as const,
+  ).filter(([, list]) => list.length > 0);
+  const shown = groups.flatMap(([, list]) => list);
+
+  const show = () => {
+    setQ("");
+    pop();
+    // the list renders on this update; scroll to the current engine and focus the filter once it is in the DOM
+    requestAnimationFrame(() => {
+      optRefs.current.get(value)?.scrollIntoView({ block: "nearest" });
+      findRef.current?.focus();
+    });
+  };
+  const pick = (e: Engine) => {
+    if (e !== value) onChange(e);
+    close();
+  };
+  const focusOpt = (i: number) => {
+    if (i < 0) return findRef.current?.focus();
+    optRefs.current.get(shown[Math.min(i, shown.length - 1)])?.focus();
+  };
+
+  const onTriggerKey = (e: KeyboardEvent) => {
+    if (open) return;
+    if (["ArrowDown", "Enter", " "].includes(e.key)) {
+      e.preventDefault();
+      show();
+    }
+  };
+  // Escape and Tab close it (usePopover)
+  const onMenuKey = (e: KeyboardEvent) => {
+    const inFind = e.target === findRef.current;
+    const at = inFind ? -1 : shown.indexOf((e.target as HTMLElement).dataset.engine as Engine);
+    const keys: Record<string, () => void> = {
+      ArrowDown: () => focusOpt(at + 1),
+      ArrowRight: () => !inFind && focusOpt(at + 1),
+      ArrowUp: () => focusOpt(at - 1),
+      ArrowLeft: () => !inFind && focusOpt(at - 1),
+      Home: () => !inFind && focusOpt(0),
+      End: () => !inFind && focusOpt(shown.length - 1),
+      Enter: () => inFind && shown.length > 0 && pick(shown[0]),
+    };
+    const run = keys[e.key];
+    if (!run) return;
+    // in the filter, the side arrows and Home/End move the caret as usual
+    if (inFind && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    // on an option, Enter clicks it as a button does
+    if (!inFind && e.key === "Enter") return;
+    e.preventDefault();
+    e.stopPropagation();
+    run();
+  };
+
   return (
-    <Picker
-      id={id}
-      value={value}
-      options={options}
-      label="Engine"
-      className="picker--engine"
-      onChange={onChange}
-    />
+    <span ref={rootRef} className="picker picker--engine">
+      <button
+        ref={triggerRef}
+        type="button"
+        id={id}
+        className="field picker-trigger eng-trigger"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => (open ? close() : show())}
+        onKeyDown={onTriggerKey}
+      >
+        <EngineIcon engine={value} size={18} />
+        <span className="picker-label">{ENGINE_FULL_NAME[value]}</span>
+        <span className="eng-fam">{familyOf(value)}</span>
+        <ChevronDown {...ico} className="ico select-chev" />
+      </button>
+      {open &&
+        createPortal(
+          <div ref={menuRef} className="eng-pop" style={pos ?? { visibility: "hidden" }} onKeyDown={onMenuKey}>
+            <div className="eng-find">
+              <Search {...ico} />
+              <input
+                ref={findRef}
+                className="field"
+                placeholder="Find an engine"
+                aria-label="Find an engine"
+                aria-controls={listId}
+                autoComplete="off"
+                spellCheck={false}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+            </div>
+            <div className="eng-list" id={listId} role="listbox" aria-label="Engine">
+              {groups.map(([fam, list]) => (
+                <div key={fam} className="eng-grp" role="group" aria-labelledby={`${id}-fam-${fam}`}>
+                  <span className="eng-h" id={`${id}-fam-${fam}`}>
+                    {fam}
+                  </span>
+                  <div className="eng-opts">
+                    {list.map((e) => {
+                      const sel = e === value;
+                      return (
+                        <button
+                          key={e}
+                          ref={(el) => {
+                            if (el) optRefs.current.set(e, el);
+                            else optRefs.current.delete(e);
+                          }}
+                          type="button"
+                          role="option"
+                          aria-selected={sel}
+                          tabIndex={-1}
+                          className="eng-opt"
+                          data-engine={e}
+                          onClick={() => pick(e)}
+                        >
+                          <EngineIcon engine={e} size={18} />
+                          <span className="picker-label">{ENGINE_FULL_NAME[e]}</span>
+                          <Check {...ico} className={`ico picker-check${sel ? "" : " is-off"}`} />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+              {shown.length === 0 && <p className="eng-none">No engine matches that.</p>}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </span>
   );
 }

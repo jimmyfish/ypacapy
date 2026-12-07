@@ -5,7 +5,7 @@
 
   // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
-  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "" };
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
   // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
@@ -18,21 +18,136 @@
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
     });
   }
 
-  const opts = `<optgroup label="ypacapy">${Object.entries(BUILTIN).map(([id, b]) => `<option value="${id}">${b.name}</option>`).join("")}</optgroup>` +
-    FAMILIES.map((f) => `<optgroup label="${f}">${SCHEMES.filter((x) => x.family === f).map((x) => `<option value="${x.id}">${x.name}</option>`).join("")}</optgroup>`).join("");
-  $$("select[data-scheme]").forEach((sel) => { sel.innerHTML = opts; sel.addEventListener("change", () => { st[sel.dataset.scheme] = sel.value; apply(); }); });
+  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
+  // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const ico = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+  const ALL = [
+    ...Object.entries(BUILTIN).map(([id, b]) => ({ id, name: b.name, family: "ypacapy", dark: b.dark })),
+    ...SCHEMES.map((x) => ({ id: x.id, name: x.name, family: x.family, dark: isDark(x) })),
+  ];
+  const byId = (id) => ALL.find((x) => x.id === id) ?? ALL[0];
+  const pk = { open: null, q: "", active: 0, peek: null };
+  const pool = () => ALL.filter((x) => x.dark === (pk.open === "dark") || x.id === st[pk.open]);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const matches = () => {
+    const words = pk.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pool().filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  };
+  const hl = (name) => {
+    const w = pk.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function menuHtml() {
+    const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
+    const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
+    if (!list.length) return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-empty">No scheme matches</div></div>`;
+    let html = "", fam = null;
+    list.forEach((x, i) => {
+      if (x.family !== fam) { if (fam !== null) html += "</div>"; fam = x.family; html += `<div role="group" aria-label="${esc(fam)}"><div class="ths-group">${esc(fam)}</div>`; }
+      const cur = x.id === st[slot];
+      html += `<button type="button" role="option" id="ths-opt-${i}" data-ths-pick="${x.id}" data-i="${i}" aria-selected="${cur}" class="${i === pk.active ? "active" : ""}">${cur ? ico("check") : '<span class="tick-gap"></span>'}${dotsHtml(x.id)}<span class="name">${hl(x.name)}</span></button>`;
+    });
+    return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-list" id="ths-list" role="listbox" aria-label="${tone === "dark" ? "Dark" : "Light"} schemes">${html}</div></div></div>`;
+  }
+  function renderMenu() {
+    const caret = $("#ths-q")?.selectionStart;
+    $$(".ths-menu").forEach((m) => m.remove());
+    $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
+    if (!pk.open) return;
+    $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
+    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+    const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#ths-q");
+    q.focus(); if (caret != null) q.setSelectionRange(caret, caret);
+    keepActiveInView();
+  }
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along
+  function keepActiveInView() {
+    const l = $(".ths-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  // opening puts the highlight on the saved scheme; nothing previews until the highlight moves
+  function openThs(slot) {
+    pk.open = slot; pk.q = ""; pk.peek = null;
+    pk.active = Math.max(0, pool().findIndex((x) => x.id === st[slot]));
+    renderMenu(); apply();
+  }
+  function closeThs(refocus = true, pick) {
+    const slot = pk.open; if (!slot) return;
+    if (pick) st[slot] = pick;
+    pk.open = null; pk.peek = null; pk.q = "";
+    renderMenu(); apply();
+    if (refocus) $(`[data-ths-open="${slot}"]`)?.focus();
+  }
+  const peekActive = () => { const x = matches()[pk.active]; pk.peek = x ? x.id : null; };
+  document.addEventListener("mousedown", (e) => {
+    if (!pk.open) return;
+    if (!e.target.closest(".ths")) { closeThs(false); return; }
+    // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+    if (e.target.closest(".ths-list")) e.preventDefault();
+  });
+  // the menu stays where it opened, so the page moving under it (scroll, resize) closes it; its own list may scroll
+  const drift = (e) => { if (pk.open && !(e.target instanceof Node && e.target.closest?.(".ths-menu"))) closeThs(false); };
+  window.addEventListener("scroll", drift, true);
+  window.addEventListener("resize", drift);
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-ths-pick]"); if (p) { closeThs(true, p.dataset.thsPick); return; }
+    const o = e.target.closest("[data-ths-open]"); if (o) pk.open === o.dataset.thsOpen ? closeThs() : openThs(o.dataset.thsOpen);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".ths-list [data-i]");
+    if (b && Number(b.dataset.i) !== pk.active) setActive(Number(b.dataset.i));
+  });
+  // move the highlight in place (no rebuild, so the list keeps its scroll) and show that scheme on the page
+  function setActive(i) {
+    pk.active = i;
+    $(".ths-list .active")?.classList.remove("active");
+    $(`#ths-opt-${i}`)?.classList.add("active");
+    $("#ths-q")?.setAttribute("aria-activedescendant", `ths-opt-${i}`);
+    keepActiveInView(); peekActive(); apply();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "ths-q") return;
+    pk.q = e.target.value; pk.active = 0; pk.peek = null; renderMenu(); apply();
+  });
+  // capture phase, ahead of the page's own Escape (which closes Settings): Esc here only closes the menu
+  document.addEventListener("keydown", (e) => {
+    if (!pk.open) return;
+    const n = matches().length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeThs(); return; }
+    if (e.key === "Tab") { e.preventDefault(); closeThs(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const x = matches()[pk.active]; if (x) closeThs(true, x.id); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); if (!n) return;
+      setActive((pk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  }, true);
 
   let set = [];
   function apply() {
-    const id = st[st.mode === "auto" ? st.os : st.mode];
+    const id = pk.peek ?? st[st.mode === "auto" ? st.os : st.mode];
     set.forEach((k) => root.style.removeProperty(k)); set = [];
     const sc = findScheme(id);
     root.dataset.theme = sc ? (isDark(sc) ? "dark" : "light") : BUILTIN[id]?.dark ? "dark" : "light";
@@ -45,7 +160,7 @@
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
-      $("select", row).value = st[slot];
+      $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       const [bg, ...dots] = schemeSwatch(st[slot]);
       const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
     });
@@ -55,7 +170,7 @@
     const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
     writeUrl();
   }
-  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { st.mode = b.dataset.setTheme; apply(); }));
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
   $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
   $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
   $("#set-compact")?.addEventListener("change", (e) => { st.density = e.target.checked ? "compact" : ""; apply(); });
@@ -78,9 +193,10 @@
     Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
     Object.keys(FONT).forEach((p) => setFont(p, ""));
     $$("input[data-font-name]").forEach((i) => { i.value = ""; });
-    $(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); }));
-  apply();
+    apply();
   });
+  // a pick in a results menu (Go to a column) closes that menu
+  $$(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`)?.setAttribute("aria-expanded", "false"); }));
 
   // Screens and states
   document.addEventListener("click", (e) => {
@@ -89,16 +205,35 @@
   });
   document.addEventListener("keydown", (e) => {
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
-    if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
+    if ((root.dataset.platform === "mac" ? e.metaKey : e.ctrlKey) && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  // named so no page script can clash with it: common.js and the page share one <script>
+  const stepState = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => stepState(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); stepState(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -112,7 +247,7 @@
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it
@@ -143,7 +278,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";
@@ -301,13 +436,59 @@
       let ratio = 1;
       const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
       d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
         d.setPointerCapture(e.pointerId);
-        const body = d.parentElement.getBoundingClientRect();
-        const move = (ev) => { const y = ev.clientY - body.top; setR((y / (body.height - y)) * 1.1); };
-        const up = () => { d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); };
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
         d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
       });
-      d.addEventListener("keydown", (e) => { if (e.key === "ArrowUp") setR(ratio * 0.9); if (e.key === "ArrowDown") setR(ratio * 1.1); });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
     }
   }
 
@@ -402,3 +583,117 @@
       setTimeout(rm, 600);
     }
   }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true, subtree: true });
+
+
+  // ---------- platform (proposal): macOS, Windows or Linux ----------
+  // The bar's Platform picks the OS the screens are drawn for (?pf=, carried between screens like the theme). macOS is
+  // the app as it ships. Windows and Linux get the port's changes, the same rules src/lib/platform.ts follows:
+  // Ctrl+ labels for the ⌘ glyphs, the per-OS words for the keychain, the file manager and "this Mac", no Touch ID
+  // (passphrase only), no in-app passphrase reset (the passphrase row says where to remove it), and no 84px gap for the
+  // traffic lights in the title strip (CSS: :root[data-platform]). The window's own title bar is the OS's and isn't drawn.
+  {
+    const pf = ["mac", "windows", "linux"].includes(st.pf) ? st.pf : "mac";
+    root.dataset.platform = pf;
+    $$("[data-pf-set]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.pfSet === pf));
+      b.addEventListener("click", () => { if (b.dataset.pfSet === pf) return; st.pf = b.dataset.pfSet; writeUrl(); location.reload(); });
+    });
+    if (pf !== "mac") {
+      const W = pf === "windows";
+      // ⌘ glyphs as words: Ctrl, Alt, Shift, then the key (Windows and Linux order)
+      const KEY = { "↵": "Enter", "⌫": "Backspace" };
+      const keyParts = (g) => {
+        const mods = new Set(); let key = "";
+        for (const c of g) { if (c === "⌘" || c === "⌃") mods.add("Ctrl"); else if (c === "⌥") mods.add("Alt"); else if (c === "⇧") mods.add("Shift"); else key += KEY[c] ?? c; }
+        return [...["Ctrl", "Alt", "Shift"].filter((m) => mods.has(m)), ...(key ? [key] : [])];
+      };
+      const keyLabel = (g) => keyParts(g).join("+");
+      const GLYPHS = /[⇧⌥⌃⌘]+[⇧⌥⌃⌘]*(?:↵|⌫|[A-Za-z0-9,\\./\[\]]|↑|↓|←|→)?/g;
+      const DATA = W ? "%APPDATA%\\ypacapy" : "~/.config/ypacapy";
+      const HERE = W ? "this PC" : "this computer";
+      const STORE = W ? "Windows Credential Manager" : "your system keyring";
+      // longest first; each is a sentence the app shows, as it reads on this platform
+      const PHRASES = [
+        ["If you forget it, reset it with Touch ID or your login password.", W ? "If you forget it, remove ypacapy:app-passphrase in Credential Manager and set a new one." : "If you forget it, remove ypacapy's app-passphrase from your keyring (Seahorse or KWallet) and set a new one."],
+        ["The API key stays in the macOS login keychain on this Mac", `The API key stays in ${STORE} on ${HERE}`],
+        ["Passwords stay in the macOS login keychain on this Mac", `Passwords stay in ${STORE} on ${HERE}`],
+        ["Passwords go to the macOS login keychain when you save.", `Passwords go to ${STORE} when you save.`],
+        ["Passwords stay in the macOS keychain.", `Passwords stay in ${STORE}.`],
+        ["Set, in the macOS login keychain", `Set, in ${STORE}`],
+        ["Never synced to iCloud", W ? "Kept on this PC, never roams" : "GNOME Keyring, KWallet or KeePassXC"],
+        ["macOS login keychain", W ? "Windows Credential Manager" : "System keyring (Secret Service)"],
+        ["keychain password", "saved password"],
+        ["moves to the keychain", W ? "moves to Credential Manager" : "moves to the keyring"],
+        ["goes into the keychain", W ? "goes into Credential Manager" : "goes into the keyring"],
+        ["the keychain", W ? "Credential Manager" : "the keyring"],
+        ["Show in Finder", W ? "Show in Explorer" : "Show in folder"],
+        ["On this Mac", W ? "On this PC" : "On this computer"],
+        // the Settings nav item and its heading: "Data on this computer" wraps in the nav, so Linux says Local data
+        ["Data on this Mac", W ? "Data on this PC" : "Local data"],
+        ["this Mac", HERE],
+      ];
+      const rewrite = (t) => {
+        let out = t;
+        for (const [a, b] of PHRASES) if (out.includes(a)) out = out.split(a).join(b);
+        out = out.replace(/~\/\.config\/ypacapy((?:\/[\w.-]+)*)/g, (_, rest) => W ? DATA + rest.replace(/\//g, "\\") : DATA + rest);
+        return out.replace(GLYPHS, (g) => keyLabel(g));
+      };
+      const skip = (el) => el.closest(".pv-bar, script, style, pre.code, textarea, .code-ed, .cm");
+      // a run of glyph <kbd>s (⇧ ⌘ ↵) becomes one <kbd> per word (Ctrl Shift Enter); a lone <kbd>⌘C</kbd> reads Ctrl+C
+      const fixKbds = (scope) => {
+        $$("kbd", scope).forEach((k) => {
+          if (!k.isConnected || k.dataset.pf || skip(k)) return;
+          const run = [k];
+          for (let n = k.nextSibling; n; n = n.nextSibling) {
+            if (n.nodeType === 3 && !n.data.trim()) continue;
+            if (n.nodeType === 1 && n.tagName === "KBD" && /^[⇧⌥⌃⌘↵⌫]$/.test(n.textContent) && /^[⇧⌥⌃⌘]$/.test(run[run.length - 1].textContent)) { run.push(n); continue; }
+            break;
+          }
+          const g = run.map((x) => x.textContent).join("");
+          if (!/[⇧⌥⌃⌘]/.test(g)) { k.dataset.pf = "1"; return; }
+          const parts = run.length > 1 ? keyParts(g) : [keyLabel(g)];
+          const made = parts.map((p) => { const e = document.createElement("kbd"); e.textContent = p; e.dataset.pf = "1"; return e; });
+          k.replaceWith(...made); run.slice(1).forEach((x) => x.remove());
+        });
+      };
+      // Touch ID is macOS only: its buttons, switches, hints and effect rows go, with the "or" in front of a button
+      const hideTouch = (scope) => {
+        $$("button, li, .set-item, [data-touch-hint]", scope).forEach((el) => {
+          if (el.dataset.pfTouch || skip(el)) return;
+          const own = el.matches("[data-touch-hint]") || (el.querySelector('use[href="#i-fingerprint"]') && /Touch ID/.test(el.textContent)) || (el.matches(".set-item") && /^\s*Allow Touch ID/.test($(".set-label, label", el)?.textContent ?? ""));
+          if (!own) return;
+          el.dataset.pfTouch = "1"; el.style.display = "none";
+          const prev = el.previousElementSibling; if (prev?.matches(".auth-or")) prev.style.display = "none";
+        });
+        // Forgot passphrase? has no in-app reset here: the row says where to remove it instead
+        $$(".pass-forgot", scope).forEach((b) => {
+          if (b.dataset.pfTouch) return;
+          b.dataset.pfTouch = "1"; b.style.display = "none";
+          const note = document.createElement("span"); note.className = "pass-forgot-note"; note.dataset.pass = "set"; note.hidden = b.hidden;
+          note.textContent = W ? "Forgot it? Remove it in Credential Manager, then set a new one." : "Forgot it? Remove it in your keyring app, then set a new one.";
+          note.title = W ? "Windows Credentials › ypacapy:app-passphrase" : "The item named ypacapy: app-passphrase, in Seahorse or KWallet Manager";
+          b.after(note);
+          new MutationObserver(() => { note.hidden = b.hidden; }).observe(b, { attributes: true, attributeFilter: ["hidden"] });
+        });
+      };
+      const walk = (scope) => {
+        const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode()); ) { if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+        const els = scope.nodeType === 1 ? [scope, ...$$("[title], [aria-label], [placeholder]", scope)] : [];
+        els.forEach((el) => { if (skip(el)) return; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) { const r = rewrite(v); if (r !== v) el.setAttribute(a, r); } } });
+        if (scope.nodeType === 1) { fixKbds(scope); hideTouch(scope); }
+      };
+      walk(document.body);
+      // page scripts write text later (a state switch, a picked engine): rewrite what they write
+      let busy = false;
+      new MutationObserver((ms) => {
+        if (busy) return; busy = true;
+        for (const m of ms) {
+          if (m.type === "characterData") { const n = m.target; if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+          else if (m.type === "attributes") { const el = m.target, v = el.getAttribute(m.attributeName); if (v && !skip(el)) { const r = rewrite(v); if (r !== v) el.setAttribute(m.attributeName, r); } }
+          else m.addedNodes.forEach((n) => { if (n.nodeType === 1) walk(n); else if (n.nodeType === 3 && n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } });
+        }
+        busy = false;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
+    }
+  }

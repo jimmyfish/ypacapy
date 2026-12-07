@@ -5,10 +5,7 @@
  * command runs through the console's runner, so the write guard asks as it does for any write. Values the
  * console cannot write back (binary data that is not a UUID, the deprecated types) are locked.
  */
-import { shellInline, typeOf, type BsonType } from "./bson";
-
-type Obj = Record<string, unknown>;
-const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !Array.isArray(v);
+import { isObj, shellInline, typeOf, type BsonType, type Obj } from "./bson";
 
 /** the types a field can be set to, in the order the type menu lists them */
 export const EDIT_TYPES = ["string", "int32", "int64", "double", "decimal128", "bool", "date", "objectId", "null", "object", "array"] as const;
@@ -216,7 +213,7 @@ export function updateOf(fields: Field[]): { set: [string, string][]; unset: str
   const unset: string[] = [];
   // the fields written whole, to check they hold nothing the console cannot write
   const whole: Field[] = [];
-  const put = (path: string, f: Field) => (set.push([path, literal(f)]), whole.push(f));
+  const put = (path: string, f: Field) => { set.push([path, literal(f)]); whole.push(f); };
   const walk = (fs: Field[], base: string, inArray: boolean) => {
     for (const f of fs) {
       const key = inArray ? f.orig?.key ?? f.key : f.key;

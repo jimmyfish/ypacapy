@@ -7,6 +7,12 @@
   window.pvShow = go;
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
   const fromConn = (on) => { $$("[data-conn-group]").forEach((el) => { el.hidden = !on; }); };
+  // Connection > Queries says what the connection's engine does: a Cassandra one (shop_cass) words the limit, the
+  // timeout and the heartbeat its way, and sets its consistency here too, as in the Connect dialog's Options
+  const connEngine = (e) => {
+    $$("[data-cn-name]").forEach((el) => { el.textContent = e === "ca" ? "shop_cass" : "shop_prod"; });
+    $$("[data-cn-for]").forEach((el) => { el.hidden = el.dataset.cnFor !== e; });
+  };
   // Connection > Security: None asks about nothing, so What to ask about hides; the warnings stay
   const cnLevel = $("#cn-level");
   // Strict is locked: picking None or Low asks for the passphrase (Lower), Change opens the list (Unlock)
@@ -79,6 +85,22 @@
     cnSaved = cnLevel.value; renderCn();
   });
   $("#cn-protect-toggle").addEventListener("click", () => { if (cnUnlocked) { cnUnlocked = false; renderCn(); } else openAuth("unlock"); });
+  // Console history: -1 keeps all, 0 keeps none, any whole number above 0 keeps that many. Anything else is refused:
+  // the field turns red and the last good number stays in force.
+  const keep = $("#set-ch-keep"), keepDesc = $("[data-keep-desc]");
+  const KEEP_OK = "Per connection. -1 keeps all of them, 0 keeps none";
+  const checkKeep = () => {
+    const v = keep.value.trim(), ok = /^(-1|0|[1-9]\d*)$/.test(v);
+    keep.setAttribute("aria-invalid", String(!ok));
+    keepDesc.textContent = ok ? (v === "0" ? "Per connection. 0 keeps none, so nothing is logged" : v === "-1" ? "Per connection. -1 keeps all of them, until ypacapy quits" : KEEP_OK) : "Use -1, 0 or a whole number above 0";
+  };
+  keep.addEventListener("input", checkKeep);
+  // Open rows: one at a time is an accordion (opening a row closes the open one); many at once is the log as it is
+  const detail = (k) => {
+    $$("[data-ch-detail]").forEach((x) => x.setAttribute("aria-pressed", String(x.dataset.chDetail === k)));
+    $("[data-open-desc]").textContent = k === "one" ? "Opening a row closes the one that's open" : "Open as many as you like; Collapse all closes them";
+  };
+  $$("[data-ch-detail]").forEach((b) => b.addEventListener("click", () => detail(b.dataset.chDetail)));
   // Heartbeat: on by default; its interval row exists only while it is on
   const beat = $("#set-beat");
   beat.addEventListener("change", () => { $("[data-when-beat]").hidden = !beat.checked; });
@@ -150,8 +172,15 @@
   updState("current");
   window.pvShow = (k) => {
     closeSub();
+    connEngine(k === "conn-queries-ca" ? "ca" : "sql");
     $("#sec-level").value = "none";
     if (["appearance", "queries", "data"].includes(k)) { go(k); return; }
+    if (k.startsWith("console")) {
+      fromConn(true); go("console");
+      keep.value = { "console-bad": "-5", "console-none": "0" }[k] ?? "1000"; checkKeep();
+      detail(k === "console-one" ? "one" : "many");
+      return;
+    }
     fromConn(k !== "home");
     if (k === "home") { go("appearance"); return; }
     closeAuth(); cnUnlocked = false;
@@ -162,7 +191,7 @@
       else openAuth("lower", { to: k === "lower-low" ? "low" : "none", touch: k === "lower-low", wrong: k === "lower-wrong" });
       return;
     }
-    if (k === "conn-queries") { go(k); return; }
+    if (k === "conn-queries" || k === "conn-queries-ca") { go("conn-queries"); return; }
     if (k === "updates" || k.startsWith("upd-")) { go("updates"); updState(k === "updates" ? "current" : k.slice(4)); return; }
     go("security");
     passSet = k !== "security" && k !== "pass-new"; renderPass();

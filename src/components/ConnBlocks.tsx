@@ -1,0 +1,200 @@
+import type { ConnDraft } from "../lib/connDraft";
+import type { ConnBlock } from "../lib/connSpec";
+import { READ_PREFS } from "../lib/connUrl";
+import type { ReadPref } from "../types";
+import { OptUnit } from "./ConnFields";
+import { Select } from "./Select";
+
+/** The Connect dialog's blocks of an engine's own fields, as its row in lib/connSpec.ts names them. */
+
+export interface BlockProps {
+  /** the dialog's fields, and its setter that merges a patch into them */
+  draft: ConnDraft;
+  set: (patch: Partial<ConnDraft>) => void;
+  /** an import's mark on a field it filled, or found missing */
+  mark: (f: "instance" | "authSource") => Record<string, string>;
+  /** what a test said no longer holds: the line goes */
+  untest: () => void;
+}
+
+/** SQL Server, after Host and Port: a named instance */
+function Instance({ draft, set, mark }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-inst">Instance</label>
+      <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={draft.instance} {...mark("instance")} onChange={(e) => set({ instance: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-inst-h">
+        A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.
+      </span>
+    </>
+  );
+}
+
+/** Cassandra, after the keyspace: the datacenter reads and writes go to */
+function Datacenter({ draft, set }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-dc">Datacenter</label>
+      <input className="field mono cx-full" id="c-dc" autoComplete="off" spellCheck={false} aria-describedby="c-dc-h" value={draft.datacenter} onChange={(e) => set({ datacenter: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-dc-h">
+        Reads and writes go to this datacenter's nodes. Empty uses the one Host is in.
+      </span>
+    </>
+  );
+}
+
+/** MongoDB, after the database: where the user is defined, and the SRV record */
+function MongoAuth({ draft, set, mark }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-authdb">Auth database</label>
+      <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={draft.authSource} {...mark("authSource")} onChange={(e) => set({ authSource: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-authdb-h">
+        The database the user is defined in. Empty uses admin.
+      </span>
+      <span className="cx-label">SRV record</span>
+      <label className="check cx-full">
+        <input type="checkbox" checked={draft.srv} onChange={(e) => set({ srv: e.target.checked })} />
+        Host is a DNS seed list name (mongodb+srv), so there is no port
+      </label>
+    </>
+  );
+}
+
+/** DuckDB, after the file: a new file, and opening it read only */
+function DuckReadOnly({ draft, set, untest }: BlockProps) {
+  return (
+    <>
+      <span className="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
+      <span className="cx-label">Read only</span>
+      <label className="check cx-full">
+        <input
+          type="checkbox"
+          aria-describedby="c-dkro-h"
+          checked={draft.readOnly}
+          onChange={(e) => {
+            set({ readOnly: e.target.checked });
+            untest();
+          }}
+        />
+        Open the file read only
+      </label>
+      <span className="help cx-full cx-under" id="c-dkro-h">
+        DuckDB lets one program at a time open a file to write, and no one else in while it does. Read only shares the file with other programs that only read it.
+      </span>
+    </>
+  );
+}
+
+/** DuckDB's Advanced: extensions installed on their own, or never */
+function DuckExtensions({ draft, set }: BlockProps) {
+  return (
+    <div className="cx-grid">
+      <span className="cx-label">Extensions</span>
+      <label className="check cx-full">
+        <input type="checkbox" aria-describedby="c-dkext-h" checked={draft.extensions} onChange={(e) => set({ extensions: e.target.checked })} />
+        Install the ones a query needs, from extensions.duckdb.org
+      </label>
+      <span className="help cx-full cx-under" id="c-dkext-h">
+        Off, ypacapy never downloads one on its own: a query that needs httpfs or spatial says so. Parquet and JSON are built in. A typed INSTALL still works, and the guard asks about it.
+      </span>
+    </div>
+  );
+}
+
+/** SQL Server's Advanced: ApplicationIntent=ReadOnly */
+function ReadIntent({ draft, set }: BlockProps) {
+  return (
+    <>
+      <span className="cx-label">Read-only intent</span>
+      <label className="check cx-full">
+        <input type="checkbox" aria-describedby="c-ro-h" checked={draft.readIntent} onChange={(e) => set({ readIntent: e.target.checked })} />
+        Ask for a readable secondary (ApplicationIntent=ReadOnly)
+      </label>
+      <span className="help cx-full cx-under" id="c-ro-h">
+        An Always On listener sends you to a readable secondary. On any other server it changes nothing.
+      </span>
+    </>
+  );
+}
+
+/** A REST engine's Advanced: the path prefix every request goes under */
+function PathPrefix({ draft, set }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-prefix">Path prefix</label>
+      <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={draft.pathPrefix} onChange={(e) => set({ pathPrefix: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-prefix-h">
+        For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.
+      </span>
+    </>
+  );
+}
+
+/** MongoDB's Advanced: the replica set, where reads go, a direct connection and the server check */
+function MongoReads({ draft, set }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-rs">Replica set</label>
+      <input className="field mono cx-full" id="c-rs" placeholder="Read from the server" autoComplete="off" spellCheck={false} value={draft.replicaSet} onChange={(e) => set({ replicaSet: e.target.value })} />
+      <label htmlFor="c-readpref">Read from</label>
+      <span className="cx-full">
+        <Select id="c-readpref" className="field" value={draft.readPref} onChange={(e) => set({ readPref: e.target.value as ReadPref })}>
+          {READ_PREFS.map(([v, t]) => (
+            <option key={v} value={v}>
+              {t}
+            </option>
+          ))}
+        </Select>
+      </span>
+      <span className="help cx-full cx-under">A secondary keeps your reads off the primary. Writes always go to the primary.</span>
+      <span className="cx-label">Direct connection</span>
+      <label className="check cx-full">
+        <input type="checkbox" checked={draft.direct} onChange={(e) => set({ direct: e.target.checked })} />
+        Talk to this host only, not the rest of its replica set
+      </label>
+      <label htmlFor="c-hb">Server check</label>
+      <span className="cx-full">
+        <OptUnit id="c-hb" unit="s" placeholder="60" value={draft.serverCheck} onChange={(v) => set({ serverCheck: v })} />
+      </span>
+      <span className="help cx-full cx-under">While connected, the driver sends hello to each host at this interval to find the primary. It cannot be turned off.</span>
+    </>
+  );
+}
+
+/** Redis's Advanced: the key separator the tree folds on, and SCAN's count */
+function RedisKeys({ draft, set }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-sep">Key separator</label>
+      <input className="field mono cx-full" id="c-sep" autoComplete="off" spellCheck={false} aria-describedby="c-sep-h" value={draft.keySep} onChange={(e) => set({ keySep: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-sep-h">
+        The tree groups keys into folders on it: user:3107 goes in user. Empty shows every key flat.
+      </span>
+      <label htmlFor="c-scan">Keys per scan</label>
+      <span className="cx-full">
+        <OptUnit id="c-scan" unit="keys" placeholder="1000" value={draft.scanCount} onChange={(v) => set({ scanCount: v })} />
+      </span>
+      <span className="help cx-full cx-under">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span>
+    </>
+  );
+}
+
+const BLOCKS: Record<ConnBlock, (p: BlockProps) => React.JSX.Element> = {
+  instance: Instance,
+  datacenter: Datacenter,
+  mongoAuth: MongoAuth,
+  duckReadOnly: DuckReadOnly,
+  duckExtensions: DuckExtensions,
+  readIntent: ReadIntent,
+  pathPrefix: PathPrefix,
+  mongoReads: MongoReads,
+  redisKeys: RedisKeys,
+};
+
+/** an engine's block by its name in lib/connSpec.ts; nothing for none */
+export function Block({ name, ...p }: BlockProps & { name?: ConnBlock }) {
+  if (!name) return null;
+  const B = BLOCKS[name];
+  return <B {...p} />;
+}

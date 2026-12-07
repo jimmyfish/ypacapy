@@ -1,0 +1,270 @@
+// Import from the clipboard: finds connections in copied text. Reads .env lines (export, quotes, # comments),
+// YAML (nested or flat), key and value rows as Infisical's web table copies them (KEY<tab>value), Infisical's JSON
+// export ([{ key, value }]) and flat JSON objects, and connection URLs on their own or as any of those values.
+// Keys are grouped by what comes before the part that names a field: DB_HOST and DB_PORT under DB_,
+// SOURCE_DB_PASSWORD under SOURCE_DB_, database.host under database. Pure: no clipboard, no store.
+// The readers are in import/readers.ts, the key words in import/vocab.ts, a group as a candidate in import/group.ts.
+
+import type { Conn, Engine, SecurityLevel } from "../types";
+import { PORTS, isFile } from "./caps";
+import { buildConn, draftTls, newDraft } from "./connDraft";
+import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
+import { keyInfo, type KeyInfo } from "./import/vocab";
+import { buildGroup, nameOf } from "./import/group";
+
+/** Which shape the text had. label is what the dialog says ("Laravel .env", "YAML", "key and value rows"). */
+export type ImportFormat = "env" | "yaml" | "rows" | "json" | "url";
+
+/** One key a connection used, for the "Show keys" list: the key, the field it filled, an optional why */
+export interface ImportKey {
+  key: string;
+  /** the field's label as the form shows it: Engine, Host, Port, Database, User, Password, URL, File */
+  to: string;
+  /** e.g. "mysql means MySQL", "null means none" */
+  note?: string;
+}
+
+/** A field a candidate should have and didn't find */
+export type MissingField = "engine" | "file" | "host" | "port" | "database" | "user" | "password";
+/** a missing field in the words the form uses */
+export const MISSING_LABEL: Record<MissingField, string> = { engine: "the engine", file: "the file", host: "Host", port: "Port", database: "Database", user: "User", password: "Password" };
+
+/** One connection found in the text */
+export interface ImportCandidate {
+  /** suggested name: the prefix in lower case (source, target, analytics), or the database name for a generic prefix
+   * (DB_, DATABASE_, POSTGRES_, MYSQL_, REDIS_…; then the engine's word when there is no database) */
+  name: string;
+  /** null: couldn't tell; the row can't be saved before Review picks one */
+  engine: Engine | null;
+  /** why this engine, in a few words: "DB_CONNECTION is mysql", "port 3306", "rediss:// in REDIS_URL, so TLS on" */
+  why: string;
+  /** the fields it found, as a Conn holds them: host, port, database, user, file, srv, authSource, sslMode, tls… */
+  conn: Partial<Conn>;
+  /** undefined or "": no password (a missing key, an empty value, or null) */
+  password?: string;
+  /** why there is no password when a key said so: "REDIS_PASSWORD=null means none" */
+  passwordNote?: string;
+  /** the prefix as written: "DB_", "SOURCE_DB_", "database", "" for a bare URL */
+  prefix: string;
+  keys: ImportKey[];
+  /** fields it should have and didn't find; MISSING_LABEL has the words the form uses */
+  missing: MissingField[];
+  /** indexes into ImportResult.lines this connection was read from */
+  lines: number[];
+}
+
+export interface ImportResult {
+  format: ImportFormat;
+  /** ".env", "Laravel .env", "YAML", "key and value rows", "JSON", "URL" */
+  label: string;
+  /** the text as lines, for the Clipboard text view */
+  lines: string[];
+  /** for each line: the index of the candidate it went to, or -1 when it wasn't used */
+  lineTo: number[];
+  /** for each line: the secret value in it (a password, an API key, anything under a key that reads as secret:
+   * PASSWORD, PASS, PWD, SECRET, TOKEN, KEY), so the view can show it as dots. "" when there is none */
+  lineSecret: string[];
+  candidates: ImportCandidate[];
+  /** keys that were read but didn't go to any connection (APP_KEY, MAIL_HOST) */
+  unused: string[];
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Reads the text. Never throws: text that holds no connection gives an empty candidates list. */
+export function parseImport(text: string): ImportResult {
+  const norm = (text ?? "").replace(/\r\n?/g, "\n");
+  const lines = norm.split("\n");
+  if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
+  const result: ImportResult = { format: "env", label: ".env", lines, lineTo: lines.map(() => -1), lineSecret: lines.map(() => ""), candidates: [], unused: [] };
+  try {
+    read(norm, result);
+  } catch {
+    // a reader tripped on something odd: what it found so far stands
+  }
+  return result;
+}
+
+function read(norm: string, r: ImportResult) {
+  const { lines } = r;
+  const as = (format: ImportFormat, label: string) => {
+    r.format = format;
+    r.label = label;
+  };
+  const body = lines.map((l, i) => ({ l: l.trim(), i })).filter((x) => x.l && !x.l.startsWith("#") && !x.l.startsWith("//"));
+  if (!body.length) return;
+
+  // a bare URL (or one per line)
+  const bareUrl = (l: string) => {
+    const v = l.replace(/^["']|["']$/g, "");
+    return urlish(v) && (!/\s/.test(v) || !/:\/\//.test(v)) && !!readUrl(v, null);
+  };
+  if (body.every((x) => bareUrl(x.l))) {
+    as("url", "URL");
+    for (const x of body) {
+      const e = entry("", x.l.replace(/^["']|["']$/g, ""), x.l, true, [x.i]);
+      r.lineSecret[x.i] = readUrl(e.value, null)?.parts.password ?? "";
+      addGroup(r, [e], [{ gid: "", prefix: "", words: [], field: "url", word: "URL", docker: false, root: false, secret: false }], true);
+    }
+    for (const c of r.candidates) c.keys = [];
+    return finish(r, []);
+  }
+
+  let entries: Entry[] = [];
+  const t = norm.trim();
+  let json: unknown;
+  if (/^[[{]/.test(t)) {
+    try {
+      json = JSON.parse(t);
+    } catch {
+      json = undefined;
+    }
+  }
+  const tabRows = body.filter((x) => /^[A-Za-z_][A-Za-z0-9_.-]*\t/.test(lines[x.i].trimStart())).length;
+  const envRows = body.filter((x) => /^(export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=/.test(x.l)).length;
+  const yamlRows = body.filter((x) => /^(-\s|-$|("[^"]*"|'[^']*'|[^\s:#=][^:#=]*?)\s*:(\s|$))/.test(x.l)).length;
+  const nonEmpty = lines.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
+  const alternating = nonEmpty.length >= 2 && nonEmpty.length % 2 === 0 && nonEmpty.every((i, j) => j % 2 === 1 || (UPPER_KEY.test(lines[i].trim()) && lines[i].includes("_")));
+  if (json !== undefined && typeof json === "object" && json !== null) {
+    as("json", "JSON");
+    entries = readJson(json, lines);
+  } else if (tabRows && tabRows * 2 >= body.length) {
+    as("rows", "key and value rows");
+    entries = readRows(lines, false);
+  } else if (alternating && !envRows) {
+    as("rows", "key and value rows");
+    entries = readRows(lines, true);
+  } else if (yamlRows > envRows) {
+    as("yaml", "YAML");
+    entries = readYaml(lines);
+  } else {
+    entries = readEnv(lines);
+    const laravel = entries.some((e) => e.key === "APP_KEY" || e.key === "DB_CONNECTION");
+    as("env", laravel ? "Laravel .env" : ".env");
+  }
+
+  // secrets, line by line, so the view can show them as dots
+  const infos = entries.map(keyInfo);
+  entries.forEach((e, i) => {
+    let secret = infos[i].secret ? e.value : "";
+    if (!secret && urlish(e.value)) {
+      const u = readUrl(e.value, null);
+      secret = u?.parts.password ?? "";
+    }
+    if (!secret) return;
+    const parts = secret.split("\n");
+    const vl = e.lines.length > 1 && parts.length === 1 ? [e.lines[e.lines.length - 1]] : e.lines;
+    vl.forEach((li, j) => {
+      if (!r.lineSecret[li] && parts[j]) r.lineSecret[li] = parts[j];
+    });
+  });
+
+  // groups, in the order they first show up
+  const groups = new Map<string, number[]>();
+  entries.forEach((_, i) => {
+    const g = infos[i].gid;
+    groups.set(g, [...(groups.get(g) ?? []), i]);
+  });
+  for (const idx of groups.values()) addGroup(r, idx.map((i) => entries[i]), idx.map((i) => infos[i]));
+  finish(r, entries);
+}
+
+/** a group as a candidate, when it is one; the lines it used point at it */
+function addGroup(r: ImportResult, entries: Entry[], infos: KeyInfo[], bare = false) {
+  const b = buildGroup(entries, infos, bare);
+  if (!b) return;
+  // the same connection under two keys (MONGODB_URI and MONGODB_CONNECTION_URI): one candidate holding both keys
+  const same = r.candidates.findIndex((c) => sameConn(c, b.cand));
+  if (same >= 0) {
+    const c = r.candidates[same];
+    c.keys.push(...b.cand.keys);
+    c.lines = [...new Set([...c.lines, ...b.cand.lines])].sort((x, y) => x - y);
+    for (const li of b.cand.lines) if (r.lineTo[li] === -1) r.lineTo[li] = same;
+    return;
+  }
+  const n = r.candidates.length;
+  r.candidates.push(b.cand);
+  for (const li of b.cand.lines) if (r.lineTo[li] === -1) r.lineTo[li] = n;
+}
+
+/** two candidates that would save as the same connection: engine, every field and the password */
+function sameConn(a: ImportCandidate, b: ImportCandidate): boolean {
+  if (!a.engine || a.engine !== b.engine || (a.password ?? "") !== (b.password ?? "")) return false;
+  const ka = Object.keys(a.conn) as (keyof Conn)[];
+  const kb = Object.keys(b.conn) as (keyof Conn)[];
+  return ka.length === kb.length && ka.every((k) => a.conn[k] === b.conn[k]);
+}
+
+/** names (each its own), and the keys nothing used */
+function finish(r: ImportResult, entries: Entry[]) {
+  const taken = new Set<string>();
+  const bases = r.candidates.map(nameOf);
+  const count = (s: string) => bases.filter((x) => x === s).length;
+  for (const [i, c] of r.candidates.entries()) {
+    let base = bases[i];
+    // CHAT_MONGO_ and CHAT_REDIS_ are both "chat": chat_mongo and chat_redis read better than chat and chat_2
+    if (count(base) > 1 && c.engine && !base.split("_").includes(c.engine)) base = `${base}_${c.engine}`;
+    let name = base;
+    for (let k = 2; taken.has(name); k++) name = `${base}_${k}`;
+    taken.add(name);
+    c.name = name;
+  }
+  const usedKeys = new Set(r.candidates.flatMap((c) => c.keys.map((k) => k.key)));
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (!e.key || usedKeys.has(e.key) || seen.has(e.key)) continue;
+    seen.add(e.key);
+    r.unused.push(e.key);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+
+const hostKey = (h?: string) => {
+  const s = (h ?? "").trim().toLowerCase();
+  return !s || s === "127.0.0.1" || s === "::1" || s === "[::1]" ? "localhost" : s;
+};
+
+/** The connection already on Home that a candidate is: same engine, host, port, database and user (or same file) */
+export function dupeOf(c: ImportCandidate, conns: Conn[]): Conn | undefined {
+  const e = c.engine;
+  if (!e) return undefined;
+  if (isFile(e)) {
+    const f = (c.conn.file ?? "").trim();
+    return f ? conns.find((x) => x.engine === e && (x.file ?? "").trim() === f) : undefined;
+  }
+  const port = c.conn.port ?? PORTS[e];
+  return conns.find(
+    (x) =>
+      x.engine === e &&
+      hostKey(x.host) === hostKey(c.conn.host) &&
+      (x.port ?? PORTS[e]) === port &&
+      (x.database ?? "").trim() === (c.conn.database ?? "").trim() &&
+      (x.user ?? "").trim() === (c.conn.user ?? "").trim(),
+  );
+}
+
+/** A candidate as a new connection to save (id ""), with the colour and security level a new one gets.
+ * Only for a candidate whose engine is known. It's built as the New connection form builds it when the import fills it
+ * (lib/connDraft.ts), so it keeps every field the form keeps. */
+export function toConn(c: ImportCandidate, color: number, level: SecurityLevel): Conn {
+  const engine = c.engine;
+  if (!engine) throw new Error("toConn: the candidate has no engine yet");
+  const d = newDraft({ ...c.conn, name: c.name, engine }, { color, imported: true, missing: c.missing, level });
+  // drop the fields left undefined, so the saved object stays small
+  return dropUndefined(buildConn(d, { id: "", tls: draftTls(d, false), cloud: !!d.cloudId }));
+}
+
+/** o without its fields that are undefined */
+function dropUndefined<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
+}
+
+/** What the New connection form opens with after an import: the one connection, and what the note under its head says */
+export interface ImportSeed {
+  cand: ImportCandidate;
+  /** ImportResult.label: "from a Laravel .env" */
+  label: string;
+  /** ImportResult.unused, for the note's Not used row */
+  unused: string[];
+}

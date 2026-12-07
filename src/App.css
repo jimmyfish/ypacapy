@@ -14,6 +14,8 @@
 .rail-item[aria-current="page"] { color: var(--color-link); background: var(--color-accent-soft); }
 .rail-item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .app-strip { grid-column: 1 / -1; display: flex; align-items: center; min-width: 0; padding-left: 84px; -webkit-user-select: none; user-select: none; }
+/* Windows and Linux: the OS draws its own title bar above the window, so no gap for traffic lights (main.tsx sets data-platform) */
+:root[data-platform="windows"] .app-strip, :root[data-platform="linux"] .app-strip { padding-left: var(--space-md); }
 .ptabs { display: flex; align-items: center; align-self: stretch; gap: var(--space-2xs); min-width: 0; overflow-x: auto; overflow-y: hidden; }
 .ptab {
   display: inline-flex; align-items: center; gap: var(--space-xs); flex-shrink: 0; height: 30px; padding: 0 var(--space-sm);

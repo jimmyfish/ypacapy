@@ -1,5 +1,26 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, HistoryEntry, KeyInfo, KeyPage, OpenInfo, RunOutcome, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo } from "../types";
+import type { Approval, Ask, CollInfo, ColumnBrief, Conn, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo, TestResult } from "../types";
+
+/** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
+export type QdPointsReq = {
+  id: string;
+  collection: string;
+  mode: "browse" | "similar" | "vector";
+  filter?: string;
+  payload?: string;
+  order?: string;
+  point?: string;
+  vector?: string;
+  using?: string;
+  threshold?: number;
+  vectors: boolean;
+  limit: number;
+  offset: number;
+  cursor?: unknown;
+};
+
+/** An Elasticsearch index tab's page: query, sort and _source are JSON text, read in Rust; after: search_after */
+export type EsSearchReq = { id: string; index: string; query?: string; sort?: string; source?: string; size: number; from: number; after?: unknown[]; label?: string };
 
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
@@ -7,6 +28,8 @@ export const api = {
   /** approval: lowering the default security level from Strict (guard::approve_default_lowering) */
   saveSettings: (settings: Settings, approval?: Approval) => invoke<void>("save_settings", { settings, approval }),
   listConnections: () => invoke<Conn[]>("list_connections"),
+  /** Import from clipboard: the clipboard's text, read once; "" when it holds no text */
+  readClipboard: () => invoke<string>("read_clipboard"),
   saveConnection: (conn: Conn, password: string | null) => invoke<Conn>("save_connection", { conn, password }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   /** a copy with a new id and the same keychain password; returns the copy */
@@ -17,7 +40,7 @@ export const api = {
   touchConnection: (id: string) => invoke<void>("touch_connection", { id }),
   setLevel: (id: string, level: SecurityLevel, approval?: Approval) => invoke<void>("set_level", { id, level, approval }),
   /** with testId, cancelQuery(testId) stops the test */
-  testConnection: (conn: Conn, password: string | null, testId?: string) => invoke<{ server: string; ms: number }>("test_connection", { conn, password, testId }),
+  testConnection: (conn: Conn, password: string | null, testId?: string) => invoke<TestResult>("test_connection", { conn, password, testId }),
   openConnection: (id: string, database?: string) => invoke<OpenInfo>("open_connection", { id, database }),
   closeConnection: (id: string) => invoke<void>("close_connection", { id }),
   loadSchema: (id: string, database: string, schema: string) => invoke<SchemaObjects>("load_schema", { id, database, schema }),
@@ -28,12 +51,14 @@ export const api = {
   schemaDiagram: (id: string, database: string, schema: string, tables: string[]) => invoke<SchemaDiagram>("schema_diagram", { id, database, schema, tables }),
   /** the diagram picker's Add linked tables: [referencing, referenced] table pairs within the schema, one catalog read */
   schemaLinks: (id: string, database: string, schema: string) => invoke<[string, string][]>("schema_links", { id, database, schema }),
-  runQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; addLimit: boolean; offset?: number; approval?: Approval; history: boolean; label?: string }) =>
+  runQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; rows?: Rows; approval?: Approval; history: boolean; label?: string }) =>
     invoke<RunOutcome>("run_query", { req }),
   cancelQuery: (runId: string) => invoke<void>("cancel_query", { runId }),
   /** MongoDB's collection tab: find(filter, projection).sort().skip().limit(); boxes are read in Rust first */
   mongoFind: (req: { runId: string; connId: string; database?: string; collection: string; filter: string; projection: string; sort: string; skip?: number; limit?: number }) =>
     invoke<RunOutcome>("mongo_find", { req }),
+  /** MongoDB: countDocuments(filter) on a collection, only when asked; the filter is read in Rust first */
+  mongoCount: (id: string, database: string, collection: string, filter: string) => invoke<number>("mongo_count", { id, database, collection, filter }),
   /** MongoDB Info: listCollections and $collStats, once */
   mongoStats: (id: string, database: string, collection: string) => invoke<CollInfo>("mongo_stats", { id, database, collection }),
   /** Redis's tree: one SCAN step from cursor ("0" starts over), with TYPE and PTTL for each key, and DBSIZE */
@@ -42,14 +67,40 @@ export const api = {
   redisKey: (req: { runId: string; connId: string; key: string; cursor?: string; offset?: number; after?: string; pattern?: string; ascending?: boolean }) => invoke<KeyPage>("redis_key", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
   redisKeyInfo: (id: string, key: string) => invoke<KeyInfo>("redis_key_info", { id, key }),
-  /** one transaction; every statement must change exactly one row */
+  /** Elasticsearch: indices (_cat/indices, hidden ones marked), data streams, aliases and the cluster's health */
+  esTree: (id: string) => invoke<EsTree>("es_tree", { id }),
+  /** Elasticsearch's index tab: one page of hits, from and size; query, sort and source are JSON text, read in Rust first */
+  esSearch: (req: EsSearchReq) =>
+    invoke<{ set: ResultSet; after: unknown[] | null; took: number | null; ms: number }>("es_search", { req }),
+  /** Elasticsearch: the request an index tab's page sends (path and body), read in Rust as es_search reads it; nothing is sent */
+  esSearchRequest: (req: EsSearchReq) =>
+    invoke<{ path: string; body: unknown }>("es_search_request", { req }),
+  /** Elasticsearch: one _count with the query, only when asked */
+  esCount: (id: string, index: string, query?: string) => invoke<number>("es_count", { id, index, query }),
+  /** Elasticsearch: an index's mapping or settings, as the server sent them */
+  esIndexInfo: (id: string, index: string, what: "mapping" | "settings") => invoke<unknown>("es_index_info", { id, index, what }),
+  /** Qdrant: collections by name, aliases and the server; a collection's own info is qdCollection, per row */
+  qdTree: (id: string) => invoke<QdTree>("qd_tree", { id }),
+  /** Qdrant: one collection's status, points_count and vectors (GET collections/<name>), as its row comes into view */
+  qdCollection: (id: string, collection: string) => invoke<QdCollection>("qd_collection", { id, collection }),
+  /** Qdrant's collection tab: one page, a scroll (browse) or a query (similar, vector); boxes are read in Rust first */
+  qdPoints: (req: QdPointsReq) => invoke<{ set: ResultSet; next: unknown | null; path: string; body: unknown; time: number | null; ms: number }>("qd_points", { req }),
+  /** Qdrant: the request a collection tab's page sends (path and body), read in Rust; nothing is sent */
+  qdPointsRequest: (req: QdPointsReq) => invoke<{ path: string; body: unknown }>("qd_points_request", { req }),
+  /** Qdrant: points/count with the filter, exact off, only when asked */
+  qdCount: (id: string, collection: string, filter?: string) => invoke<number>("qd_count", { id, collection, filter }),
+  /** Qdrant: one point with its vectors, for a card's Read vectors */
+  qdPoint: (id: string, collection: string, point: string) => invoke<QdPoint>("qd_point", { id, collection, point }),
+  /** Qdrant: a collection's info and the aliases that point to it */
+  qdInfo: (id: string, collection: string) => invoke<QdInfo>("qd_info", { id, collection }),
+  /** one transaction; every statement must change exactly one row. table: the console history's label */
   /** ddl: a table's structure (the Columns editor): one transaction, no row counts, the schema tree is stale after */
-  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean }) =>
+  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string }) =>
     // statement: a failed or missed change, the index of its statement in the request
     invoke<RunOutcome & { statement?: number }>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */
   guardAsk: (connId: string, sql: string) => invoke<Omit<Ask, "kind"> | null>("guard_ask", { connId, sql }),
-  passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean }>("passphrase_status"),
+  passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean; resetAvailable: boolean }>("passphrase_status"),
   setPassphrase: (newPass: string, current?: string) => invoke<void>("set_passphrase", { new: newPass, current }),
   disablePassphrase: (current: string) => invoke<void>("disable_passphrase", { current }),
   /** forgot it: macOS asks for Touch ID or the login password, then the new one replaces it */
@@ -70,4 +121,5 @@ export const api = {
   writeBinaryFile: (path: string, base64: string) => invoke<void>("write_binary_file", { path, base64 }),
 };
 
-export const errText = (e: unknown) => (typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+/** An error in words: a string, an Error, or a typed one from Rust ({ kind, message }) */
+export const errText = (e: unknown) => (typeof e === "string" ? e : e && typeof e === "object" && "message" in e ? String(e.message) : String(e));

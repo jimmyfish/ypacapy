@@ -1,6 +1,6 @@
 [package]
 name = "ypacapy"
-version = "0.1.4"
+version = "0.1.5"
 description = "ypacapy — a local-only database explorer"
 edition = "2021"
 
@@ -14,6 +14,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# Import from clipboard: reads the clipboard's text once, when asked.
+arboard = { version = "3", default-features = false }
 # Settings > Data on this Mac: "Show in Finder".
 tauri-plugin-opener = "2"
 # In-app updates (as voidHTTP): latest.json from the newest GitHub release, signed .app.tar.gz, relaunch.
@@ -21,8 +23,9 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt"] }
-tokio-util = "0.7"
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net"] }
+# compat: tiberius speaks futures-io, tokio's TcpStream speaks tokio-io
+tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap"] }
 # PostgreSQL, MySQL/MariaDB and SQLite, one async driver family; also ypacapy.db (history, saved queries).
@@ -34,6 +37,29 @@ mongodb = "3.10"
 # Redis: redis-rs on tokio, TLS through rustls (the macOS roots, or the CA file the connection names). Only raw
 # commands: the console's text is split as redis-cli splits it (redis_cli.rs), and the guard classifies by command name.
 redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-insecure"] }
+# Elasticsearch and OpenSearch: their REST API over the same reqwest the updater brings (rustls, with the ring
+# provider sqlx already enables). The console's Dev Tools text is parsed in es_req.rs; each request goes as written.
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json"] }
+# the rustls sqlx already builds, named here only to install its ring provider for reqwest (no new code)
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Elastic Cloud's Cloud ID is base64
+base64 = "0.22"
+# SQL Server: tiberius (sqlx dropped MSSQL), on tokio with rustls; chrono for the date and time types, SQL Browser for
+# named instances (SQLEXPRESS). A vendored copy with one patch: QueryStream keeps PRINT output and row counts
+# (vendor/tiberius/YPACAPY-PATCH.md).
+tiberius = { path = "vendor/tiberius", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio"] }
+# chrono's formatting (alloc) for SQL Server's date and time values; tiberius builds chrono without it
+chrono = { version = "0.4", default-features = false, features = ["alloc"] }
+# Cassandra: ScyllaDB's driver, which speaks CQL's native protocol to Apache Cassandra 4 and 5 (and ScyllaDB), on
+# tokio with rustls. chrono-04 for the date and time types.
+scylla = { version = "1.10", default-features = false, features = ["rustls-023", "chrono-04"] }
+# Cassandra's TLS: the macOS roots, for the chain check its rustls config does itself
+rustls-native-certs = "0.8"
+# the scylla driver's AddressTranslator is an async_trait
+async-trait = "0.1"
+# DuckDB: the engine itself, compiled in (bundled, so nothing to install), with Parquet and JSON built in so reading those
+# files never needs a download. A .duckdb file is opened in-process, like SQLite; extensions install only when asked.
+duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "parquet", "json"] }
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml
@@ -48,9 +74,25 @@ getrandom = "0.3"
 security-framework = "3"
 # Touch ID for the write guard: LocalAuthentication's LAContext.
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError", "NSData"] }
+# `tauri dev` only: swaps the Dock icon for icons/dev/icon.png (yellow DEV badge), so a dev
+# build and the installed app are easy to tell apart in the Dock and ⌘Tab. Same version as Tauri.
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSResponder", "NSImage"] }
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
 block2 = "0.6"
+
+[target.'cfg(windows)'.dependencies]
+# Connection passwords and the passphrase hash in Credential Manager (CredWriteW/CredReadW/CredDeleteW),
+# persisted LOCAL_MACHINE: device-only, never roamed. The same windows-sys Tauri already builds.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Connection passwords and the passphrase hash through the Secret Service (GNOME Keyring, KWallet, KeePassXC).
+# Pure Rust over zbus (the zbus 5 Tauri already builds on Linux), so no libdbus/libsecret at run time: the
+# AppImage, .deb and .rpm work on any distro. Session encryption (DH + AES) in Rust too, no OpenSSL.
+secret-service = { version = "5.2", default-features = false, features = ["rt-async-io-crypto-rust"] }
+# only to read zbus's error types (no provider on the bus); features come from secret-service
+zbus = { version = "5", default-features = false }
 
 [profile.release]
 codegen-units = 1

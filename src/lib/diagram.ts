@@ -65,7 +65,7 @@ export function diagramModel(d: SchemaDiagram, ref: DiagramRef): DiagramModel {
   for (const k of d.keys) {
     const key = tableKey(k.schema, k.table);
     const set = fkColumns.get(key) ?? new Set<string>();
-    k.columns.forEach((col) => set.add(col));
+    for (const col of k.columns) set.add(col);
     fkColumns.set(key, set);
   }
   const byKey = new Map(d.tables.map((t) => [tableKey(t.schema, t.name), t]));
@@ -200,11 +200,17 @@ export function layoutDiagram(model: DiagramModel, detail: DiagramDetail): Diagr
   const used = [...new Set(layer.values())].sort((a, b) => a - b);
   for (const [k, l] of layer) layer.set(k, used.indexOf(l));
   const layers: string[][] = [];
-  for (const k of linked) (layers[layer.get(k)!] ??= []).push(k);
+  for (const k of linked) {
+    const l = layer.get(k)!;
+    layers[l] ??= [];
+    layers[l].push(k);
+  }
 
   // Order within layers by the mean position of linked tables in the neighbouring layer.
   const pos = new Map<string, number>();
-  const index = () => layers.forEach((l) => l.forEach((k, i) => pos.set(k, i)));
+  const index = () => {
+    for (const l of layers) l.forEach((k, i) => { pos.set(k, i); });
+  };
   index();
   const neighbours = (k: string) => [...(parents.get(k) ?? []), ...(children.get(k) ?? [])];
   const sweep = (l: number, adjacent: number) => {
@@ -217,7 +223,7 @@ export function layoutDiagram(model: DiagramModel, detail: DiagramDetail): Diagr
     const keyed = row.map((k) => [k, centre(k)] as const);
     keyed.sort((a, b) => a[1] - b[1]);
     layers[l] = keyed.map(([k]) => k);
-    layers[l]!.forEach((k, i) => pos.set(k, i));
+    layers[l]!.forEach((k, i) => { pos.set(k, i); });
   };
   for (let pass = 0; pass < 4; pass++) {
     for (let l = 1; l < layers.length; l++) sweep(l, l - 1);
@@ -403,7 +409,7 @@ export function linkedColumns(edges: readonly DiagramEdge[], selected: string | 
   if (selected === null) return out;
   const add = (table: string, cols: string[]) => {
     const set = out.get(table) ?? new Set<string>();
-    cols.forEach((c) => set.add(c));
+    for (const c of cols) set.add(c);
     out.set(table, set);
   };
   for (const e of edges) {

@@ -1,5 +1,37 @@
 [
  {
+  "scope": "page",
+  "shape": "Marquee Hero",
+  "theme": "rim",
+  "axes": "dark/grotesk-sans/warm",
+  "hero": "Corridor",
+  "nav": "edge-aligned",
+  "footer": "mast",
+  "imagery": "screenshots 8, dialog captures 2, phone crops 6 (captures of .hallmark/preview)",
+  "photos": [],
+  "entry": "site/index.html",
+  "fingerprint": "marquee/corridor/rows/switcher/pinned/statement/band/mast",
+  "sections": [
+   "hero",
+   "console history strip",
+   "rows: all it runs without asking",
+   "switcher: engines",
+   "level picker: write guard",
+   "statement: local",
+   "showcase: grouped Home",
+   "band: get it",
+   "footer mast"
+  ],
+  "signature": "the console history listing every statement ypacapy sent on its own, at the fold",
+  "waived": [],
+  "prompt": "GitHub Pages landing site for ypacapy; technical, austere; primary: View on GitHub",
+  "date": "2026-12-03",
+  "genre": "modern-minimal",
+  "job": "try",
+  "draw": "f12f44",
+  "mode": "build"
+ },
+ {
   "scope": "app",
   "shape": "app screen",
   "theme": "brand (voidHTTP components and tokens, by owner request)",

@@ -1,6 +1,6 @@
 import "./GroupPicker.css";
 import { useRef, useState } from "react";
-import { useDismiss } from "./useDismiss";
+import { usePopover } from "../lib/usePopover";
 import { Check, ChevronDown, Folder, FolderMinus, FolderPlus, icoC, ico } from "./Icon";
 
 /**
@@ -9,12 +9,11 @@ import { Check, ChevronDown, Folder, FolderMinus, FolderPlus, icoC, ico } from "
  * A new name shows in the list until the connection is saved; a group exists while a connection is in it.
  */
 export function GroupSelect({ id, value, groups, onChange }: { id: string; value: string; groups: string[]; onChange: (g: string) => void }) {
-  const [open, setOpen] = useState(false);
   const [naming, setNaming] = useState(false);
   const [draft, setDraft] = useState("");
   const done = useRef(false);
   const btn = useRef<HTMLButtonElement>(null);
-  const ref = useDismiss(open, () => setOpen(false));
+  const pop = usePopover(btn);
   const all = value && !groups.includes(value) ? [...groups, value].sort((a, b) => a.localeCompare(b)) : groups;
 
   const finish = (keep: boolean) => {
@@ -26,9 +25,8 @@ export function GroupSelect({ id, value, groups, onChange }: { id: string; value
     requestAnimationFrame(() => btn.current?.focus());
   };
   const pick = (g: string) => {
-    setOpen(false);
+    pop.close();
     if (g !== value) onChange(g);
-    btn.current?.focus();
   };
 
   if (naming)
@@ -65,23 +63,13 @@ export function GroupSelect({ id, value, groups, onChange }: { id: string; value
 
   const Icon = value ? Folder : FolderMinus;
   return (
-    <div
-      className="menu-anchor cx-group group-pick"
-      ref={ref}
-      onKeyDown={(e) => {
-        // Escape closes the menu, not the dialog under it
-        if (e.key === "Escape" && open) {
-          e.preventDefault();
-          setOpen(false);
-        }
-      }}
-    >
-      <button ref={btn} type="button" id={id} className="field group-btn" data-none={value ? undefined : ""} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className="menu-anchor cx-group group-pick" ref={pop.rootRef}>
+      <button ref={btn} type="button" id={id} className="field group-btn" data-none={value ? undefined : ""} aria-haspopup="menu" aria-expanded={pop.open} onClick={() => (pop.open ? pop.close(false) : pop.show())}>
         <Icon {...icoC("grp-ico")} />
         <span className="env-name">{value || "No group"}</span>
         <ChevronDown {...icoC("select-chev")} />
       </button>
-      {open && (
+      {pop.open && (
         <div className="menu group-menu" role="menu" aria-label="Group">
           {[["", "No group"], ...all.map((g) => [g, g])].map(([g, label]) => {
             const I = g ? Folder : FolderMinus;
@@ -98,7 +86,7 @@ export function GroupSelect({ id, value, groups, onChange }: { id: string; value
             type="button"
             role="menuitem"
             onClick={() => {
-              setOpen(false);
+              pop.close(false);
               setDraft("");
               done.current = false;
               setNaming(true);

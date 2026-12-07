@@ -1,0 +1,6 @@
+/* SideRow.tsx: its own rules, moved out of Sidebar.css in their original order (RestSide uses the row too). */
+/* one "more" button per row, shown on hover, keyboard focus, or while its menu is open */
+.row-more { display: none; min-width: 24px; min-height: 24px; margin-right: var(--space-3xs); border-radius: 6px; }
+.row:hover .row-more, .row:focus-within .row-more, .row.menu-open .row-more { display: inline-grid; }
+.row.menu-open { background: var(--color-paper-3); }
+.row.menu-open .row-more { background: var(--color-paper-2); color: var(--color-ink); }

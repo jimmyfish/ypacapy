@@ -3,8 +3,11 @@ import { useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { useStore, type AskAlt, type AskEffect, type AskIcon, type AskSubject, type AskTone, type Modal } from "../store";
 import type { Approval, Warning } from "../types";
+import { family } from "../lib/engines";
+import { COPY, isMac } from "../lib/platform";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { ConnTile } from "./ConnTile";
+import { Dialog } from "./Dialog";
 import {
   Bookmark,
   CircleAlert,
@@ -73,21 +76,9 @@ const Ico = ({ name }: { name?: AskIcon }) => {
 
 const CANT_UNDO = "It can't be undone.";
 
-export function Shell({ title, sub, tone, badge, onClose, children }: { title: string; sub?: string; tone?: AskTone; badge: ReactNode; onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog auth ask" role="dialog" aria-modal="true" aria-labelledby="ask-t" aria-describedby={sub ? "ask-d" : undefined}>
-        <div className="auth-head">
-          <span className={`auth-badge${tone ? ` auth-badge--${tone}` : ""}`}>{badge}</span>
-          <div className="auth-head-text">
-            <h2 id="ask-t">{title}</h2>
-            {sub && <p id="ask-d">{sub}</p>}
-          </div>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+/** An ask: the asks' dialog (.dialog.auth.ask) with its badge, title and why */
+export function Shell(p: { title: string; sub?: string; tone?: AskTone; badge: ReactNode; onClose: () => void; children: ReactNode }) {
+  return <Dialog className="auth ask" {...p} />;
 }
 
 function Subject({ s }: { s: AskSubject }) {
@@ -139,7 +130,7 @@ function Alt({ alt, onClose }: { alt: AskAlt; onClose: () => void }) {
       <div className="auth-or" aria-hidden="true">
         <span>or</span>
       </div>
-      <button type="button" className="btn auth-btn ask-alt" onClick={() => (onClose(), alt.run())}>
+      <button type="button" className="btn auth-btn ask-alt" onClick={() => { onClose(); alt.run(); }}>
         <Ico name={alt.icon} />
         {alt.label}
       </button>
@@ -237,7 +228,7 @@ export function SaveQueryAsk({ tabId, onClose }: { tabId: string; onClose: () =>
   const [folder, setFolder] = useState(tab?.kind === "query" ? (tab.savedFolder ?? "") : "");
   const folders = [...new Set(saved.map((s) => s.folder).filter(Boolean))].sort();
   return (
-    <Shell title="Save query" sub="Capy keeps it in ypacapy.db, on this Mac." badge={<Save {...ico} />} onClose={onClose}>
+    <Shell title="Save query" sub={`Capy keeps it in ypacapy.db, on ${COPY.here}.`} badge={<Save {...ico} />} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -282,23 +273,27 @@ function warnText(w: Warning): ReactNode {
  * of run it is; the statements (or commands) and, for a write Capy built, the exact command share one card; warnings
  * are amber rows. Strict adds the passphrase well and Touch ID, as Lower from Strict does.
  */
+/** Run approves it through the store (approveGuard); any other way out is onClose, and closeModal cancels it */
 export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>; onClose: () => void }) {
   const [pass, setPass] = useState("");
   const [caps, setCaps] = useState(false);
   const { ask, connName: conn, write } = m;
   const verify = ask.level === "strict";
-  const approve = (a: Approval) => {
-    onClose();
-    m.onApprove(a);
-  };
+  const approve = (a: Approval) => useStore.getState().approveGuard(a);
   // Redis KEYS is a read: the ask says why it asks, and offers SCAN
   const keysOnly = !!ask.ops?.length && ask.ops.every((o) => o === "KEYS");
   // the connection's warnings: they ask at any security level; alone, nothing the level asks about is in the run
   const warns = ask.warnings ?? [];
   const warnOnly = warns.length > 0 && !ask.kinds.length && !ask.unreadable;
   const readOnly = warnOnly && warns.every((w) => w.kind === "bigLimit");
+  // Elasticsearch: one request asked about, said in words (the index it deletes, the documents a query changes)
+  // Qdrant: the same, by endpoint (the collection it deletes, a point delete)
+  const one = ask.ops?.length === 1 && !ask.unreadable ? ask.ops[0] : null;
+  const es = one === null ? null : (family(m.engine).rest?.ask(one) ?? null);
   const sub = write
     ? write.help
+    : es
+      ? es.sub
     : ask.unreadable
       ? `Capy couldn't tell what this ${ask.ops ? "command" : "SQL"} does, so it asks first.`
       : keysOnly
@@ -375,7 +370,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
             <PassField id="ask-pass" label="Passphrase" value={pass} onChange={setPass} autoComplete="current-password" autoFocus invalid={!!ask.error} placeholder="Capy's passphrase" onCaps={setCaps} />
             <Caps on={caps} />
             <Err text={ask.error ?? ""} />
-            {ask.touchId && (
+            {ask.touchId && isMac && (
               <>
                 <div className="auth-or" aria-hidden="true">
                   <span>or</span>
@@ -394,7 +389,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
           onClose={onClose}
           danger={!(write?.safe && !ask.final)}
           icon={<RunIcon {...ico} />}
-          label={write ? write.label : keysOnly ? "Run KEYS" : "Run"}
+          label={write ? write.label : es?.label ? es.label : keysOnly ? "Run KEYS" : "Run"}
           autoFocus={!verify}
         />
       </form>

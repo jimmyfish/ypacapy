@@ -1,7 +1,7 @@
 import "./App.css";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { useCurrent, useStore, type SideView } from "./store";
+import { topModal, useCurrent, useStore, type SideView } from "./store";
 import { Sidebar } from "./components/Sidebar";
 import { TabsBar } from "./components/TabsBar";
 import { QueryPane } from "./components/QueryPane";
@@ -9,6 +9,8 @@ import { TablePane } from "./components/TablePane";
 import { DiagramPane } from "./components/DiagramPane";
 import { CollectionPane } from "./components/CollectionPane";
 import { KeyPane } from "./components/KeyPane";
+import { IndexPane } from "./components/IndexPane";
+import { QCollectionPane } from "./components/QCollectionPane";
 import { Modals } from "./components/Modals";
 import { Home } from "./components/Home";
 import { ConnTile } from "./components/ConnTile";
@@ -20,16 +22,31 @@ import { UpdateChip } from "./components/UpdateChip";
 import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
-import { listenConsole } from "./lib/consoleLog";
-import type { Link } from "./types";
+import { listenConsole, useConsoleLog } from "./lib/consoleLog";
+import { listenProgress } from "./lib/progress";
+import type { Link, TableTab } from "./types";
+import { family, type Family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
+import { isMac, isMod, isOtherMod, keyLabel } from "./lib/platform";
 
 export const SIDEBAR_DEFAULT = 296;
 const SIDEBAR_MIN = 220;
 const SIDEBAR_MAX = 560;
 /** dragging the edge this far below the minimum hides the sidebar */
 const SIDEBAR_HIDE_AT = SIDEBAR_MIN - 80;
+
+/** Close tab (⌘W from the native menu on macOS, Ctrl+W on Windows/Linux): an open dialog closes first. */
+function closeTabOrModal() {
+  const s = useStore.getState();
+  if (topModal(s)) s.closeModal();
+  else if (s.view === "conn" && s.currentId) {
+    const ses = s.sessions[s.currentId];
+    if (ses?.activeTabId) s.closeTab(ses.activeTabId);
+  }
+}
+/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
+const openSettings = () => useStore.getState().openModal({ kind: "settings" });
 
 const UI_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const MONO_FALLBACK = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
@@ -43,11 +60,13 @@ function stack(font: string | undefined, fallback: string): string | undefined {
 /**
  * Theme picks the look (Auto follows the OS), the look picks a slot, the slot holds a colour scheme.
  * Built-in schemes are tokens.css under data-theme; any other scheme also writes its tokens inline on :root.
+ * While the Settings picker highlights a scheme (themePeek), that scheme shows instead of the saved one.
  */
 function useTheme() {
   const theme = useStore((st) => st.settings.theme) ?? "auto";
   const lightScheme = useStore((st) => st.settings.lightScheme) ?? DEFAULT_SCHEME.light;
   const darkScheme = useStore((st) => st.settings.darkScheme) ?? DEFAULT_SCHEME.dark;
+  const peek = useStore((st) => st.themePeek);
   const [osDark, setOsDark] = useState(() => window.matchMedia("(prefers-color-scheme: dark)").matches);
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
@@ -58,7 +77,7 @@ function useTheme() {
   useEffect(() => {
     const root = document.documentElement;
     const look = theme === "auto" ? (osDark ? "dark" : "light") : theme;
-    const id = look === "dark" ? darkScheme : lightScheme;
+    const id = peek ?? (look === "dark" ? darkScheme : lightScheme);
     const scheme = findScheme(id);
     const vars = scheme ? schemeTokens(scheme) : {};
     root.dataset.theme = scheme ? (isDark(scheme) ? "dark" : "light") : id === "ypacapy-dark" ? "dark" : id === "ypacapy-light" ? "light" : look;
@@ -66,7 +85,7 @@ function useTheme() {
     return () => {
       for (const k of Object.keys(vars)) root.style.removeProperty(k);
     };
-  }, [theme, osDark, lightScheme, darkScheme]);
+  }, [theme, osDark, lightScheme, darkScheme, peek]);
 }
 
 /** The three user fonts and their sizes, and compact mode, as tokens on <html>; empty settings keep the CSS defaults. */
@@ -95,7 +114,7 @@ function AppStrip() {
   const openIds = useStore((s) => s.openIds);
   const view = useStore((s) => s.view);
   const current = useStore((s) => s.currentId);
-  const settingsOpen = useStore((s) => s.modal?.kind === "settings");
+  const settingsOpen = useStore((s) => s.modals.some((x) => x.m.kind === "settings"));
   const st = useStore.getState();
 
   return (
@@ -123,7 +142,7 @@ function AppStrip() {
                 {c.name}
                 <TabLink conn={c} />
               </button>
-              <button type="button" className="icon-btn ptab-close" aria-label={`Close ${c.name}`} onClick={() => st.closeConn(id)}>
+              <button type="button" className="icon-btn ptab-close" aria-label={`Close ${c.name}`} onClick={() => void st.closeConn(id)}>
                 <X {...ico} />
               </button>
             </div>
@@ -133,13 +152,20 @@ function AppStrip() {
       <div className="strip-end">
         <RunsChip />
         <UpdateChip />
-        <button type="button" className="icon-btn strip-settings" title="Settings  ⌘," aria-label="Settings" aria-expanded={settingsOpen} onClick={() => st.openModal({ kind: "settings" })}>
+        <button type="button" className="icon-btn strip-settings" title={`Settings  ${keyLabel("⌘,")}`} aria-label="Settings" aria-expanded={settingsOpen} onClick={() => st.openModal({ kind: "settings" })}>
           <Settings2 {...ico} />
         </button>
       </div>
     </div>
   );
 }
+
+/**
+ * A table tab's pane, by engine family. MongoDB: a collection under the query bar, not a where clause.
+ * Elasticsearch and OpenSearch: an index's Query DSL box, its mapping and its settings. Qdrant: a collection's
+ * points under a find bar (browse, similar to a point, a pasted vector), its info.
+ */
+const TABLE_PANES: Record<Family, (p: { tab: TableTab }) => React.JSX.Element | null> = { sql: TablePane, redis: TablePane, mongo: CollectionPane, es: IndexPane, qd: QCollectionPane };
 
 function ConnWork() {
   const { session, conn } = useCurrent();
@@ -175,7 +201,7 @@ function ConnWork() {
         <EmptyState
           capy
           title="No tab open"
-          line={conn?.engine === "mongo" ? "Open a collection from the databases, or start a query." : "Open a table from the schema, or start a query."}
+          line={family(conn?.engine).noTab}
           actions={
             <>
               <button type="button" className="btn btn--primary" onClick={() => st.newQueryTab()}>
@@ -195,8 +221,8 @@ function ConnWork() {
   if (tab.kind === "key") return <KeyPane key={tab.id} tab={tab} />;
   // an ER diagram of picked tables (SQL engines)
   if (tab.kind === "diagram") return <DiagramPane key={tab.id} tab={tab} />;
-  // MongoDB: a collection gets the query bar, not a where clause
-  return conn?.engine === "mongo" ? <CollectionPane key={tab.id} tab={tab} /> : <TablePane key={tab.id} tab={tab} />;
+  const Pane = TABLE_PANES[family(conn?.engine).family];
+  return <Pane key={tab.id} tab={tab} />;
 }
 
 export default function App() {
@@ -217,6 +243,9 @@ export default function App() {
   }, []);
   // every statement Rust sends, for the console history bar
   useEffect(() => listenConsole(), []);
+  useEffect(() => listenProgress(), []);
+  // Settings > Console history > Statements to keep: a lower number drops the oldest at once
+  useEffect(() => useConsoleLog.getState().setCap(settings.consoleKeep), [settings.consoleKeep]);
 
   // Updates: one quiet check once settings have loaded (autoUpdateCheck: false turns it off).
   // Dev builds never check (src/updates.ts). The title-strip chip shows what it finds.
@@ -229,7 +258,18 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (!e.metaKey || s.modal) return;
+      if (!isMod(e)) return;
+      // no app menu on Windows/Linux: Ctrl+W and Ctrl+, do what the macOS menu items do
+      if (!isMac && !isOtherMod(e) && !e.altKey && !e.shiftKey) {
+        const k = e.key.toLowerCase();
+        if (k === "w" || k === ",") {
+          e.preventDefault();
+          if (k === "w") closeTabOrModal();
+          else openSettings();
+          return;
+        }
+      }
+      if (topModal(s)) return;
       if (e.key === "t" && s.view === "conn") {
         e.preventDefault();
         s.newQueryTab();
@@ -248,15 +288,8 @@ export default function App() {
 
   useEffect(() => {
     const offs = [
-      listen("menu:close-tab", () => {
-        const s = useStore.getState();
-        if (s.modal) s.openModal(null);
-        else if (s.view === "conn" && s.currentId) {
-          const ses = s.sessions[s.currentId];
-          if (ses?.activeTabId) s.closeTab(ses.activeTabId);
-        }
-      }),
-      listen("menu:settings", () => useStore.getState().openModal({ kind: "settings" })),
+      listen("menu:close-tab", closeTabOrModal),
+      listen("menu:settings", openSettings),
       // the heartbeat's word on each open connection: the status on its tab and in the sidebar
       listen<{ id: string; state: Link }>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),
       // "About ypacapy" opens our own dialog instead of the native panel
@@ -270,7 +303,9 @@ export default function App() {
         else useStore.getState().openModal({ kind: "settings", section: "updates" });
       }),
     ];
-    return () => offs.forEach((p) => p.then((off) => off()));
+    return () => {
+      for (const p of offs) p.then((off) => off());
+    };
   }, []);
 
   /** Drag the sidebar's right edge: resize between the limits, hide past the minimum, come back when dragged out again. */

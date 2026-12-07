@@ -9,23 +9,22 @@
  */
 import "./DiagramPane.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, errText } from "../lib/api";
-import { estimate, kindOf, type Kind } from "../lib/cells";
-import { quoteIdent } from "../lib/sql";
-import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, withLinked, type DiagramDetail, type DiagramLayout, type DiagramModel, type DiagramTable, type EdgeEnd } from "../lib/diagram";
-import { diagramSvg, svgToImage, toDbml, toDrawio, toMermaid, type DiagramPalette } from "../lib/diagramExport";
+import { kindOf, type Kind } from "../lib/cells";
+import { qualified as qualifiedIn } from "../lib/sql";
+import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
+import { toDrawio } from "../lib/diagramExport";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, savedAtLabel } from "../lib/diagramTab";
+import { basename, keyLabel } from "../lib/platform";
 import { useCurrent, useStore } from "../store";
-import type { DiagramPoint, DiagramTab } from "../types";
+import { runError, type DiagramPoint, type DiagramTab } from "../types";
 import { useDismiss } from "./useDismiss";
+import { PointerMenu, SEP } from "./PointerMenu";
+import { saveText } from "../lib/saveText";
 import {
   Braces,
   Brackets,
   CalendarClock,
   ChevronDown,
-  Copy,
   Download,
   EyeOff,
   FileCode,
@@ -41,21 +40,22 @@ import {
   Maximize,
   Network,
   RefreshCw,
+  RotateCcw,
   Save,
-  Search,
   SquareCode,
   Table2,
   ToggleLeft,
+  TriangleAlert,
   Type,
   Undo2,
   ZoomIn,
   ZoomOut,
-  SearchX,
   Unlink,
   icoC,
   ico,
 } from "./Icon";
-import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { EmptyState, Obj } from "./EmptyState";
+import { CodeDialog, DiagramPicker, ImageDialog } from "./DiagramDialogs";
 
 const DETAILS: { value: DiagramDetail; label: string }[] = [
   { value: "all", label: "All columns" },
@@ -108,28 +108,6 @@ const Box = memo(function Box({ t, index, x, y, w, h, detail, selected, outside,
   );
 });
 
-/** The theme's colours as the canvas paints them, for the image export */
-function palette(): DiagramPalette {
-  const probe = document.createElement("span");
-  document.body.append(probe);
-  const css = (v: string) => {
-    probe.style.color = `var(${v})`;
-    return getComputedStyle(probe).color;
-  };
-  const p = { background: css("--color-paper-3"), box: css("--color-paper"), head: css("--color-paper-2"), border: css("--color-field-edge"), ink: css("--color-ink"), muted: css("--color-muted"), line: css("--color-muted"), pk: css("--color-warn"), fk: css("--color-link") };
-  probe.remove();
-  return p;
-}
-
-const blobBase64 = (b: Blob) =>
-  new Promise<string>((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(String(r.result).replace(/^data:[^,]*,/, ""));
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(b);
-  });
-const fileName = (path: string) => path.split("/").pop() ?? path;
-
 export function DiagramPane({ tab }: { tab: DiagramTab }) {
   const { id: connId, conn, session } = useCurrent();
   const st = useStore.getState();
@@ -157,7 +135,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     return () => {
       diagramViews.delete(tab.id);
       // the tab keeps its zoom and pan while it is away
-      if (view.current) useStore.getState().updateTab(tab.id, { view: view.current });
+      if (view.current) useStore.getState().updateTab(tab.id, "diagram", { view: view.current });
     };
   }, [tab.id]);
   const place = useCallback(() => {
@@ -191,21 +169,21 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     },
     [place],
   );
-  const ready = !!layout && !!model?.tables.length && !tab.error;
+  const ready = !!layout && !!model?.tables.length && !runError(tab.run);
   // a new drawing with no view (first draw, new picks, Reset layout) fits the window; otherwise the kept view
   // (fitted once the tables just picked are read, so the fit takes them in)
   useLayoutEffect(() => {
     if (!ready) return;
     if (!tab.view) {
-      if (tab.loading) return;
+      if (tab.run.status === "running") return;
       fit();
-      if (view.current) useStore.getState().updateTab(tab.id, { view: view.current });
+      if (view.current) useStore.getState().updateTab(tab.id, "diagram", { view: view.current });
     } else {
       // the pane's own view is newer than the tab's (which is written when the pane goes away)
       if (!view.current) view.current = tab.view;
       place();
     }
-  }, [ready, tab.view, tab.loading, tab.id, fit, place]);
+  }, [ready, tab.view, tab.run.status, tab.id, fit, place]);
   // wheel: pan, or zoom with ⌘/Ctrl (a trackpad pinch arrives as Ctrl + wheel); not passive, to keep the page still
   useEffect(() => {
     const el = host.current;
@@ -273,7 +251,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     if (!d) return;
     if (d.moved && d.table !== null) {
       const p = d.last;
-      if (p) st.updateTab(tab.id, { moves: { ...tab.moves, [d.table]: { x: Math.max(0, p.x), y: Math.max(0, p.y) } } });
+      if (p) st.updateTab(tab.id, "diagram", { moves: { ...tab.moves, [d.table]: { x: Math.max(0, p.x), y: Math.max(0, p.y) } } });
       setLive(new Map());
       return;
     }
@@ -317,17 +295,11 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   const saveDrawio = async () => {
     setExportOpen(false);
     if (!model || !layout) return;
-    const path = await saveDialog({ defaultPath: `${title}.drawio`, title: "Export diagram for diagrams.net", filters: [{ name: "diagrams.net", extensions: ["drawio"] }] }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, toDrawio(model, layout, tab.detail, title));
-      st.showToast(`Saved ${fileName(path)}. Open it in diagrams.net with File › Open from › Device.`);
-    } catch (e) {
-      st.showToast(errText(e));
-    }
+    const path = await saveText(title, "drawio", "Export diagram for diagrams.net", toDrawio(model, layout, tab.detail, title), "diagrams.net");
+    if (path) st.showToast(`Saved ${basename(path)}. Open it in diagrams.net with File › Open from › Device.`);
   };
 
-  const qualified = (t: DiagramTable) => (conn?.engine === "sqlite" && t.schema === "main" ? quoteIdent(conn.engine, t.name) : `${quoteIdent(conn!.engine, t.schema)}.${quoteIdent(conn!.engine, t.name)}`);
+  const qualified = (t: DiagramTable) => qualifiedIn(conn!.engine, t.schema, t.name);
   const reveal = (t: DiagramTable) => {
     const s = useStore.getState();
     const ses = s.currentId ? s.sessions[s.currentId] : undefined;
@@ -341,14 +313,23 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     });
   };
 
-  const body = tab.error ? (
-    <div className="empty">
-      <strong>Could not read the catalog of {tab.schema}</strong>
-      <span className="erd-err">{tab.error}</span>
-      <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
-        Try again
-      </button>
-    </div>
+  const body = runError(tab.run) ? (
+    <EmptyState
+      tone="error"
+      icon={TriangleAlert}
+      title={
+        <>
+          Could not read the catalog of <Obj>{tab.schema}</Obj>
+        </>
+      }
+      extra={<pre className="db-says es-says erd-err">{runError(tab.run)}</pre>}
+      actions={
+        <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
+          <RotateCcw {...ico} />
+          Try again
+        </button>
+      }
+    />
   ) : !tab.tables.length ? (
     <EmptyState
       icon={Network}
@@ -360,14 +341,14 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       }
       actions={
         !tab.picking && (
-          <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, { picking: true })}>
+          <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
             <ListChecks {...ico} />
             Pick tables
           </button>
         )
       }
     />
-  ) : !model || (tab.loading && !layout) ? (
+  ) : !model || (tab.run.status === "running" && !layout) ? (
     <div className="empty">
       <span className="spinner" />
       <strong>Reading the catalog of {tab.schema}</strong>
@@ -384,7 +365,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       }
       line="They were dropped or renamed. Pick the tables to draw again."
       actions={
-        <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, { picking: true })}>
+        <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
           <ListChecks {...ico} />
           Pick tables
         </button>
@@ -450,7 +431,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           })}
         </div>
       </div>
-      <p className="erd-foot">Drag a table to move it. Drag the background or scroll to pan, ⌘ scroll or pinch to zoom. Double-click a table to open its rows. Save keeps the picked tables and this layout with {conn?.name}; Show diagram brings them back, after a restart too. Tables ticked after a save are placed to the right of the saved ones.</p>
+      <p className="erd-foot">Drag a table to move it. Drag the background or scroll to pan, {keyLabel("⌘")} scroll or pinch to zoom. Double-click a table to open its rows. Save keeps the picked tables and this layout with {conn?.name}; Show diagram brings them back, after a restart too. Tables ticked after a save are placed to the right of the saved ones.</p>
     </>
   );
 
@@ -465,7 +446,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
         </span>
       </div>
       <div className="erd-tools" role="toolbar" aria-label="Diagram">
-        <button type="button" className="btn btn--quiet erd-pick-btn" title="Choose the tables to draw" onClick={() => st.updateTab(tab.id, { picking: true })}>
+        <button type="button" className="btn btn--quiet erd-pick-btn" title="Choose the tables to draw" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
           <ListChecks {...ico} />
           Tables
           {tab.tables.length > 0 && (
@@ -483,15 +464,15 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           {exportOpen && (
             <div className="menu" role="menu" aria-label="Export as">
               <p className="menu-note">Export as</p>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setImageOpen(true))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setImageOpen(true); }}>
                 <ImageIcon {...ico} />
                 Image (PNG or JPG)…
               </button>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setCode("mermaid"))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("mermaid"); }}>
                 <FileCode {...ico} />
                 Mermaid code…
               </button>
-              <button type="button" role="menuitem" onClick={() => (setExportOpen(false), setCode("dbml"))}>
+              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("dbml"); }}>
                 <FileCode {...ico} />
                 DBML for dbdiagram.io…
               </button>
@@ -502,12 +483,12 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
             </div>
           )}
         </div>
-        <button type="button" className="btn btn--quiet erd-save" disabled={!canSave} title={`Save the tables and layout with ${conn?.name ?? "this connection"}  ⌘S`} onClick={save}>
+        <button type="button" className="btn btn--quiet erd-save" disabled={!canSave} title={`Save the tables and layout with ${conn?.name ?? "this connection"}  ${keyLabel("⌘S")}`} onClick={save}>
           <Save {...ico} />
           <span>{ready && !canSave && saved ? "Saved" : "Save"}</span>
         </button>
-        <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh from the catalog" disabled={!tab.tables.length || tab.loading} onClick={() => void st.readDiagram(tab.id, { reload: true })}>
-          {tab.loading ? <LoaderCircle {...icoC("spin")} /> : <RefreshCw {...ico} />}
+        <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh from the catalog" disabled={!tab.tables.length || tab.run.status === "running"} onClick={() => void st.readDiagram(tab.id, { reload: true })}>
+          {tab.run.status === "running" ? <LoaderCircle {...icoC("spin")} /> : <RefreshCw {...ico} />}
         </button>
         <span className="sep" aria-hidden />
         <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom out  −" disabled={!ready} onClick={() => zoomBy(0.8)}>
@@ -522,12 +503,12 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
         <button type="button" className="icon-btn" aria-label="Fit the diagram" title="Fit the diagram" disabled={!ready} onClick={fit}>
           <Maximize {...ico} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Reset layout" title="Arrange every table again. Save to keep the new layout." disabled={!ready || !canReset} onClick={() => st.updateTab(tab.id, { moves: {}, auto: true, view: undefined })}>
+        <button type="button" className="icon-btn" aria-label="Reset layout" title="Arrange every table again. Save to keep the new layout." disabled={!ready || !canReset} onClick={() => st.updateTab(tab.id, "diagram", { moves: {}, auto: true, view: undefined })}>
           <Undo2 {...ico} />
         </button>
         <span className="sep" aria-hidden />
         <span className="ctx-select">
-          <select aria-label="Columns shown" disabled={!ready} value={tab.detail} onChange={(e) => st.updateTab(tab.id, { detail: e.target.value as DiagramDetail })}>
+          <select aria-label="Columns shown" disabled={!ready} value={tab.detail} onChange={(e) => st.updateTab(tab.id, "diagram", { detail: e.target.value as DiagramDetail })}>
             {DETAILS.map((d) => (
               <option key={d.value} value={d.value}>
                 {d.label}
@@ -542,16 +523,17 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       </div>
       <div className="erd-state">{body}</div>
 
-      {tab.picking && <Picker tab={tab} connId={connId!} allTables={allTables} loadingTree={session?.tree[tab.schema]?.state} />}
+      {tab.picking && <DiagramPicker tab={tab} connId={connId!} allTables={allTables} loadingTree={session?.tree[tab.schema]?.state} />}
       {boxMenu && menuTable && (
-        <BoxMenu
+        <PointerMenu
           x={boxMenu.x}
           y={boxMenu.y}
-          onDismiss={() => setBoxMenu(null)}
+          label="Table"
+          onClose={() => setBoxMenu(null)}
           items={[
             { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(menuTable.schema, menuTable.name) },
             { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(menuTable)}\n`) },
-            "sep",
+            SEP,
             { label: "Show diagram of this table", icon: <Network {...ico} />, disabled: menuTable.schema === tab.schema && menuTable.name === tab.origin, run: () => st.openDiagram(menuTable.schema, menuTable.name) },
             { label: "Select in Schema tree", icon: <Locate {...ico} />, run: () => reveal(menuTable) },
             {
@@ -561,7 +543,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
               title: menuTable.schema !== tab.schema ? "Shown because a picked table links to it; hide that table instead" : undefined,
               run: () => {
                 setSelected(null);
-                st.updateTab(tab.id, { tables: tab.tables.filter((n) => n !== menuTable.name) });
+                st.updateTab(tab.id, "diagram", { tables: tab.tables.filter((n) => n !== menuTable.name) });
               },
             },
           ]}
@@ -573,311 +555,3 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   );
 }
 
-type BoxItem = { label: string; icon: React.ReactNode; run: () => void; disabled?: boolean; title?: string } | "sep";
-
-/** A table box's right-click menu, at the pointer */
-function BoxMenu({ x, y, items, onDismiss }: { x: number; y: number; items: BoxItem[]; onDismiss: () => void }) {
-  const ref = useDismiss(true, onDismiss);
-  const [pos, setPos] = useState({ left: x, top: y });
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const r = m.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y });
-    m.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y, ref]);
-  return createPortal(
-    <div className="menu ctx-menu" role="menu" aria-label="Table" ref={ref} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it, i) =>
-        it === "sep" ? (
-          <hr key={i} />
-        ) : (
-          <button key={it.label} type="button" role="menuitem" disabled={it.disabled} title={it.title} onClick={() => (onDismiss(), it.run())}>
-            {it.icon}
-            {it.label}
-          </button>
-        ),
-      )}
-    </div>,
-    document.body,
-  );
-}
-
-/** Esc closes a dialog of this pane (App's Modals only know the store's modal) */
-function useEscape(close: () => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
-}
-
-/**
- * The table picker: the schema's tables as the tree has them (no extra read to open it), a filter, Select all and
- * Unselect all (the shown rows while filtering), Add linked tables (one read of the schema's keys, on demand).
- */
-function Picker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; connId: string; allTables: { name: string; estimate: number | null }[]; loadingTree: "loading" | "loaded" | "error" | undefined }) {
-  const st = useStore.getState();
-  const names = useMemo(() => allTables.map((t) => t.name), [allTables]);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(tab.tables.length ? tab.tables : (tab.preset ?? [])));
-  const touched = useRef(false);
-  // a table's diagram: its links arrive after the picker opens; they tick until the person ticks something
-  useEffect(() => {
-    if (!touched.current && tab.preset && !tab.tables.length) setTicked(new Set(tab.preset));
-  }, [tab.preset, tab.tables.length]);
-  const [q, setQ] = useState("");
-  const shown = useMemo(() => {
-    const f = q.trim().toLowerCase();
-    return f ? allTables.filter((t) => t.name.toLowerCase().includes(f)) : allTables;
-  }, [allTables, q]);
-  const links = useRef<[string, string][] | null>(null);
-  const [linking, setLinking] = useState(false);
-  const [linkErr, setLinkErr] = useState<string | null>(null);
-  const set = (next: Set<string>) => {
-    touched.current = true;
-    setTicked(next);
-  };
-  const cancel = useCallback(() => st.pickDiagramTables(tab.id, null), [st, tab.id]);
-  useEscape(cancel);
-  const addLinked = async () => {
-    setLinkErr(null);
-    if (!links.current) {
-      setLinking(true);
-      try {
-        links.current = await api.schemaLinks(connId, tab.database, tab.schema);
-      } catch (e) {
-        setLinkErr(errText(e));
-        return;
-      } finally {
-        setLinking(false);
-      }
-    }
-    set(new Set(withLinked(names, [...ticked], links.current)));
-  };
-  const n = names.filter((x) => ticked.has(x)).length;
-  const filtering = !!q.trim();
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-      <div className="dialog erd-pick" role="dialog" aria-modal="true" aria-label="Tables to draw">
-        <h2>Tables to draw</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (n) st.pickDiagramTables(tab.id, names.filter((x) => ticked.has(x)));
-          }}
-        >
-          <p className="help">
-            Tables of <strong>{tab.schema}</strong>. Only the tables you pick are read from the catalog and drawn.
-          </p>
-          <div className="search">
-            <Search {...ico} />
-            <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Escape" && q && (e.preventDefault(), e.stopPropagation(), setQ(""))} />
-          </div>
-          <div className="ep-tools">
-            <button type="button" className="btn btn--quiet" onClick={() => set(new Set([...ticked, ...shown.map((t) => t.name)]))}>
-              {filtering ? "Pick shown" : "Pick all"}
-            </button>
-            <button type="button" className="btn btn--quiet" onClick={() => set(new Set([...ticked].filter((x) => !shown.some((t) => t.name === x))))}>
-              {filtering ? "Clear shown" : "Clear all"}
-            </button>
-            <button type="button" className="btn btn--quiet" disabled={!n || linking} aria-busy={linking || undefined} title="Pick every table one foreign key away from a ticked one (reads the schema's foreign keys)" onClick={() => void addLinked()}>
-              {linking ? <LoaderCircle {...icoC("spin")} /> : <Link {...ico} />}
-              Add linked tables
-            </button>
-          </div>
-          {linkErr && <p className="help err">{linkErr}</p>}
-          <div className="ep-list" role="group" aria-label={`Tables of ${tab.schema}`}>
-            {loadingTree !== "loaded" && !allTables.length ? (
-              <p className="ep-empty">{loadingTree === "error" ? `Could not read the tables of ${tab.schema}` : <>Reading the tables of {tab.schema}…</>}</p>
-            ) : !allTables.length ? (
-              <EmptyState
-                size="sm"
-                tone="empty"
-                icon={Table2}
-                title={
-                  <>
-                    <Obj>{tab.schema}</Obj> has no tables
-                  </>
-                }
-              />
-            ) : !shown.length ? (
-              <EmptyState
-                size="sm"
-                tone="match"
-                icon={SearchX}
-                title={
-                  <>
-                    No table matches <QueryChip q={q.trim()} onClear={() => setQ("")} />
-                  </>
-                }
-              />
-            ) : (
-              shown.map((t) => (
-                <label key={t.name} className="check ep-row">
-                  <input
-                    type="checkbox"
-                    checked={ticked.has(t.name)}
-                    onChange={(e) => {
-                      const next = new Set(ticked);
-                      if (e.target.checked) next.add(t.name);
-                      else next.delete(t.name);
-                      set(next);
-                    }}
-                  />
-                  <span className="ep-name">{t.name}</span>
-                  {t.estimate !== null && (
-                    <span className="ep-est" title="Estimate from table statistics">
-                      {estimate(t.estimate)}
-                    </span>
-                  )}
-                </label>
-              ))
-            )}
-          </div>
-          <footer>
-            <span className="ep-n" aria-live="polite">
-              {n} of {names.length} picked
-            </span>
-            <button type="button" className="btn" onClick={cancel}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn--primary" disabled={!n}>
-              {n ? `Show diagram (${n})` : "Show diagram"}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-/** Export image: PNG with the diagram's background or transparent; JPG has no transparency, so nothing to choose */
-function ImageDialog({ model, layout, detail, name, onClose }: { model: DiagramModel; layout: DiagramLayout; detail: DiagramDetail; name: string; onClose: () => void }) {
-  const [fmt, setFmt] = useState<"png" | "jpg">("png");
-  const [fill, setFill] = useState(true);
-  const [busy, setBusy] = useState(false);
-  useEscape(onClose);
-  const n = model.tables.length;
-  const go = async () => {
-    const path = await saveDialog({ defaultPath: `${name}.${fmt}`, title: "Export diagram as image", filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] }).catch(() => null);
-    if (!path) return;
-    setBusy(true);
-    try {
-      const p = palette();
-      const bg = fmt === "jpg" || fill ? p.background : null;
-      const blob = await svgToImage(diagramSvg(model, layout, detail, p, !!bg), layout.width, layout.height, fmt, bg);
-      await api.writeBinaryFile(path, await blobBase64(blob));
-      onClose();
-      useStore.getState().showToast(`Saved ${fileName(path)}`);
-    } catch (e) {
-      useStore.getState().showToast(errText(e));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog erd-img" role="dialog" aria-modal="true" aria-label="Export image">
-        <h2>Export image</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void go();
-          }}
-        >
-          <p className="help">
-            The whole diagram as drawn: {n} {n === 1 ? "table" : "tables"}, {{ all: "all columns", keys: "key columns", none: "table names only" }[detail]}. Exported at twice its size so the text stays sharp.
-          </p>
-          <div className="seg ei-format" role="radiogroup" aria-label="Format">
-            {(["png", "jpg"] as const).map((f) => (
-              <button key={f} type="button" role="radio" aria-checked={fmt === f} aria-pressed={fmt === f} onClick={() => setFmt(f)}>
-                {f.toUpperCase()}
-              </button>
-            ))}
-          </div>
-          {fmt === "png" && (
-            <fieldset className="ei-bg">
-              <legend>Background</legend>
-              <label className="check">
-                <input type="radio" name="ei-bg" checked={fill} onChange={() => setFill(true)} />
-                Fill with the diagram's background
-              </label>
-              <label className="check">
-                <input type="radio" name="ei-bg" checked={!fill} onChange={() => setFill(false)} />
-                Transparent
-              </label>
-            </fieldset>
-          )}
-          <footer>
-            <button type="button" className="btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn--primary" disabled={busy} autoFocus>
-              {busy ? <LoaderCircle {...icoC("spin")} /> : <Download {...ico} />}
-              Export {fmt.toUpperCase()}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
-  );
-}
-
-const CODE = {
-  mermaid: { title: "Mermaid code", ext: "mmd", help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
-  dbml: { title: "DBML for dbdiagram.io", ext: "dbml", help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
-} as const;
-
-/** Mermaid or DBML of the tables drawn: Copy, or Save as file */
-function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | "dbml"; model: DiagramModel; schema: string; name: string; onClose: () => void }) {
-  const c = CODE[kind];
-  const text = useMemo(() => (kind === "mermaid" ? toMermaid(model) : toDbml(model, schema)), [kind, model, schema]);
-  useEscape(onClose);
-  const st = useStore.getState();
-  const saveFile = async () => {
-    const path = await saveDialog({ defaultPath: `${name}.${c.ext}`, title: `Save ${c.title}`, filters: [{ name: c.title, extensions: [c.ext] }] }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, text);
-      st.showToast(`Saved ${fileName(path)}`);
-    } catch (e) {
-      st.showToast(errText(e));
-    }
-  };
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog wide erd-code" role="dialog" aria-modal="true" aria-label={c.title}>
-        <h2>{c.title}</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied the ${kind === "mermaid" ? "Mermaid code" : "DBML"}`));
-          }}
-        >
-          <p className="help">{c.help}</p>
-          <pre className="erd-code-pre" tabIndex={0} aria-label="Code">
-            {text}
-          </pre>
-          <footer>
-            <button type="button" className="btn" onClick={() => void saveFile()}>
-              <Download {...ico} />
-              Save as file…
-            </button>
-            <span className="grow" />
-            <button type="button" className="btn" onClick={onClose}>
-              Close
-            </button>
-            <button type="submit" className="btn btn--primary" autoFocus>
-              <Copy {...ico} />
-              Copy
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
-  );
-}

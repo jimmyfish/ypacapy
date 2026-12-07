@@ -5,8 +5,12 @@ import ReactDOM from "react-dom/client";
 import "./styles.css";
 import App from "./App";
 import { installModalExit } from "./lib/modalExit";
+import { OS } from "./lib/platform";
 
 installModalExit();
+
+// The OS, for the few rules that differ by platform (App.css: no traffic-light gap off macOS)
+document.documentElement.dataset.platform = OS;
 
 // The webview's own menu (Reload, and Inspect in dev builds) is not an app menu. Keep the native menu
 // only where it edits or copies text. Dev builds keep it everywhere, so Inspect Element stays reachable.

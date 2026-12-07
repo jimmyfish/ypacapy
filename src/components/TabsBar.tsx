@@ -1,49 +1,65 @@
 import "./TabsBar.css";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { isDirty, useCurrent, useStore } from "../store";
-import { diagramChanged, diagramKey } from "../lib/diagramTab";
+import { useCurrent, useStore } from "../store";
+import { tabName, tabUnsaved } from "../store/kit";
 import { LEVELS } from "../types";
+import { family, type Family } from "../lib/engines";
+import { keyLabel } from "../lib/platform";
 import { useDismiss } from "./useDismiss";
+import { usePopover } from "../lib/usePopover";
 import { LEVEL_ICON, LevelItems } from "./LevelPicker";
-import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
+import { useLowerLevel } from "./AuthDialog";
+import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
-/** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase (store.setLevel). */
+/** a table tab's icon, by what its engine's tables hold: documents, points, or rows */
+const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
+function TabIcon({ family }: { family: Family }) {
+  const I = TAB_ICONS[family];
+  return <I {...ico} />;
+}
+
+/** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase first (useLowerLevel). */
 function GuardPicker() {
   const { conn } = useCurrent();
   const passSet = useStore((s) => s.pass.set);
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = usePopover(btn);
+  const lower = useLowerLevel();
   if (!conn) return null;
   const level = conn.level;
   const [, label] = LEVELS.find(([l]) => l === level) ?? LEVELS[0];
   const Icon = LEVEL_ICON[level] ?? ShieldOff;
   return (
-    <div className="menu-anchor env-group guard" ref={ref}>
+    <div className="menu-anchor env-group guard" ref={pop.rootRef}>
       <button
+        ref={btn}
         type="button"
         className="env-picker"
         data-level={level}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={pop.open}
         aria-label={`Security level for ${conn.name}: ${label}`}
         title={`Security level for ${conn.name}`}
-        onClick={() => setOpen(!open)}
+        onClick={() => (pop.open ? pop.close(false) : pop.show())}
       >
         <Icon {...icoC("guard-ico")} />
         <span className="env-name">{label}</span>
         <ChevronDown {...ico} />
       </button>
-      {open && (
+      {pop.open && (
         <div className="menu guard-menu" role="menu" aria-label={`Security level for ${conn.name}`}>
           <p className="menu-note">Security level for {conn.name}</p>
           <LevelItems
-            commands={conn.engine === "redis"}
+            unit={family(conn.engine).unit}
             value={level}
-            off={(l) => l === "strict" && !passSet && level !== "strict" && "Set a passphrase in Settings first"}
             onPick={(l) => {
-              setOpen(false);
-              void useStore.getState().setLevel(l);
+              pop.close(false);
+              const setLevel = useStore.getState().setLevel;
+              if (l === level) return;
+              // leaving Strict needs the passphrase first, or Touch ID when the connection allows it
+              if (level === "strict" && passSet) lower({ to: l, connName: conn.name, engine: conn.engine, touchId: conn.touchId, submit: (a) => setLevel(l, a) });
+              else void setLevel(l);
             }}
           />
         </div>
@@ -84,7 +100,7 @@ function TabMenu({ x, y, pinned, unpinnable, bulk, onPin, onClose, onCloseMany, 
       )}
       <button type="button" role="menuitem" disabled={pinned} onClick={onClose}>
         <X {...ico} />
-        Close tab<kbd>⌘W</kbd>
+        Close tab<kbd>{keyLabel("⌘W")}</kbd>
       </button>
       <button type="button" role="menuitem" disabled={!bulk.others.length} onClick={() => onCloseMany(bulk.others)}>
         <CopyX {...ico} />
@@ -108,6 +124,9 @@ function TabMenu({ x, y, pinned, unpinnable, bulk, onPin, onClose, onCloseMany, 
 export function TabsBar() {
   const { session, conn } = useCurrent();
   const sidebarHidden = useStore((s) => !!s.settings.sidebarHidden);
+  // the unsaved dot counts pending grid and column edits too, as close does
+  const edits = useStore((s) => s.edits);
+  const colEdits = useStore((s) => s.colEdits);
   const st = useStore.getState();
   const activeTabId = session?.activeTabId;
   // a tab out of view comes in when picked
@@ -237,7 +256,7 @@ export function TabsBar() {
       <button
         type="button"
         className="icon-btn side-toggle"
-        title={`${sidebarHidden ? "Show" : "Hide"} sidebar  ⌘\\`}
+        title={`${sidebarHidden ? "Show" : "Hide"} sidebar  ${keyLabel("⌘\\")}`}
         aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
         onClick={() => st.setSettings({ sidebarHidden: !sidebarHidden })}
       >
@@ -245,8 +264,8 @@ export function TabsBar() {
       </button>
       <div className="tabs" ref={tabsRef} data-dragging={drag ? true : undefined}>
         {session?.tabs.map((t, i) => {
-          const name = t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : (t.origin ?? t.schema);
-          const unsaved = t.kind === "query" ? isDirty(t) : t.kind === "diagram" && diagramChanged(t, session.diagrams?.[diagramKey(t)]);
+          const name = tabName(t);
+          const unsaved = tabUnsaved(t, { edits, colEdits, diagrams: session.diagrams });
           const x = shift(i, t.id);
           return (
             <div
@@ -267,10 +286,10 @@ export function TabsBar() {
               <button
                 type="button"
                 className="tab-main"
-                title={t.kind === "table" ? `${t.schema}.${t.table}` : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
+                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
                 onClick={() => st.setActiveTab(t.id)}
               >
-                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : conn?.engine === "mongo" ? <Braces {...ico} /> : <Table2 {...ico} />}
+                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
                 <span className="name">{name}</span>
                 {unsaved && <span className="dirty" role="img" aria-label={t.kind === "diagram" ? "Unsaved layout" : "Unsaved changes"} />}
               </button>
@@ -287,7 +306,7 @@ export function TabsBar() {
           );
         })}
         {session?.status === "open" && (
-          <button type="button" className="icon-btn tab-add" title="New query  ⌘T" aria-label="New query tab" onClick={() => st.newQueryTab()}>
+          <button type="button" className="icon-btn tab-add" title={`New query  ${keyLabel("⌘T")}`} aria-label="New query tab" onClick={() => st.newQueryTab()}>
             <Plus {...ico} />
           </button>
         )}

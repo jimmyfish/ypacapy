@@ -1,12 +1,19 @@
 import "./ConsoleHistory.css";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
-import { duration } from "../lib/time";
-import { errText } from "../lib/api";
+import { duration, stamp } from "../lib/time";
+import { family, type FamilySpec } from "../lib/engines";
+import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
-import { ChevronUp, CircleAlert, Copy, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import type { Engine } from "../types";
+import { keyLabel } from "../lib/platform";
+import { requestSegs, type Seg } from "../lib/esreq";
+import { copyText } from "../lib/copyText";
+import { dragResize } from "../lib/dragResize";
+import { useModKey } from "../lib/useRunKey";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -30,38 +37,183 @@ const keep = (k: string, v: string) => {
   }
 };
 
-const p2 = (n: number) => String(n).padStart(2, "0");
-const clock = (at: number, ms = true) => {
-  const d = new Date(at);
-  return `${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}${ms ? `.${String(d.getMilliseconds()).padStart(3, "0")}` : ""}`;
-};
+/** how a family's statements show: "sql" coloured as SQL, "rest" as a request line, null as sent */
+type Hist = FamilySpec["history"];
 
-/** SQL in the scheme's colours; MongoDB and Redis as sent */
-function Stmt({ text, sql }: { text: string; sql: boolean }) {
-  if (!sql) return <>{text}</>;
+/** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent.
+ * One line (the row folds the newlines), so its runs are the opened statement's, end to end */
+function Stmt({ text, history }: { text: string; history: Hist }) {
   return (
     <>
-      {runs(text).map(([c, t], i) =>
-        c ? (
-          <span key={i} className={c}>
-            {t}
-          </span>
-        ) : (
-          t
-        ),
-      )}
+      {lineSegs(text, history)
+        .flat()
+        .map(([c, t], i) =>
+          c ? (
+            <span key={i} className={c}>
+              {t}
+            </span>
+          ) : (
+            t
+          ),
+        )}
     </>
+  );
+}
+
+/** the opened statement, one array of coloured runs per line: SQL is coloured whole, then cut at the newlines */
+function lineSegs(text: string, history: Hist): Seg[][] {
+  if (history === "sql") {
+    const lines: Seg[][] = [[]];
+    for (const [c, t] of runs(text)) {
+      t.split("\n").forEach((part, i) => {
+        if (i) lines.push([]);
+        if (part) lines[lines.length - 1].push([c, part]);
+      });
+    }
+    return lines;
+  }
+  return text.split("\n").map((l) => (history === "rest" && requestSegs(l)) || [["", l]]);
+}
+
+/** the name an error complains about ("column "totl"", "[match_phrse]"): underlined where the statement first uses it */
+function markErr(lines: Seg[][], error?: string): Seg[][] {
+  const m = error && /"([^"\n]+)"|\[([^\]\n]+)\]/.exec(error);
+  const tok = m ? m[1] ?? m[2] : "";
+  if (!tok) return lines;
+  const re = new RegExp(`(^|[^\\w$])(${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\w$])`);
+  for (const line of lines) {
+    for (let i = 0; i < line.length; i++) {
+      const [c, t] = line[i];
+      const hit = re.exec(t);
+      if (!hit) continue;
+      const at = hit.index + hit[1].length;
+      line.splice(i, 1, [c, t.slice(0, at)], [`${c} q-err`.trim(), tok], [c, t.slice(at + tok.length)]);
+      return lines;
+    }
+  }
+  return lines;
+}
+
+/** an opened row: the outcome on the left, the statement as the editor shows it on the right */
+function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; history: Hist; engine: Engine; onCopy: () => void; onOpen: () => void }) {
+  const lines = useMemo(() => markErr(lineSegs(e.text, history), e.error), [e.text, e.error, history]);
+  const { lang, says, name } = caps(engine);
+  const [tone, Ico, head, sub] =
+    e.flag === "err"
+      ? (["err", CircleX, "Failed", /^\d{3}$/.test(e.result) ? `HTTP ${e.result}` : ""] as const)
+      : e.flag === "cancel"
+        ? (["cancel", CircleStop, "Cancelled", ""] as const)
+        : e.flag === "write"
+          ? (["write", Pencil, e.result, "written"] as const)
+          : (["ok", CircleCheck, e.result, ""] as const);
+  return (
+    <div className="ch-card">
+      <aside className="ch-out" data-tone={tone}>
+        <p className="ch-out-head">
+          <Ico {...ico} />
+          <span>{head}</span>
+          {sub && <small>{sub}</small>}
+        </p>
+        <dl className="ch-facts">
+          <div>
+            <dt>Took</dt>
+            <dd className="num">{duration(Math.round(e.ms))}</dd>
+          </div>
+          <div>
+            <dt>Sent</dt>
+            <dd className="num">{stamp(e.at)}</dd>
+          </div>
+          <div>
+            <dt>{e.who === "you" ? "Typed in" : "Sent for"}</dt>
+            <dd title={e.what}>{e.what}</dd>
+          </div>
+          <div>
+            <dt>By</dt>
+            <dd>{e.who === "you" ? "You" : "ypacapy"}</dd>
+          </div>
+        </dl>
+      </aside>
+      <div className="ch-src">
+        <div className="ch-src-bar">
+          <span className="ch-lang">{lang}</span>
+          <span className="ch-count">{lines.length === 1 ? "1 line" : `${lines.length} lines`}</span>
+          <span className="ch-x-acts">
+            <button type="button" className="icon-btn" aria-label="Copy the statement" title="Copy the statement" onClick={onCopy}>
+              <Copy {...ico} />
+            </button>
+            <button type="button" className="btn btn--quiet" onClick={onOpen}>
+              <SquareCode {...ico} />
+              Open in a console
+            </button>
+          </span>
+        </div>
+        <pre className="ch-full">
+          {lines.map((l, i) => (
+            <span key={i} className="ch-l">
+              {l.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}
+            </span>
+          ))}
+        </pre>
+        {e.error && (
+          <div className="ch-err" role="note">
+            <CircleAlert {...ico} />
+            <div>
+              <p className="ch-err-who">{says ?? name} says</p>
+              <p className="ch-err-msg">{e.error}</p>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** how long a row's details take to fold shut (--dur-short); they stay mounted until then */
+const FOLD_MS = 220;
+
+/**
+ * A row's details, unfolding from nothing to their own height (CSS grid rows 0fr to 1fr) as the card fades in.
+ * Mounted on open, one frame closed and then open, so the unfold plays; on close they fold back and unmount after
+ * FOLD_MS. Closed, they are inert: out of focus and the accessibility tree.
+ */
+function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+  const [mounted, setMounted] = useState(open);
+  const [shown, setShown] = useState(open);
+  useEffect(() => {
+    if (open) {
+      setMounted(true);
+      let inner = 0;
+      const outer = requestAnimationFrame(() => {
+        inner = requestAnimationFrame(() => setShown(true));
+      });
+      return () => {
+        cancelAnimationFrame(outer);
+        cancelAnimationFrame(inner);
+      };
+    }
+    setShown(false);
+    const t = setTimeout(() => setMounted(false), FOLD_MS);
+    return () => clearTimeout(t);
+  }, [open]);
+  if (!mounted) return null;
+  return (
+    <div className="ch-x" data-shown={shown} {...(shown ? {} : { inert: "" })}>
+      <div className="ch-x-in">{children}</div>
+    </div>
   );
 }
 
 /**
  * Console history: a bar at the foot of the work area, under every tab, for the connection in front. Closed it is
  * one line (the count and the last statement); ⌘J or the chevron opens the log: newest at the bottom, like a
- * terminal, a row opens to its whole statement. Kept in memory until ypacapy quits.
+ * terminal, a row opens to its whole statement. Kept in memory until ypacapy quits, the last few (Settings >
+ * Console history) per connection. Rows open as many at once as you like, or one at a time when Settings says so.
  */
 export function ConsoleHistory() {
   const { conn } = useCurrent();
   const entries = useConsoleLog((s) => (conn ? s.byConn[conn.id] : undefined)) ?? NONE;
+  const cap = useConsoleLog((s) => s.cap);
+  const oneAtATime = useStore((s) => s.settings.consoleOpenRows === "one");
   const [open, setOpen] = useState(() => kept(OPEN_KEY) === "1");
   const [height, setHeight] = useState(() => Math.max(H_MIN, Number(kept(H_KEY)) || H_DEFAULT));
   const [who, setWho] = useState<"all" | "you" | "app">("all");
@@ -71,25 +223,12 @@ export function ConsoleHistory() {
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
   const list = useRef<HTMLOListElement>(null);
   const stick = useRef(true);
-  const sql = !!conn && conn.engine !== "mongo" && conn.engine !== "redis";
+  const history = conn ? family(conn.engine).history : null;
 
-  const toggle = (v = !open) => {
-    setOpen(v);
-    keep(OPEN_KEY, v ? "1" : "0");
-  };
+  const toggle = () => setOpen((v) => !v);
+  useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);
   // ⌘J opens and closes it
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key.toLowerCase() !== "j" || e.shiftKey || e.altKey || useStore.getState().modal) return;
-      e.preventDefault();
-      setOpen((v) => {
-        keep(OPEN_KEY, v ? "0" : "1");
-        return !v;
-      });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useModKey((e) => e.key.toLowerCase() === "j" && !e.shiftKey && !e.altKey, toggle);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -113,60 +252,54 @@ export function ConsoleHistory() {
   // drag the top edge: between H_MIN and most of the work area; the height is kept for next time
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!open) return;
-    e.preventDefault();
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
     const y0 = e.clientY;
     const h0 = height;
-    const max = Math.max(H_MIN, (grip.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
+    const max = Math.max(H_MIN, (e.currentTarget.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
     let h = h0;
-    document.body.classList.add("row-resizing");
-    const move = (ev: PointerEvent) => {
-      h = Math.round(Math.max(H_MIN, Math.min(max, h0 + y0 - ev.clientY)));
-      setHeight(h);
-    };
-    const up = () => {
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      document.body.classList.remove("row-resizing");
-      keep(H_KEY, String(h));
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
+    dragResize(
+      e,
+      (ev) => {
+        h = Math.round(Math.max(H_MIN, Math.min(max, h0 + y0 - ev.clientY)));
+        setHeight(h);
+      },
+      () => keep(H_KEY, String(h)),
+    );
   };
 
   if (!conn) return null;
   const st = useStore.getState();
-  const copy = (text: string) =>
-    navigator.clipboard?.writeText(text).then(
-      () => st.showToast("Copied the statement"),
-      (err) => st.showToast(errText(err)),
-    );
+  const copy = (text: string) => void copyText(text, "the statement");
+  // one at a time: opening a row closes whichever was open
   const flip = (k: number) =>
     setOpened((s) => {
-      const n = new Set(s);
-      if (n.has(k)) n.delete(k);
-      else n.add(k);
-      return n;
+      if (s.has(k)) {
+        const n = new Set(s);
+        n.delete(k);
+        return n;
+      }
+      return oneAtATime ? new Set([k]) : new Set(s).add(k);
     });
+  const anyOpen = shown.some((e) => opened.has(e.seq));
+  const capped = cap > 0 && cap !== Infinity && entries.length >= cap;
+  const toSettings = () => st.openModal({ kind: "settings", section: "console" });
 
   return (
     <section className="ch" aria-label="Console history" data-open={open}>
       <div className="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" onPointerDown={startResize} />
       <header className="ch-bar">
-        <button type="button" className="ch-toggle" aria-expanded={open} title="Console history  ⌘J" onClick={() => toggle()}>
+        <button type="button" className="ch-toggle" aria-expanded={open} title={`Console history  ${keyLabel("⌘J")}`} onClick={() => toggle()}>
           <SquareTerminal {...icoC("ch-ico")} />
           <span className="ch-title">Console history</span>
           <span className="ch-n">{count}</span>
         </button>
         {!open && last && (
           <span className="ch-peek" aria-hidden="true">
-            <span className="ch-time">{clock(last.at, false)}</span>
+            <span className="ch-time">{stamp(last.at, false)}</span>
             <span className="ch-who" data-who={last.who}>
               {last.who}
             </span>
             <code className="ch-sql">
-              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} sql={sql} />
+              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} history={history} />
             </code>
             <span className="ch-res" data-flag={last.flag}>
               {last.result}
@@ -201,18 +334,35 @@ export function ConsoleHistory() {
               <Search {...ico} />
               <input className="field" placeholder="Filter" aria-label="Filter console history" autoComplete="off" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} />
             </div>
+            <button type="button" className="icon-btn" aria-label="Collapse all" title="Collapse all" disabled={!anyOpen} onClick={() => setOpened(new Set())}>
+              <ChevronsDownUp {...ico} />
+            </button>
             <button type="button" className="icon-btn" aria-label="Clear console history" title="Clear. It's only kept until ypacapy quits." disabled={!entries.length} onClick={() => useConsoleLog.getState().clear(conn.id)}>
               <Shredder {...ico} />
             </button>
           </div>
         )}
-        <button type="button" className="icon-btn ch-chev" aria-label={open ? "Close console history" : "Open console history"} title="⌘J" onClick={() => toggle()}>
+        <button type="button" className="icon-btn ch-chev" aria-label={open ? "Close console history" : "Open console history"} title={keyLabel("⌘J")} onClick={() => toggle()}>
           <ChevronUp {...ico} />
         </button>
       </header>
       {open && (
         <div className="ch-body" style={{ height }}>
-          {!entries.length ? (
+          {cap === 0 ? (
+            <div className="ch-none">
+              <EmptyState
+                size="sm"
+                icon={SquareTerminal}
+                title="Console history is off"
+                line="Settings keeps 0 statements, so nothing is logged."
+                actions={
+                  <button type="button" className="btn" onClick={toSettings}>
+                    Open Settings
+                  </button>
+                }
+              />
+            </div>
+          ) : !entries.length ? (
             <div className="ch-none">
               <EmptyState size="sm" icon={SquareTerminal} title={`Nothing sent to ${conn.name} yet`} line="Every statement ypacapy sends shows here: yours and its own. Kept until ypacapy quits." />
             </div>
@@ -221,6 +371,18 @@ export function ConsoleHistory() {
               <p className="muted">Nothing matches this filter.</p>
             </div>
           ) : (
+            <>
+            {capped && (
+              <p className="ch-cap">
+                <Info {...ico} />
+                <span>
+                  Keeping the last {cap.toLocaleString("en-US")} on {conn.name}. Older ones drop off the top.
+                </span>
+                <button type="button" className="link" onClick={toSettings}>
+                  Change
+                </button>
+              </p>
+            )}
             <ol
               className="ch-list"
               ref={list}
@@ -232,47 +394,28 @@ export function ConsoleHistory() {
               {shown.map((e) => {
                 const isOpen = opened.has(e.seq);
                 return (
-                  <li key={e.seq} className="ch-row" data-who={e.who} data-flag={e.flag}>
+                  <li key={e.seq} className="ch-row" data-who={e.who} data-flag={e.flag} data-open={isOpen || undefined}>
                     <button type="button" className="ch-line" aria-expanded={isOpen} onClick={() => flip(e.seq)}>
-                      <span className="ch-time">{clock(e.at)}</span>
+                      <span className="ch-time">{stamp(e.at)}</span>
                       <span className="ch-who" title={e.who === "you" ? "You typed it" : "ypacapy wrote it"}>
                         {e.who}
                       </span>
                       <span className="ch-what">{e.what}</span>
                       <code className="ch-sql">
-                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} sql={sql} />
+                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} history={history} />
                       </code>
                       <span className="ch-tag-slot">{e.flag === "write" && <span className="ch-tag">write</span>}</span>
                       <span className="ch-res">{e.result}</span>
                       <span className="ch-ms">{duration(Math.round(e.ms))}</span>
                     </button>
-                    {isOpen && (
-                      <div className="ch-x">
-                        <pre className="ch-full">
-                          <Stmt text={e.text} sql={sql} />
-                        </pre>
-                        {e.error && (
-                          <p className="ch-err">
-                            <CircleAlert {...ico} />
-                            <span>{e.error}</span>
-                          </p>
-                        )}
-                        <div className="ch-x-acts">
-                          <button type="button" className="btn btn--quiet" onClick={() => void copy(e.text)}>
-                            <Copy {...ico} />
-                            Copy
-                          </button>
-                          <button type="button" className="btn btn--quiet" onClick={() => st.newQueryTab(e.text.trimEnd() + "\n")}>
-                            <SquareCode {...ico} />
-                            Open in a console
-                          </button>
-                        </div>
-                      </div>
-                    )}
+                    <Fold open={isOpen}>
+                      <EntryCard e={e} history={history} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(`${e.text.trimEnd()}\n`)} />
+                    </Fold>
                   </li>
                 );
               })}
             </ol>
+            </>
           )}
         </div>
       )}

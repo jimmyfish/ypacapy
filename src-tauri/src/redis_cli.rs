@@ -6,6 +6,8 @@
 //! The write guard reads the command name (and, for a few, a subcommand or option) against the lists below.
 //! A command that is in none of them is asked about as unreadable: ypacapy cannot say whether it writes.
 
+use crate::guard::Vocab;
+
 /// One command of the console text
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cmd {
@@ -272,6 +274,9 @@ const ONLY_ADDS: &[&str] = &["EXPIRE", "PEXPIRE", "EXPIREAT", "PEXPIREAT", "PERS
 pub fn is_final(ops: &[String]) -> bool {
     ops.iter().any(|o| !ONLY_ADDS.contains(&o.as_str()))
 }
+
+/// Commands to ask about, for the guard: final by command (is_final), not by kind; after keys or flush the tree is stale
+pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |_, ops| is_final(ops), ddl: &["keys", "flush"] };
 
 /// The kinds and the commands behind them (kind, COMMAND), and whether any command is unknown; the reason
 /// for the first refused command, if one is

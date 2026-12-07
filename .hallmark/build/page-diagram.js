@@ -168,7 +168,7 @@
     function count() {
       const n = boxesOf().filter((c) => c.checked).length;
       $("#ep-n").textContent = `${n} of ${ALL.length} picked`;
-      $("#ep-show").textContent = n ? `Show diagram (${n})` : "Show diagram";
+      $("#ep-show").lastChild.textContent = n ? `Show diagram (${n})` : "Show diagram";
       $("#ep-show").disabled = !n;
       $("#ep-linked").disabled = !n;
       const q = filter.value.trim();
@@ -181,6 +181,7 @@
       $("#ep-empty").hidden = shown().length > 0; $("#ep-empty-q").textContent = filter.value.trim();
       count();
     }
+    $("#ep-clear").addEventListener("click", () => { filter.value = ""; runFilter(); filter.focus(); });
     /** Opens the picker ticked with `picked`; `first`: nothing drawn yet, so Cancel leaves the tab empty. */
     function openPicker(ticked, first = false, q = "") {
       firstOpen = first;
@@ -378,11 +379,29 @@
       mermaid: { title: "Mermaid code", ext: "mmd", type: "text/plain", help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn.", text: () => E.toMermaid(model) },
       dbml: { title: "DBML for dbdiagram.io", ext: "dbml", type: "text/plain", help: "Paste it into the editor at dbdiagram.io (ypacapy doesn't open or send anything there). It lists every column of the tables drawn, their keys and references.", text: () => E.toDbml(model, ref.schema) },
     };
+    // the listing: one span per line (CSS numbers them), coloured with the editor's SQL roles. Copy and Save read
+    // textContent, so they get the plain code.
+    const escC = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    const MM = (l) => {
+      let m;
+      if (/^erDiagram$/.test(l)) return `<span class="q-k">${l}</span>`;
+      if ((m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/))) return `${m[1]}<span class="q-tb">${escC(m[2])}</span> <span class="q-f">${escC(m[3])}</span> <span class="q-tb">${escC(m[4])}</span> <span class="q-c mm-p">:</span> <span class="q-s">${escC(m[5])}</span>`;
+      if ((m = l.match(/^(\s*)(\S+) \{$/))) return `${m[1]}<span class="q-tb">${escC(m[2])}</span> {`;
+      if ((m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/))) return `${m[1]}<span class="q-t">${escC(m[2])}</span> ${escC(m[3])}${m[4].split(" ").filter(Boolean).map((k) => ` <span class="mm-key mm-key--${k.toLowerCase()}">${k}</span>`).join("")}${m[5] ? `<span class="q-s">${escC(m[5])}</span>` : ""}`;
+      return escC(l);
+    };
+    const DB = (l) => {
+      let m;
+      if ((m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/))) return `${m[1]}<span class="q-k">${m[2]}</span>${escC(m[3]).replace(/^ ([^{:]+)/, ' <span class="q-tb">$1</span>')}`;
+      if ((m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/)) && !l.trim().startsWith("(")) return `${m[1]}${escC(m[2])} <span class="q-t">${escC(m[3])}</span>${m[4] ? `<span class="q-c mm-p">${escC(m[4])}</span>` : ""}`;
+      return escC(l);
+    };
+    const codeLines = (text, k) => text.split("\n").map((l) => `<span class="l">${(k === "mermaid" ? MM : DB)(l)}</span>`).join("");
     let code = null;
     function openCode(k) {
       closeMenu(); code = CODE[k];
       $("#ec-title").textContent = code.title; $("#ec-help").textContent = code.help;
-      $("#ec-code").textContent = code.text();
+      $("#ec-code").innerHTML = codeLines(code.text(), k);
       codeDlg.hidden = false; $("#ec-copy").focus();
     }
     $("[data-ec-close]", codeDlg).addEventListener("click", () => { codeDlg.hidden = true; });

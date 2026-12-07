@@ -1,5 +1,5 @@
 import "./UpdateChip.css";
-import { useEffect, useRef } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useUpdates } from "../updates";
 import { RELEASES_URL, mb, noteLines, releaseDate } from "../lib/updater";
@@ -39,7 +39,7 @@ export function UpdateChip() {
   const toggle = () => setPopover(!open);
   const pct = state.kind === "downloading" && state.total ? Math.floor((state.received / state.total) * 100) : undefined;
 
-  let chip;
+  let chip: ReactNode;
   if (state.kind === "available") {
     chip = (
       <>

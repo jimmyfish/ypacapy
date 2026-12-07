@@ -1,0 +1,524 @@
+import "./ConnectModal.css";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useStore } from "../store";
+import { errText } from "../lib/api";
+import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
+import { buildConn, draftTls, newDraft, restForm, urlPatch, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
+import { newConnLevel } from "../lib/connDefaults";
+import { connSpec } from "../lib/connSpec";
+import { caps, isFile, PORTS } from "../lib/caps";
+import type { Conn, Engine, TlsMode } from "../types";
+import { family, kindsOf } from "../lib/engines";
+import { GroupSelect } from "./GroupPicker";
+import { ColorPicker, EnginePicker } from "./Picker";
+import { ConnTile } from "./ConnTile";
+import { Dialog } from "./Dialog";
+import { CONN_COLOR_COUNT } from "../lib/connColors";
+import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
+import type { ImportSeed, MissingField } from "../lib/connImport";
+import { OptUnit, useProtectLock } from "./ConnFields";
+import { Block } from "./ConnBlocks";
+import { ConnOptions } from "./ConnOptions";
+import { ConnImportNote } from "./ConnImportNote";
+import { ConnTestLine, useConnTest } from "./ConnTest";
+import { ConnTls, pickFile } from "./ConnTls";
+import { basename, COPY } from "../lib/platform";
+
+/** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
+
+type ConnTab = "general" | "options" | "ssl" | "advanced";
+
+const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
+
+/** The fields an import fills or says are missing: each carries data-imp (filled) or data-imp-miss until it's edited */
+type ImpField = "name" | "engine" | "host" | "port" | "database" | "user" | "password" | "file" | "authSource" | "instance";
+
+/** what the clipboard didn't have (ImportCandidate.missing), and the fields it marks */
+const MISS_FIELDS: Record<MissingField, ImpField[]> = {
+  host: ["host", "port"],
+  port: ["port"],
+  engine: ["engine"],
+  file: ["file"],
+  database: ["database"],
+  user: ["user"],
+  password: ["password"],
+};
+
+type ConnectProps = { conn?: Conn; group?: string; imported?: ImportSeed; onClose: () => void };
+
+// each import is its own form: a new one (Import from clipboard again, even the same text) opens anew (Modals keys it)
+export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onClose }: ConnectProps) {
+  // an import is always a new connection: with conn, it's an edit and the import is ignored
+  const imported = conn ? undefined : seedIn;
+  const conns = useStore((s) => s.conns);
+  // where the fields start: the connection being edited, or what an import found (conn still means editing everywhere
+  // else: the id, the level, the Unchanged placeholder)
+  const cand = imported?.cand;
+  const seed: Partial<Conn> = conn ?? (cand ? { ...cand.conn, name: cand.name, engine: cand.engine ?? undefined } : {});
+  // the import's marks: filled fields and the ones the clipboard didn't have; editing a field drops its mark
+  const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m] ?? []));
+  const impFilled = new Set<ImpField>(
+    cand
+      ? (
+          [
+            ["name", cand.name],
+            ["engine", cand.engine],
+            ["host", cand.conn.host],
+            ["port", cand.conn.port],
+            ["database", cand.conn.database],
+            ["user", cand.conn.user],
+            ["password", cand.password],
+            ["file", cand.conn.file],
+            ["authSource", cand.conn.authSource],
+            ["instance", cand.conn.instance],
+          ] as const
+        )
+          .filter(([, v]) => v !== undefined && v !== null && v !== "")
+          .map(([f]) => f)
+      : [],
+  );
+  // the note under the head: there until it's dismissed
+  const [impNote, setImpNote] = useState(!!cand);
+  const groups = [...new Set(conns.map((c) => c.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
+  const settings = useStore((s) => s.settings);
+  const passSet = useStore((s) => s.pass.set);
+  const [tab, setTab] = useState<ConnTab>("general");
+  // where the fields started; a new one's level from Settings › Security (Low when that says Strict but no
+  // passphrase is set)
+  const [start] = useState<ConnDraft>(() =>
+    newDraft(seed, { conn, color: (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) }),
+  );
+  // the fields, and the URL while it is being typed (null shows the one built from the fields)
+  const [form, setForm] = useState<{ draft: ConnDraft; url: string | null }>(() => ({ draft: start, url: null }));
+  const { draft, url: urlDraft } = form;
+  // each change is a patch merged into the fields as they are by then, so several in one event all land; any change
+  // to the fields builds the URL from them again
+  const set = (patch: Partial<ConnDraft>) => setForm((f) => ({ draft: { ...f.draft, ...patch }, url: null }));
+  const setOpts = (patch: Partial<ConnOptionsT>) => setForm((f) => ({ draft: { ...f.draft, opts: { ...f.draft.opts, ...patch } }, url: null }));
+  const { engine, name } = draft;
+  const [touched, setTouched] = useState(false);
+  // an import writes its password in, so the eye is there to check it
+  const [password, setPassword] = useState(cand?.password ?? "");
+  // Password eye: there only while the field holds something typed (or moved over from a URL) in this dialog. An edit
+  // starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
+  const [showPass, setShowPass] = useState(false);
+  const shown = showPass && !!password;
+  // a field keeps the import's mark (filled, or missing) while it holds what the import put there
+  const mark = (f: ImpField): Record<string, string> => {
+    if (!cand || (f === "password" ? password !== (cand.password ?? "") : draft[f] !== start[f])) return {};
+    return impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {};
+  };
+  const passRef = useRef<HTMLInputElement>(null);
+  // a Strict connection stays open for lowering only while this dialog is open
+  useProtectLock();
+  // the Connection type: Default (the fields), URL only, or Elastic Cloud's Cloud ID in place of Host and Port
+  const [mode, setMode] = useState<"fields" | "url" | "cloud">(seed.cloudId ? "cloud" : "fields");
+  const test = useConnTest();
+  const { line, setLine } = test;
+  // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
+  // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
+  const testing = test.testing;
+  const formRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => {
+      el.inert = testing;
+    });
+  }, [testing]);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const tabRefs = useRef<Partial<Record<ConnTab, HTMLButtonElement | null>>>({});
+  const nameBad = touched && !name.trim();
+  // a file on this Mac (SQLite, DuckDB): no host, password or network
+  const lite = isFile(engine);
+  // Elasticsearch, OpenSearch and Qdrant: an http(s) address, a path prefix, an API key or nothing (Qdrant has no
+  // password sign-in)
+  const rest = restForm(engine);
+  const can = caps(engine);
+  // what the engine has of its own: its URL, its blocks of fields, its placeholders
+  const spec = connSpec(engine);
+  // the help under Host, Password and the database field, where the engine has some
+  const { help } = can;
+  // the engine's blocks of its own fields, drawn with the dialog's fields and marks
+  const bp = { draft, set, mark, untest: () => setLine(null) };
+  const urlOnly = mode === "url";
+  // Elastic Cloud: the Cloud ID holds the host and port (where the engine takes one)
+  const cloudOn = mode === "cloud" && !!spec.cloud;
+  // MongoDB's SRV record: Host is a seed list name, with no port
+  const srvOn = !!spec.srv && draft.srv;
+  // TLS as it will be, when it wasn't set (draftTls)
+  const tlsNow: TlsMode = draftTls(draft, !!conn && !!restForm(conn.engine));
+  // only an engine with a URL shows one (CQL's native protocol has none)
+  const url = !spec.url
+    ? ""
+    : urlDraft ??
+      connUrl({
+        engine,
+        host: draft.host,
+        port: draft.port,
+        user: rest && draft.auth !== "basic" ? "" : draft.user,
+        database: draft.database,
+        file: draft.file,
+        sslMode: draft.sslMode,
+        srv: draft.srv,
+        authSource: draft.authSource,
+        replicaSet: draft.replicaSet,
+        readPref: draft.readPref,
+        tls: tlsNow !== "off",
+        prefix: draft.pathPrefix,
+        instance: draft.instance,
+        tlsMode: tlsNow,
+        readIntent: draft.readIntent,
+        readOnly: draft.readOnly,
+      });
+
+  const pickEngine = (e: Engine) => {
+    // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
+    if (family(e).family !== family(engine).family) setOpts({ protection: { ...draft.opts.protection, list: kindsOf(e) } });
+    set({ engine: e });
+    if (mode === "url" && !connSpec(e).url) setMode("fields");
+    // Qdrant signs in with an API key or nothing
+    if (restForm(e)?.password === false && draft.auth === "basic") set({ auth: "key" });
+    if (!isFile(e) && (!draft.port || Object.values(PORTS).includes(Number(draft.port)))) set({ port: String(PORTS[e]) });
+    setLine(null);
+  };
+
+  const typeUrl = (v: string) => {
+    const keep = () => setForm((f) => ({ ...f, url: v }));
+    const p = parseUrl(v, engine);
+    if (!p) return keep();
+    if (p.engine && p.engine !== engine) pickEngine(p.engine);
+    const patch = urlPatch(p, draft);
+    if (!patch) return keep();
+    if (patch.pathPrefix !== undefined && mode === "cloud") setMode("fields");
+    // a password typed into the URL goes to the keychain field and out of the URL
+    const pw = p.password;
+    if (pw !== undefined) setPassword(pw);
+    setForm((f) => ({ draft: { ...f.draft, ...patch }, url: pw === undefined ? v : null }));
+  };
+
+  const build = (): Conn => buildConn(draft, { id: conn?.id ?? "", tls: tlsNow, cloud: cloudOn });
+
+  const chooseFile = async () => {
+    const f = await pickFile(spec.file?.title ?? "", (v) => set({ file: v }));
+    if (f && !name.trim()) set({ name: basename(f) });
+  };
+
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const action = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value ?? "save";
+    setTouched(true);
+    if (!name.trim()) {
+      setTab("general");
+      setTimeout(() => nameRef.current?.focus());
+      return;
+    }
+    // Stop test: the same button while a test runs; nothing was saved
+    if (action === "test" && test.stop()) return;
+    const c = build();
+    if (action === "test") {
+      // a SQL Server named instance has no port: host\instance
+      return void test.run(c, password || null, lite ? `Opening ${draft.file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
+    }
+    try {
+      // a new connection without a password stores none; an edit keeps the keychain's when the field is empty.
+      // Save & connect opens it (reconnecting a live session so it picks up the change);
+      // Save only stores it, but a live session still reconnects so it runs on what was saved
+      await useStore.getState().saveConn(c, lite ? null : password ? password : conn ? null : "", { saved: onClose, reconnect: true, open: action === "connect" });
+    } catch (err) {
+      setLine({ kind: "fail", text: errText(err) });
+    }
+  };
+
+  const tabKey = (e: React.KeyboardEvent, i: number) => {
+    const d = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!d) return;
+    const next = CONN_TABS[(i + d + CONN_TABS.length) % CONN_TABS.length][0];
+    setTab(next);
+    tabRefs.current[next]?.focus();
+  };
+
+  const none = (text: string) => <p className="cx-none">{text}</p>;
+
+  return (
+    <Dialog
+      className="cx cxn"
+      headClass="cxn-head"
+      // the badge is the connection as Home and the tab strip will show it: its engine, in its colour
+      tile={<ConnTile conn={{ engine, color: draft.color }} typed />}
+      title={conn ? "Edit connection" : "New connection"}
+      sub={`Everything stays on ${COPY.here}, in ${COPY.dataDir}.`}
+      headEnd={
+        // one connection in the clipboard opens a fresh New connection, filled; two or more (or none), the import list
+        !conn && (
+          <button type="button" className="btn btn--quiet cxn-paste" title="Fill this form from the clipboard" onClick={() => void useStore.getState().importClipboard()}>
+            <ClipboardPaste {...ico} />
+            Import from clipboard
+          </button>
+        )
+      }
+      onClose={onClose}
+    >
+      {/* what an import filled, from which keys, and what wasn't there. Values are never repeated here, so it can't
+          show the password */}
+      {cand && imported && impNote && <ConnImportNote imported={imported} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} />}
+      <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
+        <div className="cxn-id">
+          <div className="cxn-f">
+            <label htmlFor="c-name">Name</label>
+            <input
+              ref={nameRef}
+              id="c-name"
+              className="field"
+              required
+              aria-required="true"
+              aria-invalid={nameBad}
+              aria-describedby="c-name-h"
+              placeholder="shop_prod"
+              autoComplete="off"
+              spellCheck={false}
+              autoFocus
+              value={name}
+              {...mark("name")}
+              onBlur={() => name && setTouched(true)}
+              onChange={(e) => set({ name: e.target.value })}
+            />
+            {nameBad && (
+              <span className="help err" id="c-name-h">
+                Give the connection a name so you can find it again
+              </span>
+            )}
+          </div>
+          <div className="cxn-f">
+            <label htmlFor="c-color">Color</label>
+            <ColorPicker id="c-color" value={draft.color} engine={engine} onChange={(c) => set({ color: c })} />
+          </div>
+          <div className="cxn-f cxn-group">
+            <label htmlFor="c-group">Group</label>
+            <GroupSelect id="c-group" value={draft.group} groups={groups} onChange={(g) => set({ group: g })} />
+          </div>
+        </div>
+
+        <div className="subtabs cx-tabs" role="tablist" aria-label="Connection settings">
+          {CONN_TABS.map(([k, label, TabIcon], i) => (
+            <button
+              key={k}
+              ref={(el) => {
+                tabRefs.current[k] = el;
+              }}
+              type="button"
+              className="subtab"
+              role="tab"
+              id={`ct-${k}`}
+              aria-controls={`cp-${k}`}
+              aria-selected={tab === k}
+              tabIndex={tab === k ? 0 : -1}
+              onClick={() => setTab(k)}
+              onKeyDown={(e) => tabKey(e, i)}
+            >
+              <TabIcon {...ico} />
+              {k === "ssl" ? can.tlsTab : label}
+            </button>
+          ))}
+        </div>
+
+        <div className="cx-panel" role="tabpanel" id="cp-general" aria-labelledby="ct-general" hidden={tab !== "general"}>
+          <div className="cx-grid">
+            <label htmlFor="c-engine">Engine</label>
+            <span className="cx-full cxn-eng" {...mark("engine")}>
+              <EnginePicker id="c-engine" value={engine} onChange={pickEngine} />
+            </span>
+            {lite ? (
+              <>
+                <label htmlFor="c-file">File</label>
+                <span className="with-btn cx-full">
+                  <input className="field mono" id="c-file" placeholder={spec.file?.placeholder} autoComplete="off" spellCheck={false} value={draft.file} {...mark("file")} onChange={(e) => set({ file: e.target.value })} />
+                  <button type="button" className="btn" onClick={chooseFile}>
+                    <FolderOpen {...ico} />
+                    Choose
+                  </button>
+                </span>
+                <Block name={spec.blocks?.file} {...bp} />
+              </>
+            ) : (
+              <>
+                {spec.url && (
+                  <>
+                    <span className="cx-label" id="c-type-l">
+                      Connection type
+                    </span>
+                    <span className="cx-full">
+                      <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
+                        <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => setMode("fields")}>
+                          Default
+                        </button>
+                        <button type="button" aria-pressed={urlOnly} onClick={() => setMode("url")}>
+                          URL only
+                        </button>
+                        {spec.cloud && (
+                          <button type="button" aria-pressed={cloudOn} onClick={() => setMode("cloud")}>
+                            Cloud ID
+                          </button>
+                        )}
+                      </span>
+                    </span>
+                  </>
+                )}
+                {cloudOn && (
+                  <>
+                    <label htmlFor="c-cloud">Cloud ID</label>
+                    <input className="field mono cx-full" id="c-cloud" autoComplete="off" spellCheck={false} aria-describedby="c-cloud-h" value={draft.cloudId} onChange={(e) => set({ cloudId: e.target.value })} />
+                    <span className="help cx-full cx-under" id="c-cloud-h">
+                      Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.
+                    </span>
+                  </>
+                )}
+                {rest && (
+                  <>
+                    <span className="cx-label" id="c-auth-l">
+                      Sign in with
+                    </span>
+                    <span className="cx-full">
+                      <span className="seg seg--lg" role="group" aria-labelledby="c-auth-l">
+                        {rest.password && (
+                          <button type="button" aria-pressed={draft.auth === "basic"} onClick={() => set({ auth: "basic" })}>
+                            Password
+                          </button>
+                        )}
+                        <button type="button" aria-pressed={draft.auth === "key"} onClick={() => set({ auth: "key" })}>
+                          API key
+                        </button>
+                        <button type="button" aria-pressed={draft.auth === "none"} onClick={() => set({ auth: "none" })}>
+                          Nothing
+                        </button>
+                      </span>
+                    </span>
+                  </>
+                )}
+                {!urlOnly && !cloudOn && (
+                  <>
+                    <label htmlFor="c-host">Host</label>
+                    <input className={`field mono${srvOn ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={draft.host} {...mark("host")} onChange={(e) => set({ host: e.target.value })} />
+                    {!srvOn && (
+                      <>
+                        <label htmlFor="c-port">Port</label>
+                        <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={draft.port} {...mark("port")} onChange={(e) => set({ port: e.target.value.replace(/\D/g, "") })} />
+                      </>
+                    )}
+                    {help.host && <span className="help cx-full cx-under">{help.host}</span>}
+                    <Block name={spec.blocks?.host} {...bp} />
+                  </>
+                )}
+                {!urlOnly && (!rest || draft.auth === "basic") && (
+                  <>
+                    <label htmlFor="c-user">User</label>
+                    <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={spec.placeholder?.user} value={draft.user} {...mark("user")} onChange={(e) => set({ user: e.target.value })} />
+                  </>
+                )}
+                {(!rest || draft.auth === "basic") && (
+                  <>
+                    <label htmlFor="c-pass">Password</label>
+                    <span className="cx-full cx-pw">
+                      <input ref={passRef} className="field" id="c-pass" type={shown ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => setPassword(e.target.value)} />
+                      {password && (
+                        <button type="button" className="cx-eye" aria-label={shown ? "Hide password" : "Show password"} aria-pressed={shown} aria-controls="c-pass" onClick={() => { setShowPass(!shown); passRef.current?.focus(); }}>
+                          {shown ? <EyeOff {...ico} /> : <Eye {...ico} />}
+                        </button>
+                      )}
+                    </span>
+                    {help.password && !urlOnly && <span className="help cx-full cx-under">{help.password}</span>}
+                  </>
+                )}
+                {rest && draft.auth === "key" && (
+                  <>
+                    <label htmlFor="c-apikey">API key</label>
+                    <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => setPassword(e.target.value)} />
+                    <span className="help cx-full cx-under" id="c-apikey-h">
+                      {rest.keyHelp}
+                    </span>
+                  </>
+                )}
+                {!urlOnly && !rest && (
+                  <>
+                    <label htmlFor="c-db">{can.db}</label>
+                    <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={spec.placeholder?.db} inputMode={spec.dbDigits ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => set({ database: spec.dbDigits ? e.target.value.replace(/\D/g, "") : e.target.value })} />
+                    {help.db && <span className="help cx-full cx-under">{help.db}</span>}
+                    <Block name={spec.blocks?.db} {...bp} />
+                  </>
+                )}
+              </>
+            )}
+            {!lite && !(rest && draft.auth === "none") && (
+              <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
+                <KeyRound {...ico} />
+                {rest && draft.auth === "key" ? `The API key stays in ${COPY.store} on ${COPY.here}` : `Passwords stay in ${COPY.store} on ${COPY.here}`}
+              </span>
+            )}
+          </div>
+          {/* the URL, in its own card under the fields; a Cloud ID stands in for it */}
+          {!cloudOn && spec.url && (
+            <div className="cx-grid cxn-url">
+              <label htmlFor="c-url">{spec.url.word[0].toUpperCase() + spec.url.word.slice(1)}</label>
+              <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setForm((f) => ({ ...f, url: null }))} />
+              <span className="help cx-full cx-under" id="c-url-h">
+                {urlOnly ? `Paste the whole ${spec.url.word}. A password in it moves to the field above.` : `Editing the ${spec.url.word} fills in the settings above.`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        <div className="cx-panel" role="tabpanel" id="cp-options" aria-labelledby="ct-options" hidden={tab !== "options"}>
+          <ConnOptions
+            id="c"
+            engine={engine}
+            conn={conn}
+            value={draft.opts}
+            onChange={(p) => {
+              setOpts(p);
+              if (p.level) setLine(null);
+            }}
+          />
+        </div>
+
+        <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
+          <ConnTls draft={draft} set={set} tlsNow={tlsNow} cloudOn={cloudOn} />
+        </div>
+
+        <div className="cx-panel" role="tabpanel" id="cp-advanced" aria-labelledby="ct-advanced" hidden={tab !== "advanced"}>
+          {lite ? (
+            spec.blocks?.advanced ? <Block name={spec.blocks.advanced} {...bp} /> : none(`Nothing to set for an ${can.name} file.`)
+          ) : (
+            <div className="cx-grid">
+              {spec.appName && (
+                <>
+                  <label htmlFor="c-app">Application name</label>
+                  <input className="field mono cx-full" id="c-app" placeholder="ypacapy" autoComplete="off" spellCheck={false} value={draft.appName} onChange={(e) => set({ appName: e.target.value })} />
+                </>
+              )}
+              <label htmlFor="c-ctimeout">Connect timeout</label>
+              <span className="cx-full">
+                <OptUnit id="c-ctimeout" unit="s" placeholder="15" value={draft.connectTimeout} onChange={(v) => set({ connectTimeout: v })} />
+              </span>
+              <Block name={spec.blocks?.advanced} {...bp} />
+            </div>
+          )}
+        </div>
+
+        {line && <ConnTestLine line={line} setLine={setLine} pickEngine={pickEngine} />}
+        <footer className="cx-foot">
+          <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
+            {testing ? "Stop test" : "Test connection"}
+          </button>
+          <button type="button" className="btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn" value="save" disabled={testing}>
+            Save
+          </button>
+          <button type="submit" className="btn btn--primary" value="connect" disabled={testing}>
+            <PlugZap {...ico} />
+            Save &amp; Connect
+          </button>
+        </footer>
+      </form>
+    </Dialog>
+  );
+}

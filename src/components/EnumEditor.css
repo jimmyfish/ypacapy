@@ -1,0 +1,15 @@
+/* Editing an enum cell: the box filters, the list under the cell picks (fixed, in body, so the grid doesn't cut it).
+   The current value has the check; the highlighted one is where Enter lands. */
+.grid td.cell-editing .enum-input { padding-right: 28px; }
+.grid td.cell-editing .enum-chev { position: absolute; right: 8px; top: 50%; width: 14px; height: 14px; translate: 0 -50%; color: var(--color-muted); pointer-events: none; }
+.menu.enum-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); min-width: 220px; max-width: min(360px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
+.enum-head { display: flex; align-items: baseline; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
+.enum-head b { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--color-ink); font-weight: 600; white-space: nowrap; }
+.enum-count { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.enum-list { max-height: calc(9 * 28px + var(--space-2xs)); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-2xs) var(--space-2xs); }
+.enum-menu .enum-item { width: 100%; min-height: 28px; gap: var(--space-xs); padding-left: var(--space-xs); }
+.enum-menu .enum-item[aria-selected="true"] { background: var(--color-accent-soft); }
+.enum-menu .enum-cur { width: 14px; height: 14px; flex: none; visibility: hidden; color: var(--color-link); }
+.enum-menu .enum-item[aria-current="true"] .enum-cur { visibility: visible; }
+.enum-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--text-code) var(--font-mono); }
+.enum-none { margin: 0; padding: var(--space-2xs) var(--space-sm) var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); }

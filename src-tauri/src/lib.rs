@@ -1,10 +1,15 @@
+mod auth;
+mod clipboard;
 mod conns;
 mod console;
 mod db;
 mod fonts;
 mod guard;
 mod keychain;
+mod migrate;
 mod mongo_shell;
+mod es_req;
+mod qd_req;
 mod redis_cli;
 mod paths;
 mod settings;
@@ -105,6 +110,8 @@ mod menu {
 }
 
 pub fn run() {
+    // before the builder: config windows open their webview (and its data store) ahead of setup()
+    migrate::run();
     let builder = tauri::Builder::default();
 
     #[cfg(target_os = "macos")]
@@ -128,6 +135,10 @@ pub fn run() {
                     *s = v;
                 }
             }
+            // connections.toml from before security levels: written back with levels once, under the lock
+            if let Err(e) = conns::migrate_legacy(&app.state::<conns::ConnLock>()) {
+                eprintln!("ypacapy: could not update connections.toml: {e}");
+            }
             // console history: what each command sends, told to the window as console-entry
             console::init(app.handle().clone());
             db::start_heartbeat(app.handle().clone());
@@ -136,6 +147,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::load_settings,
             settings::save_settings,
+            clipboard::read_clipboard,
             conns::list_connections,
             conns::save_connection,
             conns::delete_connection,
@@ -154,19 +166,32 @@ pub fn run() {
             db::erd::schema_links,
             db::run_query,
             db::cancel_query,
-            db::apply_edits,
-            db::guard_ask,
+            db::edits::apply_edits,
+            db::edits::guard_ask,
             db::mongo::mongo_find,
             db::mongo::mongo_stats,
+            db::mongo::mongo_count,
             db::redis::redis_scan,
             db::redis::redis_key,
             db::redis::redis_key_info,
-            guard::passphrase_status,
-            guard::set_passphrase,
-            guard::disable_passphrase,
-            guard::reset_passphrase,
-            guard::unlock_protect,
-            guard::lock_protect,
+            db::elastic::es_tree,
+            db::elastic::es_search,
+            db::elastic::es_search_request,
+            db::elastic::es_count,
+            db::elastic::es_index_info,
+            db::qdrant::qd_tree,
+            db::qdrant::qd_collection,
+            db::qdrant::qd_points,
+            db::qdrant::qd_points_request,
+            db::qdrant::qd_count,
+            db::qdrant::qd_point,
+            db::qdrant::qd_info,
+            auth::passphrase_status,
+            auth::set_passphrase,
+            auth::disable_passphrase,
+            auth::reset_passphrase,
+            auth::unlock_protect,
+            auth::lock_protect,
             store::list_history,
             store::clear_history,
             store::list_saved,
@@ -179,6 +204,37 @@ pub fn run() {
             paths::write_text_file,
             paths::write_binary_file,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running ypacapy");
+        .build(tauri::generate_context!())
+        .expect("error while running ypacapy")
+        .run(|_app, _event| {
+            // Tauri sets the dev Dock icon from icons/icon.icns just before this Ready event
+            // reaches us, so setting ours here replaces it.
+            #[cfg(all(dev, target_os = "macos"))]
+            if let tauri::RunEvent::Ready = _event {
+                set_dev_dock_icon();
+            }
+        });
+}
+
+/// Puts the yellow DEV badge icon in the Dock and ⌘Tab while running under `tauri dev`.
+/// Release builds keep the bundled icon.
+#[cfg(all(dev, target_os = "macos"))]
+fn set_dev_dock_icon() {
+    use objc2::AllocAnyThread;
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+
+    const DEV_ICON: &[u8] = include_bytes!("../icons/dev/icon.png");
+
+    // RunEvent::Ready is delivered on the main thread.
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let data = NSData::with_bytes(DEV_ICON);
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    unsafe { app.setApplicationIconImage(Some(&image)) };
 }

@@ -1,0 +1,1274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ypacapy preview, Cassandra</title>
+<meta name="description" content="Design preview of an Apache Cassandra connection in ypacapy: CQL in PostgreSQL's query tab, keyspaces, partition and clustering keys in the heads, pages by paging state, the ALLOW FILTERING error, consistency, lightweight transactions, server warnings, and the guard reading inside a BATCH.">
+<link rel="stylesheet" href="./app.css">
+<link rel="stylesheet" href="./preview.css">
+<script src="./themes.js"></script>
+</head>
+<body>
+<!-- icons: Lucide v1.75.0 (ISC), inlined from lucide-react's icon nodes -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-plug-zap" viewBox="0 0 24 24"><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="m2 22 3-3"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m18 3-4 4h6l-4 4"/></symbol>
+  <symbol id="i-database" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5V19A9 3 0 0 0 21 19V5"/><path d="M3 12A9 3 0 0 0 21 12"/></symbol>
+  <symbol id="i-list-tree" viewBox="0 0 24 24"><path d="M8 5h13"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="M3 10a2 2 0 0 0 2 2h3"/><path d="M3 5v12a2 2 0 0 0 2 2h3"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-server" viewBox="0 0 24 24"><rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/></symbol>
+  <symbol id="i-hard-drive" viewBox="0 0 24 24"><path d="M10 16h.01"/><path d="M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><path d="M21.946 12.013H2.054"/><path d="M6 16h.01"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-settings-2" viewBox="0 0 24 24"><path d="M14 17H5"/><path d="M19 7h-9"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol>
+  <symbol id="i-refresh-cw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></symbol>
+  <symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+  <symbol id="i-ellipsis-vertical" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/></symbol>
+  <symbol id="i-shredder" viewBox="0 0 24 24"><path d="M4 13V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.706.706l3.588 3.588A2.4 2.4 0 0 1 20 8v5"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 22v-5"/><path d="M14 19v-2"/><path d="M18 20v-3"/><path d="M2 13h20"/><path d="M6 20v-3"/></symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-square-function" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><path d="M9 17c2 0 2.8-1 2.8-2.8V10c0-2 1-3.3 3.2-3"/><path d="M9 11.2h5.7"/></symbol>
+  <symbol id="i-table-2" viewBox="0 0 24 24"><path d="M3 9h18"/><path d="M9 3v18"/><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-square-code" viewBox="0 0 24 24"><path d="m10 9-3 3 3 3"/><path d="m14 15 3-3-3-3"/><rect x="3" y="3" width="18" height="18" rx="2"/></symbol>
+  <symbol id="i-panel-left-close" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m16 15-3-3 3-3"/></symbol>
+  <symbol id="i-columns-2" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></symbol>
+  <symbol id="i-circle-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol>
+  <symbol id="i-circle-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/></symbol>
+  <symbol id="i-key-round" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><path d="m2 21 9.6-9.6"/><path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"/><circle cx="15.5" cy="7.5" r="5.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></symbol>
+  <symbol id="i-folder-open" viewBox="0 0 24 24"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+  <symbol id="i-terminal" viewBox="0 0 24 24"><path d="M12 19h8"/><path d="m4 17 6-6-6-6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol>
+  <symbol id="i-lock-open" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></symbol>
+  <symbol id="i-type" viewBox="0 0 24 24"><path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/></symbol>
+  <symbol id="i-hash" viewBox="0 0 24 24"><line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/></symbol>
+  <symbol id="i-calendar-clock" viewBox="0 0 24 24"><path d="M16 14v2.2l1.6 1"/><path d="M16 2v3"/><path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338"/><path d="M3 9h5.859"/><path d="M8 2v3"/><circle cx="16" cy="16" r="6"/></symbol>
+  <symbol id="i-toggle-left" viewBox="0 0 24 24"><circle cx="9" cy="12" r="3"/><rect width="20" height="14" x="2" y="5" rx="7"/></symbol>
+  <symbol id="i-braces" viewBox="0 0 24 24"><path d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1"/><path d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1"/></symbol>
+  <symbol id="i-arrow-up-down" viewBox="0 0 24 24"><path d="m21 16-4 4-4-4"/><path d="M17 20V4"/><path d="m3 8 4-4 4 4"/><path d="M7 4v16"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-columns-3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="M15 3v18"/></symbol>
+  <symbol id="i-shield-check" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-shield-off" viewBox="0 0 24 24"><path d="m2 2 20 20"/><path d="M5 5a1 1 0 0 0-1 1v7c0 5 3.5 7.5 7.67 8.94a1 1 0 0 0 .67.01c2.35-.82 4.48-1.97 5.9-3.71"/><path d="M9.309 3.652A12.252 12.252 0 0 0 11.24 2.28a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1v7a9.784 9.784 0 0 1-.08 1.264"/></symbol>
+  <symbol id="i-fingerprint" viewBox="0 0 24 24"><path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-wand-sparkles" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></symbol>
+  <symbol id="i-file-plus" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+  <symbol id="i-folder-input" viewBox="0 0 24 24"><path d="M2 9V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-1"/><path d="M2 13h10"/><path d="m9 16 3-3-3-3"/></symbol>
+  <symbol id="i-folder-minus" viewBox="0 0 24 24"><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M12 10v6"/><path d="M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-pin-off" viewBox="0 0 24 24"><path d="M12 17v5"/><path d="M15 9.34V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H7.89"/><path d="m2 2 20 20"/><path d="M9 9v1.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h11"/></symbol>
+  <symbol id="i-circle-arrow-down" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v8"/><path d="m8 12 4 4 4-4"/></symbol>
+  <symbol id="i-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></symbol>
+  <symbol id="i-triangle-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-external-link" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-github" viewBox="0 0 24 24"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></symbol>
+  <symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20a10 10 0 0010-10 25.9 25.9 0 00-1.04-7.281 1 1 0 00-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0011 20"/><path d="M2 21a5 5 0 012.911-4.544C7.613 15.212 8.351 15.24 11 13"/></symbol>
+  <symbol id="i-hand-heart" viewBox="0 0 24 24"><path d="M11 14h2a2 2 0 0 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m14.45 13.39 5.05-4.694C20.196 8 21 6.85 21 5.75a2.75 2.75 0 0 0-4.797-1.837.276.276 0 0 1-.406 0A2.75 2.75 0 0 0 11 5.75c0 1.2.802 2.248 1.5 2.946L16 11.95"/><path d="m2 15 6 6"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a1 1 0 0 0-2.75-2.91"/></symbol>
+  <symbol id="i-brackets" viewBox="0 0 24 24"><path d="M16 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-3"/><path d="M8 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h3"/></symbol>
+  <symbol id="i-id-card" viewBox="0 0 24 24"><path d="M13 19a4 4 0 00-8 0"/><path d="M16 10h2"/><path d="M16 14h2"/><circle cx="9" cy="12" r="3"/><rect x="2" y="5" width="20" height="14" rx="2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
+  <symbol id="i-table-properties" viewBox="0 0 24 24"><path d="M15 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/></symbol>
+  <symbol id="i-file-check" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="m9 15 2 2 4-4"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/></symbol>
+  <symbol id="i-network" viewBox="0 0 24 24"><rect x="16" y="16" width="6" height="6" rx="1"/><rect x="2" y="16" width="6" height="6" rx="1"/><rect x="9" y="2" width="6" height="6" rx="1"/><path d="M5 16v-3a1 1 0 0 1 1-1h12a1 1 0 0 1 1 1v3"/><path d="M12 12V8"/></symbol>
+  <symbol id="i-zoom-in" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="11" x2="11" y1="8" y2="14"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-zoom-out" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" x2="16.65" y1="21" y2="16.65"/><line x1="8" x2="14" y1="11" y2="11"/></symbol>
+  <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M21 8V5a2 2 0 0 0-2-2h-3"/><path d="M3 16v3a2 2 0 0 0 2 2h3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></symbol>
+  <symbol id="i-undo-2" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/></symbol>
+  <symbol id="i-locate" viewBox="0 0 24 24"><line x1="2" x2="5" y1="12" y2="12"/><line x1="19" x2="22" y1="12" y2="12"/><line x1="12" x2="12" y1="2" y2="5"/><line x1="12" x2="12" y1="19" y2="22"/><circle cx="12" cy="12" r="7"/></symbol>
+  <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="M13 5h8"/><path d="M13 12h8"/><path d="M13 19h8"/><path d="m3 17 2 2 4-4"/><path d="m3 7 2 2 4-4"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/><path d="M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7"/><path d="M7 3v4a1 1 0 0 0 1 1h7"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></symbol>
+  <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></symbol>
+  <symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
+  <symbol id="i-chevrons-down-up" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></symbol>
+  <symbol id="i-circle-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
+  <symbol id="i-copy-plus" viewBox="0 0 24 24"><line x1="15" x2="15" y1="12" y2="18"/><line x1="12" x2="18" y1="15" y2="15"/><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
+  <symbol id="i-sliders-horizontal" viewBox="0 0 24 24"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></symbol>
+  <symbol id="i-rotate-ccw" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+  <symbol id="i-funnel" viewBox="0 0 24 24"><path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="m19 5 3-3"/><path d="m2 22 3-3"/><path d="M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"/><path d="M7.5 13.5 10 11"/><path d="M10.5 16.5 13 14"/><path d="m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"/></symbol>
+  <symbol id="i-search-x" viewBox="0 0 24 24"><path d="m13.5 8.5-5 5"/><path d="m8.5 8.5 5 5"/><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+  <symbol id="i-timer-off" viewBox="0 0 24 24"><path d="M10 2h4"/><path d="M4.6 11a8 8 0 0 0 1.7 8.7 8 8 0 0 0 8.7 1.7"/><path d="M7.4 7.4a8 8 0 0 1 10.3 1 8 8 0 0 1 .9 10.2"/><path d="m2 2 20 20"/><path d="M12 12v-2"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-circle-slash" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="9" x2="15" y1="15" y2="9"/></symbol>
+  <symbol id="i-message-square-text" viewBox="0 0 24 24"><path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M7 11h10"/><path d="M7 15h6"/><path d="M7 7h8"/></symbol>
+  <symbol id="i-chevrons-left" viewBox="0 0 24 24"><path d="m11 17-5-5 5-5"/><path d="m18 17-5-5 5-5"/></symbol>
+  <symbol id="i-rows-3" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M21 9H3"/><path d="M21 15H3"/></symbol>
+  <symbol id="i-unlink" viewBox="0 0 24 24"><path d="m18.84 12.25 1.72-1.71h-.02a5.004 5.004 0 0 0-.12-7.07 5.006 5.006 0 0 0-6.95 0l-1.72 1.71"/><path d="m5.17 11.75-1.71 1.71a5.004 5.004 0 0 0 .12 7.07 5.006 5.006 0 0 0 6.95 0l1.71-1.71"/><line x1="8" x2="8" y1="2" y2="5"/><line x1="2" x2="5" y1="8" y2="8"/><line x1="16" x2="16" y1="19" y2="22"/><line x1="19" x2="22" y1="16" y2="16"/></symbol>
+  <symbol id="i-circle-stop" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><rect x="9" y="9" width="6" height="6" rx="1"/></symbol>
+  <symbol id="i-activity" viewBox="0 0 24 24"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></symbol>
+  <symbol id="i-copy-x" viewBox="0 0 24 24"><path d="M4 16a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2"/><rect x="8" y="8" width="14" height="14" rx="2"/><path d="m12.5 12.5 5 5"/><path d="m12.5 17.5 5-5"/></symbol>
+  <symbol id="i-arrow-right-to-line" viewBox="0 0 24 24"><path d="M17 12H3"/><path d="m11 18 6-6-6-6"/><path d="M21 5v14"/></symbol>
+  <symbol id="i-arrow-left-to-line" viewBox="0 0 24 24"><path d="M3 19V5"/><path d="m13 6-6 6 6 6"/><path d="M7 12h14"/></symbol>
+  <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
+  <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
+  <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-scan-search" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></symbol>
+  <symbol id="i-move-up-right" viewBox="0 0 24 24"><path d="M13 5H19V11"/><path d="M19 5L5 19"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></symbol>
+  <symbol id="i-clipboard-paste" viewBox="0 0 24 24"><path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+  <symbol id="i-clipboard-x" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m14.5 11.5-5 5"/><path d="m9.5 11.5 5 5"/></symbol>
+  <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
+</svg>
+
+<header class="pv-bar">
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./clickhouse.html">ClickHouse</option>
+    <option value="./duckdb.html">DuckDB</option>
+    <option value="./cassandra.html" selected>Cassandra</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html">Settings</option>
+    <option value="./connect.html">New connection</option>
+    <option value="./import.html">Import from clipboard</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html">Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+    <option value="./icons.html">Engine icons</option>
+  </select></label>
+  <div class="pv-states" role="group" aria-label="States">
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="results">Results, one partition</option>
+      <option value="paged">Page 2 (paging state)</option>
+      <option value="messages">Messages, server warning</option>
+      <option value="filtering">ALLOW FILTERING error</option>
+      <option value="filtering-run">Run with allow filtering</option>
+      <option value="lwt">IF NOT EXISTS, not applied</option>
+      <option value="running">Running</option>
+      <option value="cancelled">Cancelled</option>
+      <option value="unavailable">Unavailable (LOCAL_QUORUM)</option>
+      <option value="readtimeout">Read timeout</option>
+      <option value="lost">Connection lost</option>
+      <option value="guard-confirm">Low: TRUNCATE</option>
+      <option value="guard-pass">Strict: BATCH</option>
+      <option value="history">History</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
+  </div>
+  <div class="pv-fonts">
+    <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Density">
+    <button type="button" data-density-set="" aria-pressed="true">Default</button>
+    <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
+    <button type="button" data-os-set="light" aria-pressed="true">Light</button>
+    <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Platform">
+    <button type="button" data-pf-set="mac" aria-pressed="true">macOS</button>
+    <button type="button" data-pf-set="windows" aria-pressed="false">Windows</button>
+    <button type="button" data-pf-set="linux" aria-pressed="false">Linux</button>
+  </div>
+</header>
+<div class="pv-stage">
+<div class="app">
+  <!-- title strip: on macOS the native traffic lights sit in the empty 84px on the left (not drawn here); Windows and
+       Linux keep the OS's own title bar above the window, so the strip starts at the edge (CSS: :root[data-platform]) -->
+  <!-- a connection tab carries its colour (--fg/--bg) on the tab itself; the tile inside inherits it, so tab, ring and
+       tile are always one colour. The tile shows the engine glyph, as on the Home cards. -->
+  <div class="app-strip" data-tauri-drag-region>
+    <nav class="ptabs" aria-label="Connections">
+      <button type="button" class="ptab" data-href="./home.html"><svg aria-hidden="true" class="ico"><use href="#i-house"/></svg>Home</button>
+      <span class="ptab-sep" aria-hidden="true"></span>
+      <div class="ptab ptab--project" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)">
+        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.6 9C1.6 6.4 3.4 5 6 5H9.4V12.6H8.2V14.4H6.6V12.6H4.6V14.4H3V12.4C2.1 11.7 1.6 10.5 1.6 9Z" style="fill:light-dark(#336791, #4c82b5)"/><circle cx="10.6" cy="6.6" r="3.2" style="fill:light-dark(#336791, #4c82b5)"/><path d="M13.2 7.8C13.9 9 13.9 10.8 13.4 11.8C13.2 12.3 12.7 12.4 12.4 12" style="stroke:light-dark(#336791, #4c82b5)" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="9.2" cy="6.9" rx="1.6" ry="2.2" style="fill:light-dark(#24507a, #3a6e9e)"/><circle cx="11.7" cy="5.7" r="0.55" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span>shop_prod<span class="cs-mark cs-tab" data-cs="connected" data-cs-conn="shop_prod" role="img" aria-label="shop_prod: Connected" title="Connected"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span></button>
+        <button type="button" class="icon-btn ptab-close" aria-label="Close shop_prod"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
+      </div>
+      <div class="ptab ptab--project" style="--fg: var(--proj-5-fg); --bg: var(--proj-5-bg)" aria-current="page">
+        <button type="button" class="ptab-main" data-href="./cassandra.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M3.6 6.4C4.8 4.6 6.3 3.8 8 3.8C9.7 3.8 11.2 4.6 12.4 6.4C11.2 8.2 9.7 9 8 9C6.3 9 4.8 8.2 3.6 6.4Z" style="fill:light-dark(#ffffff, #10222b);stroke:light-dark(#1287b1, #5bb8dc)" stroke-width="1" stroke-linejoin="round"/><circle cx="8" cy="6.4" r="1.5" style="fill:light-dark(#1287b1, #5bb8dc)"/><path d="M8 0.8V2.4M5 1.4L5.7 2.8M11 1.4L10.3 2.8" style="stroke:light-dark(#1287b1, #5bb8dc)" stroke-width="1.1" stroke-linecap="round"/></g></svg></span>shop_cass</button>
+        <button type="button" class="icon-btn ptab-close" aria-label="Close shop_cass"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
+      </div>
+    </nav>
+    <div class="strip-end">
+      <button type="button" class="icon-btn strip-settings" title="Settings  ⌘," aria-label="Settings" data-href="./settings.html"><svg aria-hidden="true" class="ico"><use href="#i-settings-2"/></svg></button>
+    </div>
+  </div>
+  <nav class="rail" aria-label="Sections">
+    <div class="rail-mark" aria-hidden="true"><svg aria-hidden="true" class="ico"><use href="#i-database"/></svg></div>
+    <button type="button" class="rail-item" data-rail="schema" aria-label="Schema" title="Schema" aria-current="page"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-list-tree"/></svg></button>
+    <button type="button" class="rail-item" data-rail="history" aria-label="History" title="History"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-history"/></svg></button>
+    <button type="button" class="rail-item" data-rail="saved" aria-label="Saved queries" title="Saved queries"><svg aria-hidden="true" class="ico ico-lg"><use href="#i-bookmark"/></svg></button>
+  </nav>
+  <div class="panel">
+    <aside class="sidebar" data-side="schema">
+      <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
+      <div class="side-head"><h2>Keyspaces</h2></div>
+      <div class="side-tools">
+        <div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="tree-filter" placeholder="Filter tables" aria-label="Filter tables, views and types" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--outline" title="Refresh keyspaces" aria-label="Refresh keyspaces"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg></button>
+      </div>
+      <div class="tree" id="tree">
+        <div class="row collection" data-row-menu="schema-menu" data-path="shop"><button type="button" class="row-main" data-group="shop" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">shop</span><span class="count">(8)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for shop" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="shop/tables"><button type="button" class="row-main" data-group="shop/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(5)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Tables" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="shop/tables/orders_by_customer"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">orders_by_customer</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for orders_by_customer" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="shop/tables/customers"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">customers</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for customers" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="shop/tables/orders_by_day"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">orders_by_day</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for orders_by_day" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="shop/tables/products"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">products</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for products" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:40px" data-path="shop/tables/cart_items"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">cart_items</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for cart_items" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="shop/mviews"><button type="button" class="row-main" data-group="shop/mviews" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Materialized views</span><span class="count">(1)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Materialized views" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="shop/mviews/orders_by_status"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-layers"/></svg><span class="name">orders_by_status</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for orders_by_status" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="shop/types"><button type="button" class="row-main" data-group="shop/types" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">User types</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for User types" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="shop/types/address"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-braces"/></svg><span class="name">address</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for address" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" hidden style="--indent:40px" data-path="shop/types/line_item"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-braces"/></svg><span class="name">line_item</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for line_item" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row collection" data-row-menu="schema-menu" data-path="metrics"><button type="button" class="row-main" data-group="metrics" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">metrics</span><span class="count">(3)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for metrics" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row collection" data-path="system-ks"><button type="button" class="row-main" data-group="system-ks" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">System keyspaces</span><span class="count">(7)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for System keyspaces" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches table, view and type names in the keyspaces loaded so far.</p></div></div>
+        <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">Truncate</button>
+          <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="schema-menu" role="menu" aria-label="Keyspace actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh keyspace</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+        </div>
+      </div>
+    </aside>
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" placeholder="Search shop_cass history" aria-label="Search shop_cass history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+        <div class="row"><button type="button" class="row-main" title="shop_cass / shop&#10;select * from orders_by_customer where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21"><span class="name hq">select * from orders_by_customer where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</span><span class="htime">14:08</span><span class="hstatus rows">20</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="shop_cass / shop&#10;select customer_id, order_id, total from orders_by_customer where status = 'unpaid'"><span class="name hq">select customer_id, order_id, total from orders_by_customer where status = 'unpaid'</span><span class="htime">14:02</span><span class="hstatus fail">error</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="shop_cass / shop&#10;insert into orders_by_customer (customer_id, order_id, status, total, currency) values (5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21, e41c0000-b2c1-11f1-8f3a-0242ac120010, 'unpaid', 24.90, 'USD') if not exists"><span class="name hq">insert into orders_by_customer (customer_id, order_id, status, total, currency) values (5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21, e41c0000-b2c1-11f1-8f3a-0242ac120010, 'unpaid', 24.90, 'USD') if not exists</span><span class="htime">13:47</span><span class="hstatus rows">not applied</span></button></div>
+        <div class="row"><button type="button" class="row-main" title="shop_cass / system&#10;select peer, data_center, rack, release_version from peers"><span class="hdb">system</span><span class="name hq">select peer, data_center, rack, release_version from peers</span><span class="htime">13:30</span><span class="hstatus rows">2</span></button></div>
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        <div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-history"/></svg></span><strong class="es-title">No queries on <code class="es-obj">shop_cass</code> yet</strong><p class="es-line">Each query you run is kept here, on this Mac.</p></div>
+      </div>
+    </aside>
+    <aside class="sidebar" data-side="saved" hidden>
+      <div class="side-head"><h2>Saved queries</h2></div>
+      <div class="side-tools"><div class="search"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" placeholder="Search saved queries" aria-label="Search saved queries" autocomplete="off" spellcheck="false"></div>
+        <button type="button" class="icon-btn icon-btn--filled" title="New folder" aria-label="New folder"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg></button></div>
+      <div class="tree">
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Reports</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Reports" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px" aria-current="page"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Refunds by customer</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Refunds by customer" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Daily revenue</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Daily revenue" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Ops</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Ops" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Stuck shipments</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Stuck shipments" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:24px"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-code"/></svg><span class="name">Long-running queries</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Long-running queries" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+      </div>
+    </aside>
+    <main class="work">
+      <div class="tabsbar">
+        <button type="button" class="icon-btn side-toggle" aria-label="Hide sidebar" title="Hide sidebar  ⌘\"><svg aria-hidden="true" class="ico"><use href="#i-panel-left-close"/></svg></button>
+        <div class="tabs">
+          <div class="tab" data-tab="q1" aria-current="page"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 1</span></button><button type="button" class="icon-btn close" aria-label="Close Query 1"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 1" title="Pinned to shop_cass. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q2"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 2</span><span class="dirty" role="img" aria-label="Unsaved changes"></span></button><button type="button" class="icon-btn close" aria-label="Close Query 2"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 2" title="Pinned to shop_cass. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q3"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 3</span></button><button type="button" class="icon-btn close" aria-label="Close Query 3"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 3" title="Pinned to shop_cass. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q4"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 4</span></button><button type="button" class="icon-btn close" aria-label="Close Query 4"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 4" title="Pinned to shop_cass. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <div class="tab" data-tab="q5"><button type="button" class="tab-main"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg><span class="name">Query 5</span></button><button type="button" class="icon-btn close" aria-label="Close Query 5"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button><button type="button" class="icon-btn pin" aria-label="Unpin Query 5" title="Pinned to shop_cass. Click to unpin."><svg aria-hidden="true" class="ico"><use href="#i-pin"/></svg></button></div>
+          <button type="button" class="icon-btn tab-add" aria-label="New query tab"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg></button>
+        </div>
+        <div class="menu-anchor env-group guard">
+          <button type="button" class="env-picker" id="guard-btn" data-menu="guard-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Security level for shop_cass: Low" title="Security level for shop_cass"><svg aria-hidden="true" class="ico guard-ico"><use href="#i-shield"/></svg><span class="env-name" id="guard-name">Low</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+          <div class="menu guard-menu" id="guard-menu" role="menu" aria-label="Security level for shop_cass" hidden>
+            <p class="menu-note">Security level for shop_cass</p>
+            <button type="button" role="menuitemradio" aria-checked="false" data-guard="none" data-icon="shield-off"><svg aria-hidden="true" class="ico"><use href="#i-shield-off"/></svg><span class="gm-text"><span>None</span><small>Every statement runs</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+            <button type="button" role="menuitemradio" aria-checked="true" data-guard="low" data-icon="shield"><svg aria-hidden="true" class="ico"><use href="#i-shield"/></svg><span class="gm-text"><span>Low</span><small>Confirm the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+            <button type="button" role="menuitemradio" aria-checked="false" data-guard="strict" data-icon="lock"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span class="gm-text"><span>Strict</span><small>Passphrase for the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+          </div>
+        </div>
+      </div>
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-cassandra">CA</span><strong>shop_cass</strong><span class="sep">/</span><span class="ctx-select"><select aria-label="Keyspace"><option>shop</option><option>metrics</option><option>system</option></select><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></span></div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S"><svg aria-hidden="true" class="ico save-ico"><use href="#i-circle-check"/></svg><span class="save-label">Save</span></button><button type="button" class="btn btn-refresh" id="q-refresh" aria-label="Refresh" title="Run this page again" hidden><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg></button>
+          <button type="button" class="btn btn--primary btn--run" id="run" title="Run  ⌘↵"><svg aria-hidden="true" class="ico run-ico"><use href="#i-play"/></svg><svg aria-hidden="true" class="ico run-spin"><use href="#i-loader-circle"/></svg><span class="btn-label">Run</span><span class="run-kbd" aria-hidden="true">⌘↵</span></button>
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Orders for one customer</button><span class="path" id="q-path">Saved queries / Orders</span><button type="button" class="icon-btn fold-btn" data-fold-btn="editor" aria-expanded="true" aria-controls="q-editor" title="Hide editor" aria-label="Hide editor"><svg aria-hidden="true" class="ico"><use href="#i-chevron-up"/></svg></button></div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet"><svg aria-hidden="true" class="ico"><use href="#i-wand-sparkles"/></svg>Format</button></div>
+<pre class="code" id="code-q1" tabindex="0" aria-label="CQL editor, Query 1"><span class="l"><span class="q-c">-- Every order of one customer, newest first</span></span><span class="l"><span class="q-k">select</span> * <span class="q-k">from</span> <span class="q-tb">orders_by_customer</span></span><span class="l cur"><span class="q-k">where</span> customer_id = <span class="q-n">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</span>;</span></pre>
+<pre class="code" id="code-q2" tabindex="0" aria-label="CQL editor, Query 2" hidden><span class="l"><span class="q-c">-- Unpaid orders, any customer</span></span><span class="l"><span class="q-k">select</span> customer_id, order_id, total <span class="q-k">from</span> <span class="q-tb">orders_by_customer</span></span><span class="l cur"><span class="q-k">where</span> status = <span class="q-s">'unpaid'</span><span id="ca-af" hidden> <span class="q-k">allow filtering</span></span>;</span></pre>
+<pre class="code" id="code-q3" tabindex="0" aria-label="CQL editor, Query 3" hidden><span class="l"><span class="q-c">-- Place an order, only if that id is new</span></span><span class="l"><span class="q-k">insert into</span> <span class="q-tb">orders_by_customer</span> (customer_id, order_id, status, total, currency)</span><span class="l"><span class="q-k">values</span> (<span class="q-n">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</span>, <span class="q-n">e41c0000-b2c1-11f1-8f3a-0242ac120010</span>,</span><span class="l cur"><span class="ind">        </span><span class="q-s">'unpaid'</span>, <span class="q-n">24.90</span>, <span class="q-s">'USD'</span>) <span class="q-k">if not exists</span>;</span></pre>
+<pre class="code" id="code-q4" tabindex="0" aria-label="CQL editor, Query 4" hidden><span class="l cur"><span class="q-k">truncate</span> <span class="q-tb">cart_items</span>;</span></pre>
+<pre class="code" id="code-q5" tabindex="0" aria-label="CQL editor, Query 5" hidden><span class="l"><span class="q-k">begin batch</span></span><span class="l"><span class="ind">  </span><span class="q-k">delete from</span> <span class="q-tb">orders_by_customer</span> <span class="q-k">where</span> customer_id = <span class="q-n">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</span> <span class="q-k">and</span> order_id = <span class="q-n">e34f669c-b2c1-11f1-b411-0242ac120013</span>;</span><span class="l"><span class="ind">  </span><span class="q-k">update</span> <span class="q-tb">customers</span> <span class="q-k">set</span> order_count = order_count - <span class="q-n">1</span> <span class="q-k">where</span> id = <span class="q-n">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</span>;</span><span class="l cur"><span class="q-k">apply batch</span>;</span></pre>
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">9&nbsp;ms</span></span>
+            <div class="res-tools sub-tools"><div class="pager q-pager" id="q-pager" role="group" aria-label="Pages" hidden><span class="pager-hint" id="q-hint" hidden></span><span class="pager-n" id="q-range"></span><button type="button" class="icon-btn" id="q-prev" aria-label="Previous page" title="Previous page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button><button type="button" class="icon-btn" id="q-next" aria-label="Next page" title="Next page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button></div><div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="q-cols"><svg aria-hidden="true" class="ico"><use href="#i-columns-3"/></svg></button><div class="menu cols-menu" id="q-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Copy" aria-label="Copy rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button><div class="menu" id="q-copy" role="menu" aria-label="Copy as" hidden><p class="menu-note">Copy as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Export" aria-label="Export rows" aria-haspopup="menu" aria-expanded="false" data-menu="q-export"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg></button><div class="menu" id="q-export" role="menu" aria-label="Export as" hidden><p class="menu-note">Export as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div></div></div><button type="button" class="icon-btn fold-btn" data-fold-btn="results" aria-expanded="true" title="Hide results" aria-label="Hide results"><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+          </nav>
+          <div class="state" data-when="full" data-for="q1" data-page="0">
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 1, rows 1 to 20">
+              <table class="grid pin"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">customer_id</span><span class="col-key" title="Partition key"><svg aria-hidden="true" class="ico k-ico"><use href="#i-key-round"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">uuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">order_id</span><span class="col-key" title="Clustering key, newest first"><svg aria-hidden="true" class="ico k-ico"><use href="#i-arrow-down"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timeuuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-calendar-clock"/></svg><span class="col-name">placed_at</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timestamp</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">status</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">text</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">total</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">decimal</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">currency</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">text</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-braces"/></svg><span class="col-name">items</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">map<text, int></span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-brackets"/></svg><span class="col-name">tags</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">set<text></span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-braces"/></svg><span class="col-name">ship_to</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">frozen<address></span></th></tr></thead><tbody>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e41c0000-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-12-05 07:08:31.204Z"><span class="d">2026-12-05</span> <span class="t">07:08:31</span><span class="tz">.204Z</span></td><td>unpaid</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:1}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;gift&quot;]">[ <span class="js">"gift"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr aria-selected="true"><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e3fec584-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-12-04 04:38:31.197Z"><span class="d">2026-12-04</span> <span class="t">04:38:31</span><span class="tz">.197Z</span></td><td>paid</td><td class="num">31.50</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:2,&quot;CAPY-SOCKS&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">2</span>, <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e3e18b08-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-12-03 02:08:31.190Z"><span class="d">2026-12-03</span> <span class="t">02:08:31</span><span class="tz">.190Z</span></td><td>shipped</td><td class="num">58.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-HOODIE&quot;:1}">{ <span class="jk">"CAPY-HOODIE"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;first-order&quot;]">[ <span class="js">"first-order"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e3c4508c-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-12-01 23:38:31.183Z"><span class="d">2026-12-01</span> <span class="t">23:38:31</span><span class="tz">.183Z</span></td><td>shipped</td><td class="num">41.20</td><td>USD</td><td class="json" data-full="{&quot;CAPY-TOTE&quot;:1,&quot;CAPY-KEYCHAIN&quot;:3}">{ <span class="jk">"CAPY-TOTE"</span>: <span class="jn">1</span>, <span class="jk">"CAPY-KEYCHAIN"</span>: <span class="jn">3</span> }</td><td class="json" data-full="[&quot;gift&quot;,&quot;express&quot;]">[ <span class="js">"gift"</span>, <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e3a71610-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-30 21:08:31.176Z"><span class="d">2026-11-30</span> <span class="t">21:08:31</span><span class="tz">.176Z</span></td><td>delivered</td><td class="num">12.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-POSTER&quot;:1}">{ <span class="jk">"CAPY-POSTER"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e389db94-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-29 18:38:31.169Z"><span class="d">2026-11-29</span> <span class="t">18:38:31</span><span class="tz">.169Z</span></td><td>delivered</td><td class="num">49.80</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:2}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">2</span> }</td><td class="json" data-full="[&quot;express&quot;]">[ <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e36ca118-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-28 16:08:31.162Z"><span class="d">2026-11-28</span> <span class="t">16:08:31</span><span class="tz">.162Z</span></td><td>delivered</td><td class="num">19.60</td><td>USD</td><td class="json" data-full="{&quot;CAPY-SOCKS&quot;:4}">{ <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">4</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e34f669c-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-27 13:38:31.155Z"><span class="d">2026-11-27</span> <span class="t">13:38:31</span><span class="tz">.155Z</span></td><td>cancelled</td><td class="num">12.40</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;promo:dec-sale&quot;]">[ <span class="js">"promo:dec-sale"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e3322c20-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-26 11:08:31.148Z"><span class="d">2026-11-26</span> <span class="t">11:08:31</span><span class="tz">.148Z</span></td><td>delivered</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:1}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;gift&quot;]">[ <span class="js">"gift"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e314f1a4-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-25 08:38:31.141Z"><span class="d">2026-11-25</span> <span class="t">08:38:31</span><span class="tz">.141Z</span></td><td>delivered</td><td class="num">38.75</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:2,&quot;CAPY-SOCKS&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">2</span>, <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e2f7b728-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-24 06:08:31.134Z"><span class="d">2026-11-24</span> <span class="t">06:08:31</span><span class="tz">.134Z</span></td><td>unpaid</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-HOODIE&quot;:1}">{ <span class="jk">"CAPY-HOODIE"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;first-order&quot;]">[ <span class="js">"first-order"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e2da7cac-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-23 03:38:31.127Z"><span class="d">2026-11-23</span> <span class="t">03:38:31</span><span class="tz">.127Z</span></td><td>paid</td><td class="num">31.50</td><td>USD</td><td class="json" data-full="{&quot;CAPY-TOTE&quot;:1,&quot;CAPY-KEYCHAIN&quot;:3}">{ <span class="jk">"CAPY-TOTE"</span>: <span class="jn">1</span>, <span class="jk">"CAPY-KEYCHAIN"</span>: <span class="jn">3</span> }</td><td class="json" data-full="[&quot;gift&quot;,&quot;express&quot;]">[ <span class="js">"gift"</span>, <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e2bd4230-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-22 01:08:31.120Z"><span class="d">2026-11-22</span> <span class="t">01:08:31</span><span class="tz">.120Z</span></td><td>shipped</td><td class="num">58.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-POSTER&quot;:1}">{ <span class="jk">"CAPY-POSTER"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e2a007b4-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-20 22:38:31.113Z"><span class="d">2026-11-20</span> <span class="t">22:38:31</span><span class="tz">.113Z</span></td><td>shipped</td><td class="num">41.20</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:2}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">2</span> }</td><td class="json" data-full="[&quot;express&quot;]">[ <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e282cd38-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-19 20:08:31.106Z"><span class="d">2026-11-19</span> <span class="t">20:08:31</span><span class="tz">.106Z</span></td><td>delivered</td><td class="num">12.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-SOCKS&quot;:4}">{ <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">4</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e26592bc-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-18 17:38:31.099Z"><span class="d">2026-11-18</span> <span class="t">17:38:31</span><span class="tz">.099Z</span></td><td>delivered</td><td class="num">49.80</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;promo:dec-sale&quot;]">[ <span class="js">"promo:dec-sale"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e2485840-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-17 15:08:31.092Z"><span class="d">2026-11-17</span> <span class="t">15:08:31</span><span class="tz">.092Z</span></td><td>delivered</td><td class="num">19.60</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:1}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;gift&quot;]">[ <span class="js">"gift"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e22b1dc4-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-16 12:38:31.085Z"><span class="d">2026-11-16</span> <span class="t">12:38:31</span><span class="tz">.085Z</span></td><td>cancelled</td><td class="num">12.40</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:2,&quot;CAPY-SOCKS&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">2</span>, <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e20de348-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-15 10:08:31.078Z"><span class="d">2026-11-15</span> <span class="t">10:08:31</span><span class="tz">.078Z</span></td><td>delivered</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-HOODIE&quot;:1}">{ <span class="jk">"CAPY-HOODIE"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;first-order&quot;]">[ <span class="js">"first-order"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e1f0a8cc-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-14 07:38:31.071Z"><span class="d">2026-11-14</span> <span class="t">07:38:31</span><span class="tz">.071Z</span></td><td>delivered</td><td class="num">38.75</td><td>USD</td><td class="json" data-full="{&quot;CAPY-TOTE&quot;:1,&quot;CAPY-KEYCHAIN&quot;:3}">{ <span class="jk">"CAPY-TOTE"</span>: <span class="jn">1</span>, <span class="jk">"CAPY-KEYCHAIN"</span>: <span class="jn">3</span> }</td><td class="json" data-full="[&quot;gift&quot;,&quot;express&quot;]">[ <span class="js">"gift"</span>, <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+              </tbody></table>
+            </div>
+            <div class="inspector" aria-live="polite">
+              <div class="ins-where"><span class="ins-col">ship_to</span><span class="ins-type">frozen&lt;address&gt;</span><span class="ins-row">row 2</span></div>
+              <div class="ins-value"><span class="mono">{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}</span></div>
+              <button type="button" class="icon-btn ins-copy" title="Copy value" aria-label="Copy value"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button>
+            </div>
+          </div>
+          <div class="state" data-when="full" data-for="q1" data-page="20" hidden>
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 1, rows 21 to 29">
+              <table class="grid pin"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">customer_id</span><span class="col-key" title="Partition key"><svg aria-hidden="true" class="ico k-ico"><use href="#i-key-round"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">uuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">order_id</span><span class="col-key" title="Clustering key, newest first"><svg aria-hidden="true" class="ico k-ico"><use href="#i-arrow-down"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timeuuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-calendar-clock"/></svg><span class="col-name">placed_at</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timestamp</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">status</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">text</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">total</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">decimal</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">currency</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">text</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-braces"/></svg><span class="col-name">items</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">map<text, int></span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-brackets"/></svg><span class="col-name">tags</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">set<text></span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-braces"/></svg><span class="col-name">ship_to</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">frozen<address></span></th></tr></thead><tbody>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e1d36e50-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-13 05:08:31.064Z"><span class="d">2026-11-13</span> <span class="t">05:08:31</span><span class="tz">.064Z</span></td><td>unpaid</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-POSTER&quot;:1}">{ <span class="jk">"CAPY-POSTER"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e1b633d4-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-12 02:38:31.057Z"><span class="d">2026-11-12</span> <span class="t">02:38:31</span><span class="tz">.057Z</span></td><td>paid</td><td class="num">31.50</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:2}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">2</span> }</td><td class="json" data-full="[&quot;express&quot;]">[ <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e198f958-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-11 00:08:31.050Z"><span class="d">2026-11-11</span> <span class="t">00:08:31</span><span class="tz">.050Z</span></td><td>shipped</td><td class="num">58.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-SOCKS&quot;:4}">{ <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">4</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e17bbedc-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-09 21:38:31.043Z"><span class="d">2026-11-09</span> <span class="t">21:38:31</span><span class="tz">.043Z</span></td><td>shipped</td><td class="num">41.20</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;promo:dec-sale&quot;]">[ <span class="js">"promo:dec-sale"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e15e8460-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-08 19:08:31.036Z"><span class="d">2026-11-08</span> <span class="t">19:08:31</span><span class="tz">.036Z</span></td><td>delivered</td><td class="num">12.00</td><td>USD</td><td class="json" data-full="{&quot;CAPY-PLUSH-L&quot;:1}">{ <span class="jk">"CAPY-PLUSH-L"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;gift&quot;]">[ <span class="js">"gift"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e14149e4-b2c1-11f1-9b02-0242ac120011</td><td class="ts" data-full="2026-11-07 16:38:31.029Z"><span class="d">2026-11-07</span> <span class="t">16:38:31</span><span class="tz">.029Z</span></td><td>delivered</td><td class="num">49.80</td><td>USD</td><td class="json" data-full="{&quot;CAPY-MUG&quot;:2,&quot;CAPY-SOCKS&quot;:1}">{ <span class="jk">"CAPY-MUG"</span>: <span class="jn">2</span>, <span class="jk">"CAPY-SOCKS"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e1240f68-b2c1-11f1-a6d7-0242ac120012</td><td class="ts" data-full="2026-11-06 14:08:31.022Z"><span class="d">2026-11-06</span> <span class="t">14:08:31</span><span class="tz">.022Z</span></td><td>delivered</td><td class="num">19.60</td><td>USD</td><td class="json" data-full="{&quot;CAPY-HOODIE&quot;:1}">{ <span class="jk">"CAPY-HOODIE"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[&quot;first-order&quot;]">[ <span class="js">"first-order"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e106d4ec-b2c1-11f1-b411-0242ac120013</td><td class="ts" data-full="2026-11-05 11:38:31.015Z"><span class="d">2026-11-05</span> <span class="t">11:38:31</span><span class="tz">.015Z</span></td><td>cancelled</td><td class="num">12.40</td><td>USD</td><td class="json" data-full="{&quot;CAPY-TOTE&quot;:1,&quot;CAPY-KEYCHAIN&quot;:3}">{ <span class="jk">"CAPY-TOTE"</span>: <span class="jn">1</span>, <span class="jk">"CAPY-KEYCHAIN"</span>: <span class="jn">3</span> }</td><td class="json" data-full="[&quot;gift&quot;,&quot;express&quot;]">[ <span class="js">"gift"</span>, <span class="js">"express"</span> ]</td><td class="json" data-full="{&quot;street&quot;:&quot;12 Jalan Kemang Raya&quot;,&quot;city&quot;:&quot;Jakarta Selatan&quot;,&quot;postcode&quot;:&quot;12730&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"12 Jalan Kemang Raya"</span>, <span class="jk">"city"</span>: <span class="js">"Jakarta Selatan"</span>, <span class="jk">"postcode"</span>: <span class="js">"12730"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e0e99a70-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-11-04 09:08:31.008Z"><span class="d">2026-11-04</span> <span class="t">09:08:31</span><span class="tz">.008Z</span></td><td>delivered</td><td class="num">24.90</td><td>USD</td><td class="json" data-full="{&quot;CAPY-POSTER&quot;:1}">{ <span class="jk">"CAPY-POSTER"</span>: <span class="jn">1</span> }</td><td class="json" data-full="[]">[ ]</td><td class="json" data-full="{&quot;street&quot;:&quot;3 Jalan Braga&quot;,&quot;city&quot;:&quot;Bandung&quot;,&quot;postcode&quot;:&quot;40111&quot;,&quot;country&quot;:&quot;ID&quot;}">{ <span class="jk">"street"</span>: <span class="js">"3 Jalan Braga"</span>, <span class="jk">"city"</span>: <span class="js">"Bandung"</span>, <span class="jk">"postcode"</span>: <span class="js">"40111"</span>, <span class="jk">"country"</span>: <span class="js">"ID"</span> }</td></tr>
+              </tbody></table>
+            </div>
+          </div>
+          <div class="state" data-when="full" data-for="q2" hidden><p class="el-from">Cassandra read every partition on every node to find these. On a big table that's slow and can time out.</p>
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 2">
+              <table class="grid"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">customer_id</span><span class="col-key" title="Partition key"><svg aria-hidden="true" class="ico k-ico"><use href="#i-key-round"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">uuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">order_id</span><span class="col-key" title="Clustering key, newest first"><svg aria-hidden="true" class="ico k-ico"><use href="#i-arrow-down"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timeuuid</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">total</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">decimal</span></th></tr></thead><tbody>
+<tr><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e41c0000-b2c1-11f1-8f3a-0242ac120010</td><td class="num">24.90</td></tr>
+<tr><td class="mono">0f7e2a91-6c44-4d1b-9e3a-2b8d5c7f1a06</td><td class="mono">e3f1a2c0-b2c1-11f1-9b02-024bac120011</td><td class="num">58.00</td></tr>
+<tr><td class="mono">a41c9d27-58e3-4b6f-8c12-7e9f0d3b2a54</td><td class="mono">e3b7d410-b2c1-11f1-a6d7-0242ac120012</td><td class="num">12.40</td></tr>
+<tr><td class="mono">c8d05e13-2f7a-4e91-b6c4-1a3e9f8d7b20</td><td class="mono">e2ff09a8-b2c1-11f1-8f3a-0242ac120010</td><td class="num">31.50</td></tr>
+              </tbody></table>
+            </div></div>
+          <div class="state" data-when="full" data-for="q3" hidden><p class="el-from">Not applied: an order with this id is already there. Cassandra sent the row it found, and changed nothing.</p>
+            <div class="grid-wrap" tabindex="0" aria-label="Results of Query 3">
+              <table class="grid"><thead><tr><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-toggle-left"/></svg><span class="col-name">[applied]</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">boolean</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">customer_id</span><span class="col-key" title="Partition key"><svg aria-hidden="true" class="ico k-ico"><use href="#i-key-round"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">uuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-id-card"/></svg><span class="col-name">order_id</span><span class="col-key" title="Clustering key, newest first"><svg aria-hidden="true" class="ico k-ico"><use href="#i-arrow-down"/></svg></span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timeuuid</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-calendar-clock"/></svg><span class="col-name">placed_at</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">timestamp</span></th><th scope="col" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-type"/></svg><span class="col-name">status</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">text</span></th><th scope="col" class="num" aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen"><svg aria-hidden="true" class="ico t-ico"><use href="#i-hash"/></svg><span class="col-name">total</span><svg aria-hidden="true" class="ico sort-ico"><use href="#i-arrow-up-down"/></svg></button><span class="col-type">decimal</span></th></tr></thead><tbody>
+<tr><td class="bool" data-full="false"><span class="no">False</span></td><td class="mono">5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21</td><td class="mono">e41c0000-b2c1-11f1-8f3a-0242ac120010</td><td class="ts" data-full="2026-12-05 07:08:31.204Z"><span class="d">2026-12-05</span> <span class="t">07:08:31</span><span class="tz">.204Z</span></td><td>unpaid</td><td class="num">24.90</td></tr>
+              </tbody></table>
+            </div></div>
+          <div class="state" data-when="full" data-for="q4" hidden><div class="es" data-tone="done"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-eraser"/></svg></span><strong class="es-title">Truncated <code class="es-obj">cart_items</code></strong><p class="es-line">Every node dropped its data for the table. Each one kept a snapshot first, as auto_snapshot is on: nodetool clearsnapshot frees that disk.</p></div></div>
+          <div class="state" data-when="full" data-for="q5" hidden><div class="es" data-tone="done"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg></span><strong class="es-title">Batch applied</strong><p class="es-line">Both statements went as one logged batch: Cassandra applies all of them or, if a node fails mid-way, replays the rest later. They aren't isolated from other reads.</p></div></div>
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on shop_cass</strong><span>Coordinator 10.0.4.31, at LOCAL_ONE</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="es" data-tone="stop"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-circle-stop"/></svg></span><strong class="es-title">Stopped waiting</strong><p class="es-line">Cassandra has no way to stop a request it started, so ypacapy stopped waiting for this one. The coordinator may still finish it. A select leaves nothing behind, but a write you stop can still land.</p><div class="es-actions"><button type="button" class="btn" data-rerun><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Run again</button><span class="es-hint"><kbd>⌘</kbd><kbd>↵</kbd></span></div></div></div>
+          <div class="state" data-when="filtering" hidden><div class="error-box">
+            <strong>Cassandra won't filter on status without asking</strong>
+            <span class="hint-line">status isn't in the partition key, so finding these rows means reading every partition on every node. Filter on customer_id instead, or add allow filtering yourself if the table is small. ypacapy never adds it for you.</span>
+<pre class="db-says"><span class="bad">InvalidRequest: Error from server: code=2200 [Invalid query]</span>
+message="Cannot execute this query as it might involve data filtering and thus may have unpredictable
+performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING"</pre>
+            <div class="actions"><button type="button" class="btn" id="q2-fix">Add allow filtering and run</button></div>
+          </div></div>
+          <div class="state" data-when="unavailable" hidden><div class="error-box">
+            <strong>Not enough replicas up for LOCAL_QUORUM</strong>
+            <span class="hint-line">This read needs 2 of the 3 replicas in ap-southeast-1, and only 1 answered. Nothing was read. Run it at LOCAL_ONE from this connection's Options, or wait for the nodes to come back.</span>
+<pre class="db-says"><span class="bad">Unavailable: Error from server: code=1000 [Unavailable exception]</span>
+message="Cannot achieve consistency level LOCAL_QUORUM" info={'consistency': 'LOCAL_QUORUM', 'required_replicas': 2, 'alive_replicas': 1}</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="readtimeout" hidden><div class="error-box">
+            <strong>Cassandra gave up on the read</strong>
+            <span class="hint-line">The replicas didn't answer within the server's read timeout (5 s here), so the coordinator stopped. This is Cassandra's own limit, not ypacapy's. A narrower where, or fewer partitions at once, usually fixes it.</span>
+<pre class="db-says"><span class="bad">ReadTimeout: Error from server: code=1200 [Coordinator node timed out waiting for replica nodes' responses]</span>
+message="Operation timed out - received only 0 responses." info={'consistency': 'LOCAL_ONE', 'required_responses': 1, 'received_responses': 0}</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="lost" hidden><div class="error-box">
+            <strong>Lost the connection to shop_cass</strong>
+            <span class="msg">All nodes were tried and none answered</span>
+            <span class="hint-line">10.0.4.31, 10.0.4.32 and 10.0.4.33 on 9042 stopped answering. A write sent before that may still have landed.</span>
+            <div class="actions"><button type="button" class="btn" id="reconnect">Reconnect</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="ca-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div><div class="backdrop" id="guard-confirm-dlg" hidden><div class="dialog auth ask" role="dialog" aria-modal="true" aria-label="Run this on shop_cass?">
+    <div class="auth-head"><span class="auth-badge auth-badge--danger"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg></span><div class="auth-head-text"><h2>Run this on shop_cass?</h2><p>TRUNCATE removes every row of cart_items on every node. Cassandra needs all of them up to do it.</p></div></div>
+    <div class="ask-what"><div class="ask-kinds"><code class="ask-chip">TRUNCATE</code></div><pre class="ask-cmd">truncate cart_items;</pre></div>
+    <form>
+      <p class="ask-final"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg><span>It can't be undone. Capy keeps no copy of what it shreds or overwrites. Gone is gone.</span></p>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-guard-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--danger"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg>Run</button></footer>
+    </form>
+  </div></div><div class="backdrop" id="guard-pass-dlg" hidden><div class="dialog auth ask" role="dialog" aria-modal="true" aria-label="Run this on shop_cass?">
+    <div class="auth-head"><span class="auth-badge"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg></span><div class="auth-head-text"><h2>Run this on shop_cass?</h2><p>A batch runs its statements as one. ypacapy reads inside it: it holds a DELETE and an UPDATE.</p></div></div>
+    <div class="ask-what"><div class="ask-kinds"><code class="ask-chip">DELETE</code><code class="ask-chip">UPDATE</code></div><pre class="ask-cmd">begin batch
+  delete from orders_by_customer where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21 and order_id = e34f669c-b2c1-11f1-b411-0242ac120013;
+  update customers set order_count = order_count - 1 where id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21;
+apply batch;</pre></div>
+    <p class="auth-note"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span>shop_cass is Strict, so it needs the passphrase.</span></p>
+    <form>
+      <p class="ask-final"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg><span>It can't be undone. Capy keeps no copy of what it shreds or overwrites. Gone is gone.</span></p>
+      <label class="auth-field">Passphrase
+        <span class="auth-input"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg><input class="field" type="password" value="" placeholder="Capy's passphrase" autocomplete="off" spellcheck="false"><button type="button" class="auth-eye" aria-label="Show passphrase" aria-pressed="false" data-auth-eye><svg aria-hidden="true" class="ico"><use href="#i-eye"/></svg></button></span>
+      </label>
+      <div class="auth-or" aria-hidden="true"><span>or</span></div><button type="button" class="btn auth-btn auth-touch-btn"><svg aria-hidden="true" class="ico"><use href="#i-fingerprint"/></svg>Use Touch ID</button>
+      <footer class="auth-actions"><button type="button" class="btn auth-btn" data-guard-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--danger"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg>Run</button></footer>
+    </form>
+  </div></div>
+</div>
+<script>
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const root = document.documentElement;
+  const q = new URLSearchParams(location.search);
+
+  // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
+  const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
+  const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
+  // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
+  const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
+  const fonts = {};
+
+  // every link between screens carries the theme, density and fonts, so a pick survives the jump
+  function writeUrl() {
+    const u = new URL(location);
+    for (const k of Object.keys(DEF)) st[k] !== DEF[k] ? u.searchParams.set(k, st[k]) : u.searchParams.delete(k);
+    for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
+    history.replaceState(null, "", u);
+    const carry = new URLSearchParams(u.search); carry.delete("show");
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
+      const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
+      const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
+      a.setAttribute(attr, t.href);
+    });
+  }
+
+  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
+  // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const ico = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+  const ALL = [
+    ...Object.entries(BUILTIN).map(([id, b]) => ({ id, name: b.name, family: "ypacapy", dark: b.dark })),
+    ...SCHEMES.map((x) => ({ id: x.id, name: x.name, family: x.family, dark: isDark(x) })),
+  ];
+  const byId = (id) => ALL.find((x) => x.id === id) ?? ALL[0];
+  const pk = { open: null, q: "", active: 0, peek: null };
+  const pool = () => ALL.filter((x) => x.dark === (pk.open === "dark") || x.id === st[pk.open]);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const matches = () => {
+    const words = pk.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pool().filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  };
+  const hl = (name) => {
+    const w = pk.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function menuHtml() {
+    const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
+    const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
+    if (!list.length) return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-empty">No scheme matches</div></div>`;
+    let html = "", fam = null;
+    list.forEach((x, i) => {
+      if (x.family !== fam) { if (fam !== null) html += "</div>"; fam = x.family; html += `<div role="group" aria-label="${esc(fam)}"><div class="ths-group">${esc(fam)}</div>`; }
+      const cur = x.id === st[slot];
+      html += `<button type="button" role="option" id="ths-opt-${i}" data-ths-pick="${x.id}" data-i="${i}" aria-selected="${cur}" class="${i === pk.active ? "active" : ""}">${cur ? ico("check") : '<span class="tick-gap"></span>'}${dotsHtml(x.id)}<span class="name">${hl(x.name)}</span></button>`;
+    });
+    return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-list" id="ths-list" role="listbox" aria-label="${tone === "dark" ? "Dark" : "Light"} schemes">${html}</div></div></div>`;
+  }
+  function renderMenu() {
+    const caret = $("#ths-q")?.selectionStart;
+    $$(".ths-menu").forEach((m) => m.remove());
+    $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
+    if (!pk.open) return;
+    $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
+    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+    const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#ths-q");
+    q.focus(); if (caret != null) q.setSelectionRange(caret, caret);
+    keepActiveInView();
+  }
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along
+  function keepActiveInView() {
+    const l = $(".ths-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  // opening puts the highlight on the saved scheme; nothing previews until the highlight moves
+  function openThs(slot) {
+    pk.open = slot; pk.q = ""; pk.peek = null;
+    pk.active = Math.max(0, pool().findIndex((x) => x.id === st[slot]));
+    renderMenu(); apply();
+  }
+  function closeThs(refocus = true, pick) {
+    const slot = pk.open; if (!slot) return;
+    if (pick) st[slot] = pick;
+    pk.open = null; pk.peek = null; pk.q = "";
+    renderMenu(); apply();
+    if (refocus) $(`[data-ths-open="${slot}"]`)?.focus();
+  }
+  const peekActive = () => { const x = matches()[pk.active]; pk.peek = x ? x.id : null; };
+  document.addEventListener("mousedown", (e) => {
+    if (!pk.open) return;
+    if (!e.target.closest(".ths")) { closeThs(false); return; }
+    // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+    if (e.target.closest(".ths-list")) e.preventDefault();
+  });
+  // the menu stays where it opened, so the page moving under it (scroll, resize) closes it; its own list may scroll
+  const drift = (e) => { if (pk.open && !(e.target instanceof Node && e.target.closest?.(".ths-menu"))) closeThs(false); };
+  window.addEventListener("scroll", drift, true);
+  window.addEventListener("resize", drift);
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-ths-pick]"); if (p) { closeThs(true, p.dataset.thsPick); return; }
+    const o = e.target.closest("[data-ths-open]"); if (o) pk.open === o.dataset.thsOpen ? closeThs() : openThs(o.dataset.thsOpen);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".ths-list [data-i]");
+    if (b && Number(b.dataset.i) !== pk.active) setActive(Number(b.dataset.i));
+  });
+  // move the highlight in place (no rebuild, so the list keeps its scroll) and show that scheme on the page
+  function setActive(i) {
+    pk.active = i;
+    $(".ths-list .active")?.classList.remove("active");
+    $(`#ths-opt-${i}`)?.classList.add("active");
+    $("#ths-q")?.setAttribute("aria-activedescendant", `ths-opt-${i}`);
+    keepActiveInView(); peekActive(); apply();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "ths-q") return;
+    pk.q = e.target.value; pk.active = 0; pk.peek = null; renderMenu(); apply();
+  });
+  // capture phase, ahead of the page's own Escape (which closes Settings): Esc here only closes the menu
+  document.addEventListener("keydown", (e) => {
+    if (!pk.open) return;
+    const n = matches().length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeThs(); return; }
+    if (e.key === "Tab") { e.preventDefault(); closeThs(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const x = matches()[pk.active]; if (x) closeThs(true, x.id); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); if (!n) return;
+      setActive((pk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  }, true);
+
+  let set = [];
+  function apply() {
+    const id = pk.peek ?? st[st.mode === "auto" ? st.os : st.mode];
+    set.forEach((k) => root.style.removeProperty(k)); set = [];
+    const sc = findScheme(id);
+    root.dataset.theme = sc ? (isDark(sc) ? "dark" : "light") : BUILTIN[id]?.dark ? "dark" : "light";
+    if (sc) Object.entries(schemeTokens(sc)).forEach(([k, v]) => { root.style.setProperty(k, v); set.push(k); });
+    if (st.density) root.dataset.density = st.density; else delete root.dataset.density;
+    // rows: both slots under Auto, one under Light or Dark
+    const auto = st.mode === "auto";
+    $$("[data-scheme-row]").forEach((row) => {
+      const slot = row.dataset.schemeRow;
+      row.hidden = !auto && slot !== st.mode;
+      if (row.hidden) return;
+      $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
+      $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
+      const [bg, ...dots] = schemeSwatch(st[slot]);
+      const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
+    });
+    $$("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === st.mode)));
+    $$("[data-os-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.osSet === st.os)));
+    $$("[data-density-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.densitySet === st.density)));
+    const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
+    writeUrl();
+  }
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
+  $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
+  $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
+  $("#set-compact")?.addEventListener("change", (e) => { st.density = e.target.checked ? "compact" : ""; apply(); });
+
+  // a font named in Settings gets its kind of fallback; the bar's selects carry whole stacks
+  const FALLBACK = { "--font-ui": "ui-sans-serif, system-ui, sans-serif", "--font-table": "ui-monospace, monospace", "--font-mono": "ui-monospace, monospace" };
+  function setFont(prop, v) {
+    fonts[prop] = v;
+    if (v) root.style.setProperty(prop, v); else root.style.removeProperty(prop);
+    $$(`select[data-font="${prop}"], select[data-size="${prop}"]`).forEach((s) => { s.value = [...s.options].some((o) => o.value === v) ? v : ""; });
+    writeUrl();
+  }
+  for (const [prop, k] of Object.entries(FONT)) if (q.get(k)) setFont(prop, q.get(k));
+  $$("select[data-font], select[data-size]").forEach((sel) => sel.addEventListener("change", () => setFont(sel.dataset.font || sel.dataset.size, sel.value)));
+  $$("input[data-font-name]").forEach((inp) => inp.addEventListener("input", () => {
+    const prop = inp.dataset.fontName, v = inp.value.trim();
+    setFont(prop, v ? `"${v}", ${FALLBACK[prop]}` : "");
+  }));
+  $("#set-reset")?.addEventListener("click", () => {
+    Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
+    Object.keys(FONT).forEach((p) => setFont(p, ""));
+    $$("input[data-font-name]").forEach((i) => { i.value = ""; });
+    apply();
+  });
+  // a pick in a results menu (Go to a column) closes that menu
+  $$(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`)?.setAttribute("aria-expanded", "false"); }));
+
+  // Screens and states
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-href]"); if (t && !t.disabled) { location.href = t.dataset.href; return; }
+    const b = e.target.closest("[data-close]"); if (b && e.target === b) location.href = b.dataset.close;
+  });
+  document.addEventListener("keydown", (e) => {
+    const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
+    if ((root.dataset.platform === "mac" ? e.metaKey : e.ctrlKey) && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
+  });
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
+  window.pvShow = () => {};
+  function show(k) {
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
+    window.pvShow(k);
+    const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
+  }
+  // named so no page script can clash with it: common.js and the page share one <script>
+  const stepState = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => stepState(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); stepState(e.key === "[" ? -1 : 1);
+  });
+  // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
+  function tabColor(n) {
+    const tab = $(".ptab--project");
+    if (tab) { tab.style.setProperty("--fg", `var(--proj-${n}-fg)`); tab.style.setProperty("--bg", `var(--proj-${n}-bg)`); }
+  }
+  $$("select[data-tabc]").forEach((sel) => {
+    const n = q.get("tabc"); if (n) { sel.value = n; tabColor(n); }
+    sel.addEventListener("change", () => {
+      tabColor(sel.value);
+      const u = new URL(location); sel.value === "6" ? u.searchParams.delete("tabc") : u.searchParams.set("tabc", sel.value);
+      history.replaceState(null, "", u); writeUrl();
+    });
+  });
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
+
+  // ---------- the app itself (shipped behaviour) ----------
+  // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it
+  {
+    const panel = $(".panel");
+    $$(".rail-item[data-rail]").forEach((r) => r.addEventListener("click", () => {
+      $$(".rail-item[data-rail]").forEach((x) => x.toggleAttribute("aria-current", x === r) || x.removeAttribute("aria-current"));
+      r.setAttribute("aria-current", "page");
+      $$("[data-side]").forEach((s) => { s.hidden = s.dataset.side !== r.dataset.rail; });
+      panel?.classList.remove("no-side");
+    }));
+    const tgl = $(".side-toggle");
+    tgl?.addEventListener("click", () => {
+      const off = panel.classList.toggle("no-side");
+      tgl.setAttribute("aria-label", off ? "Show sidebar" : "Hide sidebar");
+      tgl.title = off ? "Show sidebar  ⌘\\" : "Hide sidebar  ⌘\\";
+    });
+  }
+  // Schema tree: groups open and close; the filter narrows by name and says when nothing matches
+  {
+    const rows = $$('#tree .row[data-path]');
+    const shown = (row) => { const parts = row.dataset.path.split("/"); for (let i = 1; i < parts.length; i++) { const g = rows.find((r) => r.dataset.path === parts.slice(0, i).join("/")); if (g && $(".row-main", g).getAttribute("aria-expanded") === "false") return false; } return true; };
+    const layout = (filter = "") => {
+      let any = false;
+      rows.forEach((r) => {
+        const leaf = !$(".row-main", r).hasAttribute("aria-expanded");
+        const hit = !filter || !leaf || $(".name", r).textContent.toLowerCase().includes(filter);
+        r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
+        if (leaf && !r.hidden) any = true;
+      });
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
+    };
+    $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
+      const open = g.getAttribute("aria-expanded") !== "true";
+      g.setAttribute("aria-expanded", String(open));
+      $("use", g).setAttribute("href", open ? "#i-chevron-down" : "#i-chevron-right");
+      layout($("#tree-filter").value.trim().toLowerCase());
+    }));
+    const f = $("#tree-filter");
+    f?.addEventListener("input", () => layout(f.value.trim().toLowerCase()));
+    $("#tree-clear")?.addEventListener("click", () => { f.value = ""; layout(); f.focus(); });
+  }
+  function fillCols(m) {
+    const wrap = $(".grid-wrap[tabindex]").find((w) => w.offsetParent !== null); if (!wrap) return;
+    const heads = $("thead th", wrap).filter((h) => !h.classList.contains("rownum"));
+    m.innerHTML = `<p class="menu-note">${heads.length} columns</p>` + heads.map((h, i) => `<button type="button" role="menuitem" data-col="${i + 1}"><span>${$(".col-name", h).textContent}</span><span class="col-t">${$(".col-type", h).textContent}</span></button>`).join("");
+    $("[data-col]", m).forEach((b) => b.addEventListener("click", () => {
+      const cell = $(`tbody tr td:nth-child(${+b.dataset.col + 1})`, wrap);
+      heads[+b.dataset.col - 1].scrollIntoView({ block: "nearest", inline: "center" });
+      if (cell) cell.click();
+      m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); wrap.focus();
+    }));
+  }
+  // Security level pickers in dialogs: the menu sets the hidden select; the select's value and disabled options draw the button and menu
+  $$("[data-level-pick]").forEach((wrap) => {
+    const sel = $("select", wrap), btn = $(".level-btn", wrap), menu = $(".menu", wrap);
+    const draw = () => {
+      const v = sel.value, item = $(`[data-pick="${v}"]`, menu);
+      $(".env-name", btn).textContent = $(".gm-text > span", item).textContent;
+      $(".guard-ico use", btn).setAttribute("href", `#i-${item.dataset.icon}`);
+      btn.dataset.level = v;
+      btn.setAttribute("aria-label", `Security level: ${$(".env-name", btn).textContent}`);
+      $$("[data-pick]", menu).forEach((b) => {
+        const opt = $(`option[value="${b.dataset.pick}"]`, sel), small = $("small", b);
+        b.setAttribute("aria-checked", String(b.dataset.pick === v));
+        b.disabled = opt.disabled;
+        small.textContent = opt.disabled && b.dataset.pick === "strict" ? "Set a passphrase in Settings first" : small.dataset.desc;
+      });
+    };
+    sel.addEventListener("change", draw);
+    $$("[data-pick]", menu).forEach((b) => b.addEventListener("click", () => {
+      menu.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus();
+      if (sel.value === b.dataset.pick) return;
+      sel.value = b.dataset.pick; sel.dispatchEvent(new Event("change"));
+    }));
+    draw();
+  });
+  // Menus: the row "…" menu and Run's menu; Escape or a click elsewhere closes them
+  {
+    const rowMenu = $("#row-menu");
+    const closeAll = () => {
+      $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+      $$(".row.menu-open").forEach((r) => r.classList.remove("menu-open"));
+      $$('[aria-haspopup="menu"][aria-expanded="true"]').forEach((b) => b.setAttribute("aria-expanded", "false"));
+    };
+    $$(".row-more").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const row = b.closest(".row"), open = !row.classList.contains("menu-open");
+      closeAll(); if (!open || !rowMenu) return;
+      // a row can name its own menu (a schema's); table rows share #row-menu
+      const m = row.dataset.rowMenu ? $(`#${row.dataset.rowMenu}`) : rowMenu;
+      row.append(m); m.hidden = false; row.classList.add("menu-open"); b.setAttribute("aria-expanded", "true");
+      m.querySelector("button").focus();
+    }));
+    $$("[data-menu]").forEach((b) => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const m = $(`#${b.dataset.menu}`), open = m.hidden;
+      if (open && m.hasAttribute("data-cols")) fillCols(m);
+      closeAll(); if (!open) return;
+      m.hidden = false; b.setAttribute("aria-expanded", "true"); m.querySelector("button").focus();
+    }));
+    // Right-click on a tree row opens the same menu as its "…"
+    $$(".row").forEach((row) => row.addEventListener("contextmenu", (e) => {
+      const b = $(".row-more", row); if (!b) return;
+      e.preventDefault(); closeAll(); b.click();
+    }));
+    document.addEventListener("mousedown", (e) => { if (!e.target.closest(".menu, .row-more, [data-menu]")) closeAll(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeAll(); });
+  }
+  // Right-click on a result cell: copy its value, or its row in the Copy button's formats. Opens at the pointer.
+  const cellMenu = document.createElement("div");
+  cellMenu.className = "menu ctx-menu"; cellMenu.id = "cell-menu"; cellMenu.hidden = true;
+  cellMenu.setAttribute("role", "menu"); cellMenu.setAttribute("aria-label", "Cell");
+  cellMenu.innerHTML = `<button type="button" role="menuitem" data-ctx="value">Copy value<kbd>⌘C</kbd></button><hr><p class="menu-note">Copy row as</p>${["Plain text", "JSON", "Markdown table", "CSV"].map((f) => `<button type="button" role="menuitem">${f}</button>`).join("")}`;
+  document.body.append(cellMenu);
+  $$("button", cellMenu).forEach((b) => b.addEventListener("click", () => { cellMenu.hidden = true; }));
+  const openCellMenu = (x, y, isNull) => {
+    $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+    $('[data-ctx="value"]', cellMenu).disabled = isNull;
+    cellMenu.hidden = false;
+    const r = cellMenu.getBoundingClientRect();
+    cellMenu.style.left = `${Math.max(8, Math.min(x, innerWidth - r.width - 8))}px`;
+    cellMenu.style.top = `${y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y}px`;
+    $("button:not(:disabled)", cellMenu).focus();
+  };
+  // Grid: a cell is the unit. Click or arrow to a cell; the inspector under the grid shows its column, type, row and full value.
+  // A head sorts the rows already on screen (no new query); the row numbers keep the order the database returned.
+  $$(".grid-wrap[tabindex]").forEach((wrap) => {
+    const ins = wrap.parentElement.querySelector(".inspector");
+    const heads = () => $$("thead th", wrap);
+    let cur = null;
+    const pick = (td, scroll = true) => {
+      if (!td || td.classList.contains("rownum")) return;
+      $$("td.cell-sel", wrap).forEach((x) => x.classList.remove("cell-sel"));
+      $$('tbody tr[aria-selected="true"]', wrap).forEach((r) => r.removeAttribute("aria-selected"));
+      td.classList.add("cell-sel"); td.parentElement.setAttribute("aria-selected", "true"); cur = td;
+      if (ins) {
+        const th = heads()[td.cellIndex];
+        $(".ins-col", ins).textContent = $(".col-name", th).textContent;
+        $(".ins-type", ins).textContent = $(".col-type", th).textContent;
+        $(".ins-row", ins).textContent = `row ${td.parentElement.sectionRowIndex + 1}`;
+        // MongoDB: a missing field is not null; the document has no such field
+        const v = $(".ins-value", ins), isNull = td.classList.contains("null"), isMissing = td.classList.contains("missing");
+        v.textContent = isMissing ? "missing, this document has no such field" : isNull ? "null, no value" : td.dataset.full ?? td.textContent;
+        v.classList.toggle("is-null", isNull || isMissing);
+      }
+      if (scroll) td.scrollIntoView({ block: "nearest", inline: "nearest" });
+    };
+    wrap.addEventListener("click", (e) => {
+      const td = e.target.closest("tbody td"); if (!td) return;
+      pick(td.classList.contains("rownum") ? td.nextElementSibling : td);
+    });
+    wrap.addEventListener("contextmenu", (e) => {
+      let td = e.target.closest("tbody td"); if (!td) return;
+      e.preventDefault();
+      if (td.classList.contains("rownum")) td = td.nextElementSibling;
+      pick(td, false);
+      openCellMenu(e.clientX, e.clientY, td.classList.contains("null") || td.classList.contains("missing"));
+    });
+    wrap.addEventListener("keydown", (e) => {
+      const d = { ArrowDown: [1, 0], ArrowUp: [-1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+      if (!d || !cur) return;
+      e.preventDefault();
+      const rows = $$("tbody tr", wrap), row = rows[Math.max(0, Math.min(rows.length - 1, rows.indexOf(cur.parentElement) + d[0]))];
+      pick(row.cells[Math.max(1, Math.min(row.cells.length - 1, cur.cellIndex + d[1]))]);
+    });
+    ins && $(".ins-copy", ins).addEventListener("click", () => { navigator.clipboard?.writeText($(".ins-value", ins).textContent).catch(() => {}); });
+    $$("thead .th-btn", wrap).forEach((b) => b.addEventListener("click", () => {
+      const th = b.closest("th"), i = th.cellIndex, dir = th.getAttribute("aria-sort") === "ascending" ? "descending" : "ascending";
+      heads().forEach((h) => { if (h.hasAttribute("aria-sort")) { h.setAttribute("aria-sort", "none"); const u = $(".sort-ico use", h); if (u) u.setAttribute("href", "#i-arrow-up-down"); } });
+      th.setAttribute("aria-sort", dir); $(".sort-ico use", th).setAttribute("href", dir === "ascending" ? "#i-arrow-up" : "#i-arrow-down");
+      const key = (tr) => {
+        const td = tr.cells[i]; if (td.classList.contains("null") || td.classList.contains("missing")) return null;
+        const v = td.dataset.full ?? td.textContent, n = Number(v.replace(/,/g, ""));
+        return th.classList.contains("num") && !Number.isNaN(n) ? n : v;
+      };
+      const tb = $("tbody", wrap);
+      $$("tr", tb).sort((x, y) => { const p = key(x), q = key(y); if (p === null) return 1; if (q === null) return -1; const r = p < q ? -1 : p > q ? 1 : 0; return dir === "ascending" ? r : -r; }).forEach((r) => tb.append(r));
+    }));
+    const start = $('tbody tr[aria-selected="true"] td:not(.rownum)', wrap); if (start) pick(start, false);
+  });
+  // The divider between query and results, by pointer and arrow keys
+  {
+    const d = $(".divider"), top = $("#req-pane");
+    if (d && top) {
+      let ratio = 1;
+      const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
+      d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
+        d.setPointerCapture(e.pointerId);
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
+        d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
+      });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
+    }
+  }
+
+  apply();
+  // many tabs: the row scrolls sideways with no scrollbar; the edge with tabs past it fades, and a mouse wheel scrolls the row
+  $$(".tabs").forEach((el) => {
+    const edges = () => { el.dataset.fadeStart = String(el.scrollLeft > 1); el.dataset.fadeEnd = String(el.scrollLeft + el.clientWidth < el.scrollWidth - 1); };
+    new ResizeObserver(edges).observe(el);
+    el.addEventListener("scroll", edges, { passive: true });
+    el.addEventListener("wheel", (e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY; }, { passive: true });
+    edges();
+  });
+  // Tabs: right-click for Pin tab / Unpin tab, Close tab, and Close other tabs / to the right / to the left (never a
+  // pinned tab; greyed out when there's none to close; in the app one ask covers the tabs with unsaved work). A pinned tab joins the pinned ones at the left, keeps its
+  // width, and shows a pin where its close button was (click the pin to unpin). It stays open: Close and ⌘W skip it.
+  // In the app a pinned tab is kept with its connection, across a restart and a reconnect. A tab marked
+  // data-unpinnable (a diagram) has no Pin tab: once saved, Show diagram reopens it as saved.
+  {
+    const tabsEl = $(".tabs");
+    if (tabsEl) {
+      const icon = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+      const menu = document.createElement("div");
+      menu.className = "menu ctx-menu"; menu.id = "tab-menu"; menu.hidden = true;
+      menu.setAttribute("role", "menu"); menu.setAttribute("aria-label", "Tab");
+      menu.innerHTML = `<button type="button" role="menuitem" data-tm="pin"></button><hr><button type="button" role="menuitem" data-tm="close">${icon("x")}Close tab<kbd>⌘W</kbd></button><button type="button" role="menuitem" data-tm="others">${icon("copy-x")}Close other tabs</button><button type="button" role="menuitem" data-tm="right">${icon("arrow-right-to-line")}Close tabs to the right</button><button type="button" role="menuitem" data-tm="left">${icon("arrow-left-to-line")}Close tabs to the left</button><p class="menu-note" data-tm-note hidden>Unpin the tab to close it</p><p class="menu-note tm-wrap" data-tm-unpin hidden>Diagrams are not pinned. Once saved, Show diagram reopens this one as saved.</p>`;
+      document.body.append(menu);
+      let cur = null;
+      // the tabs each bulk close takes: shown, unpinned, not the tab itself
+      const bulk = (t) => {
+        const all = $$(".tab", tabsEl).filter((x) => !x.hidden);
+        const i = all.indexOf(t);
+        const ids = (list) => list.filter((x) => x !== t && !x.hasAttribute("data-pinned"));
+        return { others: ids(all), right: ids(all.slice(i + 1)), left: ids(all.slice(0, i)) };
+      };
+      const pinned = () => $$(".tab[data-pinned]", tabsEl);
+      const setPinned = (t, on) => {
+        t.toggleAttribute("data-pinned", on);
+        const last = pinned().filter((x) => x !== t).pop();
+        last ? last.after(t) : tabsEl.prepend(t);
+        t.scrollIntoView({ block: "nearest", inline: "nearest" });
+      };
+      $$(".tab .pin", tabsEl).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); setPinned(b.closest(".tab"), false); }));
+      $$(".tab", tabsEl).forEach((t) => t.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+        cur = t;
+        const on = t.hasAttribute("data-pinned"), fixed = t.hasAttribute("data-unpinnable");
+        $('[data-tm="pin"]', menu).hidden = fixed; $("hr", menu).hidden = fixed; $("[data-tm-unpin]", menu).hidden = !fixed;
+        $('[data-tm="pin"]', menu).innerHTML = on ? `${icon("pin-off")}Unpin tab` : `${icon("pin")}Pin tab`;
+        $('[data-tm="close"]', menu).disabled = on;
+        $("[data-tm-note]", menu).hidden = !on;
+        for (const [k, list] of Object.entries(bulk(t))) $(`[data-tm="${k}"]`, menu).disabled = !list.length;
+        menu.hidden = false;
+        const r = menu.getBoundingClientRect();
+        menu.style.left = `${Math.max(8, Math.min(e.clientX, innerWidth - r.width - 8))}px`;
+        menu.style.top = `${e.clientY + r.height > innerHeight - 8 ? Math.max(8, e.clientY - r.height) : e.clientY}px`;
+        $("button:not([hidden])", menu).focus();
+      }));
+      $('[data-tm="pin"]', menu).addEventListener("click", () => { menu.hidden = true; if (cur) setPinned(cur, !cur.hasAttribute("data-pinned")); });
+      $('[data-tm="close"]', menu).addEventListener("click", () => { menu.hidden = true; if (cur && !cur.hasAttribute("data-pinned")) cur.hidden = true; });
+      for (const k of ["others", "right", "left"]) $(`[data-tm="${k}"]`, menu).addEventListener("click", () => { menu.hidden = true; if (cur) bulk(cur)[k].forEach((x) => (x.hidden = true)); });
+    }
+  }
+  // Security level of the open connection: None, Low or Strict; lowering from Strict asks for the passphrase first (in the app)
+  {
+    const btn = $("#guard-btn");
+    if (btn) {
+      const LABEL = { none: "None", low: "Low", strict: "Strict" };
+      const setLevel = (lvl) => {
+        $$("[data-guard]").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.guard === lvl)));
+        btn.dataset.level = lvl;
+        $("#guard-name").textContent = LABEL[lvl];
+        $(".guard-ico use", btn).setAttribute("href", `#i-${$(`[data-guard="${lvl}"]`).dataset.icon}`);
+        btn.setAttribute("aria-label", `Security level for shop_prod: ${LABEL[lvl]}`);
+      };
+      $$("[data-guard]").forEach((b) => b.addEventListener("click", () => { setLevel(b.dataset.guard); $("#guard-menu").hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus(); }));
+      setLevel("low");
+    }
+  }
+
+  // Modal exit, preview flavour of src/lib/modalExit.ts: pages close a dialog by setting `hidden`, so a hidden
+  // .backdrop gets an inert copy beside it that plays .closing and removes itself.
+  new MutationObserver((records) => {
+    for (const r of records) {
+      const d = r.target;
+      if (r.oldValue !== null || !d.hidden || !d.classList.contains("backdrop") || d.classList.contains("closing")) continue;
+      const g = d.cloneNode(true);
+      g.removeAttribute("id"); g.hidden = false; g.inert = true; g.classList.add("closing");
+      d.after(g);
+      const rm = () => g.remove();
+      g.addEventListener("animationend", (e) => e.target === g && rm());
+      setTimeout(rm, 600);
+    }
+  }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true, subtree: true });
+
+
+  // ---------- platform (proposal): macOS, Windows or Linux ----------
+  // The bar's Platform picks the OS the screens are drawn for (?pf=, carried between screens like the theme). macOS is
+  // the app as it ships. Windows and Linux get the port's changes, the same rules src/lib/platform.ts follows:
+  // Ctrl+ labels for the ⌘ glyphs, the per-OS words for the keychain, the file manager and "this Mac", no Touch ID
+  // (passphrase only), no in-app passphrase reset (the passphrase row says where to remove it), and no 84px gap for the
+  // traffic lights in the title strip (CSS: :root[data-platform]). The window's own title bar is the OS's and isn't drawn.
+  {
+    const pf = ["mac", "windows", "linux"].includes(st.pf) ? st.pf : "mac";
+    root.dataset.platform = pf;
+    $$("[data-pf-set]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.pfSet === pf));
+      b.addEventListener("click", () => { if (b.dataset.pfSet === pf) return; st.pf = b.dataset.pfSet; writeUrl(); location.reload(); });
+    });
+    if (pf !== "mac") {
+      const W = pf === "windows";
+      // ⌘ glyphs as words: Ctrl, Alt, Shift, then the key (Windows and Linux order)
+      const KEY = { "↵": "Enter", "⌫": "Backspace" };
+      const keyParts = (g) => {
+        const mods = new Set(); let key = "";
+        for (const c of g) { if (c === "⌘" || c === "⌃") mods.add("Ctrl"); else if (c === "⌥") mods.add("Alt"); else if (c === "⇧") mods.add("Shift"); else key += KEY[c] ?? c; }
+        return [...["Ctrl", "Alt", "Shift"].filter((m) => mods.has(m)), ...(key ? [key] : [])];
+      };
+      const keyLabel = (g) => keyParts(g).join("+");
+      const GLYPHS = /[⇧⌥⌃⌘]+[⇧⌥⌃⌘]*(?:↵|⌫|[A-Za-z0-9,\\./\[\]]|↑|↓|←|→)?/g;
+      const DATA = W ? "%APPDATA%\\ypacapy" : "~/.config/ypacapy";
+      const HERE = W ? "this PC" : "this computer";
+      const STORE = W ? "Windows Credential Manager" : "your system keyring";
+      // longest first; each is a sentence the app shows, as it reads on this platform
+      const PHRASES = [
+        ["If you forget it, reset it with Touch ID or your login password.", W ? "If you forget it, remove ypacapy:app-passphrase in Credential Manager and set a new one." : "If you forget it, remove ypacapy's app-passphrase from your keyring (Seahorse or KWallet) and set a new one."],
+        ["The API key stays in the macOS login keychain on this Mac", `The API key stays in ${STORE} on ${HERE}`],
+        ["Passwords stay in the macOS login keychain on this Mac", `Passwords stay in ${STORE} on ${HERE}`],
+        ["Passwords go to the macOS login keychain when you save.", `Passwords go to ${STORE} when you save.`],
+        ["Passwords stay in the macOS keychain.", `Passwords stay in ${STORE}.`],
+        ["Set, in the macOS login keychain", `Set, in ${STORE}`],
+        ["Never synced to iCloud", W ? "Kept on this PC, never roams" : "GNOME Keyring, KWallet or KeePassXC"],
+        ["macOS login keychain", W ? "Windows Credential Manager" : "System keyring (Secret Service)"],
+        ["keychain password", "saved password"],
+        ["moves to the keychain", W ? "moves to Credential Manager" : "moves to the keyring"],
+        ["goes into the keychain", W ? "goes into Credential Manager" : "goes into the keyring"],
+        ["the keychain", W ? "Credential Manager" : "the keyring"],
+        ["Show in Finder", W ? "Show in Explorer" : "Show in folder"],
+        ["On this Mac", W ? "On this PC" : "On this computer"],
+        // the Settings nav item and its heading: "Data on this computer" wraps in the nav, so Linux says Local data
+        ["Data on this Mac", W ? "Data on this PC" : "Local data"],
+        ["this Mac", HERE],
+      ];
+      const rewrite = (t) => {
+        let out = t;
+        for (const [a, b] of PHRASES) if (out.includes(a)) out = out.split(a).join(b);
+        out = out.replace(/~\/\.config\/ypacapy((?:\/[\w.-]+)*)/g, (_, rest) => W ? DATA + rest.replace(/\//g, "\\") : DATA + rest);
+        return out.replace(GLYPHS, (g) => keyLabel(g));
+      };
+      const skip = (el) => el.closest(".pv-bar, script, style, pre.code, textarea, .code-ed, .cm");
+      // a run of glyph <kbd>s (⇧ ⌘ ↵) becomes one <kbd> per word (Ctrl Shift Enter); a lone <kbd>⌘C</kbd> reads Ctrl+C
+      const fixKbds = (scope) => {
+        $$("kbd", scope).forEach((k) => {
+          if (!k.isConnected || k.dataset.pf || skip(k)) return;
+          const run = [k];
+          for (let n = k.nextSibling; n; n = n.nextSibling) {
+            if (n.nodeType === 3 && !n.data.trim()) continue;
+            if (n.nodeType === 1 && n.tagName === "KBD" && /^[⇧⌥⌃⌘↵⌫]$/.test(n.textContent) && /^[⇧⌥⌃⌘]$/.test(run[run.length - 1].textContent)) { run.push(n); continue; }
+            break;
+          }
+          const g = run.map((x) => x.textContent).join("");
+          if (!/[⇧⌥⌃⌘]/.test(g)) { k.dataset.pf = "1"; return; }
+          const parts = run.length > 1 ? keyParts(g) : [keyLabel(g)];
+          const made = parts.map((p) => { const e = document.createElement("kbd"); e.textContent = p; e.dataset.pf = "1"; return e; });
+          k.replaceWith(...made); run.slice(1).forEach((x) => x.remove());
+        });
+      };
+      // Touch ID is macOS only: its buttons, switches, hints and effect rows go, with the "or" in front of a button
+      const hideTouch = (scope) => {
+        $$("button, li, .set-item, [data-touch-hint]", scope).forEach((el) => {
+          if (el.dataset.pfTouch || skip(el)) return;
+          const own = el.matches("[data-touch-hint]") || (el.querySelector('use[href="#i-fingerprint"]') && /Touch ID/.test(el.textContent)) || (el.matches(".set-item") && /^\s*Allow Touch ID/.test($(".set-label, label", el)?.textContent ?? ""));
+          if (!own) return;
+          el.dataset.pfTouch = "1"; el.style.display = "none";
+          const prev = el.previousElementSibling; if (prev?.matches(".auth-or")) prev.style.display = "none";
+        });
+        // Forgot passphrase? has no in-app reset here: the row says where to remove it instead
+        $$(".pass-forgot", scope).forEach((b) => {
+          if (b.dataset.pfTouch) return;
+          b.dataset.pfTouch = "1"; b.style.display = "none";
+          const note = document.createElement("span"); note.className = "pass-forgot-note"; note.dataset.pass = "set"; note.hidden = b.hidden;
+          note.textContent = W ? "Forgot it? Remove it in Credential Manager, then set a new one." : "Forgot it? Remove it in your keyring app, then set a new one.";
+          note.title = W ? "Windows Credentials › ypacapy:app-passphrase" : "The item named ypacapy: app-passphrase, in Seahorse or KWallet Manager";
+          b.after(note);
+          new MutationObserver(() => { note.hidden = b.hidden; }).observe(b, { attributes: true, attributeFilter: ["hidden"] });
+        });
+      };
+      const walk = (scope) => {
+        const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode()); ) { if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+        const els = scope.nodeType === 1 ? [scope, ...$$("[title], [aria-label], [placeholder]", scope)] : [];
+        els.forEach((el) => { if (skip(el)) return; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) { const r = rewrite(v); if (r !== v) el.setAttribute(a, r); } } });
+        if (scope.nodeType === 1) { fixKbds(scope); hideTouch(scope); }
+      };
+      walk(document.body);
+      // page scripts write text later (a state switch, a picked engine): rewrite what they write
+      let busy = false;
+      new MutationObserver((ms) => {
+        if (busy) return; busy = true;
+        for (const m of ms) {
+          if (m.type === "characterData") { const n = m.target; if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+          else if (m.type === "attributes") { const el = m.target, v = el.getAttribute(m.attributeName); if (v && !skip(el)) { const r = rewrite(v); if (r !== v) el.setAttribute(m.attributeName, r); } }
+          else m.addedNodes.forEach((n) => { if (n.nodeType === 1) walk(n); else if (n.nodeType === 3 && n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } });
+        }
+        busy = false;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
+    }
+  }
+
+// Cassandra (proposed): Query 1 to 5 are tabs on this page. The same query tab as PostgreSQL, in CQL. What differs: pages
+  // come from Cassandra's paging state (Next sends it back; Previous reruns from the states ypacapy kept), a filter off the
+  // partition key fails until you add allow filtering yourself, an insert … if not exists answers [applied], Messages
+  // carries the server's warnings, Cancel only stops waiting, and the guard reads the statements inside a batch.
+  const run = $("#run");
+  let tab = "q1", state = "full", sub = "results", q2Filtered = false;
+  const LIMIT = 20;
+  const off = { q1: 0 };
+  const PAGED = { q1: { pages: { 0: 20, 20: 9 } } };
+  const NAMES = { q1: ["Orders for one customer", "Saved queries / Orders"], q2: ["Query 2", "Not saved"], q3: ["Query 3", "Not saved"], q4: ["Query 4", "Not saved"], q5: ["Query 5", "Not saved"] };
+  const MS = { q1: "9 ms", q2: "1.84 s", q3: "6 ms", q4: "212 ms", q5: "5 ms" };
+  const FROM = "from shop_cass (Cassandra 5.0.6), keyspace shop, at LOCAL_ONE";
+  // [kind, text]: info is what Cassandra says (its warnings too), note is ypacapy's, err an error
+  const MSGS = {
+    q1: () => off.q1 === 0
+      ? [["note", `20 rows in 9 ms, ${FROM}`], ["note", "No limit of its own, so ypacapy read one page of 20. Next page sends Cassandra's paging state back, not an offset."]]
+      : [["note", `9 rows in 7 ms, ${FROM}`], ["note", "Page 2, from the paging state of page 1. That's the end of the partition."]],
+    q2: () => (q2Filtered
+      ? [["info", "Warning: Read 4 live rows and 18204 tombstone cells for query SELECT customer_id, order_id, total FROM shop.orders_by_customer WHERE status = 'unpaid' ALLOW FILTERING"], ["note", `4 rows in 1.84 s, ${FROM}`], ["note", "allow filtering was in the query you ran, so every node read the whole table."]]
+      : [["err", "InvalidRequest: Error from server: code=2200 [Invalid query]"], ["err", "Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING"]]),
+    q3: () => [["note", `Not applied in 6 ms, ${FROM}`], ["note", "if not exists makes this a lightweight transaction: Cassandra checked at SERIAL first. [applied] is false, and the row is the one already there."]],
+    q4: () => [["note", `Done in 212 ms, ${FROM}`]],
+    q5: () => [["note", `Batch applied in 5 ms, ${FROM}`], ["note", "A logged batch: Cassandra writes it to its batch log first, so it all lands even if a node fails mid-way."]],
+  };
+  const rest = (t) => (t === "q2" && !q2Filtered ? "filtering" : "full");
+  function render() {
+    $$(".tab[data-tab]").forEach((t) => (t.dataset.tab === tab ? t.setAttribute("aria-current", "page") : t.removeAttribute("aria-current")));
+    ["q1", "q2", "q3", "q4", "q5"].forEach((q) => { $(`#code-${q}`).hidden = tab !== q; });
+    $("#ca-af").hidden = !q2Filtered;
+    $("#q-name").textContent = NAMES[tab][0]; $("#q-path").textContent = NAMES[tab][1];
+    { const saved = tab === "q1", sv = $("#save"); sv.disabled = saved; sv.dataset.saved = String(saved); $(".save-label", sv).textContent = saved ? "Saved" : "Save"; sv.title = saved ? "No changes since the last save" : "Save  ⌘S"; }
+    $$(".subtab[data-sub]").forEach((s) => s.setAttribute("aria-pressed", String(s.dataset.sub === sub)));
+    $$(".response .state").forEach((s) => {
+      const w = s.dataset.when;
+      s.hidden = sub === "messages" ? w !== "messages" : !(w === state && (!s.dataset.for || s.dataset.for === tab) && (!s.dataset.page || Number(s.dataset.page) === (off[tab] ?? 0)));
+    });
+    const shows = state === "full";
+    const ROWS = { q2: q2Filtered ? 4 : 0, q3: 1 };
+    $(".res-tools").hidden = sub === "messages" || !shows || !(PAGED[tab] || ROWS[tab]);
+    const busy = state === "loading";
+    run.toggleAttribute("aria-busy", busy); run.disabled = busy;
+    const p = PAGED[tab], rows = p && shows ? p.pages[off[tab] ?? 0] ?? 0 : ROWS[tab] || 0;
+    const meta = { full: ["ok", "OK", MS[tab]], filtering: ["fail", "2200", "4 ms"], unavailable: ["fail", "1000", "3 ms"], readtimeout: ["fail", "1200", "5.0 s"], lost: ["fail", "Disconnected", "12.0 s"], loading: ["dim", "Running", ""], idle: ["dim", "Not run yet", ""], cancelled: ["dim", "Stopped waiting", "8.2 s"] }[state];
+    const extra = shows && p ? [(off[tab] ?? 0) ? "page 2, paging state" : `page of ${LIMIT}`] : [];
+    $("#r-meta").innerHTML = `<span class="${meta[0]}">${meta[1]}</span>${meta[2] ? `<span class="dim">${meta[2]}</span>` : ""}${extra.map((x) => `<span class="dim">${x}</span>`).join("")}`;
+    $("#r-n").textContent = shows && rows ? String(rows) : "";
+    $("#r-n").hidden = !$("#r-n").textContent;
+    const pg = $("#q-pager");
+    pg.hidden = !p || sub !== "results" || !shows;
+    $("#q-refresh").hidden = !p || !shows;
+    if (!pg.hidden) {
+      const o = off[tab] ?? 0;
+      $("#q-range").textContent = `${o + 1} – ${o + rows}`;
+      // no total: Cassandra doesn't say how many rows there are, only whether there's another page
+      $("#q-hint").hidden = true;
+      $("#q-prev").disabled = o === 0;
+      $("#q-next").disabled = o !== 0;
+      $("#q-next").title = o === 0 ? "Next page: sends the paging state back" : "That's the last page";
+    }
+    $("#ca-msgs").innerHTML = MSGS[tab]().map(([k, t]) => `<span class="l msg-${k}">${t.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</span>`).join("");
+  }
+  let timer;
+  function go(next, ms = 900) {
+    if (state === "loading") return;
+    sub = "results"; state = "loading"; render();
+    timer = setTimeout(() => { state = next(); render(); }, ms);
+  }
+  function runQuery() { if (tab === "q1") off.q1 = 0; go(() => rest(tab), tab === "q2" && q2Filtered ? 1800 : 700); }
+  run.addEventListener("click", runQuery);
+  document.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") { e.preventDefault(); runQuery(); } });
+  $$(".tab[data-tab] .tab-main").forEach((b) => b.addEventListener("click", () => { clearTimeout(timer); tab = b.closest(".tab").dataset.tab; state = rest(tab); render(); }));
+  $$(".subtab[data-sub]").forEach((s) => s.addEventListener("click", () => { sub = s.dataset.sub; render(); }));
+  $("#q-next").addEventListener("click", () => { off[tab] = (off[tab] ?? 0) + LIMIT; go(() => "full", 400); });
+  $("#q-prev").addEventListener("click", () => { off[tab] = Math.max(0, (off[tab] ?? 0) - LIMIT); go(() => "full", 400); });
+  $("#q-refresh").addEventListener("click", () => go(() => "full", 400));
+  $("#cancel").addEventListener("click", () => { clearTimeout(timer); state = "cancelled"; render(); });
+  $$("[data-rerun]").forEach((b) => b.addEventListener("click", runQuery));
+  $("#reconnect").addEventListener("click", runQuery);
+  // the fix is yours to take: the button writes allow filtering into the query, then runs it
+  $("#q2-fix").addEventListener("click", () => { q2Filtered = true; runQuery(); });
+  $$("[data-guard-close]").forEach((b) => b.addEventListener("click", () => { b.closest(".backdrop").hidden = true; }));
+  $$("#guard-confirm-dlg form, #guard-pass-dlg form").forEach((f) => f.addEventListener("submit", (e) => { e.preventDefault(); f.closest(".backdrop").hidden = true; runQuery(); }));
+
+  window.pvShow = (k) => {
+    clearTimeout(timer);
+    $(`.rail-item[data-rail="${k === "history" ? "history" : "schema"}"]`).click();
+    tab = { filtering: "q2", "filtering-run": "q2", lwt: "q3", "guard-confirm": "q4", "guard-pass": "q5" }[k] || "q1";
+    q2Filtered = k === "filtering-run";
+    off.q1 = k === "paged" ? 20 : 0;
+    sub = k === "messages" ? "messages" : "results";
+    if (k === "messages") { tab = "q2"; q2Filtered = true; }
+    // a guard ask comes before the run, so nothing shows under it yet
+    state = { running: "loading", cancelled: "cancelled", unavailable: "unavailable", readtimeout: "readtimeout", lost: "lost", filtering: "filtering", "guard-confirm": "idle", "guard-pass": "idle" }[k] || "full";
+    const dlg = { "guard-confirm": "guard-confirm-dlg", "guard-pass": "guard-pass-dlg" }[k];
+    $$("#guard-confirm-dlg, #guard-pass-dlg").forEach((d) => { d.hidden = d.id !== dlg; });
+    render();
+  };
+pvStart();
+</script>
+</body>
+</html>

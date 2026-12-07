@@ -1,16 +1,21 @@
 import "./TaskManager.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
-import { useStore } from "../store";
+import { topModal, useStore } from "../store";
 import type { Conn, Engine } from "../types";
+import { caps } from "../lib/caps";
+import { writes } from "../lib/engines";
 import { ConnTile } from "./ConnTile";
 import { EmptyState } from "./EmptyState";
+import { Dialog } from "./Dialog";
 import { Activity, CircleCheck, CircleStop, LoaderCircle, X, ico } from "./Icon";
+import { COPY, isMod, keyLabel } from "../lib/platform";
 
 /**
  * The Task manager (preview .hallmark/preview/tasks.html): what ypacapy is running, on every open connection, and Stop.
  * Only ypacapy's own runs, read from the tabs' run state: nothing is asked of the server to list them. Stop is the
- * result pane's Cancel (pg_cancel_backend, KILL QUERY; MongoDB and Redis drop the reply).
+ * result pane's Cancel (pg_cancel_backend, CockroachDB's CANCEL QUERIES, KILL QUERY on MySQL and ClickHouse, SQL Server's
+ * attention signal; MongoDB, Redis and Cassandra drop the reply).
  *
  * The title strip shows an Activity button while nothing runs (it opens the Task manager), and a chip while anything
  * runs: how many, and how long the oldest has been going. The chip opens a popover of the runs; its Task manager button
@@ -36,30 +41,18 @@ const useStopping = create<{ ids: Record<string, true>; add: (id: string) => voi
 
 // a write, roughly, from the first word: only for the tag and the note, never for the guard (that's Rust's)
 const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, "");
-const SQL_WRITE = /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|copy|vacuum|reindex|cluster|load)\b/i;
-const MONGO_WRITE = /\.(insert\w*|update\w*|replace\w*|delete\w*|findOneAnd\w+|bulkWrite|drop\w*|create\w*|renameCollection)\s*\(|\$(out|merge)\b/;
-const REDIS_WRITE = /^(set\w*|mset\w*|del|unlink|expire\w*|persist|incr\w*|decr\w*|append|hset\w*|hdel|hincr\w*|[lr]push\w*|[lr]pop|lrem|ltrim|lset|sadd|srem|smove|zadd|zrem\w*|zincrby|xadd|xdel|xtrim|rename\w*|flushdb|flushall|copy|move|restore)\b/i;
-function isWrite(engine: Engine, text: string): boolean {
-  const t = stripLead(text);
-  if (engine === "mongo") return MONGO_WRITE.test(t);
-  if (engine === "redis") return REDIS_WRITE.test(t);
-  return SQL_WRITE.test(t);
-}
+const isWrite = (engine: Engine, text: string) => writes(engine, stripLead(text));
 
 /** what Stop does, said while it happens */
 function stoppingLine(c: Conn): string {
-  if (c.engine === "postgres") return `Asked ${c.name} to stop it, with pg_cancel_backend`;
-  if (c.engine === "mysql") return `Asked ${c.name} to stop it, with KILL QUERY`;
-  if (c.engine === "sqlite") return "Stopping at the next row";
-  return "Stopping it…";
+  const stop = caps(c.engine).stop;
+  if (stop?.via) return `Asked ${c.name} to stop it, with ${stop.via}`;
+  return stop?.line ?? "Stopping it…";
 }
 /** the one thing worth knowing before Stop, when there is one */
 function note(r: RunItem): string | null {
-  if (r.conn.engine === "sqlite") return "SQLite stops at the next row it reads.";
-  if (!r.write) return null;
-  if (r.conn.engine === "postgres" || r.conn.engine === "mysql") return "Stopping rolls back the statement it's on. Statements before it stay done.";
-  if (r.conn.engine === "mongo") return "MongoDB may still finish this write after you stop it.";
-  return null;
+  const stop = caps(r.conn.engine).stop;
+  return stop?.any ?? (r.write ? (stop?.write ?? null) : null);
 }
 
 /** every tab running on an open connection, oldest first */
@@ -74,10 +67,10 @@ export function useRuns(): RunItem[] {
       const ses = sessions[id];
       if (!conn || !ses) continue;
       for (const t of ses.tabs) {
-        if (t.run.status !== "running" || !t.run.runId) continue;
+        if (t.run.status !== "running") continue;
         const label = t.kind === "query" ? t.title : t.kind === "table" ? t.table : t.kind === "key" ? t.key : "Diagram";
         const text = t.run.text ?? (t.kind === "query" ? t.sql : "");
-        out.push({ runId: t.run.runId, tabId: t.id, conn, label, text, startedAt: t.run.startedAt ?? Date.now(), write: isWrite(conn.engine, text) });
+        out.push({ runId: t.run.runId, tabId: t.id, conn, label, text, startedAt: t.run.startedAt, write: isWrite(conn.engine, text) });
       }
     }
     return out.sort((a, b) => a.startedAt - b.startedAt);
@@ -148,11 +141,12 @@ export function RunsChip() {
   // ⌥⌘A (by its key, since ⌥ changes the letter)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey && e.altKey && e.code === "KeyA")) return;
+      if (!(isMod(e) && e.altKey && e.code === "KeyA")) return;
       const s = useStore.getState();
-      if (s.modal && s.modal.kind !== "tasks") return;
+      const top = topModal(s);
+      if (top && top.kind !== "tasks") return;
       e.preventDefault();
-      if (s.modal?.kind === "tasks") s.openModal(null);
+      if (top?.kind === "tasks") s.closeModal();
       else if (runs.length) setOpen((o) => !o);
       else s.openModal({ kind: "tasks" });
     };
@@ -167,7 +161,7 @@ export function RunsChip() {
 
   if (!busy && !open) {
     return (
-      <button type="button" className="icon-btn tm-idle" title="Task manager  ⌥⌘A" aria-label="Task manager: nothing running" onClick={openDialog}>
+      <button type="button" className="icon-btn tm-idle" title={`Task manager  ${keyLabel("⌥⌘A")}`} aria-label="Task manager: nothing running" onClick={openDialog}>
         <Activity {...ico} />
       </button>
     );
@@ -177,7 +171,7 @@ export function RunsChip() {
   const oldest = runs[0];
   return (
     <div className="tm-anchor" ref={ref}>
-      <button type="button" className="tm-chip" aria-haspopup="dialog" aria-expanded={open} title="Running queries  ⌥⌘A" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="tm-chip" aria-haspopup="dialog" aria-expanded={open} title={`Running queries  ${keyLabel("⌥⌘A")}`} onClick={() => setOpen((o) => !o)}>
         <span className="tm-pulse" aria-hidden="true">
           <i />
         </span>
@@ -188,7 +182,7 @@ export function RunsChip() {
         <div className="tm-pop" role="dialog" aria-label="Running queries">
           <div className="tm-pop-head">
             <p className="upd-title">{runs.length === 1 ? "1 query running" : `${runs.length} queries running`}</p>
-            {busy && <span className="upd-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from this Mac</span>}
+            {busy && <span className="upd-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from {COPY.here}</span>}
           </div>
           {busy ? (
             <ol className="tm-runs">
@@ -245,7 +239,9 @@ export function RunsChip() {
               <Activity {...ico} />
               Task manager
             </button>
-            <button type="button" className="btn" disabled={!busy} onClick={() => runs.forEach((r) => !stopping[r.runId] && stop(r))}>
+            <button type="button" className="btn" disabled={!busy} onClick={() => {
+                for (const r of runs) if (!stopping[r.runId]) stop(r);
+              }}>
               <CircleStop {...ico} />
               Stop all
             </button>
@@ -262,8 +258,11 @@ export function TaskManagerModal({ onClose }: { onClose: () => void }) {
   const stopping = useStopping((s) => s.ids);
   const now = useNow(runs.length > 0);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog tm" role="dialog" aria-modal="true" aria-labelledby="tm-h">
+    <Dialog
+      className="tm"
+      labelledBy="tm-h"
+      onClose={onClose}
+      head={
         <header className="tm-head">
           <h2 id="tm-h">Task manager</h2>
           {runs.length > 0 && <span className="tm-n">{runs.length}</span>}
@@ -271,89 +270,92 @@ export function TaskManagerModal({ onClose }: { onClose: () => void }) {
             <X {...ico} />
           </button>
         </header>
-        <section className="tm-pane">
-          <p className="tm-lede">Queries ypacapy is running right now, on every open connection. Stop asks the server to cancel the statement. Its tab says Cancelled.</p>
-          {runs.length > 0 ? (
-            <div className="tm-table-wrap">
-              <table className="tm-table">
-                <colgroup>
-                  <col style={{ width: 170 }} />
-                  <col style={{ width: 128 }} />
-                  <col />
-                  <col style={{ width: 100 }} />
-                  <col style={{ width: 96 }} />
-                </colgroup>
-                <thead>
-                  <tr>
-                    <th scope="col">Connection</th>
-                    <th scope="col">Tab</th>
-                    <th scope="col">Query</th>
-                    <th scope="col" className="num">
-                      Running
-                    </th>
-                    <th scope="col">
-                      <span className="visually-hidden">Stop</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {runs.map((r) => {
-                    const isStopping = !!stopping[r.runId];
-                    return (
-                      <tr key={r.runId} data-gone={isStopping || undefined}>
-                        <td>
-                          <span className="tm-conn">
-                            <ConnTile conn={r.conn} small typed />
-                            {r.conn.name}
-                          </span>
-                        </td>
-                        <td>
-                          <button
-                            type="button"
-                            className="tm-link"
-                            title={`Go to ${r.label}`}
-                            onClick={() => {
-                              onClose();
-                              goTo(r);
-                            }}
-                          >
-                            {r.label}
-                          </button>
-                          {r.write && <span className="tm-tag">write</span>}
-                        </td>
-                        <td className="tm-q">
-                          <code title={r.text}>{r.text}</code>
-                        </td>
-                        <td className="num">
-                          <span className="tm-time">{isStopping ? "stopping…" : mmss(now - r.startedAt)}</span>
-                        </td>
-                        <td className="tm-act">
-                          <button type="button" className="btn tm-row-stop" onClick={() => stop(r)}>
-                            <CircleStop {...ico} />
-                            Stop
-                          </button>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <div className="tm-none">
-              <EmptyState size="sm" icon={CircleCheck} title="Nothing running" line="Queries show up here while they run." />
-            </div>
-          )}
-        </section>
-        {runs.length > 0 && (
-          <footer className="tm-foot">
-            <button type="button" className="btn" onClick={() => runs.forEach((r) => !stopping[r.runId] && stop(r))}>
-              <CircleStop {...ico} />
-              Stop all
-            </button>
-          </footer>
+      }
+    >
+      <section className="tm-pane">
+        <p className="tm-lede">Queries ypacapy is running right now, on every open connection. Stop asks the server to cancel the statement. Its tab says Cancelled.</p>
+        {runs.length > 0 ? (
+          <div className="tm-table-wrap">
+            <table className="tm-table">
+              <colgroup>
+                <col style={{ width: 170 }} />
+                <col style={{ width: 128 }} />
+                <col />
+                <col style={{ width: 100 }} />
+                <col style={{ width: 96 }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">Connection</th>
+                  <th scope="col">Tab</th>
+                  <th scope="col">Query</th>
+                  <th scope="col" className="num">
+                    Running
+                  </th>
+                  <th scope="col">
+                    <span className="visually-hidden">Stop</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {runs.map((r) => {
+                  const isStopping = !!stopping[r.runId];
+                  return (
+                    <tr key={r.runId} data-gone={isStopping || undefined}>
+                      <td>
+                        <span className="tm-conn">
+                          <ConnTile conn={r.conn} small typed />
+                          {r.conn.name}
+                        </span>
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          className="tm-link"
+                          title={`Go to ${r.label}`}
+                          onClick={() => {
+                            onClose();
+                            goTo(r);
+                          }}
+                        >
+                          {r.label}
+                        </button>
+                        {r.write && <span className="tm-tag">write</span>}
+                      </td>
+                      <td className="tm-q">
+                        <code title={r.text}>{r.text}</code>
+                      </td>
+                      <td className="num">
+                        <span className="tm-time">{isStopping ? "stopping…" : mmss(now - r.startedAt)}</span>
+                      </td>
+                      <td className="tm-act">
+                        <button type="button" className="btn tm-row-stop" onClick={() => stop(r)}>
+                          <CircleStop {...ico} />
+                          Stop
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="tm-none">
+            <EmptyState size="sm" icon={CircleCheck} title="Nothing running" line="Queries show up here while they run." />
+          </div>
         )}
-      </div>
-    </div>
+      </section>
+      {runs.length > 0 && (
+        <footer className="tm-foot">
+          <button type="button" className="btn" onClick={() => {
+              for (const r of runs) if (!stopping[r.runId]) stop(r);
+            }}>
+            <CircleStop {...ico} />
+            Stop all
+          </button>
+        </footer>
+      )}
+    </Dialog>
   );
 }

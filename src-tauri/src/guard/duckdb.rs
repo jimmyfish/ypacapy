@@ -1,0 +1,134 @@
+//! DuckDB's part of the write guard. sqlparser's DuckDB dialect reads plain SQL; what it reads as a statement of
+//! DuckDB's own is mapped here, and what it can't parse (FROM-first queries, SUMMARIZE, COPY with DuckDB's options …)
+//! goes to the keyword scan every engine shares, with DuckDB's leading words read first:
+//! - COPY … TO and EXPORT DATABASE write files on this Mac: COPY … TO, a kind of its own. COPY … FROM and IMPORT
+//!   DATABASE load rows: INSERT (IMPORT DATABASE also CREATE, it makes the tables).
+//! - INSTALL (and FORCE INSTALL) downloads an extension: INSTALL. LOAD runs one inside ypacapy: LOAD.
+//! - FROM-first queries, DESCRIBE, SUMMARIZE, PIVOT, UNPIVOT, SHOW, CALL and PRAGMA return rows.
+//! - ATTACH, DETACH, USE, SET, RESET and CHECKPOINT change nothing the guard asks about.
+
+use std::collections::BTreeSet;
+
+use sqlparser::ast::Statement;
+use sqlparser::keywords::Keyword;
+use sqlparser::tokenizer::Token;
+
+use super::{keywords, lead, scan_query, Classified, Kind, Lead, Rows};
+
+/// A parsed statement of DuckDB's own: true when it was one (its kind, if any, is in `out`)
+pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
+    match s {
+        Statement::Copy { to: true, .. } => {
+            out.insert(Kind::CopyTo);
+            true
+        }
+        Statement::Install { .. } => {
+            out.insert(Kind::Install);
+            true
+        }
+        Statement::Load { .. } => {
+            out.insert(Kind::Load);
+            true
+        }
+        // ATTACH opens another database file (making it when it isn't there), DETACH closes it: neither writes rows
+        Statement::AttachDuckDBDatabase { .. } | Statement::DetachDuckDBDatabase { .. } => true,
+        _ => false,
+    }
+}
+
+/// DESCRIBE t, PRAGMA table_info(…) and CALL a_table_function() answer with rows too
+pub(super) fn returns_rows(s: &Statement) -> bool {
+    matches!(s, Statement::ExplainTable { .. } | Statement::Pragma { .. } | Statement::Call(_))
+}
+
+/// DuckDB's own statements by their leading words: the ones the dialect can't parse (a rule decides those), and the
+/// same words over what it can.
+pub(super) const LEAD: &[Lead] = &[
+    // COPY t TO 'f' / COPY (select …) TO 'f': the first TO outside parentheses; COPY t FROM 'f' loads rows
+    lead(&["COPY"], &[], Rows::No).then(copy_kind),
+    lead(&["EXPORT"], &[Kind::CopyTo], Rows::No),
+    lead(&["IMPORT"], &[Kind::Create, Kind::Insert], Rows::No),
+    lead(&["INSTALL"], &[Kind::Install], Rows::No),
+    lead(&["FORCE", "INSTALL"], &[Kind::Install], Rows::No),
+    lead(&["LOAD"], &[Kind::Load], Rows::No),
+    // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
+    lead(&["FROM"], &[], Rows::Yes).then(from_first),
+    lead(&["DESCRIBE"], &[], Rows::Yes),
+    lead(&["DESC"], &[], Rows::Yes),
+    lead(&["SUMMARIZE"], &[], Rows::Yes),
+    lead(&["PIVOT"], &[], Rows::Yes),
+    lead(&["UNPIVOT"], &[], Rows::Yes),
+    lead(&["SHOW"], &[], Rows::Yes),
+    lead(&["CALL"], &[], Rows::Yes),
+    lead(&["PRAGMA"], &[], Rows::Yes),
+    lead(&["ATTACH"], &[], Rows::No),
+    lead(&["DETACH"], &[], Rows::No),
+    lead(&["USE"], &[], Rows::No),
+    lead(&["SET"], &[], Rows::No),
+    lead(&["RESET"], &[], Rows::No),
+    lead(&["CHECKPOINT"], &[], Rows::No),
+    lead(&["FORCE"], &[], Rows::No),
+];
+
+/// COPY's direction: COPY … TO writes a file, COPY … FROM loads rows (INSERT)
+fn copy_kind(s: &[Token], c: &mut Classified) {
+    c.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
+}
+
+/// A FROM-first query's data-modifying words, read as the shared scan reads a query's
+fn from_first(s: &[Token], c: &mut Classified) {
+    scan_query(&keywords(s).0, c);
+}
+
+/// A COPY statement's direction: TO at the top level (not inside the parenthesised query) writes a file
+fn copies_out(s: &[Token]) -> bool {
+    let mut depth = 0i32;
+    for t in s {
+        match t {
+            Token::LParen => depth += 1,
+            Token::RParen => depth -= 1,
+            Token::Word(w) if depth == 0 && w.keyword == Keyword::TO => return true,
+            Token::Word(w) if depth == 0 && w.keyword == Keyword::FROM => return false,
+            _ => {}
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{classify, split, Engine};
+
+    fn kinds(sql: &str) -> Vec<&'static str> {
+        classify(sql, Engine::Duckdb).names()
+    }
+
+    #[test]
+    fn duckdb_statements() {
+        // files written on this Mac, extensions downloaded and run
+        assert_eq!(kinds("copy t to 'out.csv' (header)"), ["COPY … TO"]);
+        assert_eq!(kinds("COPY (select * from t where day >= '2026-12-01') TO '~/Desktop/dec.csv' (HEADER)"), ["COPY … TO"]);
+        assert_eq!(kinds("copy t from 'in.csv'"), ["INSERT"]);
+        assert_eq!(kinds("export database 'backup'"), ["COPY … TO"]);
+        assert_eq!(kinds("import database 'backup'"), ["INSERT", "CREATE"]);
+        assert_eq!(kinds("install httpfs"), ["INSTALL"]);
+        assert_eq!(kinds("force install spatial from core_nightly"), ["INSTALL"]);
+        assert_eq!(kinds("load httpfs"), ["LOAD"]);
+        assert_eq!(kinds("install httpfs;\nload httpfs;"), ["INSTALL", "LOAD"]);
+        // reads: FROM-first, SUMMARIZE, DESCRIBE, PIVOT, files queried in place
+        for q in ["from t", "from t select id where id > 2", "summarize t", "describe t", "show tables", "pivot t on country using sum(n)", "select * from read_parquet('x/*.parquet')", "select * from 'events.csv'", "pragma table_info('t')", "call duckdb_tables()"] {
+            assert!(kinds(q).is_empty(), "{q}: {:?}", kinds(q));
+            assert!(classify(q, Engine::Duckdb).last_is_query, "{q}");
+        }
+        // what changes nothing the guard asks about
+        for q in ["attach 'other.duckdb' as o", "detach o", "use o", "set threads = 2", "reset threads", "checkpoint"] {
+            assert!(kinds(q).is_empty(), "{q}: {:?}", kinds(q));
+            assert!(!classify(q, Engine::Duckdb).last_is_query, "{q}");
+        }
+        // plain SQL reads as on PostgreSQL
+        assert_eq!(kinds("update t set s = 'y' where id = 2"), ["UPDATE"]);
+        assert_eq!(kinds("create macro twice(x) as x * 2"), ["CREATE"]);
+        assert!(classify("select * from t", Engine::Duckdb).limitable);
+        assert_eq!(split("install httpfs; load httpfs", Engine::Duckdb), ["install httpfs", "load httpfs"]);
+    }
+}

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ypacapy preview, new connection</title>
-<meta name="description" content="Design preview of adding a PostgreSQL, MySQL, SQLite, MongoDB or Redis connection in ypacapy, with its password kept in the macOS login keychain.">
+<meta name="description" content="Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.">
 <link rel="stylesheet" href="./app.css">
 <link rel="stylesheet" href="./preview.css">
 <script src="./themes.js"></script>
@@ -82,6 +82,7 @@
   <symbol id="i-circle-dot" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="12" cy="12" r="10"/></symbol>
   <symbol id="i-copy" viewBox="0 0 24 24"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></symbol>
   <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M11 20a10 10 0 0010-10 25.9 25.9 0 00-1.04-7.281 1 1 0 00-1.755-.325C15.833 5.5 13 5.5 9.8 6.1A7 7 0 0011 20"/><path d="M2 21a5 5 0 012.911-4.544C7.613 15.212 8.351 15.24 11 13"/></symbol>
+  <symbol id="i-hand-heart" viewBox="0 0 24 24"><path d="M11 14h2a2 2 0 0 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m14.45 13.39 5.05-4.694C20.196 8 21 6.85 21 5.75a2.75 2.75 0 0 0-4.797-1.837.276.276 0 0 1-.406 0A2.75 2.75 0 0 0 11 5.75c0 1.2.802 2.248 1.5 2.946L16 11.95"/><path d="m2 15 6 6"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a1 1 0 0 0-2.75-2.91"/></symbol>
   <symbol id="i-brackets" viewBox="0 0 24 24"><path d="M16 3h3a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1h-3"/><path d="M8 21H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h3"/></symbol>
   <symbol id="i-id-card" viewBox="0 0 24 24"><path d="M13 19a4 4 0 00-8 0"/><path d="M16 10h2"/><path d="M16 14h2"/><circle cx="9" cy="12" r="3"/><rect x="2" y="5" width="20" height="14" rx="2"/></symbol>
   <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
@@ -125,78 +126,176 @@
   <symbol id="i-chevron-up" viewBox="0 0 24 24"><path d="m18 15-6-6-6 6"/></symbol>
   <symbol id="i-square-terminal" viewBox="0 0 24 24"><path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></symbol>
   <symbol id="i-radio" viewBox="0 0 24 24"><path d="M16.247 7.761a6 6 0 0 1 0 8.478"/><path d="M19.075 4.933a10 10 0 0 1 0 14.134"/><path d="M4.925 19.067a10 10 0 0 1 0-14.134"/><path d="M7.753 16.239a6 6 0 0 1 0-8.478"/><circle cx="12" cy="12" r="2"/></symbol>
+  <symbol id="i-circle-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="M2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12"/><path d="M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  <symbol id="i-scan-search" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/></symbol>
+  <symbol id="i-move-up-right" viewBox="0 0 24 24"><path d="M13 5H19V11"/><path d="M19 5L5 19"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M13.997 4a2 2 0 0 1 1.76 1.05l.486.9A2 2 0 0 0 18.003 7H20a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h1.997a2 2 0 0 0 1.759-1.048l.489-.904A2 2 0 0 1 10.004 4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-book-open" viewBox="0 0 24 24"><path d="M12 5v16"/><path d="M20.001 19A2 2 0 0022 17V5a2 2 0 00-1.999-2L16 3.002A5 5 0 0012 5a5 5 0 00-4-2H4a2 2 0 00-2 2v12a2 2 0 001.999 2H8a5 5 0 014 2 5 5 0 014-2z"/></symbol>
+  <symbol id="i-clipboard-paste" viewBox="0 0 24 24"><path d="M11 14h10"/><path d="M16 4h2a2 2 0 0 1 2 2v1.344"/><path d="m17 18 4-4-4-4"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 1.793-1.113"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+  <symbol id="i-clipboard-x" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m14.5 11.5-5 5"/><path d="m9.5 11.5 5 5"/></symbol>
+  <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
 </svg>
 
 <header class="pv-bar">
-  <strong>ypacapy preview · connect</strong>
-  <nav class="pv-screens" aria-label="Screens">
-    <a class="btn btn--quiet" href="./home.html" style="min-height:var(--control)">Home</a>
-    <a class="btn btn--quiet" href="./index.html" style="min-height:var(--control)">Query</a>
-    <a class="btn btn--quiet" href="./table.html" style="min-height:var(--control)">Table</a>
-    <a class="btn btn--quiet" href="./diagram.html" style="min-height:var(--control)">Diagram</a>
-    <a class="btn btn--quiet" href="./mongo.html" style="min-height:var(--control)">MongoDB</a>
-    <a class="btn btn--quiet" href="./collection.html" style="min-height:var(--control)">Collection</a>
-    <a class="btn btn--quiet" href="./redis.html" style="min-height:var(--control)">Redis</a>
-    <a class="btn btn--quiet" href="./key.html" style="min-height:var(--control)">Key</a>
-    <a class="btn btn--quiet" href="./settings.html" style="min-height:var(--control)">Settings</a>
-    <a class="btn btn--quiet" href="./connect.html" style="min-height:var(--control)" aria-current="page">New connection</a>
-    <a class="btn btn--quiet" href="./updates.html" style="min-height:var(--control)">Updates</a>
-    <a class="btn btn--quiet" href="./tasks.html" style="min-height:var(--control)">Task manager</a>
-    <a class="btn btn--quiet" href="./console.html" style="min-height:var(--control)">Console history</a>
-    <a class="btn btn--quiet" href="./about.html" style="min-height:var(--control)">About</a>
-    <a class="btn btn--quiet" href="./modals.html" style="min-height:var(--control)">Modals</a>
-    <a class="btn btn--quiet" href="./empty.html" style="min-height:var(--control)">Empty states</a>
-  </nav>
+  <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
+    <option value="./home.html">Home</option>
+    <option value="./index.html">Query</option>
+    <option value="./table.html">Table</option>
+    <option value="./diagram.html">Diagram</option>
+    <option value="./mssql.html">SQL Server</option>
+    <option value="./cockroach.html">CockroachDB</option>
+    <option value="./clickhouse.html">ClickHouse</option>
+    <option value="./duckdb.html">DuckDB</option>
+    <option value="./cassandra.html">Cassandra</option>
+    <option value="./mongo.html">MongoDB</option>
+    <option value="./collection.html">Collection</option>
+    <option value="./redis.html">Redis</option>
+    <option value="./key.html">Key</option>
+    <option value="./elastic.html">Elasticsearch</option>
+    <option value="./esindex.html">Index</option>
+    <option value="./qdrant.html">Qdrant</option>
+    <option value="./qcollection.html">Points</option>
+    <option value="./settings.html">Settings</option>
+    <option value="./connect.html" selected>New connection</option>
+    <option value="./import.html">Import from clipboard</option>
+    <option value="./updates.html">Updates</option>
+    <option value="./tasks.html">Task manager</option>
+    <option value="./console.html">Console history</option>
+    <option value="./about.html">About</option>
+    <option value="./modals.html">Modals</option>
+    <option value="./empty.html">Empty states</option>
+    <option value="./icons.html">Engine icons</option>
+  </select></label>
   <div class="pv-states" role="group" aria-label="States">
-    <button type="button" data-show="postgres" aria-pressed="true">PostgreSQL</button>
-    <button type="button" data-show="mysql" aria-pressed="false">MySQL</button>
-    <button type="button" data-show="sqlite" aria-pressed="false">SQLite</button>
-    <button type="button" data-show="mongo" aria-pressed="false">MongoDB (SRV)</button>
-    <button type="button" data-show="mongo-host" aria-pressed="false">MongoDB host and port</button>
-    <button type="button" data-show="mongo-url" aria-pressed="false">MongoDB URL only</button>
-    <button type="button" data-show="mongo-options" aria-pressed="false">MongoDB Options</button>
-    <button type="button" data-show="mongo-tls" aria-pressed="false">MongoDB TLS</button>
-    <button type="button" data-show="mongo-advanced" aria-pressed="false">MongoDB Advanced</button>
-    <button type="button" data-show="mongo-test-ok" aria-pressed="false">MongoDB test passed</button>
-    <button type="button" data-show="mongo-test-failed" aria-pressed="false">MongoDB test failed</button>
-    <button type="button" data-show="redis" aria-pressed="false">Redis</button>
-    <button type="button" data-show="redis-url" aria-pressed="false">Redis URL only</button>
-    <button type="button" data-show="redis-options" aria-pressed="false">Redis Options</button>
-    <button type="button" data-show="redis-tls" aria-pressed="false">Redis TLS</button>
-    <button type="button" data-show="redis-advanced" aria-pressed="false">Redis Advanced</button>
-    <button type="button" data-show="redis-test-ok" aria-pressed="false">Redis test passed</button>
-    <button type="button" data-show="redis-test-failed" aria-pressed="false">Redis test failed</button>
-    <button type="button" data-show="url-only" aria-pressed="false">URL only</button>
-    <button type="button" data-show="options" aria-pressed="false">Options tab</button>
-    <button type="button" data-show="options-low" aria-pressed="false">Low</button>
-    <button type="button" data-show="options-strict" aria-pressed="false">Strict</button>
-    <button type="button" data-show="options-nopass" aria-pressed="false">No passphrase set</button>
-    <button type="button" data-show="level-menu" aria-pressed="false">Security level menu</button>
-    <button type="button" data-show="group-menu" aria-pressed="false">Group menu</button>
-    <button type="button" data-show="group-new" aria-pressed="false">New group</button>
-    <button type="button" data-show="ssl" aria-pressed="false">SSL tab</button>
-    <button type="button" data-show="advanced" aria-pressed="false">Advanced tab</button>
-    <button type="button" data-show="name-missing" aria-pressed="false">Name missing</button>
-    <button type="button" data-show="testing" aria-pressed="false">Testing</button>
-    <button type="button" data-show="test-stopped" aria-pressed="false">Test stopped</button>
-    <button type="button" data-show="test-ok" aria-pressed="false">Test passed</button>
-    <button type="button" data-show="test-failed" aria-pressed="false">Test failed</button>
+    <button type="button" class="pv-step" data-pv-step="-1" aria-label="Previous state" title="Previous state ([)"><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button>
+    <label class="pv-pick"><span class="pv-sr">State</span> <select data-pv-state>
+      <option value="postgres">PostgreSQL</option>
+      <option value="mysql">MySQL</option>
+      <option value="md">MariaDB</option>
+      <option value="md-url">MariaDB URL pasted</option>
+      <option value="md-test-ok">MariaDB test passed</option>
+      <option value="md-mismatch">Picked MySQL, found MariaDB</option>
+      <option value="sqlite">SQLite</option>
+      <option value="dk">DuckDB</option>
+      <option value="dk-ro">DuckDB read only</option>
+      <option value="dk-new">DuckDB, no file yet</option>
+      <option value="dk-test-ok">DuckDB test passed</option>
+      <option value="dk-locked">DuckDB file locked by another program</option>
+      <option value="dk-sqlite">Picked DuckDB, found SQLite</option>
+      <option value="dk-advanced">DuckDB Advanced</option>
+      <option value="mongo">MongoDB (SRV)</option>
+      <option value="mongo-host">MongoDB host and port</option>
+      <option value="mongo-url">MongoDB URL only</option>
+      <option value="mongo-options">MongoDB Options</option>
+      <option value="mongo-tls">MongoDB TLS</option>
+      <option value="mongo-advanced">MongoDB Advanced</option>
+      <option value="mongo-test-ok">MongoDB test passed</option>
+      <option value="mongo-test-failed">MongoDB test failed</option>
+      <option value="redis">Redis</option>
+      <option value="redis-url">Redis URL only</option>
+      <option value="redis-options">Redis Options</option>
+      <option value="redis-tls">Redis TLS</option>
+      <option value="redis-advanced">Redis Advanced</option>
+      <option value="redis-test-ok">Redis test passed</option>
+      <option value="redis-test-failed">Redis test failed</option>
+      <option value="es">Elasticsearch</option>
+      <option value="es-cloud">Elasticsearch Cloud ID</option>
+      <option value="es-apikey">Elasticsearch API key</option>
+      <option value="es-url">Elasticsearch URL only</option>
+      <option value="es-options">Elasticsearch Options</option>
+      <option value="es-tls">Elasticsearch TLS</option>
+      <option value="es-advanced">Elasticsearch Advanced</option>
+      <option value="es-test-ok">Elasticsearch test passed</option>
+      <option value="es-test-failed">Elasticsearch test failed</option>
+      <option value="es-mismatch">Picked Elasticsearch, found OpenSearch</option>
+      <option value="os">OpenSearch</option>
+      <option value="os-test-ok">OpenSearch test passed</option>
+      <option value="qd">Qdrant</option>
+      <option value="qd-url">Qdrant URL only</option>
+      <option value="qd-local">Qdrant on this Mac, no key</option>
+      <option value="qd-options">Qdrant Options</option>
+      <option value="qd-tls">Qdrant TLS</option>
+      <option value="qd-test-ok">Qdrant test passed</option>
+      <option value="qd-test-failed">Qdrant test failed</option>
+      <option value="ms">SQL Server</option>
+      <option value="ms-instance">SQL Server named instance</option>
+      <option value="ms-url">SQL Server connection string only</option>
+      <option value="ms-options">SQL Server Options</option>
+      <option value="ms-tls">SQL Server TLS</option>
+      <option value="ms-advanced">SQL Server Advanced</option>
+      <option value="ms-test-ok">SQL Server test passed</option>
+      <option value="ms-test-failed">SQL Server test failed</option>
+      <option value="cr">CockroachDB Cloud</option>
+      <option value="cr-local">CockroachDB on this Mac, insecure</option>
+      <option value="cr-url">CockroachDB URL pasted</option>
+      <option value="cr-tls">CockroachDB SSL, client certificate</option>
+      <option value="cr-test-ok">CockroachDB test passed</option>
+      <option value="cr-test-failed">CockroachDB test failed</option>
+      <option value="ch">ClickHouse Cloud</option>
+      <option value="ch-local">ClickHouse on this Mac</option>
+      <option value="ch-url">ClickHouse URL pasted</option>
+      <option value="ch-tls">ClickHouse TLS</option>
+      <option value="ch-test-ok">ClickHouse test passed</option>
+      <option value="ch-test-failed">ClickHouse test failed</option>
+      <option value="ch-native">ClickHouse on the native port</option>
+      <option value="ca">Cassandra</option>
+      <option value="ca-local">Cassandra on this Mac, no auth</option>
+      <option value="ca-options">Cassandra Options</option>
+      <option value="ca-tls">Cassandra TLS</option>
+      <option value="ca-test-ok">Cassandra test passed</option>
+      <option value="ca-test-failed">Cassandra test failed</option>
+      <option value="ca-dc">Cassandra, wrong datacenter</option>
+      <option value="url-only">URL only</option>
+      <option value="options">Options tab</option>
+      <option value="options-low">Low</option>
+      <option value="options-strict">Strict</option>
+      <option value="options-nopass">No passphrase set</option>
+      <option value="level-menu">Security level menu</option>
+      <option value="group-menu">Group menu</option>
+      <option value="group-new">New group</option>
+      <option value="ssl">SSL tab</option>
+      <option value="advanced">Advanced tab</option>
+      <option value="name-missing">Name missing</option>
+      <option value="pass-shown">Password shown</option>
+      <option value="edit-pass">Editing, password unchanged</option>
+      <option value="testing">Testing</option>
+      <option value="test-stopped">Test stopped</option>
+      <option value="test-ok">Test passed</option>
+      <option value="test-failed">Test failed</option>
+      <option value="engine-menu">Engine picker</option>
+      <option value="engine-filter">Engine picker, filtered</option>
+      <option value="engines-20">Engine picker with 20 engines (13 made up)</option>
+      <option value="clip-env">From clipboard, one in a .env</option>
+      <option value="clip-keys">From clipboard, keys shown</option>
+      <option value="clip-pass">From clipboard, password shown</option>
+      <option value="clip-missing">From clipboard, host and engine missing</option>
+    </select></label>
+    <button type="button" class="pv-step" data-pv-step="1" aria-label="Next state" title="Next state (])"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button>
+    <span class="pv-count" aria-live="polite"></span>
   </div>
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6" selected>Alizarin (red)</option><option value="1">River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select></label>
   </div>
-  <div class="pv-theme" role="group" aria-label="Density" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Density">
     <button type="button" data-density-set="" aria-pressed="true">Default</button>
     <button type="button" data-density-set="compact" aria-pressed="false">Compact</button>
   </div>
-  <div class="pv-theme" role="group" aria-label="Mac appearance" style="margin-left:0">
+  <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Platform">
+    <button type="button" data-pf-set="mac" aria-pressed="true">macOS</button>
+    <button type="button" data-pf-set="windows" aria-pressed="false">Windows</button>
+    <button type="button" data-pf-set="linux" aria-pressed="false">Linux</button>
   </div>
 </header>
 <div class="pv-stage">
 <div class="app">
-  <!-- title strip: the native macOS traffic lights sit in the empty 84px on the left (not drawn here) -->
+  <!-- title strip: on macOS the native traffic lights sit in the empty 84px on the left (not drawn here); Windows and
+       Linux keep the OS's own title bar above the window, so the strip starts at the edge (CSS: :root[data-platform]) -->
   <!-- a connection tab carries its colour (--fg/--bg) on the tab itself; the tile inside inherits it, so tab, ring and
        tile are always one colour. The tile shows the engine glyph, as on the Home cards. -->
   <div class="app-strip" data-tauri-drag-region>
@@ -204,11 +303,11 @@
       <button type="button" class="ptab" data-href="./home.html" aria-current="page"><svg aria-hidden="true" class="ico"><use href="#i-house"/></svg>Home</button>
       <span class="ptab-sep" aria-hidden="true"></span>
       <div class="ptab ptab--project" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)">
-        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:light-dark(#336791, #4c82b5);stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:light-dark(#ffffff, #e6eef5)" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span>shop_prod<span class="cs-mark cs-tab" data-cs="connected" data-cs-conn="shop_prod" role="img" aria-label="shop_prod: Connected" title="Connected"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span></button>
+        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.6 9C1.6 6.4 3.4 5 6 5H9.4V12.6H8.2V14.4H6.6V12.6H4.6V14.4H3V12.4C2.1 11.7 1.6 10.5 1.6 9Z" style="fill:light-dark(#336791, #4c82b5)"/><circle cx="10.6" cy="6.6" r="3.2" style="fill:light-dark(#336791, #4c82b5)"/><path d="M13.2 7.8C13.9 9 13.9 10.8 13.4 11.8C13.2 12.3 12.7 12.4 12.4 12" style="stroke:light-dark(#336791, #4c82b5)" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="9.2" cy="6.9" rx="1.6" ry="2.2" style="fill:light-dark(#24507a, #3a6e9e)"/><circle cx="11.7" cy="5.7" r="0.55" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span>shop_prod<span class="cs-mark cs-tab" data-cs="connected" data-cs-conn="shop_prod" role="img" aria-label="shop_prod: Connected" title="Connected"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span></button>
         <button type="button" class="icon-btn ptab-close" aria-label="Close shop_prod"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
       </div>
       <div class="ptab ptab--project" style="--fg: var(--proj-2-fg); --bg: var(--proj-2-bg)">
-        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M2 3.5C2 2.67 2.67 2 3.5 2H10.2L7.6 14H3.5C2.67 14 2 13.33 2 12.5V3.5Z" style="fill:light-dark(#0f80cc, #3d8fd1)"/><path d="M14.2 1.4C11.3 2.4 9.3 5.4 8.6 9.3L8 14H8.9L9.5 9.7C12.6 8.6 14.5 5.4 14.2 1.4Z" style="fill:light-dark(#0b4f82, #9ccbf0)"/><path d="M13.4 2.9C11.7 4.6 10.4 6.9 9.5 9.6" style="stroke:light-dark(#bfe0f7, #1e3a52)" stroke-width="0.7" stroke-linecap="round"/></svg></span>analytics.sqlite</button>
+        <button type="button" class="ptab-main" data-href="./index.html"><span class="proj-tile proj-tile--sm"><svg class="engine-ico" width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M6 8C6.3 4.7 8.6 2 12.4 0.9C12.6 4.5 10.2 7 6.8 8Z" style="fill:light-dark(#0f80cc, #3d8fd1)"/><path d="M6.3 7.9C7.6 5.6 9.4 3.4 11.6 1.9" style="stroke:light-dark(#bfe0f7, #1e3a52)" stroke-width="0.6" stroke-linecap="round"/></g></svg></span>analytics.sqlite</button>
         <button type="button" class="icon-btn ptab-close" aria-label="Close analytics.sqlite"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
       </div>
     </nav>
@@ -219,41 +318,72 @@
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
 </div>
 <div class="backdrop" data-close="./home.html">
-  <div class="dialog cx" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-    <h2 id="cx-title">New connection</h2>
+  <div class="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
+    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip"><svg class="engine-ico" width="22" height="22" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.6 9C1.6 6.4 3.4 5 6 5H9.4V12.6H8.2V14.4H6.6V12.6H4.6V14.4H3V12.4C2.1 11.7 1.6 10.5 1.6 9Z" style="fill:light-dark(#336791, #4c82b5)"/><circle cx="10.6" cy="6.6" r="3.2" style="fill:light-dark(#336791, #4c82b5)"/><path d="M13.2 7.8C13.9 9 13.9 10.8 13.4 11.8C13.2 12.3 12.7 12.4 12.4 12" style="stroke:light-dark(#336791, #4c82b5)" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="9.2" cy="6.9" rx="1.6" ry="2.2" style="fill:light-dark(#24507a, #3a6e9e)"/><circle cx="11.7" cy="5.7" r="0.55" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div><button type="button" class="btn btn--quiet cxn-paste" id="c-paste" data-href="./connect.html?show=clip-env" title="Fill this form from the clipboard"><svg aria-hidden="true" class="ico"><use href="#i-clipboard-paste"/></svg>Import from clipboard</button></div>
+    <!-- Import from the clipboard: what was filled, from which keys, and what wasn't there. Filled fields carry data-imp until edited. -->
+    <div class="cxn-imp" id="c-imp" role="status" hidden>
+      <div class="cxn-imp-top"><svg aria-hidden="true" class="ico cxn-imp-ico"><use href="#i-clipboard-check"/></svg><p><strong>Filled from the clipboard.</strong> <span id="c-imp-sum"></span></p><button type="button" class="btn btn--quiet cxn-imp-more" id="c-imp-more" aria-expanded="false" aria-controls="c-imp-map">Show keys</button><button type="button" class="icon-btn cxn-imp-x" id="c-imp-x" aria-label="Hide this note" title="Hide this note"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></div>
+      <p class="cxn-imp-miss" id="c-imp-miss" hidden><svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg><span></span></p>
+      <dl class="cxn-imp-map" id="c-imp-map" hidden></dl>
+    </div>
     <form id="connect-form" data-endpoint="" novalidate>
-      <div class="cx-grid cx-head">
-        <label for="c-name">Name</label><input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" autocomplete="off" spellcheck="false">
-        <label for="c-color">Color</label><span class="cx-color" style="--fg: var(--proj-1-fg)"><span class="select-wrap"><select class="field" id="c-color"><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6">Alizarin</option><option value="1" selected>River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
-        <span class="help cx-full" id="c-name-h"></span>
-        <label for="c-group-btn">Group</label><div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
+      <div class="cxn-id">
+        <div class="cxn-f cxn-name"><label for="c-name">Name</label><input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" placeholder="shop_prod" autocomplete="off" spellcheck="false"><span class="help" id="c-name-h"></span></div>
+        <div class="cxn-f"><label for="c-color">Color</label><span class="cx-color" style="--fg: var(--proj-1-fg)"><span class="select-wrap"><select class="field" id="c-color"><option value="5">Turquoise</option><option value="2">Emerald</option><option value="7">Sunflower</option><option value="3">Carrot</option><option value="6">Alizarin</option><option value="1" selected>River</option><option value="8">Asphalt</option><option value="4">Amethyst</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span></div>
+        <div class="cxn-f cxn-group"><label for="c-group-btn">Group</label><div class="menu-anchor cx-group group-pick" data-groups="Production,Staging">
           <input type="hidden" id="c-group" name="group" value="">
           <button type="button" class="field group-btn" id="c-group-btn" data-menu="c-group-menu" aria-haspopup="menu" aria-expanded="false"><svg aria-hidden="true" class="ico grp-ico"><use href="#i-folder-minus"/></svg><span class="env-name">No group</span><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></button>
           <input class="field group-new" id="c-group-new" placeholder="New group name" aria-label="New group name" aria-describedby="c-group-h" autocomplete="off" spellcheck="false" hidden>
           <div class="menu group-menu" id="c-group-menu" role="menu" aria-label="Group" hidden></div>
         </div>
-        <span class="help cx-full group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span>
+        <span class="help group-help" id="c-group-h" hidden>Enter keeps the name. Escape goes back.</span></div>
       </div>
       <div class="subtabs cx-tabs" role="tablist" aria-label="Connection settings">
-        <button type="button" class="subtab" role="tab" id="t-general" aria-controls="p-general" aria-selected="true" tabindex="0">General</button><button type="button" class="subtab" role="tab" id="t-options" aria-controls="p-options" aria-selected="false" tabindex="-1">Options</button><button type="button" class="subtab" role="tab" id="t-ssl" aria-controls="p-ssl" aria-selected="false" tabindex="-1">SSL</button><button type="button" class="subtab" role="tab" id="t-advanced" aria-controls="p-advanced" aria-selected="false" tabindex="-1">Advanced</button>
+        <button type="button" class="subtab" role="tab" id="t-general" aria-controls="p-general" aria-selected="true" tabindex="0"><svg aria-hidden="true" class="ico"><use href="#i-plug-zap"/></svg>General</button><button type="button" class="subtab" role="tab" id="t-options" aria-controls="p-options" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-shield"/></svg>Options</button><button type="button" class="subtab" role="tab" id="t-ssl" aria-controls="p-ssl" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg>SSL</button><button type="button" class="subtab" role="tab" id="t-advanced" aria-controls="p-advanced" aria-selected="false" tabindex="-1"><svg aria-hidden="true" class="ico"><use href="#i-sliders-horizontal"/></svg>Advanced</button>
       </div>
 
+      <div class="cxn-eng-pop" id="c-engine-pop" hidden>
+        <div class="cxn-eng-find"><svg aria-hidden="true" class="ico"><use href="#i-search"/></svg><input class="field" id="c-engine-q" placeholder="Find an engine" aria-label="Find an engine" aria-controls="c-engine-list" autocomplete="off" spellcheck="false"></div>
+        <div class="cxn-eng-list" id="c-engine-list" role="listbox" aria-labelledby="c-engine-l"><div class="cxn-eng-grp" role="group" aria-labelledby="eg-0" data-family="SQL"><span class="cxn-eng-h" id="eg-0">SQL</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="true" tabindex="-1" data-engine="postgres" data-name="PostgreSQL" data-k="postgres postgresql pg"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.6 9C1.6 6.4 3.4 5 6 5H9.4V12.6H8.2V14.4H6.6V12.6H4.6V14.4H3V12.4C2.1 11.7 1.6 10.5 1.6 9Z" style="fill:light-dark(#336791, #4c82b5)"/><circle cx="10.6" cy="6.6" r="3.2" style="fill:light-dark(#336791, #4c82b5)"/><path d="M13.2 7.8C13.9 9 13.9 10.8 13.4 11.8C13.2 12.3 12.7 12.4 12.4 12" style="stroke:light-dark(#336791, #4c82b5)" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="9.2" cy="6.9" rx="1.6" ry="2.2" style="fill:light-dark(#24507a, #3a6e9e)"/><circle cx="11.7" cy="5.7" r="0.55" style="fill:light-dark(#ffffff, #e6eef5)"/></svg><span>PostgreSQL</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mysql" data-name="MySQL" data-k="mysql"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M3.4 11.8C4.6 7.6 7.6 4.8 11.2 4.4C12.3 4.3 13.2 4.6 13.9 5.2L15.2 5.6L14 6.3C13.6 7.5 12.6 8.1 11.4 7.9C8.6 7.6 6.4 9.2 4.8 12.4Z" style="fill:light-dark(#00758f, #2a9bb5)"/><path d="M7.8 5.8L8.4 3.2L10 5.1Z" style="fill:light-dark(#00758f, #2a9bb5)"/><path d="M4.1 12.1L1.6 11.9L2.6 13.4Z" style="fill:light-dark(#00758f, #2a9bb5)"/><path d="M4.1 12.1L3.9 14.6L5.2 13.3Z" style="fill:light-dark(#00758f, #2a9bb5)"/><circle cx="12.5" cy="5.7" r="0.45" style="fill:light-dark(#ffffff, #0d2a33)"/><path d="M9.4 10.4C10.4 11 10.8 12.2 10.4 13.4M12 9.8C13 10.6 13.3 11.8 12.9 12.9" style="stroke:light-dark(#f29111, #f5a742)" stroke-width="1.1" stroke-linecap="round"/></svg><span>MySQL</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mariadb" data-name="MariaDB" data-k="mariadb maria mysql"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.2 13C2.6 13.8 5.6 14 8.4 13.6C10.6 13.3 12 12.2 12.4 10.4L12.8 7.4C13 6.5 13.7 6 14.6 6C15.3 6 15.6 5.4 15.2 4.9C14.6 4.2 13.5 3.7 12.3 3.8C10.9 3.9 10 5.1 9.9 6.6L9.6 9.2C9.3 10.6 8 11.4 6.2 11.6C4.4 11.8 2.6 12 1.2 13Z" style="fill:light-dark(#c0765a, #e0a084)"/><path d="M9.6 11.6C10.6 12.4 11.4 13.4 11.7 14.5C10.3 14.6 9 14 8.3 13.1Z" style="fill:light-dark(#9a5a42, #c4866a)"/><path d="M2.2 12.5L0.5 11.4L0.8 13.2ZM2.2 12.9L0.8 14.4L2.8 14.2Z" style="fill:light-dark(#9a5a42, #c4866a)"/><circle cx="12.9" cy="4.9" r="0.5" style="fill:light-dark(#ffffff, #2b1a13)"/></svg><span>MariaDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="sqlite" data-name="SQLite" data-k="sqlite file"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M6 8C6.3 4.7 8.6 2 12.4 0.9C12.6 4.5 10.2 7 6.8 8Z" style="fill:light-dark(#0f80cc, #3d8fd1)"/><path d="M6.3 7.9C7.6 5.6 9.4 3.4 11.6 1.9" style="stroke:light-dark(#bfe0f7, #1e3a52)" stroke-width="0.6" stroke-linecap="round"/></g></svg><span>SQLite</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mssql" data-name="SQL Server" data-k="sql server mssql microsoft azure sql t-sql tsql"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M5 2.8V7C5 7.7 6.3 8.3 8 8.3C9.7 8.3 11 7.7 11 7V2.8" style="fill:light-dark(#b52e31, #e5484d)"/><ellipse cx="8" cy="2.8" rx="3" ry="1.2" style="fill:light-dark(#d9474b, #ff6b6f)"/><path d="M6.5 6.8L9.5 4.3" style="stroke:light-dark(#ffffff, #2a1011)" stroke-width="1" stroke-linecap="round"/></g></svg><span>SQL Server</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="oracle" data-name="Oracle" data-k="oracle" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Oracle</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="cockroach" data-name="CockroachDB" data-k="cockroachdb cockroach crdb postgres wire"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M8 2.8C7.2 1.8 5.9 1.4 4.6 1.6C4.5 3.9 5.8 5.9 8 7C10.2 5.9 11.5 3.9 11.4 1.6C10.1 1.4 8.8 1.8 8 2.8Z" style="stroke:light-dark(#6933ff, #a68bff)" stroke-width="1.1" stroke-linejoin="round"/><path d="M8 2.8V8.2" style="stroke:light-dark(#6933ff, #a68bff)" stroke-width="1.1" stroke-linecap="round"/></g></svg><span>CockroachDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-1" data-family="Document"><span class="cxn-eng-h" id="eg-1">Document</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="mongo" data-name="MongoDB" data-k="mongodb mongo atlas"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M8 0.8C8 0.8 5 3.2 5 5.9C5 7.4 6.3 8.2 8 8.2C9.7 8.2 11 7.4 11 5.9C11 3.2 8 0.8 8 0.8Z" style="fill:light-dark(#00684a, #00a35c)"/><path d="M8 2.6V8.2" style="stroke:light-dark(#c1f2d6, #0b3b2a)" stroke-width="0.6" stroke-linecap="round"/></g></svg><span>MongoDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="couchdb" data-name="CouchDB" data-k="couchdb" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>CouchDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-2" data-family="Key-value"><span class="cxn-eng-h" id="eg-2">Key-value</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="redis" data-name="Redis" data-k="redis cache"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M8 1.2L12.2 2.9L8 4.6L3.8 2.9Z" style="fill:light-dark(#d82c20, #ff5a4e)"/><path d="M3.8 4.1L8 5.8L12.2 4.1V5.2L8 6.9L3.8 5.2Z" style="fill:light-dark(#a41e11, #e8443a)"/><path d="M3.8 6.1L8 7.8L12.2 6.1V7.2L8 8.9L3.8 7.2Z" style="fill:light-dark(#a41e11, #e8443a)"/></g></svg><span>Redis</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="valkey" data-name="Valkey" data-k="valkey" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Valkey</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="memcached" data-name="Memcached" data-k="memcached" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Memcached</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="dynamodb" data-name="DynamoDB" data-k="dynamodb aws" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>DynamoDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-3" data-family="Search"><span class="cxn-eng-h" id="eg-3">Search</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="elasticsearch" data-name="Elasticsearch" data-k="elasticsearch elastic es"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><rect x="4" y="1.2" width="7.8" height="2" rx="1" style="fill:light-dark(#f0b400, #fec514)"/><rect x="4" y="3.6" width="5.6" height="2" rx="1" style="fill:light-dark(#00a69b, #24d0c4)"/><rect x="4" y="6" width="6.8" height="2" rx="1" style="fill:light-dark(#d6337f, #f76aab)"/></g></svg><span>Elasticsearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="opensearch" data-name="OpenSearch" data-k="opensearch os"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M3.4 6.6A6.2 6.2 0 0 1 9.6 0.9" style="stroke:light-dark(#005eb8, #5aa2ec)" stroke-width="1.6" stroke-linecap="round"/><circle cx="9.6" cy="5.4" r="2.2" style="fill:light-dark(#0089c7, #3ec0f2)"/></g></svg><span>OpenSearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="meilisearch" data-name="Meilisearch" data-k="meilisearch" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Meilisearch</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="typesense" data-name="Typesense" data-k="typesense" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Typesense</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-4" data-family="Vector"><span class="cxn-eng-h" id="eg-4">Vector</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="qdrant" data-name="Qdrant" data-k="qdrant vector embeddings similarity"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M5.8 7.6L11.2 2.2" style="stroke:light-dark(#dc244c, #ff5c7c)" stroke-width="1.5" stroke-linecap="round"/><path d="M8 1.9H11.5V5.4" style="stroke:light-dark(#dc244c, #ff5c7c)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="3.4" r="1.3" style="fill:light-dark(#24386c, #8fa6e0)"/><circle cx="12.6" cy="7" r="1.3" style="fill:light-dark(#24386c, #8fa6e0)"/></g></svg><span>Qdrant</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-5" data-family="Columnar"><span class="cxn-eng-h" id="eg-5">Columnar</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="clickhouse" data-name="ClickHouse" data-k="clickhouse ch olap columnar analytics"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><rect x="4.4" y="0.8" width="7.2" height="7.2" rx="1.3" style="fill:light-dark(#161616, #2b2b2b)"/><g style="fill:#fcff74"><rect x="5.6" y="2" width="0.9" height="4.8" rx="0.1"/><rect x="7.1" y="2" width="0.9" height="4.8" rx="0.1"/><rect x="8.6" y="2" width="0.9" height="4.8" rx="0.1"/><rect x="10.1" y="3.6" width="0.9" height="1.6" rx="0.1"/></g></g></svg><span>ClickHouse</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="duckdb" data-name="DuckDB" data-k="duckdb duck parquet olap columnar analytics file"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><ellipse cx="7.4" cy="6.4" rx="3" ry="1.8" style="fill:#fff100;stroke:#1c1c1c" stroke-width="0.6"/><circle cx="9.6" cy="3.7" r="1.8" style="fill:#fff100;stroke:#1c1c1c" stroke-width="0.6"/><path d="M11.3 3.3L13 3.8L11.3 4.4Z" style="fill:light-dark(#f29111, #f5a742);stroke:#1c1c1c" stroke-width="0.4" stroke-linejoin="round"/><circle cx="9.9" cy="3.4" r="0.4" style="fill:#1c1c1c"/></g></svg><span>DuckDB</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-6" data-family="Wide-column"><span class="cxn-eng-h" id="eg-6">Wide-column</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="cassandra" data-name="Cassandra" data-k="cassandra cql scylla scylladb wide column"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><g transform="translate(8 8) scale(1.45) translate(-8.3 -4.6)"><path d="M3.6 6.4C4.8 4.6 6.3 3.8 8 3.8C9.7 3.8 11.2 4.6 12.4 6.4C11.2 8.2 9.7 9 8 9C6.3 9 4.8 8.2 3.6 6.4Z" style="fill:light-dark(#ffffff, #10222b);stroke:light-dark(#1287b1, #5bb8dc)" stroke-width="1" stroke-linejoin="round"/><circle cx="8" cy="6.4" r="1.5" style="fill:light-dark(#1287b1, #5bb8dc)"/><path d="M8 0.8V2.4M5 1.4L5.7 2.8M11 1.4L10.3 2.8" style="stroke:light-dark(#1287b1, #5bb8dc)" stroke-width="1.1" stroke-linecap="round"/></g></svg><span>Cassandra</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div><div class="cxn-eng-grp" role="group" aria-labelledby="eg-7" data-family="Graph" hidden><span class="cxn-eng-h" id="eg-7">Graph</span><div class="cxn-eng-opts"><button type="button" class="cxn-opt" role="option" aria-selected="false" tabindex="-1" data-engine="neo4j" data-name="Neo4j" data-k="neo4j cypher" data-example hidden><svg aria-hidden="true" class="ico engine-ico"><use href="#i-database"/></svg><span>Neo4j</span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button></div></div></div>
+        <p class="cxn-eng-none" id="c-engine-none" hidden>No engine matches that.</p>
+      </div>
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
-          <label for="c-engine">Engine</label><span class="cx-full cx-driver"><svg aria-hidden="true" class="ico drv-ico"><use href="#i-server"/></svg><span class="select-wrap"><select class="field" id="c-engine"><option value="postgres" selected>PostgreSQL</option><option value="mysql">MySQL</option><option value="sqlite">SQLite</option><option value="mongo">MongoDB</option><option value="redis">Redis</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
-          <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url">URL only</button></span></span>
+          <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph"><svg class="engine-ico" width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false"><path d="M1.6 9C1.6 6.4 3.4 5 6 5H9.4V12.6H8.2V14.4H6.6V12.6H4.6V14.4H3V12.4C2.1 11.7 1.6 10.5 1.6 9Z" style="fill:light-dark(#336791, #4c82b5)"/><circle cx="10.6" cy="6.6" r="3.2" style="fill:light-dark(#336791, #4c82b5)"/><path d="M13.2 7.8C13.9 9 13.9 10.8 13.4 11.8C13.2 12.3 12.7 12.4 12.4 12" style="stroke:light-dark(#336791, #4c82b5)" stroke-width="1.5" stroke-linecap="round"/><ellipse cx="9.2" cy="6.9" rx="1.6" ry="2.2" style="fill:light-dark(#24507a, #3a6e9e)"/><circle cx="11.7" cy="5.7" r="0.55" style="fill:light-dark(#ffffff, #e6eef5)"/></svg></span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></button></span>
+          <span class="cx-driver" hidden><svg aria-hidden="true" class="ico drv-ico"><use href="#i-server"/></svg><span class="select-wrap"><select class="field" id="c-engine"><option value="postgres" selected>PostgreSQL</option><option value="mysql">MySQL</option><option value="mariadb">MariaDB</option><option value="sqlite">SQLite</option><option value="mssql">SQL Server</option><option value="cockroach">CockroachDB</option><option value="clickhouse">ClickHouse</option><option value="duckdb">DuckDB</option><option value="cassandra">Cassandra</option><option value="mongo">MongoDB</option><option value="redis">Redis</option><option value="elasticsearch">Elasticsearch</option><option value="opensearch">OpenSearch</option><option value="qdrant">Qdrant</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url" data-for="has-url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
+          <span data-for="el-cloud" class="cx-sub" hidden><label for="c-cloud">Cloud ID</label><input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
+          <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
+          <span data-for="el-fields" class="cx-sub" hidden><span class="cx-label" id="c-auth-l">Sign in with</span><span class="cx-full"><span class="seg seg--lg" role="group" aria-labelledby="c-auth-l"><button type="button" aria-pressed="true" data-auth="basic">Password</button><button type="button" aria-pressed="false" data-auth="key">API key</button><button type="button" aria-pressed="false" data-auth="none">Nothing</button></span></span></span>
+          <span data-for="el-key" class="cx-sub" hidden><label for="c-apikey">API key</label><input class="field mono cx-full" id="c-apikey" name="apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="c-apikey-h">
+          <span class="help cx-full cx-under" id="c-apikey-h">The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.</span></span>
           <span data-for="fields" class="cx-sub"><label for="c-host">Host</label><input class="field mono" id="c-host" name="host" value="localhost" autocomplete="off" spellcheck="false"><label for="c-port">Port</label><input class="field mono cx-port" id="c-port" name="port" value="5432" inputmode="numeric" autocomplete="off">
+          <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">One node is enough. ypacapy finds the rest of the cluster from it.</span></span>
+          <span data-for="ms-fields" class="cx-sub" hidden><label for="c-inst">Instance</label><input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
+          <span class="help cx-full cx-under" id="c-inst-h">A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.</span></span>
           <label for="c-user">User</label><input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
-          <span data-for="server" class="cx-sub"><label for="c-pass">Password</label><input class="field cx-full" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"></span>
-          <span data-for="fields" class="cx-sub"><label for="c-db">Database</label><input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
+          <span data-for="server" class="cx-sub" id="c-pass-row"><label for="c-pass">Password</label><span class="cx-full cx-pw"><input class="field" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"><button type="button" class="cx-eye" id="c-pass-eye" aria-label="Show password" aria-pressed="false" aria-controls="c-pass" hidden><svg aria-hidden="true" class="ico"><use href="#i-eye"/></svg></button></span></span>
+          <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a Cassandra role. Leave both empty when the cluster has no sign-in.</span></span>
+          <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
+          <span data-for="db-fields" class="cx-sub"><label for="c-db">Database</label><input class="field mono cx-full" id="c-db" name="database" value="shop" autocomplete="off" spellcheck="false"></span>
+          <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Empty opens the login's default database, usually master. Switch databases from the query line.</span></span>
+          <span data-for="ch-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Empty uses default. Switch databases from the query line.</span></span>
+          <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">Where the query line starts. Empty starts with none: name tables as keyspace.table, or pick one there.</span>
+          <label for="c-dc">Datacenter</label><input class="field mono cx-full" id="c-dc" name="datacenter" autocomplete="off" spellcheck="false" aria-describedby="c-dc-h">
+          <span class="help cx-full cx-under" id="c-dc-h">Reads and writes go to this datacenter's nodes. Empty uses the one Host is in.</span></span>
           <span data-for="redis-fields" class="cx-sub" hidden><span class="help cx-full cx-under">A number, 0 to 15. Empty uses 0. ypacapy shows this database only.</span></span>
           <span data-for="mongo-fields" class="cx-sub" hidden><label for="c-authdb">Auth database</label><input class="field mono cx-full" id="c-authdb" name="authSource" placeholder="admin" autocomplete="off" spellcheck="false" aria-describedby="c-authdb-h">
           <span class="help cx-full cx-under" id="c-authdb-h">The database the user is defined in. Empty uses admin.</span>
           <span class="cx-label">SRV record</span><label class="check cx-full"><input id="c-srv" type="checkbox">Host is a DNS seed list name (mongodb+srv), so there is no port</label></span>
           <span data-for="sqlite" class="cx-sub" hidden><label for="c-file">File</label><span class="with-btn cx-full"><input class="field mono" id="c-file" name="file" placeholder="~/data/analytics.sqlite" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span></span>
+          <span data-for="dk" class="cx-sub" hidden><span class="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
+          <span class="cx-label">Read only</span><label class="check cx-full"><input id="c-dkro" type="checkbox" aria-describedby="c-dkro-h">Open the file read only</label>
+          <span class="help cx-full cx-under" id="c-dkro-h">DuckDB lets one program at a time open a file to write, and no one else in while it does. Read only shares the file with other programs that only read it.</span></span>
+          <span class="help cx-full cx-under cxn-keychain" id="c-pass-h" data-for="server"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg>Passwords stay in the macOS login keychain on this Mac</span>
+        </div>
+        <div class="cx-grid cxn-url">
           <label for="c-url">URL</label><input class="field mono cx-full" id="c-url" name="url" autocomplete="off" spellcheck="false" aria-describedby="c-url-h">
           <span class="help cx-full cx-under" id="c-url-h">Editing the URL fills in the settings above.</span>
-          <span class="help cx-full cx-under" id="c-pass-h" data-for="server"><svg aria-hidden="true" class="ico"><use href="#i-key-round"/></svg>Passwords stay in the macOS login keychain on this Mac</span>
         </div>
       </div>
 
@@ -281,7 +411,7 @@
         </div>
         <div data-when-guarded hidden>
         <div class="protect-head cx-protect-head">
-          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span> <span class="cx-h-note">For this connection</span></h3>
+          <h3 class="cx-h"><span data-for="sql">Statements to ask about</span><span data-for="mongo" hidden>Writes to ask about</span><span data-for="redis" hidden>Commands to ask about</span><span data-for="el" hidden>Requests to ask about</span><span data-for="qd" hidden>Requests to ask about</span> <span class="cx-h-note">For this connection</span></h3>
           <button type="button" class="btn btn--quiet" id="protect-toggle" data-when-strict hidden><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span>Unlock</span></button>
         </div>
         <div class="set-list stmts" id="protect">
@@ -297,33 +427,61 @@
                 <div class="set-text"><label for="prot-2"><code class="stmt">DELETE</code></label></div>
                 <div class="set-ctl"><input id="prot-2" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code> <span class="tag">MySQL</span></label></div>
+              <div class="set-item" data-for="sql" data-only="mysql mariadb clickhouse">
+                <div class="set-text"><label for="prot-3"><code class="stmt">REPLACE</code></label></div>
                 <div class="set-ctl"><input id="prot-3" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-4"><code class="stmt">ALTER</code></label></div>
+              <div class="set-item" data-for="sql" data-only="mssql">
+                <div class="set-text"><label for="prot-4"><code class="stmt">EXEC</code></label></div>
                 <div class="set-ctl"><input id="prot-4" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-5"><code class="stmt">DROP</code></label></div>
+              <div class="set-item" data-for="sql" data-only="cockroach">
+                <div class="set-text"><label for="prot-5"><code class="stmt">SET CLUSTER SETTING</code></label></div>
                 <div class="set-ctl"><input id="prot-5" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-6"><code class="stmt">TRUNCATE</code></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-6"><code class="stmt">OPTIMIZE</code></label></div>
                 <div class="set-ctl"><input id="prot-6" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-7"><code class="stmt">CREATE</code></label></div>
+              <div class="set-item" data-for="sql" data-only="clickhouse">
+                <div class="set-text"><label for="prot-7"><code class="stmt">SYSTEM</code></label></div>
                 <div class="set-ctl"><input id="prot-7" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-8"><code class="stmt">GRANT</code></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-8"><code class="stmt">COPY … TO</code></label></div>
                 <div class="set-ctl"><input id="prot-8" class="switch" type="checkbox" role="switch" checked></div>
               </div>
-              <div class="set-item" data-for="sql">
-                <div class="set-text"><label for="prot-9"><code class="stmt">REVOKE</code></label></div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-9"><code class="stmt">INSTALL</code></label></div>
                 <div class="set-ctl"><input id="prot-9" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql" data-only="duckdb">
+                <div class="set-text"><label for="prot-10"><code class="stmt">LOAD</code></label></div>
+                <div class="set-ctl"><input id="prot-10" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql">
+                <div class="set-text"><label for="prot-11"><code class="stmt">ALTER</code></label></div>
+                <div class="set-ctl"><input id="prot-11" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql">
+                <div class="set-text"><label for="prot-12"><code class="stmt">DROP</code></label></div>
+                <div class="set-ctl"><input id="prot-12" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql" data-not="sqlite">
+                <div class="set-text"><label for="prot-13"><code class="stmt">TRUNCATE</code></label></div>
+                <div class="set-ctl"><input id="prot-13" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql">
+                <div class="set-text"><label for="prot-14"><code class="stmt">CREATE</code></label></div>
+                <div class="set-ctl"><input id="prot-14" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
+                <div class="set-text"><label for="prot-15"><code class="stmt">GRANT</code></label></div>
+                <div class="set-ctl"><input id="prot-15" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="sql" data-not="sqlite duckdb">
+                <div class="set-text"><label for="prot-16"><code class="stmt">REVOKE</code></label></div>
+                <div class="set-ctl"><input id="prot-16" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item" data-for="mongo" hidden>
                 <div class="set-text"><label for="prot-m0"><code class="stmt">insertOne</code> <code class="stmt">insertMany</code></label></div>
@@ -413,6 +571,86 @@
                 <div class="set-text"><label for="prot-r11"><code class="stmt">KEYS</code> <span class="tag">A read that blocks the server</span></label></div>
                 <div class="set-ctl"><input id="prot-r11" class="switch" type="checkbox" role="switch" checked></div>
               </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e0"><code class="stmt">_doc</code> <code class="stmt">_create</code> <span class="tag">Index a document</span></label></div>
+                <div class="set-ctl"><input id="prot-e0" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e1"><code class="stmt">_update</code> <code class="stmt">_update_by_query</code> <span class="tag">Update</span></label></div>
+                <div class="set-ctl"><input id="prot-e1" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e2"><code class="stmt">DELETE _doc</code> <code class="stmt">_delete_by_query</code> <span class="tag">Delete documents</span></label></div>
+                <div class="set-ctl"><input id="prot-e2" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e3"><code class="stmt">_bulk</code></label></div>
+                <div class="set-ctl"><input id="prot-e3" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e4"><code class="stmt">_reindex</code></label></div>
+                <div class="set-ctl"><input id="prot-e4" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e5"><code class="stmt">DELETE &lt;index&gt;</code> <code class="stmt">DELETE _data_stream</code> <span class="tag">Drop</span></label></div>
+                <div class="set-ctl"><input id="prot-e5" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e6"><code class="stmt">PUT &lt;index&gt;</code> <code class="stmt">_index_template</code> <code class="stmt">_ingest/pipeline</code> <span class="tag">Create</span></label></div>
+                <div class="set-ctl"><input id="prot-e6" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e7"><code class="stmt">_mapping</code> <code class="stmt">_settings</code> <code class="stmt">_aliases</code> <code class="stmt">_close</code> <code class="stmt">_open</code> <span class="tag">Index settings</span></label></div>
+                <div class="set-ctl"><input id="prot-e7" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e8"><code class="stmt">_security</code> <code class="stmt">_plugins/_security</code> <span class="tag">Users, roles, API keys</span></label></div>
+                <div class="set-ctl"><input id="prot-e8" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e9"><code class="stmt">_snapshot</code></label></div>
+                <div class="set-ctl"><input id="prot-e9" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="el" hidden>
+                <div class="set-text"><label for="prot-e10"><code class="stmt">Any other POST, PUT or DELETE</code> <span class="tag">Not on this list</span></label></div>
+                <div class="set-ctl"><input id="prot-e10" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q0"><code class="stmt">PUT points</code> <code class="stmt">points/batch</code> <span class="tag">Upsert points</span></label></div>
+                <div class="set-ctl"><input id="prot-q0" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q1"><code class="stmt">points/payload</code> <code class="stmt">points/vectors</code> <span class="tag">Change payload or vectors</span></label></div>
+                <div class="set-ctl"><input id="prot-q1" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q2"><code class="stmt">points/delete</code> <code class="stmt">points/payload/delete</code> <code class="stmt">points/payload/clear</code> <code class="stmt">points/vectors/delete</code> <span class="tag">Delete points or parts of them</span></label></div>
+                <div class="set-ctl"><input id="prot-q2" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q3"><code class="stmt">DELETE collections/&lt;name&gt;</code> <span class="tag">Drop</span></label></div>
+                <div class="set-ctl"><input id="prot-q3" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q4"><code class="stmt">PUT collections/&lt;name&gt;</code> <code class="stmt">PUT …/index</code> <span class="tag">Create</span></label></div>
+                <div class="set-ctl"><input id="prot-q4" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q5"><code class="stmt">PATCH collections/&lt;name&gt;</code> <code class="stmt">DELETE …/index</code> <code class="stmt">collections/aliases</code> <span class="tag">Collection settings</span></label></div>
+                <div class="set-ctl"><input id="prot-q5" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q6"><code class="stmt">snapshots</code> <span class="tag">Create, recover or delete</span></label></div>
+                <div class="set-ctl"><input id="prot-q6" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q7"><code class="stmt">cluster</code> <code class="stmt">shards</code> <span class="tag">Peers and shards</span></label></div>
+                <div class="set-ctl"><input id="prot-q7" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
+              <div class="set-item" data-for="qd" hidden>
+                <div class="set-text"><label for="prot-q8"><code class="stmt">Any other POST, PUT, PATCH or DELETE</code> <span class="tag">Not on this list</span></label></div>
+                <div class="set-ctl"><input id="prot-q8" class="switch" type="checkbox" role="switch" checked></div>
+              </div>
         </div>
         </div>
         <h3 class="cx-h" data-for="sql">Warnings <span class="cx-h-note">Ask even when the security level is None</span></h3>
@@ -429,16 +667,20 @@
         <h3 class="cx-h">Queries <span class="cx-h-note">Empty uses Global</span></h3>
         <div class="set-list">
               <div class="set-item">
-                <div class="set-text"><label for="c-limit"><span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span></label><span class="desc"><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span></span></div>
+                <div class="set-text"><label for="c-limit"><span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span></label><span class="desc"><span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="ca" hidden>. On Cassandra it's the page size: Next page sends the paging state</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span></span></div>
                 <div class="set-ctl"><span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="c-timeout"><span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span></label><span class="desc"><span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span></span></div>
+                <div class="set-text"><label for="c-timeout"><span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span></label><span class="desc"><span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="ch" hidden>. ClickHouse gets it as max_execution_time and stops the query itself</span><span data-for="ca" hidden>. ypacapy stops waiting then. Cassandra's own read and write timeouts apply first</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span></span></div>
                 <div class="set-ctl"><span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="c-beat">Connection heartbeat</label><span class="desc"><span data-for="sql">Keeps idle connections open with select 1</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span></span></div>
+                <div class="set-text"><label for="c-beat">Connection heartbeat</label><span class="desc"><span data-for="sql-only">Keeps idle connections open with select 1</span><span data-for="ch" hidden>Keeps idle connections open with GET /ping</span><span data-for="ca" hidden>Keeps idle connections open with select release_version from system.local</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span></span></div>
                 <div class="set-ctl"><span class="select-wrap"><select id="c-beat" class="field set-choice"><option value="app" selected>Use Global (on)</option><option value="on">On</option><option value="off">Off</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></div>
+              </div>
+              <div class="set-item" data-for="ca" hidden>
+                <div class="set-text"><label for="c-cl">Consistency</label><span class="desc">For every read and write on this connection. Local quorum waits for most replicas in the datacenter</span></div>
+                <div class="set-ctl"><span class="select-wrap"><select id="c-cl" class="field set-choice"><option value="LOCAL_ONE" selected>Local one</option><option value="LOCAL_QUORUM">Local quorum</option><option value="ONE">One</option><option value="QUORUM">Quorum</option><option value="ALL">All</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="c-hist">Keep query history</label><span class="desc">Off keeps this connection's runs out of History, e.g. for production</span></div>
@@ -452,6 +694,10 @@
           <label for="c-sslmode">Mode</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-sslmode"><option value="disable">Disable</option><option value="prefer" selected>Prefer</option><option value="require">Require</option><option value="verify-ca">Verify CA</option><option value="verify-full">Verify full</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
           <span class="help cx-full cx-under">Verify CA and Verify full check the server's certificate.</span>
           <label for="c-ca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-ca" placeholder="~/certs/ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <span data-for="cr" class="cx-sub" hidden><span class="help cx-full cx-under" id="c-ca-crh">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
+          <label for="c-crcert">Client certificate</label><span class="with-btn cx-full"><input class="field mono" id="c-crcert" placeholder="~/.cockroach-certs/client.ops.crt" autocomplete="off" spellcheck="false" aria-describedby="c-crcert-h"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <label for="c-crkey">Client key</label><span class="with-btn cx-full"><input class="field mono" id="c-crkey" placeholder="~/.cockroach-certs/client.ops.key" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <span class="help cx-full cx-under" id="c-crcert-h">For a self-hosted cluster that signs users in with certificates. With both set, Password can stay empty.</span></span>
         </div>
         <div class="cx-grid" data-for="mongo" hidden>
           <label for="c-tls">TLS</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-tls"><option value="off">Off</option><option value="on" selected>On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
@@ -467,7 +713,37 @@
           <label for="c-rtlscert">Client certificate</label><span class="with-btn cx-full"><input class="field mono" id="c-rtlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-rtlscert-h"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
           <span class="help cx-full cx-under" id="c-rtlscert-h">A file with the certificate and its key. Needed only when the server asks for one.</span>
         </div>
-        <p class="cx-none" data-for="sqlite" hidden>SQLite opens a file on this Mac. There is no network to secure.</p>
+        <div class="cx-grid" data-for="el" hidden>
+          <label for="c-etls">TLS</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-etls"><option value="off">Off</option><option value="on" selected>On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="help cx-full cx-under">On uses https. Elastic Cloud requires it, and so does a cluster with security on.</span>
+          <label for="c-etlsca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-etlsca" placeholder="~/certs/http_ca.crt" autocomplete="off" spellcheck="false" aria-describedby="c-etlsca-h"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <span class="help cx-full cx-under" id="c-etlsca-h">A self-managed Elasticsearch 8 makes its own CA: config/certs/http_ca.crt.</span>
+          <label for="c-etlscert">Client certificate</label><span class="with-btn cx-full"><input class="field mono" id="c-etlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-etlscert-h"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <span class="help cx-full cx-under" id="c-etlscert-h">For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.</span>
+        </div>
+        <div class="cx-grid" data-for="qd" hidden>
+          <label for="c-qtls">TLS</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-qtls"><option value="off">Off</option><option value="on" selected>On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="help cx-full cx-under">On uses https. Qdrant Cloud needs it, and so does any server with an API key set.</span>
+          <label for="c-qtlsca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-qtlsca" placeholder="~/certs/qdrant-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+        </div>
+        <div class="cx-grid" data-for="ms" hidden>
+          <label for="c-mtls">Encrypt</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-mtls"><option value="off">Off, only the sign-in is encrypted</option><option value="on" selected>On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="help cx-full cx-under">Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.</span>
+          <label for="c-mtlsca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-mtlsca" placeholder="~/certs/sqlserver-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+        </div>
+        <div class="cx-grid" data-for="ch" hidden>
+          <label for="c-ctls">TLS</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-ctls"><option value="off">Off</option><option value="on" selected>On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="help cx-full cx-under">On uses https, on port 8443. ClickHouse Cloud needs it.</span>
+          <label for="c-ctlsca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-ctlsca" placeholder="~/certs/clickhouse-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+        </div>
+        <div class="cx-grid" data-for="ca" hidden>
+          <label for="c-atls">TLS</label><span class="cx-full"><span class="select-wrap"><select class="field" id="c-atls"><option value="off" selected>Off</option><option value="on">On</option><option value="insecure">On, without checking the certificate</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></span>
+          <span class="help cx-full cx-under">On when the cluster has client_encryption_options enabled. Same port, 9042. Astra DB's secure connect bundle isn't in yet.</span>
+          <label for="c-atlsca">CA file</label><span class="with-btn cx-full"><input class="field mono" id="c-atlsca" placeholder="~/certs/cassandra-ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <label for="c-atlscert">Client certificate</label><span class="with-btn cx-full"><input class="field mono" id="c-atlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-atlscert-h"><button type="button" class="btn"><svg aria-hidden="true" class="ico"><use href="#i-folder-open"/></svg>Choose</button></span>
+          <span class="help cx-full cx-under" id="c-atlscert-h">A file with the certificate and its key. Needed only when the cluster asks for one.</span>
+        </div>
+        <p class="cx-none" data-for="sqlite" hidden id="c-none-ssl">SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
 
       <div class="cx-panel" role="tabpanel" id="p-advanced" aria-labelledby="t-advanced" hidden>
@@ -485,7 +761,19 @@
           <label for="c-scan">Keys per scan</label><span class="unit-field cx-full"><input class="field" id="c-scan" inputmode="numeric" placeholder="1000" aria-describedby="c-scan-h"><span class="unit">keys</span></span>
           <span class="help cx-full cx-under" id="c-scan-h">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span></span>
         </div>
-        <p class="cx-none" data-for="sqlite" hidden>Nothing to set for an SQLite file.</p>
+        <div class="cx-grid" data-for="ms" hidden>
+          <span class="cx-label">Read-only intent</span><label class="check cx-full"><input id="c-ro" type="checkbox" aria-describedby="c-ro-h">Ask for a readable secondary (ApplicationIntent=ReadOnly)</label>
+          <span class="help cx-full cx-under" id="c-ro-h">An Always On listener sends you to a readable secondary. On any other server it changes nothing.</span>
+        </div>
+        <div class="cx-grid" data-for="el" hidden>
+          <label for="c-prefix">Path prefix</label><input class="field mono cx-full" id="c-prefix" placeholder="/" autocomplete="off" spellcheck="false" aria-describedby="c-prefix-h">
+          <span class="help cx-full cx-under" id="c-prefix-h">For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.</span>
+        </div>
+        <div class="cx-grid" data-for="dk" hidden>
+          <span class="cx-label">Extensions</span><label class="check cx-full"><input id="c-dkext" type="checkbox" aria-describedby="c-dkext-h">Install the ones a query needs, from extensions.duckdb.org</label>
+          <span class="help cx-full cx-under" id="c-dkext-h">Off, ypacapy never downloads one on its own: a query that needs httpfs or spatial says so. Parquet and JSON are built in. A typed INSTALL still works, and the guard asks about it.</span>
+        </div>
+        <p class="cx-none" data-for="lite-only" hidden>Nothing to set for an SQLite file.</p>
       </div>
 
       <p class="test-line" role="status" id="test-line" hidden></p>
@@ -600,7 +888,7 @@
 
   // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
-  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "" };
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
   // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
@@ -613,21 +901,136 @@
     for (const [prop, k] of Object.entries(FONT)) fonts[prop] ? u.searchParams.set(k, fonts[prop]) : u.searchParams.delete(k);
     history.replaceState(null, "", u);
     const carry = new URLSearchParams(u.search); carry.delete("show");
-    $$(".pv-screens a, [data-href], [data-close]").forEach((a) => {
-      const attr = a.tagName === "A" ? "href" : a.dataset.href ? "data-href" : "data-close";
+    $$("[data-href], [data-close]").forEach((a) => {
+      const attr = a.dataset.href ? "data-href" : "data-close";
       const base = a.dataset.base || (a.dataset.base = a.getAttribute(attr));
       const t = new URL(base, location.href); carry.forEach((v, k) => t.searchParams.set(k, v));
       a.setAttribute(attr, t.href);
     });
   }
 
-  const opts = `<optgroup label="ypacapy">${Object.entries(BUILTIN).map(([id, b]) => `<option value="${id}">${b.name}</option>`).join("")}</optgroup>` +
-    FAMILIES.map((f) => `<optgroup label="${f}">${SCHEMES.filter((x) => x.family === f).map((x) => `<option value="${x.id}">${x.name}</option>`).join("")}</optgroup>`).join("");
-  $$("select[data-scheme]").forEach((sel) => { sel.innerHTML = opts; sel.addEventListener("change", () => { st[sel.dataset.scheme] = sel.value; apply(); }); });
+  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
+  // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
+  const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const ico = (n) => `<svg aria-hidden="true" class="ico"><use href="#i-${n}"/></svg>`;
+  const ALL = [
+    ...Object.entries(BUILTIN).map(([id, b]) => ({ id, name: b.name, family: "ypacapy", dark: b.dark })),
+    ...SCHEMES.map((x) => ({ id: x.id, name: x.name, family: x.family, dark: isDark(x) })),
+  ];
+  const byId = (id) => ALL.find((x) => x.id === id) ?? ALL[0];
+  const pk = { open: null, q: "", active: 0, peek: null };
+  const pool = () => ALL.filter((x) => x.dark === (pk.open === "dark") || x.id === st[pk.open]);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const matches = () => {
+    const words = pk.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    return pool().filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  };
+  const hl = (name) => {
+    const w = pk.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  function menuHtml() {
+    const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
+    const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
+    if (!list.length) return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-empty">No scheme matches</div></div>`;
+    let html = "", fam = null;
+    list.forEach((x, i) => {
+      if (x.family !== fam) { if (fam !== null) html += "</div>"; fam = x.family; html += `<div role="group" aria-label="${esc(fam)}"><div class="ths-group">${esc(fam)}</div>`; }
+      const cur = x.id === st[slot];
+      html += `<button type="button" role="option" id="ths-opt-${i}" data-ths-pick="${x.id}" data-i="${i}" aria-selected="${cur}" class="${i === pk.active ? "active" : ""}">${cur ? ico("check") : '<span class="tick-gap"></span>'}${dotsHtml(x.id)}<span class="name">${hl(x.name)}</span></button>`;
+    });
+    return `<div class="menu ths-menu" role="dialog" aria-label="Pick a ${tone} scheme">${search}<div class="ths-list" id="ths-list" role="listbox" aria-label="${tone === "dark" ? "Dark" : "Light"} schemes">${html}</div></div></div>`;
+  }
+  function renderMenu() {
+    const caret = $("#ths-q")?.selectionStart;
+    $$(".ths-menu").forEach((m) => m.remove());
+    $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
+    if (!pk.open) return;
+    $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
+    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+    const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#ths-q");
+    q.focus(); if (caret != null) q.setSelectionRange(caret, caret);
+    keepActiveInView();
+  }
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along
+  function keepActiveInView() {
+    const l = $(".ths-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  // opening puts the highlight on the saved scheme; nothing previews until the highlight moves
+  function openThs(slot) {
+    pk.open = slot; pk.q = ""; pk.peek = null;
+    pk.active = Math.max(0, pool().findIndex((x) => x.id === st[slot]));
+    renderMenu(); apply();
+  }
+  function closeThs(refocus = true, pick) {
+    const slot = pk.open; if (!slot) return;
+    if (pick) st[slot] = pick;
+    pk.open = null; pk.peek = null; pk.q = "";
+    renderMenu(); apply();
+    if (refocus) $(`[data-ths-open="${slot}"]`)?.focus();
+  }
+  const peekActive = () => { const x = matches()[pk.active]; pk.peek = x ? x.id : null; };
+  document.addEventListener("mousedown", (e) => {
+    if (!pk.open) return;
+    if (!e.target.closest(".ths")) { closeThs(false); return; }
+    // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+    if (e.target.closest(".ths-list")) e.preventDefault();
+  });
+  // the menu stays where it opened, so the page moving under it (scroll, resize) closes it; its own list may scroll
+  const drift = (e) => { if (pk.open && !(e.target instanceof Node && e.target.closest?.(".ths-menu"))) closeThs(false); };
+  window.addEventListener("scroll", drift, true);
+  window.addEventListener("resize", drift);
+  document.addEventListener("click", (e) => {
+    const p = e.target.closest("[data-ths-pick]"); if (p) { closeThs(true, p.dataset.thsPick); return; }
+    const o = e.target.closest("[data-ths-open]"); if (o) pk.open === o.dataset.thsOpen ? closeThs() : openThs(o.dataset.thsOpen);
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".ths-list [data-i]");
+    if (b && Number(b.dataset.i) !== pk.active) setActive(Number(b.dataset.i));
+  });
+  // move the highlight in place (no rebuild, so the list keeps its scroll) and show that scheme on the page
+  function setActive(i) {
+    pk.active = i;
+    $(".ths-list .active")?.classList.remove("active");
+    $(`#ths-opt-${i}`)?.classList.add("active");
+    $("#ths-q")?.setAttribute("aria-activedescendant", `ths-opt-${i}`);
+    keepActiveInView(); peekActive(); apply();
+  }
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "ths-q") return;
+    pk.q = e.target.value; pk.active = 0; pk.peek = null; renderMenu(); apply();
+  });
+  // capture phase, ahead of the page's own Escape (which closes Settings): Esc here only closes the menu
+  document.addEventListener("keydown", (e) => {
+    if (!pk.open) return;
+    const n = matches().length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeThs(); return; }
+    if (e.key === "Tab") { e.preventDefault(); closeThs(); return; }
+    if (e.key === "Enter") { e.preventDefault(); const x = matches()[pk.active]; if (x) closeThs(true, x.id); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault(); if (!n) return;
+      setActive((pk.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  }, true);
 
   let set = [];
   function apply() {
-    const id = st[st.mode === "auto" ? st.os : st.mode];
+    const id = pk.peek ?? st[st.mode === "auto" ? st.os : st.mode];
     set.forEach((k) => root.style.removeProperty(k)); set = [];
     const sc = findScheme(id);
     root.dataset.theme = sc ? (isDark(sc) ? "dark" : "light") : BUILTIN[id]?.dark ? "dark" : "light";
@@ -640,7 +1043,7 @@
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
-      $("select", row).value = st[slot];
+      $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       const [bg, ...dots] = schemeSwatch(st[slot]);
       const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
     });
@@ -650,7 +1053,7 @@
     const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
     writeUrl();
   }
-  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { st.mode = b.dataset.setTheme; apply(); }));
+  $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
   $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
   $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
   $("#set-compact")?.addEventListener("change", (e) => { st.density = e.target.checked ? "compact" : ""; apply(); });
@@ -673,9 +1076,10 @@
     Object.assign(st, { mode: DEF.mode, light: DEF.light, dark: DEF.dark, density: "" });
     Object.keys(FONT).forEach((p) => setFont(p, ""));
     $$("input[data-font-name]").forEach((i) => { i.value = ""; });
-    $(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`).setAttribute("aria-expanded", "false"); }));
-  apply();
+    apply();
   });
+  // a pick in a results menu (Go to a column) closes that menu
+  $$(".res-actions .menu button").forEach((b) => b.addEventListener("click", () => { const m = b.closest(".menu"); m.hidden = true; $(`[data-menu="${m.id}"]`)?.setAttribute("aria-expanded", "false"); }));
 
   // Screens and states
   document.addEventListener("click", (e) => {
@@ -684,16 +1088,35 @@
   });
   document.addEventListener("keydown", (e) => {
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
-    if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
+    if ((root.dataset.platform === "mac" ? e.metaKey : e.ctrlKey) && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
-  const shows = $$("[data-show]");
+  // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
+  $("[data-pv-screen]")?.addEventListener("change", (e) => {
+    const t = new URL(e.target.value, location.href);
+    new URLSearchParams(location.search).forEach((v, k) => { if (k !== "show") t.searchParams.set(k, v); });
+    location.href = t.href;
+  });
+  const stateSel = $("[data-pv-state]");
+  const shows = stateSel ? [...stateSel.options].map((o) => o.value) : [];
   window.pvShow = () => {};
   function show(k) {
-    shows.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.show === k)));
+    if (stateSel) {
+      stateSel.value = k;
+      $(".pv-count").textContent = `${stateSel.selectedIndex + 1} of ${stateSel.options.length}`;
+      $$("[data-pv-step]").forEach((b) => { b.disabled = b.dataset.pvStep === "-1" ? stateSel.selectedIndex === 0 : stateSel.selectedIndex === stateSel.options.length - 1; });
+    }
     window.pvShow(k);
     const u = new URL(location); u.searchParams.set("show", k); history.replaceState(null, "", u);
   }
-  shows.forEach((b) => b.addEventListener("click", () => show(b.dataset.show)));
+  // named so no page script can clash with it: common.js and the page share one <script>
+  const stepState = (d) => { const i = stateSel.selectedIndex + d; if (i >= 0 && i < stateSel.options.length) show(stateSel.options[i].value); };
+  stateSel?.addEventListener("change", () => show(stateSel.value));
+  $$("[data-pv-step]").forEach((b) => b.addEventListener("click", () => stepState(Number(b.dataset.pvStep))));
+  document.addEventListener("keydown", (e) => {
+    if (!stateSel || e.metaKey || e.ctrlKey || e.altKey || (e.key !== "[" && e.key !== "]")) return;
+    if (e.target.closest("input, textarea, select, [contenteditable]")) return;
+    e.preventDefault(); stepState(e.key === "[" ? -1 : 1);
+  });
   // preview-only: the shop_prod colour picker in the bar recolours its title-strip tab and rides in the URL as ?tabc=
   function tabColor(n) {
     const tab = $(".ptab--project");
@@ -707,7 +1130,7 @@
       history.replaceState(null, "", u); writeUrl();
     });
   });
-  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.some((b) => b.dataset.show === k) ? k : shows[0].dataset.show); }
+  function pvStart() { if (!shows.length) return; const k = q.get("show"); show(shows.includes(k) ? k : shows[0]); }
 
   // ---------- the app itself (shipped behaviour) ----------
   // Rail: Schema, History and Saved queries swap the sidebar; the tabs bar toggle hides it
@@ -738,7 +1161,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";
@@ -896,13 +1319,59 @@
       let ratio = 1;
       const setR = (r) => { ratio = Math.max(0.3, Math.min(3, r)); top.style.flexGrow = String(ratio); };
       d.addEventListener("pointerdown", (e) => {
+        // no text selection stretched across the editor by the drag
+        e.preventDefault();
         d.setPointerCapture(e.pointerId);
-        const body = d.parentElement.getBoundingClientRect();
-        const move = (ev) => { const y = ev.clientY - body.top; setR((y / (body.height - y)) * 1.1); };
-        const up = () => { d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); };
+        const wb = d.parentElement, body = wb.getBoundingClientRect();
+        // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
+        // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
+        const SNAP = 40, start = ratio;
+        // the title line's bottom is the editor's top, folded or not (the section has no top padding)
+        const editorTop = $(".req-title", top).getBoundingClientRect().bottom - body.top;
+        const stripH = $(".response > .subtabs", wb).getBoundingClientRect().height;
+        let folded = wb.dataset.fold || null, snap = null;
+        const move = (ev) => {
+          const y = ev.clientY - body.top;
+          snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+          if (folded && snap === folded) return;
+          if (folded) { setFold(""); folded = null; }
+          if (snap) wb.dataset.snap = snap; else delete wb.dataset.snap;
+          setR((y / (body.height - y)) * 1.1);
+        };
+        const up = (ev) => {
+          d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
+          delete wb.dataset.snap;
+          if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
+        };
+        d.addEventListener("pointercancel", up);
         d.addEventListener("pointermove", move); d.addEventListener("pointerup", up);
       });
-      d.addEventListener("keydown", (e) => { if (e.key === "ArrowUp") setR(ratio * 0.9); if (e.key === "ArrowDown") setR(ratio * 1.1); });
+      // the arrows open a folded pane, else resize; Home folds the editor, End the results (a splitter's min and max)
+      d.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); if (wb.dataset.fold) setFold(""); else setR(ratio * (e.key === "ArrowUp" ? 0.9 : 1.1)); }
+        if (e.key === "Home") { e.preventDefault(); setFold("editor"); } if (e.key === "End") { e.preventDefault(); setFold("results"); }
+      });
+      // Fold: work-body carries data-fold="editor" | "results"; the CSS hides that pane's body. One pane stays open, so
+      // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
+      // stays while a pane is folded.
+      const wb = d.parentElement;
+      const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
+      function setFold(next) {
+        if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
+        top.style.flexGrow = next ? "" : String(ratio);
+        $$("[data-fold-btn]").forEach((b) => {
+          const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
+          b.setAttribute("aria-expanded", String(!shut));
+          b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
+          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
+        });
+      }
+      $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));
+      // a folded results pane opens when you pick Results or Messages, or run: a run never answers into a hidden pane
+      const open = (which) => { if (wb.dataset.fold === which) fold(which); };
+      $$(".response .subtab").forEach((s) => s.addEventListener("click", () => open("results")));
+      $("#run")?.addEventListener("click", () => open("results"));
+      window.addEventListener("keydown", (e) => { if (e.metaKey && e.key === "Enter") open("results"); });
     }
   }
 
@@ -998,6 +1467,120 @@
     }
   }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true, subtree: true });
 
+
+  // ---------- platform (proposal): macOS, Windows or Linux ----------
+  // The bar's Platform picks the OS the screens are drawn for (?pf=, carried between screens like the theme). macOS is
+  // the app as it ships. Windows and Linux get the port's changes, the same rules src/lib/platform.ts follows:
+  // Ctrl+ labels for the ⌘ glyphs, the per-OS words for the keychain, the file manager and "this Mac", no Touch ID
+  // (passphrase only), no in-app passphrase reset (the passphrase row says where to remove it), and no 84px gap for the
+  // traffic lights in the title strip (CSS: :root[data-platform]). The window's own title bar is the OS's and isn't drawn.
+  {
+    const pf = ["mac", "windows", "linux"].includes(st.pf) ? st.pf : "mac";
+    root.dataset.platform = pf;
+    $$("[data-pf-set]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.pfSet === pf));
+      b.addEventListener("click", () => { if (b.dataset.pfSet === pf) return; st.pf = b.dataset.pfSet; writeUrl(); location.reload(); });
+    });
+    if (pf !== "mac") {
+      const W = pf === "windows";
+      // ⌘ glyphs as words: Ctrl, Alt, Shift, then the key (Windows and Linux order)
+      const KEY = { "↵": "Enter", "⌫": "Backspace" };
+      const keyParts = (g) => {
+        const mods = new Set(); let key = "";
+        for (const c of g) { if (c === "⌘" || c === "⌃") mods.add("Ctrl"); else if (c === "⌥") mods.add("Alt"); else if (c === "⇧") mods.add("Shift"); else key += KEY[c] ?? c; }
+        return [...["Ctrl", "Alt", "Shift"].filter((m) => mods.has(m)), ...(key ? [key] : [])];
+      };
+      const keyLabel = (g) => keyParts(g).join("+");
+      const GLYPHS = /[⇧⌥⌃⌘]+[⇧⌥⌃⌘]*(?:↵|⌫|[A-Za-z0-9,\\./\[\]]|↑|↓|←|→)?/g;
+      const DATA = W ? "%APPDATA%\\ypacapy" : "~/.config/ypacapy";
+      const HERE = W ? "this PC" : "this computer";
+      const STORE = W ? "Windows Credential Manager" : "your system keyring";
+      // longest first; each is a sentence the app shows, as it reads on this platform
+      const PHRASES = [
+        ["If you forget it, reset it with Touch ID or your login password.", W ? "If you forget it, remove ypacapy:app-passphrase in Credential Manager and set a new one." : "If you forget it, remove ypacapy's app-passphrase from your keyring (Seahorse or KWallet) and set a new one."],
+        ["The API key stays in the macOS login keychain on this Mac", `The API key stays in ${STORE} on ${HERE}`],
+        ["Passwords stay in the macOS login keychain on this Mac", `Passwords stay in ${STORE} on ${HERE}`],
+        ["Passwords go to the macOS login keychain when you save.", `Passwords go to ${STORE} when you save.`],
+        ["Passwords stay in the macOS keychain.", `Passwords stay in ${STORE}.`],
+        ["Set, in the macOS login keychain", `Set, in ${STORE}`],
+        ["Never synced to iCloud", W ? "Kept on this PC, never roams" : "GNOME Keyring, KWallet or KeePassXC"],
+        ["macOS login keychain", W ? "Windows Credential Manager" : "System keyring (Secret Service)"],
+        ["keychain password", "saved password"],
+        ["moves to the keychain", W ? "moves to Credential Manager" : "moves to the keyring"],
+        ["goes into the keychain", W ? "goes into Credential Manager" : "goes into the keyring"],
+        ["the keychain", W ? "Credential Manager" : "the keyring"],
+        ["Show in Finder", W ? "Show in Explorer" : "Show in folder"],
+        ["On this Mac", W ? "On this PC" : "On this computer"],
+        // the Settings nav item and its heading: "Data on this computer" wraps in the nav, so Linux says Local data
+        ["Data on this Mac", W ? "Data on this PC" : "Local data"],
+        ["this Mac", HERE],
+      ];
+      const rewrite = (t) => {
+        let out = t;
+        for (const [a, b] of PHRASES) if (out.includes(a)) out = out.split(a).join(b);
+        out = out.replace(/~\/\.config\/ypacapy((?:\/[\w.-]+)*)/g, (_, rest) => W ? DATA + rest.replace(/\//g, "\\") : DATA + rest);
+        return out.replace(GLYPHS, (g) => keyLabel(g));
+      };
+      const skip = (el) => el.closest(".pv-bar, script, style, pre.code, textarea, .code-ed, .cm");
+      // a run of glyph <kbd>s (⇧ ⌘ ↵) becomes one <kbd> per word (Ctrl Shift Enter); a lone <kbd>⌘C</kbd> reads Ctrl+C
+      const fixKbds = (scope) => {
+        $$("kbd", scope).forEach((k) => {
+          if (!k.isConnected || k.dataset.pf || skip(k)) return;
+          const run = [k];
+          for (let n = k.nextSibling; n; n = n.nextSibling) {
+            if (n.nodeType === 3 && !n.data.trim()) continue;
+            if (n.nodeType === 1 && n.tagName === "KBD" && /^[⇧⌥⌃⌘↵⌫]$/.test(n.textContent) && /^[⇧⌥⌃⌘]$/.test(run[run.length - 1].textContent)) { run.push(n); continue; }
+            break;
+          }
+          const g = run.map((x) => x.textContent).join("");
+          if (!/[⇧⌥⌃⌘]/.test(g)) { k.dataset.pf = "1"; return; }
+          const parts = run.length > 1 ? keyParts(g) : [keyLabel(g)];
+          const made = parts.map((p) => { const e = document.createElement("kbd"); e.textContent = p; e.dataset.pf = "1"; return e; });
+          k.replaceWith(...made); run.slice(1).forEach((x) => x.remove());
+        });
+      };
+      // Touch ID is macOS only: its buttons, switches, hints and effect rows go, with the "or" in front of a button
+      const hideTouch = (scope) => {
+        $$("button, li, .set-item, [data-touch-hint]", scope).forEach((el) => {
+          if (el.dataset.pfTouch || skip(el)) return;
+          const own = el.matches("[data-touch-hint]") || (el.querySelector('use[href="#i-fingerprint"]') && /Touch ID/.test(el.textContent)) || (el.matches(".set-item") && /^\s*Allow Touch ID/.test($(".set-label, label", el)?.textContent ?? ""));
+          if (!own) return;
+          el.dataset.pfTouch = "1"; el.style.display = "none";
+          const prev = el.previousElementSibling; if (prev?.matches(".auth-or")) prev.style.display = "none";
+        });
+        // Forgot passphrase? has no in-app reset here: the row says where to remove it instead
+        $$(".pass-forgot", scope).forEach((b) => {
+          if (b.dataset.pfTouch) return;
+          b.dataset.pfTouch = "1"; b.style.display = "none";
+          const note = document.createElement("span"); note.className = "pass-forgot-note"; note.dataset.pass = "set"; note.hidden = b.hidden;
+          note.textContent = W ? "Forgot it? Remove it in Credential Manager, then set a new one." : "Forgot it? Remove it in your keyring app, then set a new one.";
+          note.title = W ? "Windows Credentials › ypacapy:app-passphrase" : "The item named ypacapy: app-passphrase, in Seahorse or KWallet Manager";
+          b.after(note);
+          new MutationObserver(() => { note.hidden = b.hidden; }).observe(b, { attributes: true, attributeFilter: ["hidden"] });
+        });
+      };
+      const walk = (scope) => {
+        const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode()); ) { if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+        const els = scope.nodeType === 1 ? [scope, ...$$("[title], [aria-label], [placeholder]", scope)] : [];
+        els.forEach((el) => { if (skip(el)) return; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) { const r = rewrite(v); if (r !== v) el.setAttribute(a, r); } } });
+        if (scope.nodeType === 1) { fixKbds(scope); hideTouch(scope); }
+      };
+      walk(document.body);
+      // page scripts write text later (a state switch, a picked engine): rewrite what they write
+      let busy = false;
+      new MutationObserver((ms) => {
+        if (busy) return; busy = true;
+        for (const m of ms) {
+          if (m.type === "characterData") { const n = m.target; if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+          else if (m.type === "attributes") { const el = m.target, v = el.getAttribute(m.attributeName); if (v && !skip(el)) { const r = rewrite(v); if (r !== v) el.setAttribute(m.attributeName, r); } }
+          else m.addedNodes.forEach((n) => { if (n.nodeType === 1) walk(n); else if (n.nodeType === 3 && n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } });
+        }
+        busy = false;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
+    }
+  }
+
 // New connection: tabs, engine swaps the fields, URL and fields fill each other, the name is required.
   // Test and Save call Tauri commands in the app; the preview has no backend.
   const form = $("#connect-form"), line = $("#test-line"), test = $("#c-test"), name = $("#c-name"), help = $("#c-name-h");
@@ -1018,39 +1601,145 @@
     });
   });
 
-  let urlOnly = false;
+  let urlOnly = false, cloud = false, auth = "basic";
   const showFor = (sel, on) => document.querySelectorAll(`[data-for="${sel}"]`).forEach((el) => (el.hidden = !on));
   function layout() {
-    const e = f("c-engine").value, lite = e === "sqlite", mongo = e === "mongo", redis = e === "redis";
-    showFor("sqlite", lite); showFor("server", !lite); showFor("fields", !lite && !urlOnly);
-    showFor("sql-server", !lite && !mongo && !redis); showFor("sql", !mongo && !redis); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
-    showFor("redis", redis); showFor("no-redis", !redis); showFor("redis-fields", redis && !urlOnly);
-    f("c-db").placeholder = redis ? "0" : "";
+    const e = f("c-engine").value, dk = e === "duckdb", lite = e === "sqlite" || dk, mongo = e === "mongo", redis = e === "redis", el = e === "elasticsearch" || e === "opensearch", ms = e === "mssql", qd = e === "qdrant", ch = e === "clickhouse", ca = e === "cassandra";
+    // Cassandra has no URL format of its own, so URL only isn't offered and the URL row is gone
+    if (ca && urlOnly) { urlOnly = false; document.querySelectorAll("[data-type]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === "default"))); }
+    // Qdrant has no users: an API key (or a JWT when RBAC is on) or nothing, so Password isn't offered
+    if (qd && auth === "basic") { auth = "key"; document.querySelectorAll("[data-auth]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.auth === auth))); }
+    // Cloud ID is Elastic's; OpenSearch falls back to host and port
+    if (cloud && e !== "elasticsearch") { cloud = false; document.querySelectorAll("[data-type]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === "default"))); }
+    showFor("sqlite", lite); showFor("server", !lite);
+    // DuckDB: a file like SQLite's, plus Read only (its write lock) and whether extensions may be downloaded (Advanced)
+    showFor("dk", dk); showFor("lite-only", e === "sqlite");
+    f("c-file").placeholder = dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite";
+    f("c-none-ssl").textContent = `${dk ? "DuckDB" : "SQLite"} opens a file on this Mac. There is no network to secure.`; showFor("fields", !lite && !urlOnly && !cloud); showFor("db-fields", !lite && !urlOnly && !el && !qd);
+    showFor("sql-server", !lite && !mongo && !redis && !el && !ms && !qd && !ch && !ca); showFor("sql", !mongo && !redis && !el && !qd);
+    // What to protect: a statement only its engines have, or one this engine lacks, is gone from the list
+    $$("[data-only]").forEach((x) => { x.hidden ||= !x.dataset.only.split(" ").includes(e); });
+    $$("[data-not]").forEach((x) => { x.hidden ||= x.dataset.not.split(" ").includes(e); });
+    showFor("sql-only", !mongo && !redis && !el && !qd && !ch && !ca); showFor("mongo", mongo); showFor("mongo-fields", mongo && !urlOnly);
+    showFor("redis", redis); showFor("no-redis", !redis && !el && !qd); showFor("qd", qd); showFor("redis-fields", redis && !urlOnly);
+    // Elasticsearch and OpenSearch: sign in with a password, an API key or nothing; Elastic Cloud by its Cloud ID
+    // SQL Server: a named instance, a SQL login only, its own Encrypt choice and read-only intent
+    showFor("ms", ms); showFor("ms-fields", ms && !urlOnly);
+    // CockroachDB: PostgreSQL's fields and SSL modes, plus a client certificate and key for a self-hosted secure cluster
+    showFor("cr", e === "cockroach");
+    // ClickHouse: over HTTP (8123, or 8443 with TLS), its own TLS choice; the database is where it starts, not a limit
+    showFor("ch", ch); showFor("ch-fields", ch && !urlOnly);
+    // Cassandra: contact point and port 9042, a keyspace to start in, the local datacenter, its own TLS choice
+    showFor("ca", ca); showFor("ca-fields", ca); showFor("has-url", !ca);
+    // with URL only gone, Default would be the only choice: no Connection type row at all
+    f("c-type-l").hidden = ca || lite; f("c-type-l").nextElementSibling.hidden = ca || lite;
+    $('label[for="c-db"]').textContent = ca ? "Keyspace" : "Database";
+    showFor("el", el); showFor("es-only", e === "elasticsearch"); showFor("el-cloud", el && cloud); showFor("el-fields", el || qd); showFor("el-key", (el || qd) && auth === "key");
+    $('[data-auth="basic"]').hidden = qd;
+    f("c-apikey-h").textContent = qd ? "The cluster's API key, or a JWT when RBAC is on. ypacapy sends it in the api-key header. A read-only key works too: writes then fail at Qdrant." : "The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.";
+    const userOn = !(el || qd) || auth === "basic";
+    [f("c-user"), $('label[for="c-user"]')].forEach((x) => { x.hidden = !userOn; });
+    f("c-pass-row").hidden = lite || !userOn;
+    // the keychain line names what is kept there: a password, an API key, or nothing at all
+    const kh = f("c-pass-h"); kh.hidden = lite || ((el || qd) && auth === "none");
+    kh.lastChild.textContent = (el || qd) && auth === "key" ? "The API key stays in the macOS login keychain on this Mac" : "Passwords stay in the macOS login keychain on this Mac";
+    // a Cloud ID stands in for the URL
+    f("c-url").closest(".cx-grid").querySelectorAll('[for="c-url"], #c-url, #c-url-h').forEach((x) => { x.hidden = cloud; });
+    f("c-url").closest(".cx-grid").hidden = cloud || ca;
+    // the engine field, its list and the badge follow the select, whoever set it (the list, the URL, a preview state)
+    $$(".cxn-opt").forEach((o) => o.setAttribute("aria-selected", String(o.dataset.engine === e)));
+    const cur = $(`.cxn-opt[data-engine="${e}"]`), eb = f("c-engine-btn");
+    if (cur) {
+      const glyph = cur.querySelector("svg");
+      f("c-badge").replaceChildren(glyph.cloneNode(true)); eb.querySelector(".cxn-eng-glyph").replaceChildren(glyph.cloneNode(true));
+      eb.querySelector(".cxn-eng-name").textContent = cur.dataset.name; eb.querySelector(".cxn-eng-fam").textContent = cur.closest("[data-family]").dataset.family;
+    }
+    f("c-db").placeholder = redis ? "0" : e === "cockroach" ? "defaultdb" : ch ? "default" : ca ? "None" : "";
     // MongoDB: an SRV name has no port; the SSL tab is TLS
     const srv = mongo && f("c-srv").checked;
     [f("c-port"), $('label[for="c-port"]')].forEach((el) => { el.hidden = srv; });
     // no port: Host takes the whole row, so User stays on its own line
     f("c-host").classList.toggle("cx-full", srv);
-    f("t-ssl").textContent = mongo || redis ? "TLS" : "SSL";
-    f("c-url-h").textContent = urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
+    f("t-ssl").lastChild.textContent = mongo || redis || el || ms || qd || ch || ca ? "TLS" : "SSL";
+    // SQL Server has no URL of its own: the field is an ADO.NET connection string
+    $('label[for="c-url"]').textContent = ms ? "Connection string" : "URL";
+    f("c-url-h").textContent = ms ? (urlOnly ? "Paste the whole connection string. A Password in it moves to the keychain." : "Editing the connection string fills in the settings above.") : urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
   }
   function setEngine(v) {
     f("c-engine").value = v;
-    if (v !== "sqlite") f("c-port").value = { mysql: "3306", mongo: "27017", redis: "6379" }[v] || "5432";
-    f("c-engine").closest(".cx-driver").querySelector("use").setAttribute("href", v === "sqlite" ? "#i-hard-drive" : "#i-server");
+    if (v !== "sqlite" && v !== "duckdb") f("c-port").value = { mysql: "3306", mariadb: "3306", mssql: "1433", cockroach: "26257", clickhouse: f("c-ctls").value === "off" ? "8123" : "8443", cassandra: "9042", mongo: "27017", redis: "6379", elasticsearch: "9200", opensearch: "9200", qdrant: "6333" }[v] || "5432";
+    f("c-engine").closest(".cx-driver").querySelector("use").setAttribute("href", v === "sqlite" || v === "duckdb" ? "#i-hard-drive" : "#i-server");
     layout(); toUrl();
   }
   function setType(t) {
-    urlOnly = t === "url";
+    urlOnly = t === "url"; cloud = t === "cloud";
     document.querySelectorAll("[data-type]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.type === t)));
     layout();
   }
   document.querySelectorAll("[data-type]").forEach((b) => b.addEventListener("click", () => setType(b.dataset.type)));
+  function setAuth(a) {
+    auth = a;
+    document.querySelectorAll("[data-auth]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.auth === a)));
+    layout(); toUrl();
+  }
+  document.querySelectorAll("[data-auth]").forEach((b) => b.addEventListener("click", () => setAuth(b.dataset.auth)));
   f("c-engine").addEventListener("change", (e) => setEngine(e.target.value));
-  f("c-color").addEventListener("change", (e) => f("c-color").closest(".cx-color").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`));
+  // the engine picker: a field that opens a list grouped by family, with a filter on top.
+  // The list sits at dialog level, so the scrolling panel doesn't clip it; it closes when the panel scrolls.
+  const eBtn = f("c-engine-btn"), ePop = f("c-engine-pop"), eQ = f("c-engine-q"), eNone = f("c-engine-none");
+  let manyEngines = false; // the "20 engines" preview state shows the made-up ones too
+  const shown = () => $$(".cxn-opt").filter((o) => !o.hidden);
+  function filterEng() {
+    const q = eQ.value.trim().toLowerCase();
+    $$(".cxn-opt").forEach((o) => { o.hidden = (o.hasAttribute("data-example") && !manyEngines) || (q !== "" && !`${o.dataset.k} ${o.closest("[data-family]").dataset.family.toLowerCase()}`.includes(q)); });
+    $$(".cxn-eng-grp").forEach((g) => { g.hidden = !g.querySelector(".cxn-opt:not([hidden])"); });
+    eNone.hidden = shown().length > 0;
+  }
+  // placed in layout coordinates (offsets, not rects), so the dialog's open animation can't skew it
+  function placeEng() {
+    const dlg = ePop.offsetParent; let x = 0, y = eBtn.offsetHeight + 6;
+    for (let n = eBtn; n && n !== dlg; n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+    for (let n = eBtn.parentElement; n && n !== dlg; n = n.parentElement) { x -= n.scrollLeft; y -= n.scrollTop; }
+    ePop.style.left = `${x}px`; ePop.style.top = `${y}px`; ePop.style.width = `${eBtn.offsetWidth}px`;
+  }
+  function openEng() {
+    ePop.hidden = false; eBtn.setAttribute("aria-expanded", "true"); eQ.value = ""; filterEng(); placeEng();
+    $('.cxn-opt[aria-selected="true"]')?.scrollIntoView({ block: "nearest" }); eQ.focus();
+  }
+  function closeEng(back) {
+    if (ePop.hidden) return;
+    ePop.hidden = true; eBtn.setAttribute("aria-expanded", "false"); if (back) eBtn.focus();
+  }
+  function pickEng(o) { if (o.hasAttribute("data-example")) return; setEngine(o.dataset.engine); closeEng(true); }
+  eBtn.addEventListener("click", () => (ePop.hidden ? openEng() : closeEng(true)));
+  eBtn.addEventListener("keydown", (e) => { if (e.key === "ArrowDown" && ePop.hidden) { e.preventDefault(); openEng(); } });
+  eQ.addEventListener("input", filterEng);
+  // in the filter: Down goes into the list, Enter takes the first match
+  eQ.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); shown()[0]?.focus(); }
+    if (e.key === "Enter") { e.preventDefault(); const o = shown().find((x) => !x.hasAttribute("data-example")); if (o) pickEng(o); }
+  });
+  $$(".cxn-opt").forEach((o) => {
+    o.addEventListener("click", () => pickEng(o));
+    // arrows walk the visible options in reading order; Up from the first goes back to the filter
+    o.addEventListener("keydown", (e) => {
+      const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]; if (!d) return;
+      e.preventDefault(); const l = shown(), i = l.indexOf(o) + d;
+      if (i < 0) eQ.focus(); else l[Math.min(i, l.length - 1)].focus();
+    });
+  });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && !ePop.hidden) { e.stopPropagation(); closeEng(true); } }, true);
+  document.addEventListener("mousedown", (e) => { if (!ePop.hidden && !ePop.contains(e.target) && !eBtn.contains(e.target)) closeEng(false); });
+  f("p-general").addEventListener("scroll", () => closeEng(false));
+  window.addEventListener("resize", () => { if (!ePop.hidden) placeEng(); });
+  f("c-color").addEventListener("change", (e) => {
+    f("c-color").closest(".cx-color").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`);
+    f("c-badge").style.setProperty("--fg", `var(--proj-${e.target.value}-fg)`); f("c-badge").style.setProperty("--bg", `var(--proj-${e.target.value}-bg)`);
+  });
 
   // fields to URL, and URL back to fields; a password typed into the URL moves to the keychain field
-  const SCHEME = { postgres: "postgresql", mysql: "mysql" };
+  const SCHEME = { postgres: "postgresql", mysql: "mysql", mariadb: "mariadb", cockroach: "postgresql" };
+  const crQs = () => [["sslmode", f("c-sslmode").value === "prefer" ? "" : f("c-sslmode").value]].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("&");
   // MongoDB: mongodb:// or mongodb+srv://; auth database, replica set and read preference ride in the query string
   function mongoUrl() {
     const srv = f("c-srv").checked, u = f("c-user").value, h = f("c-host").value, p = f("c-port").value, d = f("c-db").value;
@@ -1062,16 +1751,52 @@
     const u = f("c-user").value, h = f("c-host").value, p = f("c-port").value, d = f("c-db").value;
     return `redis${f("c-rtls").value === "off" ? "" : "s"}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${d ? "/" + d : ""}`;
   };
+  // Elasticsearch and OpenSearch: http or https (TLS), the path prefix after the port; an API key never goes in it
+  const elUrl = () => {
+    const u = auth === "basic" ? f("c-user").value : "", h = f("c-host").value, p = f("c-port").value, pre = f("c-prefix").value.replace(/\/+$/, "");
+    return `http${f("c-etls").value === "off" ? "" : "s"}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${pre && pre !== "/" ? (pre.startsWith("/") ? pre : "/" + pre) : ""}`;
+  };
+  // Qdrant: http or https (TLS) to the REST port, 6333; the API key never goes in it
+  const qdUrl = () => { const h = f("c-host").value, p = f("c-port").value; return `http${f("c-qtls").value === "off" ? "" : "s"}://${h}${p ? ":" + p : ""}`; };
+  // ClickHouse: http or https (TLS) to the HTTP port; the database rides as ?database=, as ClickHouse's HTTP interface takes it
+  const chUrl = () => { const u = f("c-user").value, h = f("c-host").value, p = f("c-port").value, d = f("c-db").value; return `http${f("c-ctls").value === "off" ? "" : "s"}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}/${d ? "?database=" + d : ""}`; };
+  // SQL Server: an ADO.NET connection string; a named instance goes after a backslash, a port after a comma
+  const msUrl = () => {
+    const h = f("c-host").value, p = f("c-port").value, i = f("c-inst").value.trim(), t = f("c-mtls").value;
+    const server = `Server=tcp:${h}${i ? "\\" + i : ""}${p ? "," + p : ""}`;
+    return [server, f("c-db").value && `Database=${f("c-db").value}`, f("c-user").value && `User Id=${f("c-user").value}`, `Encrypt=${t === "off" ? "False" : "True"}`, t === "insecure" && "TrustServerCertificate=True", f("c-ro").checked && "ApplicationIntent=ReadOnly"].filter(Boolean).join(";");
+  };
   function toUrl() {
     const e = f("c-engine").value;
+    if (e === "mssql") { f("c-url").value = msUrl(); return; }
+    if (e === "elasticsearch" || e === "opensearch") { f("c-url").value = elUrl(); return; }
+    if (e === "qdrant") { f("c-url").value = qdUrl(); return; }
+    if (e === "clickhouse") { f("c-url").value = chUrl(); return; }
+    if (e === "cassandra") { f("c-url").value = ""; return; }
     if (e === "redis") { f("c-url").value = redisUrl(); return; }
     if (e === "sqlite") { f("c-url").value = "sqlite:" + (f("c-file").value || ""); return; }
+    if (e === "duckdb") { f("c-url").value = "duckdb:" + (f("c-file").value || "") + (f("c-dkro").checked ? "?access_mode=read_only" : ""); return; }
     if (e === "mongo") { f("c-url").value = mongoUrl(); return; }
     const u = f("c-user").value, h = f("c-host").value, p = f("c-port").value, d = f("c-db").value;
-    f("c-url").value = `${SCHEME[e]}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${d ? "/" + d : ""}`;
+    const qs = e === "cockroach" ? crQs() : "";
+    f("c-url").value = `${SCHEME[e]}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${d ? "/" + d : ""}${qs ? "?" + qs : ""}`;
   }
   function fromUrl() {
     const v = f("c-url").value.trim();
+    // key=value;key=value with a Server or Data Source key: SQL Server's connection string
+    if (/(^|;)\s*(server|data source|address)\s*=/i.test(v)) {
+      if (f("c-engine").value !== "mssql") { f("c-engine").value = "mssql"; layout(); }
+      const kv = Object.fromEntries(v.split(";").map((x) => x.split("=")).filter((x) => x.length > 1).map(([k, ...r]) => [k.trim().toLowerCase(), r.join("=").trim()]));
+      const sv = (kv.server || kv["data source"] || kv.address || "").replace(/^tcp:/i, "").match(/^([^\\,]*)(?:\\([^,]*))?(?:,(\d+))?$/) || [];
+      f("c-host").value = sv[1] || ""; f("c-inst").value = sv[2] || ""; f("c-port").value = sv[3] || (sv[2] ? "" : "1433");
+      f("c-db").value = kv.database || kv["initial catalog"] || ""; f("c-user").value = kv["user id"] || kv.uid || kv.user || "";
+      const enc = (kv.encrypt || "true").toLowerCase(), trust = (kv.trustservercertificate || "").toLowerCase() === "true";
+      f("c-mtls").value = ["false", "no", "optional"].includes(enc) ? "off" : trust ? "insecure" : "on";
+      f("c-ro").checked = (kv.applicationintent || "").toLowerCase() === "readonly";
+      if (kv.password || kv.pwd) { f("c-pass").value = kv.password || kv.pwd; toUrl(); }
+      return;
+    }
+    if (/^duckdb:/.test(v)) { if (f("c-engine").value !== "duckdb") setEngine("duckdb"); const [file, qs] = v.slice(7).split("?"); f("c-file").value = file; f("c-dkro").checked = new URLSearchParams(qs || "").get("access_mode") === "read_only"; return; }
     if (/^sqlite:/.test(v)) { if (f("c-engine").value !== "sqlite") setEngine("sqlite"); f("c-file").value = v.slice(7); return; }
     // a seed list (h1:27017,h2:27017) stays whole in Host
     const mg = v.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/);
@@ -1095,15 +1820,48 @@
       if (rd[3]) { f("c-pass").value = decodeURIComponent(rd[3]); toUrl(); }
       return;
     }
-    const m = v.match(/^(postgres(?:ql)?|mysql):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d+))?(?:\/([^?]*))?/);
+    const hp = v.match(/^http(s)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d+))?(\/[^?]*)?/);
+    // ClickHouse's HTTP ports (8123, 8443), or a ClickHouse Cloud host, read as ClickHouse
+    if (hp && (f("c-engine").value === "clickhouse" || ["8123", "8443"].includes(hp[5]) || /\.clickhouse\.cloud$/.test(hp[4] || ""))) {
+      if (f("c-engine").value !== "clickhouse") { f("c-engine").value = "clickhouse"; layout(); }
+      f("c-ctls").value = hp[1] ? (f("c-ctls").value === "off" ? "on" : f("c-ctls").value) : "off";
+      f("c-user").value = hp[2] || ""; f("c-host").value = hp[4] || ""; f("c-port").value = hp[5] || (hp[1] ? "8443" : "8123");
+      f("c-db").value = new URLSearchParams((v.split("?")[1] || "")).get("database") || "";
+      if (hp[3]) { f("c-pass").value = decodeURIComponent(hp[3]); toUrl(); }
+      return;
+    }
+    // Qdrant's REST port (6333), or a Qdrant Cloud host, reads as Qdrant; any other http URL as Elasticsearch
+    if (hp && (f("c-engine").value === "qdrant" || hp[5] === "6333" || /\.cloud\.qdrant\.io$/.test(hp[4] || ""))) {
+      if (f("c-engine").value !== "qdrant") { f("c-engine").value = "qdrant"; layout(); }
+      f("c-qtls").value = hp[1] ? (f("c-qtls").value === "off" ? "on" : f("c-qtls").value) : "off";
+      f("c-host").value = hp[4] || ""; f("c-port").value = hp[5] || "6333";
+      return;
+    }
+    if (hp) {
+      if (!["elasticsearch", "opensearch"].includes(f("c-engine").value)) { f("c-engine").value = "elasticsearch"; layout(); }
+      f("c-etls").value = hp[1] ? (f("c-etls").value === "off" ? "on" : f("c-etls").value) : "off";
+      f("c-user").value = hp[2] || ""; f("c-host").value = hp[4] || ""; f("c-port").value = hp[5] || (hp[1] ? "443" : "80"); f("c-prefix").value = hp[6] && hp[6] !== "/" ? hp[6] : "";
+      if (hp[3]) { f("c-pass").value = decodeURIComponent(hp[3]); toUrl(); }
+      return;
+    }
+    const m = v.match(/^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d+))?(?:\/([^?]*))?(?:\?(.*))?/);
     if (!m) return;
-    const eng = m[1] === "mysql" ? "mysql" : "postgres";
+    // mysql:// and mariadb:// are one wire protocol; the scheme only says which name to show
+    const my = m[1] === "mysql" || m[1] === "mariadb";
+    const crdb = m[1] === "cockroachdb" || (!my && (m[5] === "26257" || /\.cockroachlabs\.cloud$/.test(m[4] || "")));
+    const eng = my ? m[1] : crdb ? "cockroach" : "postgres";
+    if (!my) { const qs = new URLSearchParams(m[7] || ""); f("c-sslmode").value = qs.get("sslmode") || "prefer"; f("c-ca").value = qs.get("sslrootcert") || ""; f("c-crcert").value = qs.get("sslcert") || ""; f("c-crkey").value = qs.get("sslkey") || ""; }
     if (f("c-engine").value !== eng) { f("c-engine").value = eng; layout(); }
     f("c-user").value = m[2] || ""; f("c-host").value = m[4] || ""; f("c-port").value = m[5] || ""; f("c-db").value = m[6] || "";
     if (m[3]) { f("c-pass").value = decodeURIComponent(m[3]); toUrl(); }
   }
-  ["c-host", "c-port", "c-user", "c-db", "c-file", "c-authdb", "c-rs"].forEach((id) => f(id).addEventListener("input", toUrl));
-  ["c-srv", "c-readpref", "c-rtls"].forEach((id) => f(id).addEventListener("change", () => { layout(); toUrl(); }));
+  ["c-host", "c-port", "c-user", "c-db", "c-file", "c-authdb", "c-rs", "c-inst"].forEach((id) => f(id).addEventListener("input", toUrl));
+  f("c-dkro").addEventListener("change", toUrl);
+  ["c-mtls", "c-ro", "c-sslmode"].forEach((id) => f(id).addEventListener("change", toUrl));
+    f("c-prefix").addEventListener("input", toUrl);
+  // ClickHouse: TLS on or off moves the port between 8123 and 8443 when it's still the other default
+  f("c-ctls").addEventListener("change", () => { const p = f("c-port"), off = f("c-ctls").value === "off"; if (p.value === (off ? "8443" : "8123")) p.value = off ? "8123" : "8443"; toUrl(); });
+  ["c-srv", "c-readpref", "c-rtls", "c-etls", "c-qtls"].forEach((id) => f(id).addEventListener("change", () => { layout(); toUrl(); }));
   f("c-url").addEventListener("input", fromUrl);
   f("c-url").addEventListener("change", fromUrl);
 
@@ -1116,18 +1874,56 @@
   }
   name.addEventListener("blur", () => { if (name.dataset.touched) validate(); });
   name.addEventListener("input", () => { name.dataset.touched = "1"; if (name.getAttribute("aria-invalid") === "true") validate(); });
+  // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
+  // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
+  const saves = [...form.querySelectorAll('.cx-foot [value="save"], .cx-foot [value="connect"]')];
+  function lock(on) {
+    form.toggleAttribute("data-testing", on); form.setAttribute("aria-busy", String(on));
+    form.querySelectorAll(".cxn-id, .cx-panel").forEach((el) => { el.inert = on; });
+    saves.forEach((b) => { b.disabled = on; });
+  }
   function setLine(kind, text) {
+    lock(kind === "testing");
     // while a test runs, its button is Stop test: a host that never answers can be given up on before the timeout
     test.removeAttribute("aria-busy"); test.disabled = false; line.className = "test-line"; line.hidden = !kind && !text; line.title = "";
     test.textContent = kind === "testing" ? "Stop test" : "Test connection";
     test.toggleAttribute("data-stop", kind === "testing");
-    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis";
+    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis", os = f("c-engine").value === "opensearch", el = os || f("c-engine").value === "elasticsearch", ms = f("c-engine").value === "mssql", qd = f("c-engine").value === "qdrant", cr = f("c-engine").value === "cockroach", ch = f("c-engine").value === "clickhouse", ca = f("c-engine").value === "cassandra", md = f("c-engine").value === "mariadb";
     if (kind === "stopped") { line.textContent = "Stopped the test. Nothing was saved."; return; }
-    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis ? `${f("c-host").value}:${f("c-port").value}` : "localhost:5432"}`; }
-    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
-    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
+    // DuckDB: Test opens the file the way Connect will (read only or not) and closes it again, so the lock is let go
+    const dk = f("c-engine").value === "duckdb", dkFile = f("c-file").value, ok = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>', warn = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>';
+    if (dk && kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Opening ${dkFile}`; return; }
+    if (dk && kind === "ok") { line.classList.add("ok"); line.innerHTML = ok + (f("c-dkro").checked ? "Opened read only in 4&nbsp;ms: DuckDB v2.0.1, 5 tables and 2 views in main" : "Opened in 5&nbsp;ms: DuckDB v2.0.1, 5 tables and 2 views in main"); return; }
+    // no file there: nothing wrong, Connect makes one; read only can't, so that one's a fail
+    if (kind === "dk-new") { line.classList.add("warn"); line.innerHTML = `${warn}There's no file at ${dkFile} yet. Connect makes an empty DuckDB database there.`; return; }
+    // another program holds the write lock: DuckDB names it, ypacapy says what to do
+    if (kind === "dk-locked") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>python3.12 (PID 41207) has funnels.duckdb open to write, and DuckDB lets only one program in while it does. Close it there and test again.'; line.title = `IO Error: Could not set lock on file "/Users/rina/data/funnels.duckdb": Conflicting lock is held in /opt/homebrew/bin/python3.12 (PID 41207) by user rina.`; return; }
+    // the file starts with SQLite's header: ypacapy says so and offers the SQLite engine
+    if (kind === "dk-sqlite") { line.classList.add("warn"); line.innerHTML = `${warn}That's an SQLite file, not DuckDB. <button type="button" class="link" id="c-swap">Switch to SQLite</button>`; $("#c-swap").addEventListener("click", () => { setEngine("sqlite"); setLine("ok"); }); return; }
+    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis || el || qd ? `${f("c-host").value}:${f("c-port").value}` : ms ? (f("c-inst").value ? `${f("c-host").value}\\${f("c-inst").value}, asking SQL Server Browser for its port` : `${f("c-host").value}:${f("c-port").value}`) : cr || ch || ca || md ? `${f("c-host").value}:${f("c-port").value}` : "localhost:5432"}`; }
+    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (md ? "Connected to MariaDB 11.8.3 in 6&nbsp;ms" : ca ? (f("c-host").value === "localhost" ? "Connected to Cassandra 5.0.6, cluster Test Cluster, datacenter datacenter1 (1 node), in 4&nbsp;ms" : "Connected to Cassandra 5.0.6, cluster shop_ring, datacenter ap-southeast-1 (3 nodes), in 11&nbsp;ms") : ch ? (f("c-host").value === "localhost" ? "Connected to ClickHouse 25.8.9.20 in 3&nbsp;ms" : "Connected to ClickHouse 25.8.9.20 in 52&nbsp;ms") : cr ? (f("c-host").value === "localhost" ? "Connected to CockroachDB v26.4.2 in 4&nbsp;ms" : "Connected to CockroachDB v26.4.2 in 41&nbsp;ms") : qd ? (f("c-host").value === "localhost" ? "Connected to Qdrant 1.16.2 in 3&nbsp;ms. 2 collections" : "Connected to Qdrant 1.16.2, 3 peers, in 38&nbsp;ms. 4 collections") : ms ? "Connected to SQL Server 2022 (16.0.4135.4), Standard Edition, in 21&nbsp;ms. The login opened erp" : os ? "Connected to OpenSearch 2.17.0, cluster audit (green, 1 node), in 6&nbsp;ms" : el ? "Connected to Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes), in 64&nbsp;ms" : mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
+    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (ca ? "Authentication error on host 10.0.4.31:9042: Provided username ops and/or password are incorrect" : ch ? "Code: 516. DB::Exception: ops: Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED)" : cr ? 'password authentication failed for user ops' : qd ? "401 Unauthorized: Invalid api-key" : ms ? "Msg 18456, Level 14, State 1: Login failed for user 'ops'." : el ? "401 security_exception: unable to authenticate user [ops] for REST request [/]" : mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
+    // ClickHouse's native port answers HTTP with a pointer to 8123; ypacapy says what that means and offers the HTTP port
+    else if (kind === "native") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>9000 is ClickHouse\'s native port. ypacapy uses HTTP: 8123, or 8443 with TLS. <button type="button" class="link" id="c-http">Use 8123</button>'; $("#c-http").addEventListener("click", () => { f("c-port").value = "8123"; toUrl(); setLine("ok"); }); }
+    // Cassandra: a datacenter name that isn't in the cluster leaves the driver no nodes to use; ypacapy names the ones there are
+    else if (kind === "dc") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>There\'s no datacenter dc1 in shop_ring. It has ap-southeast-1 and ap-southeast-3. <button type="button" class="link" id="c-dcfix">Use ap-southeast-1</button>'; $("#c-dcfix").addEventListener("click", () => { f("c-dc").value = "ap-southeast-1"; setLine("ok"); }); }
+    // MySQL picked, MariaDB answered (or the other way): nothing is wrong, the driver is the same. The line passes and
+    // offers the right name, so the connection shows the icon and name of what it really is
+    else if (kind === "maria") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>Connected in 6&nbsp;ms. It\'s MariaDB 11.8.3, not MySQL, and that\'s fine: same driver. <button type="button" class="link" id="c-swap">Call it MariaDB</button>'; $("#c-swap").addEventListener("click", () => { setEngine("mariadb"); setLine("ok"); }); }
+    else if (kind === "mismatch") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>Connected, but it\'s OpenSearch 2.17.0, not Elasticsearch. <button type="button" class="link" id="c-swap">Switch to OpenSearch</button>'; $("#c-swap").addEventListener("click", () => { setEngine("opensearch"); f("c-port").value = "9200"; setLine("ok"); }); }
     else { line.textContent = text || ""; line.title = line.textContent; }
   }
+  // Password eye: there only while the field holds something typed (or pasted, or moved over from a URL) in this
+  // dialog. An edit starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
+  const pass = f("c-pass"), eye = f("c-pass-eye");
+  function showPass(on) {
+    pass.type = on ? "text" : "password"; eye.setAttribute("aria-pressed", String(on));
+    eye.setAttribute("aria-label", on ? "Hide password" : "Show password");
+    eye.querySelector("use").setAttribute("href", on ? "#i-eye-off" : "#i-eye");
+  }
+  function syncEye() { eye.hidden = !pass.value; if (!pass.value) showPass(false); }
+  eye.addEventListener("click", () => { showPass(pass.type === "password"); pass.focus(); });
+  form.addEventListener("input", syncEye);
   let testTimer;
   form.addEventListener("submit", (e) => {
     e.preventDefault();
@@ -1190,7 +1986,7 @@
 
   const renderLevel = () => {
     const lvl = f("c-level").value;
-    $("[data-level-desc]").textContent = LEVEL_DESC[lvl].replace("statements", f("c-engine").value === "redis" ? "commands" : "statements");
+    $("[data-level-desc]").textContent = LEVEL_DESC[lvl].replace("statements", f("c-engine").value === "redis" ? "commands" : ["elasticsearch", "opensearch", "qdrant"].includes(f("c-engine").value) ? "requests" : "statements");
     $$("[data-when-strict]").forEach((r) => { r.hidden = lvl !== "strict"; });
     $("[data-when-guarded]").hidden = lvl === "none";
     // Strict locks the list behind the passphrase; Low leaves it open
@@ -1235,28 +2031,56 @@
   drawGroup();
 
   window.pvShow = (k) => {
-    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis");
-    setType(k === "url-only" || k === "mongo-url" || k === "redis-url" ? "url" : "default");
+    const dk = k === "dk" || k.startsWith("dk-");
+    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis"), es = k === "es" || k.startsWith("es-"), os = k === "os" || k.startsWith("os-"), ms = k === "ms" || k.startsWith("ms-"), qd = k === "qd" || k.startsWith("qd-"), cr = k === "cr" || k.startsWith("cr-"), crLocal = k === "cr-local", crSelf = k === "cr-tls", ch = k === "ch" || k.startsWith("ch-"), chLocal = k === "ch-local" || k === "ch-native", ca = k === "ca" || k.startsWith("ca-"), caLocal = k === "ca-local", md = k === "md" || k.startsWith("md-");
+    setType(k === "md-url" || k === "ch-url" || k === "cr-url" || k === "url-only" || k === "mongo-url" || k === "redis-url" || k === "es-url" || k === "ms-url" || k === "qd-url" ? "url" : k === "es-cloud" ? "cloud" : "default");
+    auth = k === "es-apikey" || (qd && k !== "qd-local") ? "key" : k === "qd-local" ? "none" : "basic";
+    document.querySelectorAll("[data-auth]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.auth === auth)));
+    f("c-cloud").value = k === "es-cloud" ? "logs-prod:YXAtc291dGhlYXN0LTEuYXdzLmZvdW5kLmlvJGE4ZjNjMjkxZDQ0YjRlMGQ5YjE3YzA1ZTZmMmE3YzQxJGI3NjFlZTkwYzRkMTRmYWJhOWM1ZGYzMzIwZDE4YjZh" : "";
+    f("c-apikey").value = k === "es-apikey" ? "VnVhQ2ZHY0JDZGJrUW0tZTVhT3g6dWkybHAyYXhUTm1zeWFrdzl0dk5udw==" : qd && k !== "qd-local" ? "qd_3f9a7c21e8b44d06a15e9c2f7b80d413" : "";
+    f("c-qtls").value = k === "qd-local" ? "off" : "on";
+    f("c-etls").value = os ? "off" : "on"; f("c-prefix").value = k === "es-advanced" ? "/es" : "";
     // MongoDB states: an Atlas SRV host, or a plain host and port
     f("c-srv").checked = mongo && k !== "mongo-host";
-    f("c-host").value = redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
-    f("c-db").value = mongo ? "events" : redis ? "0" : "shop"; f("c-user").value = "ops"; f("c-rtls").value = "on";
+    f("c-inst").value = k === "ms-instance" ? "SQLEXPRESS" : ""; f("c-mtls").value = k === "ms-tls" ? "insecure" : "on"; f("c-ro").checked = k === "ms-advanced";
+    f("c-ctls").value = chLocal ? "off" : k === "ch-tls" ? "insecure" : "on"; f("c-ctlsca").value = k === "ch-tls" ? "~/certs/clickhouse-ca.pem" : "";
+    f("c-atls").value = k === "ca-tls" ? "on" : "off"; f("c-atlsca").value = k === "ca-tls" ? "~/certs/cassandra-ca.pem" : ""; f("c-cl").value = k === "ca-options" ? "LOCAL_QUORUM" : "LOCAL_ONE";
+    f("c-dc").value = ca && !caLocal ? (k === "ca-dc" ? "dc1" : "ap-southeast-1") : "";
+    f("c-host").value = md ? "10.0.4.40" : ca ? (caLocal ? "localhost" : "10.0.4.31") : ch ? (chLocal ? "localhost" : k === "ch-tls" ? "ch-1.internal.shop.id" : "kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud") : cr ? (crLocal ? "localhost" : crSelf ? "crdb-1.internal.shop.id" : "shop-prod-8812.j77.aws-ap-southeast-1.cockroachlabs.cloud") : qd ? (k === "qd-local" ? "localhost" : "a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io") : ms ? (k === "ms-instance" ? "10.0.4.20" : "erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com") : es ? "logs-prod.es.ap-southeast-1.aws.found.io" : os ? "localhost" : redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
+    f("c-db").value = md ? "wordpress" : mongo ? "events" : redis ? "0" : ms ? "erp" : ch ? "analytics" : "shop"; f("c-user").value = crLocal ? "root" : chLocal ? "default" : caLocal ? "" : "ops"; f("c-rtls").value = "on";
     f("c-authdb").value = mongo ? "admin" : ""; f("c-rs").value = ""; f("c-readpref").value = k === "mongo-advanced" ? "secondaryPreferred" : "primary";
-    setEngine(["mysql", "sqlite"].includes(k) ? k : mongo ? "mongo" : redis ? "redis" : "postgres");
-    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced" }[k] || "general");
-    f("c-level").value = k === "options-low" || k === "mongo-options" || k === "redis-options" ? "low" : k === "options-strict" ? "strict" : "none";
+    f("c-dkro").checked = k === "dk-ro"; f("c-dkext").checked = false;
+    setEngine(["mysql", "sqlite"].includes(k) ? k : dk ? "duckdb" : k === "md-mismatch" ? "mysql" : md ? "mariadb" : ms ? "mssql" : cr ? "cockroach" : ch ? "clickhouse" : ca ? "cassandra" : mongo ? "mongo" : redis ? "redis" : es ? "elasticsearch" : os ? "opensearch" : qd ? "qdrant" : "postgres");
+    if (es) f("c-port").value = "9243";
+    if (k === "ms-instance") f("c-port").value = "";
+    if (k === "ch-native") f("c-port").value = "9000";
+    f("c-sslmode").value = cr ? (crLocal ? "disable" : "verify-full") : "prefer";
+    f("c-ca").value = crSelf ? "~/.cockroach-certs/ca.crt" : ""; f("c-crcert").value = crSelf ? "~/.cockroach-certs/client.ops.crt" : ""; f("c-crkey").value = crSelf ? "~/.cockroach-certs/client.ops.key" : "";
+    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced", "es-options": "options", "es-tls": "ssl", "es-advanced": "advanced", "ms-options": "options", "ms-tls": "ssl", "ms-advanced": "advanced", "qd-options": "options", "qd-tls": "ssl", "cr-tls": "ssl", "ch-tls": "ssl", "ca-tls": "ssl", "ca-options": "options", "dk-advanced": "advanced" }[k] || "general");
+    f("c-level").value = k === "options-low" || k === "mongo-options" || k === "redis-options" || k === "es-options" || k === "ms-options" || k === "qd-options" || k === "ca-options" ? "low" : k === "options-strict" ? "strict" : "none";
     closeSub();
     passSet = k !== "options-nopass"; unlocked = false; renderPass(); renderLock();
-    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : "shop_prod";
+    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : dk ? (k === "dk-new" ? "scratch" : k === "dk-sqlite" ? "Chinook" : "funnels") : md ? "wp_blog" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : ms ? (k === "ms-instance" ? "erp_dev" : "erp_prod") : qd ? (k === "qd-local" ? "vectors_local" : "vectors_prod") : cr ? (crLocal ? "shop_local" : crSelf ? "shop_onprem" : "shop_crdb") : ch ? (chLocal ? "clicks_local" : k === "ch-tls" ? "clicks_onprem" : "clicks_prod") : ca ? (caLocal ? "shop_cass_local" : "shop_cass") : "shop_prod";
     if (k === "name-missing") validate(); else { name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = ""; }
-    f("c-file").value = k === "sqlite" ? "~/data/analytics.sqlite" : "";
-    f("c-pass").value = ["testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed"].includes(k) ? "correct-horse" : "";
+    f("c-file").value = k === "sqlite" ? "~/data/analytics.sqlite" : k === "dk-new" ? "~/data/scratch.duckdb" : k === "dk-sqlite" ? "~/Downloads/Chinook.db" : dk ? "~/data/analytics/funnels.duckdb" : "";
+    f("c-pass").value = ["md-url", "md-test-ok", "md-mismatch", "pass-shown", "testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed", "cr", "cr-url", "cr-test-ok", "cr-test-failed", "ch", "ch-url", "ch-test-ok", "ch-test-failed", "ca", "ca-tls", "ca-test-ok", "ca-test-failed", "ca-dc"].includes(k) ? "correct-horse" : "";
     toUrl();
-    if (k === "url-only") f("c-url").value = "postgresql://ops@loophealth-staging.cwxkeicsyqw8.ap-southeast-3.rds.amazonaws.com:5432/postgres?sslmode=require";
+    if (k === "url-only") f("c-url").value = "postgresql://ops@billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com:5432/postgres?sslmode=require";
     if (k === "redis-url") { f("c-url").value = "rediss://ops@cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com:6379/0"; fromUrl(); }
+    if (k === "ms-url") { f("c-url").value = "Server=tcp:erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com,1433;Database=erp;User Id=ops;Encrypt=True"; fromUrl(); }
+    if (k === "md-url") { setEngine("postgres"); f("c-url").value = "mariadb://ops:correct-horse@10.0.4.40:3306/wordpress"; fromUrl(); }
+    if (k === "cr-url") { setEngine("postgres"); f("c-url").value = "postgresql://ops:correct-horse@shop-prod-8812.j77.aws-ap-southeast-1.cockroachlabs.cloud:26257/shop?sslmode=verify-full"; fromUrl(); }
+    if (k === "ch-url") { setEngine("postgres"); f("c-url").value = "https://ops:correct-horse@kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud:8443/?database=analytics"; fromUrl(); }
+    if (k === "qd-url") { f("c-url").value = "https://a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io:6333"; fromUrl(); }
+    if (k === "es-url") { f("c-url").value = "https://ops@logs-prod.es.ap-southeast-1.aws.found.io:9243"; fromUrl(); }
     if (k === "mongo-url") { f("c-url").value = "mongodb+srv://ops@events-prod.x1y2z.mongodb.net/events?authSource=admin&readPreference=secondaryPreferred"; fromUrl(); }
+    // editing a saved connection: the password field starts empty, the keychain keeps the old one
+    $("#cx-title").textContent = k === "edit-pass" ? "Edit connection" : "New connection";
+    pass.placeholder = k === "edit-pass" ? "Unchanged" : "";
+    if (k === "edit-pass") pass.value = "";
+    syncEye(); showPass(k === "pass-shown");
     clearTimeout(testTimer);
-    setLine({ testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail" }[k] || "");
+    setLine({ "dk-test-ok": "ok", "dk-new": "dk-new", "dk-locked": "dk-locked", "dk-sqlite": "dk-sqlite", "md-test-ok": "ok", "md-mismatch": "maria", testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok", "ms-test-ok": "ok", "ms-test-failed": "fail", "qd-test-ok": "ok", "qd-test-failed": "fail", "cr-test-ok": "ok", "cr-test-failed": "fail", "ch-test-ok": "ok", "ch-test-failed": "fail", "ch-native": "native", "ca-test-ok": "ok", "ca-test-failed": "fail", "ca-dc": "dc" }[k] || "");
     // New connection here (a group's menu or its New connection card): Group starts with that group
     f("c-group").value = k === "group-menu" ? "Production" : q.get("group") || "";
     naming(false); drawGroup();
@@ -1264,6 +2088,46 @@
     if (k === "group-new") { naming(true); gNew.value = "Analytics"; }
     // the level picker, open
     const lm = f("c-level-menu"); lm.hidden = k !== "level-menu"; f("c-level-btn").setAttribute("aria-expanded", String(k === "level-menu"));
+    // the engine picker: open, open with a filter typed, open with 20 engines
+    closeEng(false); manyEngines = k === "engines-20";
+    if (["engine-menu", "engine-filter", "engines-20"].includes(k)) { openEng(); if (k === "engine-filter") { eQ.value = "sql"; filterEng(); } }
+  };
+
+  // Import from the clipboard (proposal). One connection found, so the form opens filled; the note under the head says
+  // which keys went where and what wasn't there. Values are never repeated in the note, so it can't leak the password.
+  // A filled field carries data-imp until you edit it; a field the clipboard didn't have carries data-imp-miss.
+  const IMP = {
+    env: { sum: "6 keys starting with <code>DB_</code>, from a Laravel .env.", name: "shop", engine: "mysql", host: "mysql-prod.internal.shop.id", port: "3306", db: "shop", user: "shop_app", pass: "Tq9!vmR2#kw",
+      map: [["DB_CONNECTION", "Engine", "mysql means MySQL"], ["DB_HOST", "Host"], ["DB_PORT", "Port"], ["DB_DATABASE", "Database and Name"], ["DB_USERNAME", "User"], ["DB_PASSWORD", "Password"]],
+      unused: ["APP_KEY", "MEMCACHED_HOST", "MAIL_HOST"] },
+    missing: { sum: "3 keys starting with <code>DB_</code>, from a .env.", name: "billing", engine: "", host: "", port: "", db: "billing", user: "billing_app", pass: "q7#Lm2!vR9",
+      map: [["DB_NAME", "Database and Name"], ["DB_USER", "User"], ["DB_PASS", "Password"]], unused: ["DB_POOL"],
+      miss: "Not in the clipboard: the engine, Host and Port. PostgreSQL is only a guess, so check it." },
+  };
+  const pvBase = window.pvShow, imp = f("c-imp"), impMore = f("c-imp-more"), impMap = f("c-imp-map"), impMiss = f("c-imp-miss");
+  const IMP_FIELDS = { name: "c-name", host: "c-host", port: "c-port", db: "c-db", user: "c-user", pass: "c-pass" };
+  const impKeys = (open) => { impMap.hidden = !open; impMore.setAttribute("aria-expanded", String(open)); impMore.textContent = open ? "Hide keys" : "Show keys"; };
+  impMore.addEventListener("click", () => impKeys(impMap.hidden));
+  f("c-imp-x").addEventListener("click", () => { imp.hidden = true; });
+  form.addEventListener("input", (e) => { e.target.removeAttribute("data-imp"); e.target.removeAttribute("data-imp-miss"); });
+  window.pvShow = (k) => {
+    $$("[data-imp], [data-imp-miss]").forEach((x) => { x.removeAttribute("data-imp"); x.removeAttribute("data-imp-miss"); });
+    const d = k.startsWith("clip-") ? IMP[k === "clip-missing" ? "missing" : "env"] : null;
+    pvBase(d ? (d.engine === "mysql" ? "mysql" : "postgres") : k);
+    imp.hidden = !d; if (!d) return;
+    setEngine(d.engine || "postgres");
+    if (d.engine) f("c-engine-btn").setAttribute("data-imp", ""); else f("c-engine-btn").setAttribute("data-imp-miss", "");
+    for (const [key, id] of Object.entries(IMP_FIELDS)) {
+      const el = f(id); el.value = d[key];
+      el.setAttribute(d[key] ? "data-imp" : "data-imp-miss", "");
+    }
+    name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = "";
+    toUrl(); syncEye(); showPass(k === "clip-pass");
+    f("c-imp-sum").innerHTML = d.sum;
+    impMiss.hidden = !d.miss; impMiss.querySelector("span").textContent = d.miss || "";
+    impMap.innerHTML = d.map.map(([key, to, note]) => `<div><dt><code>${key}</code></dt><dd>${to}${note ? `<small>${note}</small>` : ""}</dd></div>`).join("")
+      + (d.unused.length ? `<div class="cxn-imp-unused"><dt>Not used</dt><dd>${d.unused.map((u) => `<code>${u}</code>`).join(" ")}</dd></div>` : "");
+    impKeys(k === "clip-keys");
   };
 pvStart();
 </script>

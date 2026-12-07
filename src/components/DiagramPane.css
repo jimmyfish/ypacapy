@@ -63,39 +63,9 @@
 .erd-save:disabled { color: var(--color-muted); cursor: default; }
 .erd-pick-btn { min-height: 28px; gap: var(--space-2xs); padding: 0 var(--space-xs); }
 .erd-pick-btn .n { color: var(--color-muted); font-variant-numeric: tabular-nums; }
-/* the diagram's table picker: a dialog before drawing, reopened by Tables */
-.dialog.erd-pick { width: 480px; }
-.dialog.erd-pick p.help { display: block; }
-.erd-pick .search { margin-bottom: var(--space-xs); }
-.erd-pick .search .field { width: 100%; }
-.ep-tools { display: flex; align-items: center; gap: var(--space-3xs); margin-bottom: var(--space-xs); }
-.ep-tools .btn { min-height: 28px; padding: 0 var(--space-xs); gap: var(--space-2xs); }
-.ep-tools .btn .ico { width: 14px; height: 14px; }
 /* the app swaps a busy button's icon for a turning LoaderCircle */
-.erd-body .ico.spin, .erd-pick .ico.spin, .erd-img .ico.spin { animation: spin 0.7s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .erd-body .ico.spin, .erd-pick .ico.spin, .erd-img .ico.spin { animation: none; } }
-.ep-n { margin-right: auto; align-self: center; color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.ep-list { height: 300px; overflow: auto; padding: var(--space-3xs) 0; border: 1px solid var(--color-rule); border-radius: var(--radius-control); }
-.dialog .ep-list label.ep-row { display: flex; align-items: center; gap: var(--space-xs); margin: 0; padding: 0 var(--space-sm); min-height: 32px; cursor: pointer; }
-.dialog .ep-list label.ep-row[hidden] { display: none; }
-.ep-row:hover { background: var(--color-paper-2); }
-.ep-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ep-est { color: var(--color-muted); font: var(--text-sm) var(--font-mono); }
-/* an empty state in the list (EmptyState.tsx) fills it, so it sits in the middle */
-.ep-list > .es { height: 100%; }
-.ep-empty { margin: 0; padding: var(--space-md); color: var(--color-muted); text-align: center; }
-.dialog.erd-pick footer { margin-top: var(--space-md); }
+.erd-body .ico.spin { animation: spin 0.7s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .erd-body .ico.spin { animation: none; } }
 /* diagram exports */
 .erd-export { min-height: 28px; gap: var(--space-2xs); padding: 0 var(--space-xs); }
 .erd-export:disabled { color: var(--color-muted); cursor: default; }
-.dialog.erd-img { width: 400px; }
-.ei-format { margin-bottom: var(--space-md); }
-.ei-format button { min-width: 64px; min-height: 28px; font-size: var(--text-md); }
-.ei-bg { margin: 0; padding: 0; border: none; display: grid; gap: var(--space-xs); }
-.ei-bg[hidden] { display: none; }
-.ei-bg legend { margin-bottom: var(--space-xs); padding: 0; color: var(--color-muted); font-size: var(--text-sm); }
-.dialog .ei-bg label.check { margin: 0; }
-.dialog.erd-code p.help { display: block; }
-.erd-code-pre { height: 360px; margin: 0; padding: var(--space-sm) var(--space-md); overflow: auto; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-3); font: var(--text-code)/1.5 var(--font-mono); color: var(--color-ink); white-space: pre; tab-size: 2; }
-.erd-code-pre:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.dialog.erd-code footer .grow { flex: 1; }

@@ -1,0 +1,112 @@
+/* ConnectModal.tsx and ConnFields.tsx: the Connect dialog's own rules, moved out of Modals.css in their original order.
+ * The settings rows and sub-heads it shares with Settings (.set-list, .set-item, .cx-h, .cx-h-note) are in src/styles.css;
+ * What to protect (.cx-protect-head) is in ConnFields.css. */
+/* the field with a button beside it, moved out of SettingsModal.css in their original order */
+.with-btn { display: flex; gap: var(--space-xs); }
+.with-btn .field { flex: 1; }
+/* Password: an eye to see what's typed. It shows only once something is typed in this dialog; an edit starts empty
+   (Unchanged), so a saved password is never shown, only a new one */
+.cx-pw { position: relative; display: block; }
+.cx-pw .field { width: 100%; padding-right: 40px; }
+/* shown, it's in the mono face like User and Database, so l and 1, O and 0 read apart */
+.cx-pw .field[type="text"] { font-family: var(--font-mono); font-size: var(--text-code); }
+.cx-eye { position: absolute; right: 4px; top: 50%; display: grid; place-items: center; width: 28px; height: 28px; transform: translateY(-50%); border: none; border-radius: 7px; background: none; color: var(--color-muted); cursor: pointer; }
+.cx-eye:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.cx-eye:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.cx-eye .ico { width: 16px; height: 16px; }
+/* testing: the form is locked, each field a placeholder block. One band of light crosses the whole dialog
+   (the gradient is pinned to the viewport), so the fields light up one after the next as it passes. Labels stay */
+.cx form[data-testing] .field { border-color: transparent; color: transparent; caret-color: transparent; background: linear-gradient(100deg, transparent 40%, light-dark(color-mix(in srgb, var(--color-paper) 70%, transparent), color-mix(in srgb, var(--color-ink) 9%, transparent)) 50%, transparent 60%) fixed, color-mix(in srgb, var(--color-ink) 9%, transparent); background-size: 300% 100%, auto; animation: cx-sk 1.6s ease-in-out infinite; }
+.cx form[data-testing] .field::placeholder { color: transparent; }
+.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.select-chev, .cx-eye, .field > *) { visibility: hidden; }
+.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.check, .help, .cx-save, .seg, .btn) { opacity: 0.45; }
+@keyframes cx-sk { from { background-position: 100% 0, 0 0; } 70%, to { background-position: -50% 0, 0 0; } }
+@media (prefers-reduced-motion: reduce) { .cx form[data-testing] .field { animation: none; background: color-mix(in srgb, var(--color-ink) 9%, transparent); } }
+/* New connection, data-source layout: name and colour on top, tabs, then right-aligned labels with fields to their right.
+   Four columns: label, field, side label (Port), side field. Wrapper spans use display: contents so rows can hide as one. */
+.dialog.cx { width: 640px; }
+.cx-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content 96px; align-items: center; gap: var(--space-sm) var(--space-sm); }
+.cx-full { grid-column: 2 / -1; }
+/* one label width for every tab and engine, so fields do not shift when switching */
+.cx-panel .cx-grid { grid-template-columns: 136px minmax(0, 1fr) max-content 96px; }
+.cx-under { margin-top: calc(-1 * var(--space-2xs)); }
+.cx .unit-field { justify-self: start; }
+.cx .unit-field .field { padding-right: 48px; }
+.cx .with-btn { min-width: 0; }
+/* tab strip runs edge to edge across the dialog, like a sheet's toolbar */
+.cx-tabs { margin: 0 calc(-1 * var(--space-lg)) var(--space-md); padding: 0 var(--space-lg); }
+.cx-none { color: var(--color-muted); }
+/* Options tab: the rows of Settings (Security, Queries), set for this connection */
+.cx-panel .set-list { margin-bottom: var(--space-md); }
+.cx-panel > .set-list:last-child { margin-bottom: 0; }
+.cx-panel .set-item .set-text label { display: block; margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
+.cx-panel .set-ctl .field.set-choice { width: 200px; }
+.dialog .cx-foot { align-items: center; margin-top: var(--space-md); }
+.cx-foot #c-test { margin-right: auto; }
+/* ---- New connection, redesigned (Hallmark preview connect.html) ----
+ * A head with the connection's badge (its engine, in its colour) and one line on where it's kept. Name, Color and
+ * Group sit in an inset card with labels on top. The tabs are a segmented strip with icons. The engine is one field
+ * that opens a list grouped by family (Picker.tsx). Fields are 40px wells; the URL has its own card under them.
+ * The test result is a rounded banner; Test connection sits apart on the left, Save & Connect is the one filled button.
+ * Every rule is under .cxn, so it wins over the Picker, GroupPicker and AuthDialog rules that load after this file. */
+.dialog.cx.cxn { width: 680px; box-shadow: 0 24px 64px -24px var(--color-shadow); }
+.cxn .cxn-head { margin-bottom: var(--space-md); }
+.cxn .cxn-head h2 { margin: 0 0 2px; font-size: var(--text-lg); line-height: 1.3; }
+.cxn .cxn-head .proj-tile { width: 40px; height: 40px; border-radius: 12px; transition: background-color 0.2s, color 0.2s; }
+.cxn .cxn-head .proj-tile .engine-ico { width: 22px; height: 22px; }
+/* Name, Color, Group */
+.cxn .cxn-id { display: grid; grid-template-columns: minmax(0, 1fr) 176px; gap: var(--space-xs) var(--space-sm); margin-bottom: var(--space-md); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.cxn .cxn-f { display: grid; align-content: start; gap: var(--space-2xs); min-width: 0; }
+.cxn .cxn-group { grid-column: 1 / -1; }
+.cxn .cxn-f > label { display: block; margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.cxn .cxn-id .picker { display: grid; }
+.cxn .cxn-id .picker--color .picker-trigger, .cxn .cxn-id .group-btn { width: 100%; }
+.cxn .field { min-height: 40px; border-radius: 10px; border-color: var(--color-rule); background: var(--color-paper-2); transition: border-color 0.15s, background-color 0.15s; }
+.cxn .cxn-id .field { background: var(--color-paper); }
+.cxn .field:focus, .cxn .field:focus-visible { outline: none; border-color: var(--color-focus); background: var(--color-paper); box-shadow: 0 0 0 3px var(--color-accent-soft); transition: none; }
+.cxn .field[aria-invalid="true"] { border-color: var(--color-error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 16%, transparent); }
+/* tabs: a segmented strip */
+.cxn .cx-tabs { gap: var(--space-3xs); margin: 0 0 var(--space-md); padding: var(--space-3xs); border: none; border-radius: 10px; background: var(--color-paper-2); }
+.cxn .cx-tabs .subtab { flex: 1; justify-content: center; gap: 6px; min-height: 34px; border: none; border-radius: 8px; color: var(--color-muted); font-size: var(--text-sm); transition: background-color 0.15s, color 0.15s; }
+.cxn .cx-tabs .subtab .ico { width: 15px; height: 15px; }
+.cxn .cx-tabs .subtab:hover { color: var(--color-ink); }
+.cxn .cx-tabs .subtab[aria-selected="true"] { background: var(--color-thumb); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px var(--color-shadow); }
+.cxn .cx-tabs .subtab[aria-selected="true"] .ico { color: var(--color-link); }
+.cxn .cx-tabs .subtab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; transition: none; }
+/* the grid: labels on the left, left-aligned and quiet; the panel scrolls with no visible bar */
+.cxn .cx-panel { min-height: 420px; padding-bottom: var(--space-md); scrollbar-width: none; }
+.cxn .cx-panel::-webkit-scrollbar { display: none; }
+.cxn .cx-panel .cx-grid { grid-template-columns: 120px minmax(0, 1fr) max-content 96px; gap: var(--space-xs) var(--space-sm); }
+.cxn .cx-grid > label, .cxn .cx-sub > label, .cxn .cx-label { text-align: left; font-size: var(--text-sm); }
+.cxn .cx-grid > label.check, .cxn .cx-sub > label.check { font-size: var(--text-md); }
+/* the keychain line, and the URL card, its label column lined up with the grid above */
+.cxn .cxn-keychain { color: var(--color-muted); }
+.cxn .cxn-keychain .ico { color: var(--color-ok); }
+.cxn .cx-panel .cxn-url { grid-template-columns: calc(120px - var(--space-sm)) minmax(0, 1fr) max-content 96px; margin-top: var(--space-md); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.cxn .cxn-url .field { background: var(--color-paper); }
+/* the footer: Test connection apart on the left; Save & Connect the one filled button */
+.cxn .cx-foot { gap: var(--space-xs); margin-top: var(--space-md); }
+.cxn .cx-foot .btn { min-height: 38px; padding: 0 var(--space-md); border-radius: 10px; font-weight: 600; transition: background-color 0.15s, border-color 0.15s, filter 0.15s; }
+.cxn .cx-foot .btn:active { transform: translateY(1px); }
+.cxn .cx-foot .btn:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--color-accent-soft); transition: none; }
+.cxn .cx-foot #c-test { background: var(--color-paper-2); }
+.cxn .cx-foot #c-test:hover { background: var(--color-paper-3); }
+.cxn .cx-foot #c-test[aria-busy="true"] { border-color: color-mix(in srgb, var(--color-error) 40%, var(--color-rule)); color: var(--color-error); }
+.cxn .cx-foot .btn--primary:hover { filter: brightness(1.08); }
+.cxn .cx-foot .btn .ico { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: reduce) { .cxn .cxn-head .proj-tile, .cxn .field, .cxn .cx-foot .btn, .cxn .cx-tabs .subtab { transition: none; } }
+/* a short window: the dialog stays inside it. The box is a column capped at the viewport; the head, the Name card, the
+ * tabs, the test line and the footer keep their height, and the open tab's panel gives up its own and scrolls.
+ * Its 420px floor (tabs don't jump) only holds while the window has room for it. */
+.dialog.cx.cxn { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.cxn > *, .cxn > form > * { flex-shrink: 0; }
+.cxn > form { flex-shrink: 1; display: flex; flex-direction: column; min-height: 0; }
+.cxn .cx-panel { flex-shrink: 1; min-height: min(420px, max(0px, 100vh - 520px)); max-height: 480px; overflow-y: auto; }
+/* Import from clipboard (Hallmark preview connect.html, ?show=clip-keys and ?show=clip-missing). The button sits at the
+ * head's right; the note under the head says what was filled from which keys, and turns amber when something wasn't
+ * there. A filled field keeps a green edge until it's edited, a missing one an amber one; focus still wins. */
+.cxn .cxn-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.cxn .cxn-paste { align-self: center; }
+.cxn .cxn-paste .ico { color: var(--color-link); }
+.cxn .field[data-imp]:not(:focus), .cxn .cxn-eng[data-imp] .picker-trigger:not(:focus) { border-color: color-mix(in srgb, var(--color-ok) 50%, var(--color-rule)); }
+.cxn .field[data-imp-miss]:not(:focus), .cxn .cxn-eng[data-imp-miss] .picker-trigger:not(:focus) { border-color: color-mix(in srgb, var(--color-warn) 60%, var(--color-rule)); background: color-mix(in srgb, var(--color-warn) 6%, var(--color-paper)); }

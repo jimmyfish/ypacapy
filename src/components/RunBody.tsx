@@ -1,0 +1,78 @@
+import type { ReactNode } from "react";
+import { useStore } from "../store";
+import { family } from "../lib/engines";
+import type { Conn, RunOutcome } from "../types";
+import { ErrorState } from "./RunKit";
+import { CircleStop, RotateCcw, TimerOff, ico } from "./Icon";
+import { EmptyState, ReadingState } from "./EmptyState";
+
+type Err = Extract<RunOutcome, { kind: "error" }>;
+
+/**
+ * A run's screen, in the order its states win: reading, an error (a lost connection: Reconnect, then the read
+ * again), stopped (by the timeout, in the family's word for it, or Cancel), and then what it gave (children). Every
+ * tab that reads or runs shows these the same way: a query tab, a table, a document tab, a Redis key.
+ */
+export function RunBody({
+  conn,
+  busy,
+  o,
+  reading,
+  reread,
+  reconnected = reread,
+  again = "Read again",
+  againHint,
+  cancelledLine,
+  error,
+  onFix,
+  onRetry,
+  children,
+}: {
+  conn: Conn;
+  /** a read or run is out: Reading wins over what's on screen */
+  busy: boolean;
+  o: RunOutcome | undefined;
+  /** what's being read: Reading's title ("Reading orders") and what goes under it */
+  reading: { title: string; children: ReactNode };
+  /** reads (or runs) it again: the stopped screen's button, and after Reconnect */
+  reread: () => void;
+  /** after Reconnect, when that isn't reread (a query tab runs its whole editor again) */
+  reconnected?: () => void;
+  /** the stopped screen's button and what follows it (its shortcut), and its line */
+  again?: string;
+  againHint?: ReactNode;
+  cancelledLine?: ReactNode;
+  /** an error in the tab's way: shown(actions) is ErrorState with the tab's buttons under it (Qdrant: Create an
+   *  index); a tab can show its own instead (Elasticsearch's page past max_result_window) */
+  error?: (o: Err, shown: (actions?: ReactNode) => ReactNode) => ReactNode;
+  onFix?: (command: string) => void;
+  onRetry?: () => void;
+  children?: ReactNode;
+}) {
+  if (busy) return <ReadingState title={reading.title}>{reading.children}</ReadingState>;
+  if (o?.kind === "error") {
+    const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void useStore.getState().reconnect(conn.id).then(reconnected)} onFix={onFix} onRetry={onRetry} actions={actions} />;
+    return error ? error(o, shown) : shown();
+  }
+  if (o?.kind === "cancelled")
+    return (
+      <div className="state">
+        <EmptyState
+          tone="stop"
+          icon={o.timeout ? TimerOff : CircleStop}
+          title={o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
+          line={cancelledLine}
+          actions={
+            <>
+              <button type="button" className="btn" onClick={reread}>
+                <RotateCcw {...ico} />
+                {again}
+              </button>
+              {againHint}
+            </>
+          }
+        />
+      </div>
+    );
+  return children;
+}

@@ -412,10 +412,6 @@ function SecurityPane() {
   return (
     <div className="set-pane">
       <h3>Security</h3>
-      <p className="pane-note">
-        The passphrase is one for the whole app. Each connection keeps its own security level (None, Low or Strict) and the statements it asks about, set in its
-        Options or the tabs bar. The warnings here hold for every SQL connection that does not set its own.
-      </p>
       <div className="set-list">
         <SetItem label="Default security level for new connections" desc="Existing connections keep their own" htmlFor="sec-level">
           <LevelSelect

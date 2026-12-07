@@ -95,6 +95,13 @@
 .cxn .cx-foot .btn--primary:hover { filter: brightness(1.08); }
 .cxn .cx-foot .btn .ico { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .cxn .cxn-head .proj-tile, .cxn .field, .cxn .cx-foot .btn, .cxn .cx-tabs .subtab { transition: none; } }
+/* a short window: the dialog stays inside it. The box is a column capped at the viewport; the head, the Name card, the
+ * tabs, the test line and the footer keep their height, and the open tab's panel gives up its own and scrolls.
+ * Its 420px floor (tabs don't jump) only holds while the window has room for it. */
+.dialog.cx.cxn { display: flex; flex-direction: column; max-height: calc(100vh - 32px); }
+.cxn > *, .cxn > form > * { flex-shrink: 0; }
+.cxn > form { flex-shrink: 1; display: flex; flex-direction: column; min-height: 0; }
+.cxn .cx-panel { flex-shrink: 1; min-height: min(420px, max(0px, 100vh - 520px)); max-height: 480px; overflow-y: auto; }
 /* Import from clipboard (Hallmark preview connect.html, ?show=clip-keys and ?show=clip-missing). The button sits at the
  * head's right; the note under the head says what was filled from which keys, and turns amber when something wasn't
  * there. A filled field keeps a green edge until it's edited, a missing one an amber one; focus still wins. */

@@ -4,7 +4,7 @@
 
 # ypacapy
 
-A local macOS database client on a small Rust core (Tauri v2).
+A local database client for macOS, Windows and Linux, on a small Rust core (Tauri v2).
 
 [![Latest release](https://img.shields.io/github/v/release/jimmyfish/ypacapy?style=for-the-badge&logo=github&label=release&color=1abc9c)](https://github.com/jimmyfish/ypacapy/releases/latest)
 [![Build](https://img.shields.io/github/actions/workflow/status/jimmyfish/ypacapy/release.yml?style=for-the-badge&logo=githubactions&logoColor=white&label=build)](https://github.com/jimmyfish/ypacapy/actions/workflows/release.yml)
@@ -48,7 +48,8 @@ It updates itself after that, on every platform.
 - **Console history** (`⌘J`) shows every statement sent, yours and ypacapy's own.
 - **Cancel stops the query on the server**, not just in the app. So does the statement timeout. (Cassandra can't: CQL has no cancel.)
 - **Write guard** asks before writes, per connection: a confirm, or your passphrase / Touch ID. [More](#write-guard)
-- **Local only.** No account, no sync, no telemetry. Passwords in the macOS Keychain.
+- **Local only.** No account, no sync, no telemetry. Passwords in the system keyring: the macOS Keychain, Windows Credential Manager or the Secret Service on Linux.
+- **Import from the clipboard.** Copy a `.env`, a YAML config, Infisical rows or JSON, or a URL, and press `⌘V` on Home. One connection fills the dialog; several open a list to pick from.
 
 ## <img src="docs/assets/icons/folder-tree.svg" width="24" height="24" align="top" alt="" /> Engines
 
@@ -73,7 +74,7 @@ ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio)
 | --- | --- |
 | **None** | It runs. |
 | **Low** | Confirm. |
-| **Strict** | App passphrase, or Touch ID if the connection allows it. |
+| **Strict** | App passphrase, or Touch ID (macOS) if the connection allows it. |
 
 - SQL is classified from the parsed statement (`sqlparser`), never a regex, including CTEs, `EXPLAIN ANALYZE` and multi-statement runs. Unparseable text asks.
 - Non-SQL engines are classified by method, command or endpoint. Unknown writes ask.
@@ -92,26 +93,29 @@ ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio)
 | `⌥⌘A` | Running queries / Task manager |
 | `⌘\` | Toggle sidebar |
 | `⌘,` | Settings |
+| `⌘V` on Home | Import connections from the clipboard |
+
+On Windows and Linux it's `Ctrl` where macOS uses `⌘`, and the app says so.
 
 ## <img src="docs/assets/icons/database.svg" width="24" height="24" align="top" alt="" /> Where's my data?
 
-- `~/.config/ypacapy/`: `settings.toml`, `connections.toml` (no passwords), `ypacapy.db` (history, saved queries, tabs, diagrams).
-- macOS login Keychain, service `ypacapy`: passwords and the passphrase hash. Not synced to iCloud.
+- The data folder holds `settings.toml`, `connections.toml` (no passwords) and `ypacapy.db` (history, saved queries, tabs, diagrams). It's `~/.config/ypacapy/` on macOS and Linux (`$XDG_CONFIG_HOME/ypacapy` if that's set) and `%APPDATA%\ypacapy` on Windows.
+- Passwords and the passphrase hash go in the system keyring under service `ypacapy`: the macOS login Keychain (not synced to iCloud), Windows Credential Manager (this PC only) or the Secret Service on Linux. Nothing secret is written to a file.
 
-Dev builds use `~/.config/ypacapy_dev/` and Keychain service `ypacapy_dev`.
+Dev builds use `ypacapy_dev` for both the folder and the keyring service.
 
 ## <img src="docs/assets/icons/code-xml.svg" width="24" height="24" align="top" alt="" /> Hack on it
 
-Needs macOS, [Rust](https://rustup.rs), [Bun](https://bun.sh) and the Xcode Command Line Tools.
+Needs [Rust](https://rustup.rs), [Bun](https://bun.sh) and [Tauri's prerequisites](https://v2.tauri.app/start/prerequisites/) for your OS: the Xcode Command Line Tools on macOS, the MSVC build tools and WebView2 on Windows, `libwebkit2gtk-4.1-dev` and friends on Linux (the list is in `.github/workflows/check.yml`).
 
 ```sh
 bun install
 bun tauri dev        # hot reload (Vite on http://localhost:1420)
-bun tauri build      # .app / .dmg
+bun tauri build      # this OS's bundles (.dmg, setup .exe, .deb/.rpm/.AppImage)
 bun run typecheck
 ```
 
-- Tests: `cargo test` in `src-tauri`. `cargo test -- --ignored` adds tests that need Keychain or live servers (`YPACAPY_TEST_MONGO`, `YPACAPY_TEST_REDIS`, `YPACAPY_TEST_CRDB`, `YPACAPY_TEST_MSSQL` + `YPACAPY_TEST_MSSQL_PW`; run SQL Server with `--test-threads=1`).
+- Tests: `cargo test` in `src-tauri`. `cargo test -- --ignored` adds tests that need the keyring or live servers (`YPACAPY_TEST_MONGO`, `YPACAPY_TEST_REDIS`, `YPACAPY_TEST_CRDB`, `YPACAPY_TEST_MARIA`, `YPACAPY_TEST_CH` + `YPACAPY_TEST_CH_PASSWORD`, `YPACAPY_TEST_CASS` + `YPACAPY_TEST_CASS_PASSWORD`, `YPACAPY_TEST_MSSQL` + `YPACAPY_TEST_MSSQL_PW`; run SQL Server with `--test-threads=1`). Frontend tests: `bun test`.
 - Seed data for each engine: [dev/seed/README.md](dev/seed/README.md).
 - Agents start at [AGENTS.md](AGENTS.md).
 
@@ -120,9 +124,10 @@ bun run typecheck
 
 ```
 src-tauri/src/db.rs           SQL pools, catalog reads, run_query, cancel, heartbeat
-src-tauri/src/db/             per-engine drivers (mongo, redis, elastic, qdrant, clickhouse, cassandra, mssql), ERD, edits, history
+src-tauri/src/db/             per-engine drivers (crdb, mssql, duckdb, clickhouse, cassandra, mongo, redis, elastic, qdrant), ERD, edits, history
 src-tauri/vendor/tiberius     tiberius 0.13 with ypacapy's patches; see YPACAPY-PATCH.md
-src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, ClickHouse and Cassandra parts
+src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, ClickHouse, Cassandra and DuckDB parts
+src-tauri/src/auth.rs         passphrase and Touch ID
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls
 src-tauri/src/redis_cli.rs    redis-cli parsing and command kinds
 src-tauri/src/es_req.rs       Dev Tools request parsing and kinds
@@ -130,9 +135,10 @@ src-tauri/src/qd_req.rs       Qdrant request kinds
 src-tauri/src/console.rs      console history
 src-tauri/src/conns.rs        connections.toml
 src-tauri/src/store.rs        ypacapy.db
-src-tauri/src/keychain.rs     Keychain access
+src-tauri/src/keychain.rs     Keychain, Credential Manager, Secret Service
+src-tauri/src/clipboard.rs    clipboard read for Import from clipboard
 src-tauri/src/settings.rs     settings.toml
-src/store.ts                  app state (zustand)
+src/store.ts, src/store/      app state (zustand)
 src/types.ts                  shared types, mirrored by the Rust structs
 src/lib/                      SQL/mongosh/redis-cli helpers, autocomplete, grid edits, ERD layout, themes, updater
 src/components/               UI; each Foo.tsx has its Foo.css next to it

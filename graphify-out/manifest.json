@@ -12,16 +12,16 @@
     "semantic_hash": "f45cb951268e0b2a437d978770dc6955"
   },
   "package.json": {
-    "mtime": 1796633684.369958,
-    "seen": 1796634448.1852238,
-    "ast_hash": "8bbcbbd9efaf700e3a0ea82d0164aedf",
-    "semantic_hash": "8bbcbbd9efaf700e3a0ea82d0164aedf"
+    "mtime": 1796642242.3205261,
+    "seen": 1796642252.5960991,
+    "ast_hash": "dbb7ed999a2b470cd33b1fcd1924ffea",
+    "semantic_hash": ""
   },
   "src-tauri/Cargo.toml": {
-    "mtime": 1796624165.3365674,
-    "seen": 1796634448.185225,
-    "ast_hash": "4dfc5761b1fbaa95164683517f29eeb5",
-    "semantic_hash": "4dfc5761b1fbaa95164683517f29eeb5"
+    "mtime": 1796642242.3249516,
+    "seen": 1796642252.5961,
+    "ast_hash": "bc81b679462bd9b4e7ea73afddd15866",
+    "semantic_hash": ""
   },
   "src-tauri/build.rs": {
     "mtime": 1794939831.7288284,
@@ -96,10 +96,10 @@
     "semantic_hash": "fafff2463276b9db5b132e8a9839aaef"
   },
   "src-tauri/tauri.conf.json": {
-    "mtime": 1796624226.6257153,
-    "seen": 1796634448.18527,
-    "ast_hash": "4597a7d0db0406103915a87e76f24c5f",
-    "semantic_hash": "4597a7d0db0406103915a87e76f24c5f"
+    "mtime": 1796642242.320909,
+    "seen": 1796642252.597474,
+    "ast_hash": "6fe39cc1c6b9e41da978a983f709ca1f",
+    "semantic_hash": ""
   },
   "src/App.tsx": {
     "mtime": 1796640166.4241016,
@@ -390,15 +390,15 @@
     "semantic_hash": "2266238efd1f08664f661db3c072f517"
   },
   "CHANGELOG.md": {
-    "mtime": 1796633700.3527772,
-    "seen": 1796634448.185397,
-    "ast_hash": "8e2bb4ec272d85a7a2afb0e74b2f7367",
-    "semantic_hash": "8e2bb4ec272d85a7a2afb0e74b2f7367"
+    "mtime": 1796642236.835586,
+    "seen": 1796642252.601538,
+    "ast_hash": "c905c0148127a8b5c15f06e31e2f7c83",
+    "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1796624236.8279872,
-    "seen": 1796624303.631637,
-    "ast_hash": "a146efa5dfd31e26b07c465677f32278",
+    "mtime": 1796642236.8359985,
+    "seen": 1796642252.6015549,
+    "ast_hash": "deb37700f7215b6fa0077b4d7483bef9",
     "semantic_hash": ""
   },
   "docs/assets/icons/ban.svg": {
@@ -1956,9 +1956,9 @@
     "semantic_hash": ""
   },
   "src/components/SettingsModal.tsx": {
-    "mtime": 1796640386.1695254,
-    "seen": 1796640444.5193322,
-    "ast_hash": "20cb0cb769460096ad4cf9122655d04d",
+    "mtime": 1796641899.5428421,
+    "seen": 1796642252.60003,
+    "ast_hash": "db16aa5c7bc43ef751eb3340d3642929",
     "semantic_hash": ""
   },
   "src/store/kit.ts": {
@@ -2276,38 +2276,38 @@
   "dev/seed/clickhouse.sql": {
     "mtime": 1796486821.2421238,
     "seen": 1796634448.185216,
-    "ast_hash": "735a923bf9004d6f760697fa0e90cca7",
-    "semantic_hash": "735a923bf9004d6f760697fa0e90cca7"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "dev/seed/cockroach.sql": {
     "mtime": 1796483962.7350786,
     "seen": 1796634448.1852171,
-    "ast_hash": "b1e769ca86393fba6ea3d040638c1cb5",
-    "semantic_hash": "b1e769ca86393fba6ea3d040638c1cb5"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "dev/seed/mssql.sql": {
     "mtime": 1796298826.9569693,
     "seen": 1796634448.185219,
-    "ast_hash": "d58de20a9fc8eb67d403890ac1f47599",
-    "semantic_hash": "d58de20a9fc8eb67d403890ac1f47599"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "dev/seed/mysql.sql": {
     "mtime": 1796030617.356364,
     "seen": 1796634448.18522,
-    "ast_hash": "187deeac7daad6c8eadb933b0a8500f7",
-    "semantic_hash": "187deeac7daad6c8eadb933b0a8500f7"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "dev/seed/postgres.sql": {
     "mtime": 1796030617.3566082,
     "seen": 1796634448.18522,
-    "ast_hash": "9ec190eed5fb3d685b5447cad2b1933b",
-    "semantic_hash": "9ec190eed5fb3d685b5447cad2b1933b"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "dev/seed/sqlite.sql": {
     "mtime": 1796030617.3569589,
     "seen": 1796634448.185222,
-    "ast_hash": "d507f973fac4f660c63fb9f6615ce4a2",
-    "semantic_hash": "d507f973fac4f660c63fb9f6615ce4a2"
+    "ast_hash": "",
+    "semantic_hash": ""
   },
   "src-tauri/src/db/elastic/answers.rs": {
     "mtime": 1796641193.9718695,

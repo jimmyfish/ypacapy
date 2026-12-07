@@ -14,6 +14,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
+# Import from clipboard: reads the clipboard's text once, when asked.
+arboard = { version = "3", default-features = false }
 # Settings > Data on this Mac: "Show in Finder".
 tauri-plugin-opener = "2"
 # In-app updates (as voidHTTP): latest.json from the newest GitHub release, signed .app.tar.gz, relaunch.

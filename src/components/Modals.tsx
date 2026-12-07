@@ -8,6 +8,7 @@ import { ConfirmAsk, GuardAsk, PromptAsk, SaveQueryAsk } from "./Ask";
 import { AlterColumnsAsk } from "./ColumnEditor";
 import { TaskManagerModal } from "./TaskManager";
 import { ConnectModal } from "./ConnectModal";
+import { ImportModal } from "./ImportModal";
 
 /** The one modal open at a time, by its kind; Escape closes it. */
 export function Modals() {
@@ -30,7 +31,7 @@ export function Modals() {
     case "saveQuery":
       return <SaveQueryAsk tabId={modal.tabId} onClose={close} />;
     case "connect":
-      return <ConnectModal conn={modal.conn} group={modal.group} onClose={close} />;
+      return <ConnectModal conn={modal.conn} group={modal.group} imported={modal.imported} onClose={close} />;
     case "settings":
       return <SettingsModal section={modal.section} onClose={close} />;
     case "guard":
@@ -47,6 +48,8 @@ export function Modals() {
       return <KeyInfoModal m={modal} onClose={close} />;
     case "tasks":
       return <TaskManagerModal onClose={close} />;
+    case "import":
+      return <ImportModal result={modal.result} onClose={close} />;
   }
 }
 

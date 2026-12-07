@@ -509,3 +509,40 @@
     closeEng(false); manyEngines = k === "engines-20";
     if (["engine-menu", "engine-filter", "engines-20"].includes(k)) { openEng(); if (k === "engine-filter") { eQ.value = "sql"; filterEng(); } }
   };
+
+  // Import from the clipboard (proposal). One connection found, so the form opens filled; the note under the head says
+  // which keys went where and what wasn't there. Values are never repeated in the note, so it can't leak the password.
+  // A filled field carries data-imp until you edit it; a field the clipboard didn't have carries data-imp-miss.
+  const IMP = {
+    env: { sum: "6 keys starting with <code>DB_</code>, from a Laravel .env.", name: "shop", engine: "mysql", host: "mysql-prod.internal.shop.id", port: "3306", db: "shop", user: "shop_app", pass: "Tq9!vmR2#kw",
+      map: [["DB_CONNECTION", "Engine", "mysql means MySQL"], ["DB_HOST", "Host"], ["DB_PORT", "Port"], ["DB_DATABASE", "Database and Name"], ["DB_USERNAME", "User"], ["DB_PASSWORD", "Password"]],
+      unused: ["APP_KEY", "MEMCACHED_HOST", "MAIL_HOST"] },
+    missing: { sum: "3 keys starting with <code>DB_</code>, from a .env.", name: "billing", engine: "", host: "", port: "", db: "billing", user: "billing_app", pass: "q7#Lm2!vR9",
+      map: [["DB_NAME", "Database and Name"], ["DB_USER", "User"], ["DB_PASS", "Password"]], unused: ["DB_POOL"],
+      miss: "Not in the clipboard: the engine, Host and Port. PostgreSQL is only a guess, so check it." },
+  };
+  const pvBase = window.pvShow, imp = f("c-imp"), impMore = f("c-imp-more"), impMap = f("c-imp-map"), impMiss = f("c-imp-miss");
+  const IMP_FIELDS = { name: "c-name", host: "c-host", port: "c-port", db: "c-db", user: "c-user", pass: "c-pass" };
+  const impKeys = (open) => { impMap.hidden = !open; impMore.setAttribute("aria-expanded", String(open)); impMore.textContent = open ? "Hide keys" : "Show keys"; };
+  impMore.addEventListener("click", () => impKeys(impMap.hidden));
+  f("c-imp-x").addEventListener("click", () => { imp.hidden = true; });
+  form.addEventListener("input", (e) => { e.target.removeAttribute("data-imp"); e.target.removeAttribute("data-imp-miss"); });
+  window.pvShow = (k) => {
+    $$("[data-imp], [data-imp-miss]").forEach((x) => { x.removeAttribute("data-imp"); x.removeAttribute("data-imp-miss"); });
+    const d = k.startsWith("clip-") ? IMP[k === "clip-missing" ? "missing" : "env"] : null;
+    pvBase(d ? (d.engine === "mysql" ? "mysql" : "postgres") : k);
+    imp.hidden = !d; if (!d) return;
+    setEngine(d.engine || "postgres");
+    if (d.engine) f("c-engine-btn").setAttribute("data-imp", ""); else f("c-engine-btn").setAttribute("data-imp-miss", "");
+    for (const [key, id] of Object.entries(IMP_FIELDS)) {
+      const el = f(id); el.value = d[key];
+      el.setAttribute(d[key] ? "data-imp" : "data-imp-miss", "");
+    }
+    name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = "";
+    toUrl(); syncEye(); showPass(k === "clip-pass");
+    f("c-imp-sum").innerHTML = d.sum;
+    impMiss.hidden = !d.miss; impMiss.querySelector("span").textContent = d.miss || "";
+    impMap.innerHTML = d.map.map(([key, to, note]) => `<div><dt><code>${key}</code></dt><dd>${to}${note ? `<small>${note}</small>` : ""}</dd></div>`).join("")
+      + (d.unused.length ? `<div class="cxn-imp-unused"><dt>Not used</dt><dd>${d.unused.map((u) => `<code>${u}</code>`).join(" ")}</dd></div>` : "");
+    impKeys(k === "clip-keys");
+  };

@@ -14,7 +14,8 @@ import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
-import { CircleAlert, CircleCheck, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, ico } from "./Icon";
+import { CircleAlert, CircleCheck, ClipboardCheck, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, X, ico, icoC } from "./Icon";
+import type { ImportSeed } from "../lib/connImport";
 import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection } from "./ConnFields";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
@@ -65,24 +66,93 @@ function FileField({ id, label, placeholder, value, set, title, help, disabled }
   );
 }
 
-export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Conn; group?: string; onClose: () => void }) {
+/** The fields an import fills or says are missing: each carries data-imp (filled) or data-imp-miss until it's edited */
+type ImpField = "name" | "engine" | "host" | "port" | "database" | "user" | "password" | "file" | "authSource" | "instance";
+
+/** what the clipboard didn't have, in the form's words (ImportCandidate.missing, lower case), and the fields it marks */
+const MISS_FIELDS: Record<string, ImpField[]> = {
+  host: ["host", "port"],
+  port: ["port"],
+  "the engine": ["engine"],
+  "the file": ["file"],
+  database: ["database"],
+  user: ["user"],
+  password: ["password"],
+};
+
+/** "a", "a and b", "a, b and c" */
+const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+
+// each import is its own form: a new one (Import from clipboard again, even the same text) starts it over from its values
+const seedKeys = new WeakMap<ImportSeed, number>();
+let seedCount = 0;
+const seedKey = (s: ImportSeed) => {
+  let k = seedKeys.get(s);
+  if (k === undefined) seedKeys.set(s, (k = ++seedCount));
+  return k;
+};
+
+type ConnectProps = { conn?: Conn; group?: string; imported?: ImportSeed; onClose: () => void };
+
+export function ConnectModal(props: ConnectProps) {
+  // an import is always a new connection: with conn, it's an edit and the import is ignored
+  const imported = props.conn ? undefined : props.imported;
+  return <ConnectForm key={imported ? seedKey(imported) : 0} {...props} imported={imported} />;
+}
+
+function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectProps) {
   const conns = useStore((s) => s.conns);
+  // where the fields start: the connection being edited, or what an import found (conn still means editing everywhere
+  // else: the id, the level, the Unchanged placeholder)
+  const cand = imported?.cand;
+  const seed: Partial<Conn> = conn ?? (cand ? { ...cand.conn, name: cand.name, engine: cand.engine ?? undefined } : {});
+  const seedEngine: Engine = seed.engine ?? "postgres";
+  // the import's marks: filled fields and the ones the clipboard didn't have; editing a field drops its mark
+  const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m.toLowerCase()] ?? []));
+  const impFilled = new Set<ImpField>(
+    cand
+      ? (
+          [
+            ["name", cand.name],
+            ["engine", cand.engine],
+            ["host", cand.conn.host],
+            ["port", cand.conn.port],
+            ["database", cand.conn.database],
+            ["user", cand.conn.user],
+            ["password", cand.password],
+            ["file", cand.conn.file],
+            ["authSource", cand.conn.authSource],
+            ["instance", cand.conn.instance],
+          ] as const
+        )
+          .filter(([, v]) => v !== undefined && v !== null && v !== "")
+          .map(([f]) => f)
+      : [],
+  );
+  const [edited, setEdited] = useState<ReadonlySet<ImpField>>(() => new Set());
+  const edit = (...fs: ImpField[]) => setEdited((s) => (fs.every((f) => s.has(f)) ? s : new Set([...s, ...fs])));
+  const mark = (f: ImpField) => (!cand || edited.has(f) ? {} : impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {});
+  // the note under the head: there until it's dismissed; its keys list starts closed
+  const [impNote, setImpNote] = useState(!!cand);
+  const [impKeys, setImpKeys] = useState(false);
   // Home groups it under this name; a group's menu or New connection card starts it there
   const [group, setGroup] = useState(conn?.group ?? initialGroup ?? "");
   const groups = [...new Set(conns.map((c) => c.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
   const settings = useStore((s) => s.settings);
   const [tab, setTab] = useState<ConnTab>("general");
-  const [engine, setEngine] = useState<Engine>(conn?.engine ?? "postgres");
-  const [name, setName] = useState(conn?.name ?? "");
+  const [engine, setEngine] = useState<Engine>(seedEngine);
+  const [name, setName] = useState(seed.name ?? "");
   const [color, setColor] = useState(conn?.color ?? (conns.length % CONN_COLOR_COUNT) + 1);
   const [touched, setTouched] = useState(false);
   const [urlOnly, setUrlOnly] = useState(false);
-  const [file, setFile] = useState(conn?.file ?? "");
-  const [host, setHost] = useState(conn?.host ?? "localhost");
-  const [port, setPort] = useState(String(conn?.port ?? PORTS[conn?.engine ?? "postgres"] ?? ""));
-  const [database, setDatabase] = useState(conn?.database ?? "");
-  const [user, setUser] = useState(conn?.user ?? "");
-  const [password, setPassword] = useState("");
+  const [file, setFile] = useState(seed.file ?? "");
+  // a Host or Port the clipboard didn't have starts empty, so its mark shows something's to fill in
+  const [host, setHost] = useState(seed.host ?? (impMiss.has("host") ? "" : "localhost"));
+  const [port, setPort] = useState(String(seed.port ?? (impMiss.has("port") ? "" : PORTS[seedEngine] ?? "")));
+  const [database, setDatabase] = useState(seed.database ?? "");
+  const [user, setUser] = useState(seed.user ?? "");
+  // an import writes its password in, so the eye is there to check it
+  const [password, setPassword] = useState(cand?.password ?? "");
   // Password eye: there only while the field holds something typed (or moved over from a URL) in this dialog. An edit
   // starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
   const [showPass, setShowPass] = useState(false);
@@ -103,48 +173,51 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   const [protection, setProtection] = useState<Protection>({
     touchId: !!conn?.touchId,
     window: conn?.unlockWindow ?? 0,
-    list: conn?.protect ?? kindsOf(conn?.engine ?? "postgres"),
+    list: conn?.protect ?? kindsOf(seedEngine),
   });
   // a Strict connection stays open for lowering only while this dialog is open
   useEffect(() => () => void api.lockProtect().catch(() => {}), []);
   const [rowLimit, setRowLimit] = useState(conn?.rowLimit ? String(conn.rowLimit) : "");
   const [stmtTimeout, setStmtTimeout] = useState(conn?.statementTimeout ? String(conn.statementTimeout) : "");
-  const [sslMode, setSslMode] = useState<SslMode>(conn?.sslMode ?? "prefer");
-  const [sslCa, setSslCa] = useState(conn?.sslCa ?? "");
-  const [appName, setAppName] = useState(conn?.appName ?? "");
-  const [connectTimeout, setConnectTimeout] = useState(conn?.connectTimeout ? String(conn.connectTimeout) : "");
+  const [sslMode, setSslMode] = useState<SslMode>(seed.sslMode ?? "prefer");
+  const [sslCa, setSslCa] = useState(seed.sslCa ?? "");
+  const [appName, setAppName] = useState(seed.appName ?? "");
+  const [connectTimeout, setConnectTimeout] = useState(seed.connectTimeout ? String(seed.connectTimeout) : "");
   const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn?.heartbeat));
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn?.keepHistory));
   // SQL: the warnings that ask at any security level; a new connection follows Settings
   const [warn, setWarn] = useState<Warn>({ limit: tri(conn?.warnBigLimit), update: tri(conn?.warnUpdateAll) });
   // MongoDB
-  const [srv, setSrv] = useState(!!conn?.srv);
-  const [authSource, setAuthSource] = useState(conn?.authSource ?? "");
-  const [tls, setTls] = useState<TlsMode | "">(conn?.tls ?? "");
-  const [tlsCert, setTlsCert] = useState(conn?.tlsCert ?? "");
+  const [srv, setSrv] = useState(!!seed.srv);
+  const [authSource, setAuthSource] = useState(seed.authSource ?? "");
+  const [tls, setTls] = useState<TlsMode | "">(seed.tls ?? "");
+  const [tlsCert, setTlsCert] = useState(seed.tlsCert ?? "");
   // CockroachDB: the client certificate's key (the certificate is tlsCert)
-  const [tlsKey, setTlsKey] = useState(conn?.tlsKey ?? "");
-  const [replicaSet, setReplicaSet] = useState(conn?.replicaSet ?? "");
-  const [readPref, setReadPref] = useState<ReadPref>(conn?.readPref ?? "primary");
-  const [direct, setDirect] = useState(!!conn?.direct);
-  const [serverCheck, setServerCheck] = useState(conn?.serverCheck ? String(conn.serverCheck) : "");
+  const [tlsKey, setTlsKey] = useState(seed.tlsKey ?? "");
+  const [replicaSet, setReplicaSet] = useState(seed.replicaSet ?? "");
+  const [readPref, setReadPref] = useState<ReadPref>(seed.readPref ?? "primary");
+  const [direct, setDirect] = useState(!!seed.direct);
+  const [serverCheck, setServerCheck] = useState(seed.serverCheck ? String(seed.serverCheck) : "");
   // Redis
-  const [keySep, setKeySep] = useState(conn?.keySep ?? ":");
-  const [scanCount, setScanCount] = useState(conn?.scanCount ? String(conn.scanCount) : "");
+  const [keySep, setKeySep] = useState(seed.keySep ?? ":");
+  const [scanCount, setScanCount] = useState(seed.scanCount ? String(seed.scanCount) : "");
   // Elasticsearch and OpenSearch
-  const [cloud, setCloud] = useState(!!conn?.cloudId);
-  const [cloudId, setCloudId] = useState(conn?.cloudId ?? "");
-  const [auth, setAuth] = useState<SearchAuth>(conn?.auth ?? (conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"));
-  const [pathPrefix, setPathPrefix] = useState(conn?.pathPrefix ?? "");
+  const [cloud, setCloud] = useState(!!seed.cloudId);
+  const [cloudId, setCloudId] = useState(seed.cloudId ?? "");
+  const [auth, setAuth] = useState<SearchAuth>(
+    // an imported Qdrant signs in with its API key: it has no password sign-in
+    seed.auth ?? (cand && restForm(seedEngine)?.password === false ? "key" : conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"),
+  );
+  const [pathPrefix, setPathPrefix] = useState(seed.pathPrefix ?? "");
   // SQL Server
-  const [instance, setInstance] = useState(conn?.instance ?? "");
-  const [readIntent, setReadIntent] = useState(!!conn?.readIntent);
+  const [instance, setInstance] = useState(seed.instance ?? "");
+  const [readIntent, setReadIntent] = useState(!!seed.readIntent);
   // DuckDB: the file read only, and extensions downloaded on their own
-  const [readOnly, setReadOnly] = useState(!!conn?.readOnly);
-  const [extensions, setExtensions] = useState(!!conn?.extensions);
+  const [readOnly, setReadOnly] = useState(!!seed.readOnly);
+  const [extensions, setExtensions] = useState(!!seed.extensions);
   // Cassandra
-  const [datacenter, setDatacenter] = useState(conn?.datacenter ?? "");
-  const [consistency, setConsistency] = useState<Consistency>(conn?.consistency ?? "LOCAL_ONE");
+  const [datacenter, setDatacenter] = useState(seed.datacenter ?? "");
+  const [consistency, setConsistency] = useState<Consistency>(seed.consistency ?? "LOCAL_ONE");
   // mismatch: connected, but the cluster is the other one of Elasticsearch and OpenSearch. An ok line can offer a swap
   // too (MySQL and MariaDB share a driver, so nothing is wrong): `swapped` is the line once it's taken
   const [line, setLine] = useState<{ kind: "testing" | "ok" | "fail" | "stopped" | "mismatch"; text: string; swap?: Engine; swapped?: string } | null>(null);
@@ -205,6 +278,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
     if (family(e).family !== family(engine).family) setProtection((p) => ({ ...p, list: kindsOf(e) }));
     setEngine(e);
+    edit("engine");
     if (!caps(e).url) setUrlOnly(false);
     // Qdrant signs in with an API key or nothing
     if (restForm(e)?.password === false && auth === "basic") setAuth("key");
@@ -253,6 +327,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
     setUrlDraft(v);
     const p = parseUrl(v, engine);
     if (!p) return;
+    // the fields it fills are the URL's now, not the clipboard's
+    edit("host", "port", "database", "user", "file", ...(p.password !== undefined ? (["password"] as const) : []));
     if (p.engine && p.engine !== engine) pickEngine(p.engine);
     if (p.engine === "sqlite") return setFile(p.file ?? "");
     if (p.engine === "duckdb") return (setFile(p.file ?? ""), setReadOnly(!!p.readOnly));
@@ -367,6 +443,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
 
   const chooseFile = async () => {
     const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", setFile);
+    if (f) edit("file");
     if (f && !name.trim()) setName(f.split("/").pop() ?? "");
   };
 
@@ -434,6 +511,8 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
   };
 
   const none = (text: string) => <p className="cx-none">{text}</p>;
+  // "a Laravel .env", "key and value rows", "JSON" (rows and JSON take no "a"), as the import list says it
+  const impFrom = imported ? (imported.label === "key and value rows" || imported.label === "JSON" ? imported.label : `a ${imported.label}`) : "";
 
   return (
     <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
@@ -445,7 +524,77 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
             <h2 id="cx-title">{conn ? "Edit connection" : "New connection"}</h2>
             <p>Everything stays on this Mac, in ~/.config/ypacapy.</p>
           </div>
+          {/* one connection in the clipboard opens a fresh New connection, filled; two or more (or none), the import list */}
+          {!conn && (
+            <button type="button" className="btn btn--quiet cxn-paste" title="Fill this form from the clipboard" onClick={() => void useStore.getState().importClipboard()}>
+              <ClipboardPaste {...ico} />
+              Import from clipboard
+            </button>
+          )}
         </div>
+        {/* what an import filled, from which keys, and what wasn't there. Values are never repeated here, so it can't
+            show the password */}
+        {cand && imported && impNote && (
+          <div className="cxn-imp" role="status">
+            <div className="cxn-imp-top">
+              <ClipboardCheck {...icoC("cxn-imp-ico")} />
+              <p>
+                <strong>Filled from the clipboard.</strong>{" "}
+                {cand.keys.length === 0 ? (
+                  <>From {impFrom}.</>
+                ) : (
+                  <>
+                    {cand.keys.length} {cand.keys.length === 1 ? "key" : "keys"}
+                    {cand.prefix ? (
+                      <>
+                        {" "}
+                        starting with <code>{cand.prefix}</code>,
+                      </>
+                    ) : null}{" "}
+                    from {impFrom}.
+                  </>
+                )}
+              </p>
+              <button type="button" className="btn btn--quiet cxn-imp-more" aria-expanded={impKeys} aria-controls="c-imp-map" onClick={() => setImpKeys(!impKeys)}>
+                {impKeys ? "Hide keys" : "Show keys"}
+              </button>
+              <button type="button" className="icon-btn cxn-imp-x" aria-label="Hide this note" title="Hide this note" onClick={() => setImpNote(false)}>
+                <X {...ico} />
+              </button>
+            </div>
+            {cand.missing.length > 0 && (
+              <p className="cxn-imp-miss">
+                <TriangleAlert {...ico} />
+                <span>
+                  Not in the clipboard: {andList(cand.missing)}.{impMiss.has("engine") ? " PostgreSQL is only a guess, so check it." : ""}
+                </span>
+              </p>
+            )}
+            <dl className="cxn-imp-map" id="c-imp-map" hidden={!impKeys}>
+              {cand.keys.map((k) => (
+                <div key={k.key}>
+                  <dt>
+                    <code>{k.key}</code>
+                  </dt>
+                  <dd>
+                    {k.to}
+                    {k.note && <small>{k.note}</small>}
+                  </dd>
+                </div>
+              ))}
+              {imported.unused.length > 0 && (
+                <div className="cxn-imp-unused">
+                  <dt>Not used</dt>
+                  <dd>
+                    {imported.unused.map((u) => (
+                      <code key={u}>{u}</code>
+                    ))}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </div>
+        )}
         <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
           <div className="cxn-id">
             <div className="cxn-f">
@@ -463,8 +612,9 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
               spellCheck={false}
               autoFocus
               value={name}
+              {...mark("name")}
               onBlur={() => name && setTouched(true)}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => (setName(e.target.value), edit("name"))}
             />
             {nameBad && (
               <span className="help err" id="c-name-h">
@@ -508,14 +658,14 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
           <div className="cx-panel" role="tabpanel" id="cp-general" aria-labelledby="ct-general" hidden={tab !== "general"}>
             <div className="cx-grid">
               <label htmlFor="c-engine">Engine</label>
-              <span className="cx-full">
+              <span className="cx-full cxn-eng" {...mark("engine")}>
                 <EnginePicker id="c-engine" value={engine} onChange={(e) => (pickEngine(e), setUrlDraft(null))} />
               </span>
               {lite ? (
                 <>
                   <label htmlFor="c-file">File</label>
                   <span className="with-btn cx-full">
-                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={file} onChange={(e) => (setFile(e.target.value), setUrlDraft(null))} />
+                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={file} {...mark("file")} onChange={(e) => (setFile(e.target.value), setUrlDraft(null), edit("file"))} />
                     <button type="button" className="btn" onClick={chooseFile}>
                       <FolderOpen {...ico} />
                       Choose
@@ -593,18 +743,18 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {!urlOnly && !cloudOn && (
                     <>
                       <label htmlFor="c-host">Host</label>
-                      <input className={`field mono${mongo && srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={host} onChange={(e) => (setHost(e.target.value), setUrlDraft(null))} />
+                      <input className={`field mono${mongo && srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={host} {...mark("host")} onChange={(e) => (setHost(e.target.value), setUrlDraft(null), edit("host"))} />
                       {!(mongo && srv) && (
                         <>
                           <label htmlFor="c-port">Port</label>
-                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null))} />
+                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} {...mark("port")} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null), edit("port"))} />
                         </>
                       )}
                       {help.host && <span className="help cx-full cx-under">{help.host}</span>}
                       {ms && (
                         <>
                           <label htmlFor="c-inst">Instance</label>
-                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={instance} onChange={(e) => (setInstance(e.target.value), setUrlDraft(null))} />
+                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={instance} {...mark("instance")} onChange={(e) => (setInstance(e.target.value), setUrlDraft(null), edit("instance"))} />
                           <span className="help cx-full cx-under" id="c-inst-h">
                             A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.
                           </span>
@@ -615,14 +765,14 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {!urlOnly && (!rest || auth === "basic") && (
                     <>
                       <label htmlFor="c-user">User</label>
-                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={user} onChange={(e) => (setUser(e.target.value), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={user} {...mark("user")} onChange={(e) => (setUser(e.target.value), setUrlDraft(null), edit("user"))} />
                     </>
                   )}
                   {(!rest || auth === "basic") && (
                     <>
                       <label htmlFor="c-pass">Password</label>
                       <span className="cx-full cx-pw">
-                        <input ref={passRef} className="field" id="c-pass" type={showPass ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                        <input ref={passRef} className="field" id="c-pass" type={showPass ? "text" : "password"} autoComplete="current-password" spellCheck={false} aria-describedby="c-pass-h" placeholder={conn ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => (setPassword(e.target.value), edit("password"))} />
                         {password && (
                           <button type="button" className="cx-eye" aria-label={showPass ? "Hide password" : "Show password"} aria-pressed={showPass} aria-controls="c-pass" onClick={() => (setShowPass(!showPass), passRef.current?.focus())}>
                             {showPass ? <EyeOff {...ico} /> : <Eye {...ico} />}
@@ -635,7 +785,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {rest && auth === "key" && (
                     <>
                       <label htmlFor="c-apikey">API key</label>
-                      <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} onChange={(e) => setPassword(e.target.value)} />
+                      <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => (setPassword(e.target.value), edit("password"))} />
                       <span className="help cx-full cx-under" id="c-apikey-h">
                         {rest.keyHelp}
                       </span>
@@ -644,7 +794,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                   {!urlOnly && !rest && (
                     <>
                       <label htmlFor="c-db">{can.db}</label>
-                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={database} onChange={(e) => (setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={database} {...mark("database")} onChange={(e) => (edit("database"), setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
                       {help.db && <span className="help cx-full cx-under">{help.db}</span>}
                       {cass && (
                         <>
@@ -658,7 +808,7 @@ export function ConnectModal({ conn, group: initialGroup, onClose }: { conn?: Co
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
-                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={authSource} onChange={(e) => (setAuthSource(e.target.value), setUrlDraft(null))} />
+                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={authSource} {...mark("authSource")} onChange={(e) => (setAuthSource(e.target.value), setUrlDraft(null), edit("authSource"))} />
                           <span className="help cx-full cx-under" id="c-authdb-h">
                             The database the user is defined in. Empty uses admin.
                           </span>

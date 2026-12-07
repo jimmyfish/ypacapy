@@ -1,0 +1,55 @@
+/* ImportModal.tsx: Import from clipboard, the list of what the clipboard held (preview .hallmark/preview/import.html).
+ * Ported from the preview's .imp-* rules. Where a shared rule in styles.css would win at equal specificity
+ * (.dialog p, .dialog label, .dialog footer, .proj-tile), the rule here is raised above it. */
+.dialog.imp { width: 620px; max-height: calc(100vh - 64px); overflow-y: auto; padding: var(--space-lg); box-shadow: 0 24px 64px -24px var(--color-shadow); }
+.imp-list { display: grid; gap: var(--space-xs); margin: 0; padding: 0; list-style: none; }
+.imp-row { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: start; gap: var(--space-sm); padding: var(--space-sm); border: 1px solid var(--color-rule); border-radius: 12px; background: var(--color-paper); transition: border-color 0.15s, background-color 0.15s; }
+.imp-row:has(.imp-check:checked) { border-color: color-mix(in srgb, var(--color-link) 40%, var(--color-rule)); background: color-mix(in srgb, var(--color-accent-soft) 45%, var(--color-paper)); }
+.imp-check { width: 16px; height: 16px; margin: 10px 0 0; accent-color: var(--color-accent); cursor: pointer; }
+.imp-check:disabled { cursor: not-allowed; }
+.imp-check:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.imp-row .imp-tile { width: 36px; height: 36px; border-radius: 10px; }
+.imp-row .imp-tile .engine-ico, .imp-row .imp-tile .ico { width: 18px; height: 18px; }
+.imp-main { display: grid; gap: 2px; min-width: 0; }
+.dialog .imp-name { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 600; cursor: pointer; }
+.imp-eng { color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
+.imp-where { overflow: hidden; color: var(--color-ink-2); font: var(--text-code) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.dialog .imp-meta { display: grid; justify-items: start; gap: 2px; margin: 2px 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.imp-pass { display: inline-flex; align-items: center; gap: var(--space-2xs); }
+.imp-pass--none { color: var(--color-muted); }
+.imp-sec { color: var(--color-ink-2); font-family: var(--font-mono); letter-spacing: 0.08em; }
+.imp-sec.shown { color: var(--color-ink); letter-spacing: 0; -webkit-user-select: all; user-select: all; }
+.imp-eye { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: none; border-radius: 6px; background: none; color: var(--color-muted); cursor: pointer; }
+.imp-eye:hover { background: var(--color-paper-3); color: var(--color-ink); }
+.imp-eye:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.imp-eye[aria-pressed="true"] { color: var(--color-link); }
+.imp-eye .ico { width: 15px; height: 15px; }
+.imp-flag { display: inline-flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-3xs); color: var(--color-muted); font-size: var(--text-sm); }
+.imp-flag .ico { flex-shrink: 0; width: 14px; height: 14px; }
+.imp-flag--warn { color: var(--color-warn); }
+.imp-review { align-self: center; }
+/* the clipboard text, folded: used lines in ink with their key lit, the rest quiet; a used line names where it went */
+.imp-raw-btn { display: flex; align-items: center; gap: var(--space-2xs); width: 100%; margin: var(--space-sm) 0 0; padding: var(--space-2xs) 0; border: none; background: none; color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
+.imp-raw-btn:hover { color: var(--color-ink); }
+.imp-raw-btn:focus-visible { border-radius: 4px; outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.imp-caret { width: 14px; height: 14px; color: var(--color-muted); transition: transform 0.15s; }
+.imp-raw-btn[aria-expanded="true"] .imp-caret { transform: rotate(90deg); }
+.imp-raw-n { margin-left: auto; color: var(--color-muted); }
+.imp-raw { position: relative; margin-top: var(--space-2xs); }
+.imp-raw[hidden] { display: none; }
+.imp-pre { max-height: 240px; overflow: auto; margin: 0; padding: var(--space-xs) 40px var(--space-xs) 0; border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-paper-2); font: var(--text-code)/1.6 var(--font-mono); tab-size: 22; }
+.imp-l { display: flex; gap: var(--space-sm); padding: 0 var(--space-sm); }
+.imp-t { flex: 1; min-width: 0; color: var(--color-ink); white-space: pre; }
+.imp-l[data-unused] .imp-t { color: var(--color-muted); }
+.imp-k { color: var(--color-link); }
+.imp-l[data-unused] .imp-k { color: inherit; }
+.imp-to { flex-shrink: 0; align-self: center; color: var(--color-muted); font: var(--text-xs) var(--font-ui); }
+.imp-raw > .imp-eye { position: absolute; top: 6px; right: 8px; }
+.dialog .imp-note { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.imp-note .ico { flex-shrink: 0; width: 14px; height: 14px; color: var(--color-ok); }
+.dialog .imp-foot { align-items: center; margin-top: var(--space-md); }
+.imp-gap { flex: 1; }
+.imp-foot .imp-again { margin-left: calc(-1 * var(--space-sm)); }
+.imp-foot .btn .ico { width: 15px; height: 15px; }
+.dialog.imp .es { padding: var(--space-md) 0 var(--space-xs); }
+@media (prefers-reduced-motion: reduce) { .imp-row, .imp-caret { transition: none; } }

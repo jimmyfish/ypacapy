@@ -7,6 +7,8 @@ import { changeCount } from "./lib/alter";
 import { docsToSet } from "./lib/bson";
 import { forgetPages, isLost, type InfoSource, type RestSpec, type TabUpdate } from "./lib/tabPages";
 import { family } from "./lib/engines";
+import { parseImport, toConn } from "./lib/connImport";
+import { CONN_COLOR_COUNT } from "./lib/connColors";
 import { positionsOf, withLinked } from "./lib/diagram";
 import { diagramCanSave, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "./lib/diagramTab";
 import type { Ctx, State } from "./store/types";
@@ -14,7 +16,7 @@ import { failed, lostLink, lostRunLink, tabSubject, uid } from "./store/kit";
 import { flushSoon, flushWorkspace, forgetWritten, readWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
-import { lostRun, type ColumnsEntry, type Conn, type DiagramTab, type KeyTab, type Link, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
+import { DEFAULT_LEVEL, lostRun, type ColumnsEntry, type Conn, type DiagramTab, type KeyTab, type Link, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
 export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, WriteWhat } from "./store/types";
 export { uid, isDirty } from "./store/kit";
@@ -206,6 +208,43 @@ export const useStore = create<State>()((set, get) => {
       if (v === "history") void get().loadHistory();
       if (v === "saved") void get().loadSaved();
       if (get().settings.sidebarHidden) void get().setSettings({ sidebarHidden: false });
+    },
+
+    async importClipboard() {
+      let text: string;
+      try {
+        text = await api.readClipboard();
+      } catch (e) {
+        get().showToast(errText(e));
+        return;
+      }
+      const result = parseImport(text);
+      // one connection: straight into the form, filled; two or more (or none): the list, which says so
+      if (result.candidates.length === 1) {
+        get().openModal({ kind: "connect", imported: { cand: result.candidates[0], label: result.label, unused: result.unused } });
+      } else {
+        get().openModal({ kind: "import", result });
+      }
+    },
+
+    async saveImported(cands, colors) {
+      const { conns, settings, pass } = get();
+      // the level a new connection gets, as the form starts it: Settings' default, Low when that's Strict without a passphrase
+      const d = settings.defaultLevel ?? DEFAULT_LEVEL;
+      const level = d === "strict" && !pass.set ? "low" : d;
+      let saved = 0;
+      const errors: string[] = [];
+      for (const [i, c] of cands.entries()) {
+        if (!c.engine) continue;
+        try {
+          await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "");
+          saved++;
+        } catch (e) {
+          errors.push(`${c.name}: ${errText(e)}`);
+        }
+      }
+      await get().refreshConns();
+      get().showToast(errors.length ? `Saved ${saved} of ${cands.length}. ${errors[0]}` : saved === 1 ? "Saved 1 connection" : `Saved ${saved} connections`);
     },
 
     async refreshConns() {

@@ -1,3 +1,4 @@
+import type { ImportCandidate, ImportResult, ImportSeed } from "../lib/connImport";
 import type { Edits } from "../lib/edit";
 import type { ColDraft } from "../lib/alter";
 import type { RestSpec } from "../lib/tabPages";
@@ -31,7 +32,10 @@ export type AskAlt = { label: string; icon?: AskIcon; run: () => void };
 export type Modal =
   | { kind: "settings"; section?: SettingsSection }
   | { kind: "about" }
-  | { kind: "connect"; conn?: Conn; group?: string }
+  /** imported: opened filled from the clipboard (Import from clipboard found one connection, or a row's Review) */
+  | { kind: "connect"; conn?: Conn; group?: string; imported?: ImportSeed }
+  /** Import from clipboard: what the clipboard held, two or more connections or none */
+  | { kind: "import"; result: ImportResult }
   /**
    * message: the line under the title. final: it can't be undone; the red line says so (true: the plain words, a string:
    * its own) and the button carries the shredder. tone and icon: the badge (default red shredder when final, amber).
@@ -132,6 +136,12 @@ export interface State {
   setSide(v: SideView): void;
 
   refreshConns(): Promise<void>;
+  /** Import from clipboard: reads the clipboard once. One connection opens New connection filled; two or more, or
+   * none, open the import list. The text isn't kept. */
+  importClipboard(): Promise<void>;
+  /** saves imported connections as new ones, each with its password in the keychain; a toast says how many.
+   * colors: each one's colour, as the import list drew its tile; missing = the next ones in turn */
+  saveImported(cands: ImportCandidate[], colors?: number[]): Promise<void>;
   deleteConn(id: string): Promise<void>;
   /** copies a connection (and its keychain password) next to it */
   duplicateConn(id: string): Promise<void>;

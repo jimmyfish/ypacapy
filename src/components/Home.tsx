@@ -10,7 +10,7 @@ import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { useDismiss } from "./useDismiss";
-import { Check, ChevronDown, ChevronRight, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
 function address(c: Conn): [string, string] {
@@ -187,6 +187,20 @@ export function Home() {
         searchRef.current?.focus();
         searchRef.current?.select();
       }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // ⌘V imports from the clipboard, while Home is showing with no dialog open and no field taking the paste
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v" || e.repeat || e.defaultPrevented) return;
+      if (useStore.getState().modal) return;
+      const el = document.activeElement;
+      if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select"))) return;
+      e.preventDefault();
+      void useStore.getState().importClipboard();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -433,6 +447,11 @@ export function Home() {
                 )}
               </div>
             )}
+            {/* shown with no connections too: an import is a quick way to the first one */}
+            <button type="button" className="btn home-import" title="⌘V on Home does the same" onClick={() => void st.importClipboard()}>
+              <ClipboardPaste {...ico} />
+              Import from clipboard
+            </button>
             {/* with no connections the welcome below has the button */}
             {conns.length > 0 && (
               <button type="button" className="btn btn--primary" onClick={() => st.openModal({ kind: "connect" })}>

@@ -43,3 +43,14 @@ This file names Hallmark, which counts as the owner naming it, so the skill's ve
 - A few component rules stay in `styles.css` on purpose: they have to load before a later shared rule they interact with. Don't move one out without checking which shared rule it overrides or yields to.
 - New rules ported from the Hallmark preview (`.hallmark/build/ypacapy.css`) go into the matching component's CSS file, not at the end of `styles.css`.
 
+
+## Implementation work: parallel agents, never one long agent
+
+Capy doesn't like to wait. For any frontend (`src/`) or Rust (`src-tauri/`) work bigger than a few edits, don't hand the whole job to one agent and sit waiting on it.
+
+- Split the work into independent slices first: Rust commands and drivers, store actions and types, components and their CSS, preview sync. Give each slice its own implementation agent and launch them **in one message** so they run at the same time.
+- Write tests in parallel with the code. Start a separate test agent (Rust `#[test]`s, frontend checks) alongside the implementation agents. Don't wait for the code to finish before tests get written.
+- Each agent gets a narrow, explicit scope: which files it owns, which it must not touch, and the contract it builds against (command names, payload types, store shape). Settle that contract before launching so slices don't block each other or edit the same file.
+- Slices that truly depend on each other (a component that needs a new Rust command's types) build against the agreed contract, not the finished code.
+- When the agents finish, the main session merges, runs `bun run typecheck`, `bun run build` and `cargo test`, and fixes the seams.
+- Small jobs (a handful of edits in one or two files) stay inline. Don't spawn agents for those.

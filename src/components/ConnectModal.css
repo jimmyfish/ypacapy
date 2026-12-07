@@ -112,3 +112,30 @@
 .cxn .cx-foot .btn--primary:hover { filter: brightness(1.08); }
 .cxn .cx-foot .btn .ico { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .cxn .cxn-head .proj-tile, .cxn .field, .cxn .cx-foot .btn, .cxn .cx-tabs .subtab { transition: none; } }
+/* Import from clipboard (Hallmark preview connect.html, ?show=clip-keys and ?show=clip-missing). The button sits at the
+ * head's right; the note under the head says what was filled from which keys, and turns amber when something wasn't
+ * there. A filled field keeps a green edge until it's edited, a missing one an amber one; focus still wins. */
+.cxn .cxn-head { grid-template-columns: auto minmax(0, 1fr) auto; }
+.cxn .cxn-paste { align-self: center; }
+.cxn .cxn-paste .ico { color: var(--color-link); }
+.cxn-imp { margin: 0 0 var(--space-md); padding: var(--space-xs) var(--space-sm); border: 1px solid color-mix(in srgb, var(--color-ok) 35%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--color-ok) 8%, var(--color-paper)); font-size: var(--text-sm); }
+.cxn-imp:has(.cxn-imp-miss) { border-color: color-mix(in srgb, var(--color-warn) 40%, transparent); background: color-mix(in srgb, var(--color-warn) 7%, var(--color-paper)); }
+.cxn-imp-top { display: flex; align-items: center; gap: var(--space-xs); }
+.cxn-imp-top p { flex: 1; min-width: 0; margin: 0; color: var(--color-ink-2); }
+.cxn-imp-top strong { color: var(--color-ink); font-weight: 600; }
+.cxn-imp code { font: var(--text-code) var(--font-mono); }
+.cxn-imp .cxn-imp-ico { flex-shrink: 0; width: 16px; height: 16px; color: var(--color-ok); }
+.cxn-imp .cxn-imp-more { min-height: 28px; padding: 0 var(--space-xs); font-size: var(--text-sm); }
+.cxn-imp-x .ico { width: 14px; height: 14px; }
+.cxn-imp-miss { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; color: var(--color-warn); }
+.cxn-imp-miss .ico { flex-shrink: 0; width: 14px; height: 14px; }
+.cxn-imp-map { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--space-md); margin: var(--space-xs) 0 0; padding: var(--space-xs) 0 0 24px; border-top: 1px solid color-mix(in srgb, var(--color-ok) 25%, transparent); }
+.cxn-imp-map[hidden] { display: none; }
+.cxn-imp-map > div { display: contents; }
+.cxn-imp-map dt { color: var(--color-ink); }
+.cxn-imp-map dd { margin: 0; color: var(--color-ink-2); }
+.cxn-imp-map small { margin-left: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
+.cxn-imp-unused dt, .cxn-imp-unused dd code { color: var(--color-muted); }
+.cxn-imp-unused dd { display: flex; flex-wrap: wrap; gap: 2px var(--space-xs); }
+.cxn .field[data-imp]:not(:focus), .cxn .cxn-eng[data-imp] .picker-trigger:not(:focus) { border-color: color-mix(in srgb, var(--color-ok) 50%, var(--color-rule)); }
+.cxn .field[data-imp-miss]:not(:focus), .cxn .cxn-eng[data-imp-miss] .picker-trigger:not(:focus) { border-color: color-mix(in srgb, var(--color-warn) 60%, var(--color-rule)); background: color-mix(in srgb, var(--color-warn) 6%, var(--color-paper)); }

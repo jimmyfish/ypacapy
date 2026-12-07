@@ -25,6 +25,8 @@ export const api = {
   /** approval: lowering the default security level from Strict (guard::approve_default_lowering) */
   saveSettings: (settings: Settings, approval?: Approval) => invoke<void>("save_settings", { settings, approval }),
   listConnections: () => invoke<Conn[]>("list_connections"),
+  /** Import from clipboard: the clipboard's text, read once; "" when it holds no text */
+  readClipboard: () => invoke<string>("read_clipboard"),
   saveConnection: (conn: Conn, password: string | null) => invoke<Conn>("save_connection", { conn, password }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   /** a copy with a new id and the same keychain password; returns the copy */

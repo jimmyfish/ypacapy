@@ -26,7 +26,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open", "clipboard-paste", "clipboard-x", "clipboard-check"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -445,7 +445,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -764,6 +764,7 @@ pages["home.html"] = page({
         <div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div>
         <div class="home-actions">
           <div class="search home-search">${ic("search")}<input class="field" id="home-q" type="search" placeholder="Search connections" aria-label="Search connections by name, host, user, database, file, engine or group" aria-describedby="home-q-h" autocomplete="off" spellcheck="false"><button type="button" class="icon-btn search-clear" id="home-q-clear" aria-label="Clear search" title="Clear search  Esc" hidden>${ic("x")}</button><kbd aria-hidden="true">⌘F</kbd></div>
+          <button type="button" class="btn home-import" data-href="./import.html" title="⌘V on Home does the same">${ic("clipboard-paste")}Import from clipboard</button>
           <button type="button" class="btn btn--primary" data-href="./connect.html">${ic("plus")}New connection</button>
         </div>
       </div>
@@ -1470,14 +1471,20 @@ const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", 
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
   desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"]]),
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
 </div>
 <div class="backdrop" data-close="./home.html">
   <div class="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip">${engIco("postgres", 22)}</span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div>
+    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip">${engIco("postgres", 22)}</span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div><button type="button" class="btn btn--quiet cxn-paste" id="c-paste" data-href="./connect.html?show=clip-env" title="Fill this form from the clipboard">${ic("clipboard-paste")}Import from clipboard</button></div>
+    <!-- Import from the clipboard: what was filled, from which keys, and what wasn't there. Filled fields carry data-imp until edited. -->
+    <div class="cxn-imp" id="c-imp" role="status" hidden>
+      <div class="cxn-imp-top">${ic("clipboard-check", "cxn-imp-ico")}<p><strong>Filled from the clipboard.</strong> <span id="c-imp-sum"></span></p><button type="button" class="btn btn--quiet cxn-imp-more" id="c-imp-more" aria-expanded="false" aria-controls="c-imp-map">Show keys</button><button type="button" class="icon-btn cxn-imp-x" id="c-imp-x" aria-label="Hide this note" title="Hide this note">${ic("x")}</button></div>
+      <p class="cxn-imp-miss" id="c-imp-miss" hidden>${ic("triangle-alert")}<span></span></p>
+      <dl class="cxn-imp-map" id="c-imp-map" hidden></dl>
+    </div>
     <form id="connect-form" data-endpoint="" novalidate>
       <div class="cxn-id">
         <div class="cxn-f cxn-name">${lab("c-name", "Name")}<input class="field" id="c-name" name="name" required aria-required="true" aria-describedby="c-name-h" placeholder="shop_prod" autocomplete="off" spellcheck="false"><span class="help" id="c-name-h"></span></div>
@@ -1651,6 +1658,107 @@ pages["connect.html"] = page({
   </div>
 </div>${passDialogs()}`,
   script: js("page-connect.js"),
+});
+
+// Import from the clipboard (proposal). Home's Import button (or ⌘V on Home) reads the clipboard once and looks for
+// connections: .env lines, YAML, key and value rows as Infisical copies them, JSON, and URLs inside any of them.
+// Keys are grouped by what comes before the part that names a field (DB_HOST, SOURCE_DB_PASSWORD, database.host).
+// One connection found opens the New connection form filled (connect.html?show=clip-env); two or more open this list.
+// A secret value (in the text or in a row) shows as dots until its eye is pressed; the text is never kept.
+const IMP_SEC = "••••••••";
+// one line of the clipboard text: [text, which connection it went to (-1: not used), secret value or ""]
+// {s} in the text is where the secret sits
+const IMP_SRC = {
+  // a stock Laravel .env: the database (DB_CONNECTION names the engine) and Redis, where REDIS_PASSWORD=null means none
+  env: { fmt: "Laravel .env", lines: [
+    ["APP_NAME=Shop", -1], ["APP_ENV=production", -1], ["APP_KEY=base64:{s}", -1, "kP3mZ9vQx2Lw8RtY4nBc"], ["APP_URL=https://shop.id", -1], ["", -1],
+    ["DB_CONNECTION=mysql", 0], ["DB_HOST=mysql-prod.internal.shop.id", 0], ["DB_PORT=3306", 0], ["DB_DATABASE=shop", 0], ["DB_USERNAME=shop_app", 0], ['DB_PASSWORD="{s}"', 0, "Tq9!vmR2#kw"], ["", -1],
+    ["CACHE_STORE=redis", -1], ["MEMCACHED_HOST=127.0.0.1", -1], ["", -1],
+    ["REDIS_CLIENT=phpredis", -1], ["REDIS_HOST=cache-prod.internal.shop.id", 1], ["REDIS_PASSWORD=null", 1], ["REDIS_PORT=6379", 1], ["", -1],
+    ["MAIL_MAILER=smtp", -1], ["MAIL_HOST=smtp.mailgun.org", -1], ["MAIL_PORT=587", -1]] },
+  yaml: { fmt: "YAML", lines: [
+    ["database:", 0], ["  driver: postgres", 0], ["  host: pg-staging.internal", 0], ["  port: 5432", 0], ["  name: billing", 0], ["  user: billing_app", 0], ['  password: "{s}"', 0, "q7#Lm2!vR9"], ["  pool: 10", -1],
+    ["analytics:", 1], ["  url: clickhouse://reader:{s}@ch.internal:8123/events", 1, "Ck-44zp"], ["log_level: info", -1]] },
+  tsv: { fmt: "key and value rows", lines: [
+    ["SOURCE_DB_HOST\t10.20.1.15", 0], ["SOURCE_DB_PORT\t5432", 0], ["SOURCE_DB_NAME\tloans", 0], ["SOURCE_DB_USER\tloan_reader", 0], ["SOURCE_DB_PASSWORD\t{s}", 0, "Lr-7781!xq"],
+    ["TARGET_DB_HOST\tdwh.internal.shop.id", 1], ["TARGET_DB_PORT\t26257", 1], ["TARGET_DB_NAME\tloans_dwh", 1], ["TARGET_DB_USER\tdwh_loader", 1], ["TARGET_DB_PASSWORD\t{s}", 1, "Dw#55kpz"]] },
+  noeng: { fmt: ".env", lines: [
+    ["POSTGRES_HOST=localhost", 0], ["POSTGRES_PORT=5433", 0], ["POSTGRES_DB=shop_dev", 0], ["POSTGRES_USER=postgres", 0], ["POSTGRES_PASSWORD={s}", 0, "postgres"], ["", -1],
+    ["WAREHOUSE_HOST=wh.internal", 1], ["WAREHOUSE_USER=analyst", 1], ["WAREHOUSE_PASSWORD={s}", 1, "An-9921"], ["WAREHOUSE_NAME=warehouse", 1]] },
+};
+// [name, engine, colour, user@host:port/db, why the engine, keys used, password, flag]
+// flag: "dupe:<name>" is already on Home (left unticked), "noeng" can't be saved before Review picks an engine
+const IMP_FOUND = {
+  env: [["shop", "mysql", 3, "shop_app@mysql-prod.internal.shop.id:3306/shop", "DB_CONNECTION is mysql", 6, "Tq9!vmR2#kw"],
+    ["redis", "redis", 6, "cache-prod.internal.shop.id:6379", "REDIS_ in the keys. REDIS_PASSWORD=null means none", 3, ""]],
+  yaml: [["billing", "postgres", 1, "billing_app@pg-staging.internal:5432/billing", "driver is postgres", 6, "q7#Lm2!vR9"],
+    ["analytics", "clickhouse", 7, "reader@ch.internal:8123/events", "clickhouse:// in analytics.url", 1, "Ck-44zp"]],
+  tsv: [["source", "postgres", 1, "loan_reader@10.20.1.15:5432/loans", "port 5432", 5, "Lr-7781!xq"],
+    ["target", "cockroach", 5, "dwh_loader@dwh.internal.shop.id:26257/loans_dwh", "port 26257", 5, "Dw#55kpz"]],
+  noeng: [["shop_dev", "postgres", 1, "postgres@localhost:5433/shop_dev", "POSTGRES_ in the keys", 5, "postgres"],
+    ["warehouse", "", 8, "analyst@wh.internal/warehouse", "", 4, "An-9921", "noeng"]],
+};
+const impKey = (t) => esc(t).replace(/^(\s*(?:export\s+)?)([A-Za-z_][\w.]*)(\s*(?:=|:|\t))/, (m, a, k, sep) => `${a}<span class="imp-k">${k}</span>${sep === "\t" ? '<span class="imp-tab">\t</span>' : sep}`);
+const impLine = ([t, c, sec = ""], found) => `<span class="imp-l"${c < 0 ? ' data-unused=""' : ""}><span class="imp-t">${impKey(t).replace("{s}", `<span class="imp-sec" data-secret="${esc(sec)}">${IMP_SEC}</span>`) || " "}</span>${c >= 0 && t.trim() ? `<span class="imp-to">${found[c][0]}</span>` : ""}</span>`;
+const impEye = (label) => `<button type="button" class="imp-eye" aria-label="${label}" aria-pressed="false" data-imp-eye>${ic("eye")}</button>`;
+const impRow = ([name, engine, n, where, why, keys, pass, flag = ""], i, st) => {
+  const dupe = flag.startsWith("dupe:"), noeng = flag === "noeng", on = !dupe && !noeng;
+  const tag = dupe ? `<span class="imp-flag">${ic("copy")}Already on Home as ${flag.slice(5)}</span>` : noeng ? `<span class="imp-flag imp-flag--warn">${ic("circle-alert")}Couldn't tell the engine. Review it to pick one.</span>` : "";
+  return `
+        <li class="imp-row"${flag ? ` data-flag="${noeng ? "noeng" : "dupe"}"` : ""}>
+          <input type="checkbox" class="imp-check" id="imp-${st}-${i}"${on ? " checked" : ""}${noeng ? " disabled" : ""} aria-describedby="imp-${st}-${i}-w">
+          <span class="proj-tile imp-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engine ? engIco(engine, 18) : ic("database")}</span>
+          <div class="imp-main">
+            <label class="imp-name" for="imp-${st}-${i}">${name}<span class="imp-eng">${engine ? ENGINE_NAME[engine] : "Engine unknown"}</span></label>
+            <code class="imp-where" id="imp-${st}-${i}-w">${esc(where)}</code>
+            <p class="imp-meta">${pass ? `<span class="imp-pass">Password <span class="imp-sec" data-secret="${esc(pass)}">${IMP_SEC}</span>${impEye(`Show the password for ${name}`)}</span>` : '<span class="imp-pass imp-pass--none">No password</span>'}<span class="imp-why">${keys} key${keys > 1 ? "s" : ""}${why ? `, ${why}` : ""}</span></p>${tag ? `
+            ${tag}` : ""}
+          </div>
+          <button type="button" class="btn btn--quiet imp-review" data-href="./connect.html?show=clip-env">Review</button>
+        </li>`;
+};
+// the states: which clipboard, which found list, a duplicate flag, the text open
+const IMP_ST = [
+  ["env", "env", "Laravel .env: database and Redis"], ["dupe", "env", "One already on Home"], ["pass", "env", "Password shown"], ["raw", "env", "Clipboard text open"],
+  ["yaml", "yaml", "YAML"], ["tsv", "tsv", "Key and value rows (Infisical)"], ["noeng", "noeng", "Engine unknown"], ["nothing", "", "Nothing found"],
+];
+const impBlock = ([st, src]) => {
+  if (!src) return `
+    <div class="imp-st" data-imp-st="${st}" hidden>
+      <div class="auth-head imp-head"><span class="auth-badge">${ic("clipboard-paste")}</span><div class="auth-head-text"><h2 id="imp-t-${st}">Import from the clipboard</h2><p>Read just now. ypacapy doesn't keep the text.</p></div></div>
+      ${es({ size: "sm", icon: "clipboard-x", title: "Nothing in the clipboard looks like a connection", line: "Copy the lines that hold it, then hit Read again. ypacapy picks up:", keys: [["<code>DB_HOST=…</code>", "a .env, or <code>export</code> lines"], ["<code>host: …</code>", "YAML, nested or flat"], ["<code>DB_HOST&#9;…</code>", "key and value rows, as Infisical copies them"], ["<code>postgres://…</code>", "a URL, alone or inside any of these"]] })}
+      <footer class="imp-foot"><button type="button" class="btn btn--quiet imp-again">${ic("refresh-cw")}Read again</button><span class="imp-gap"></span><button type="button" class="btn" data-href="./home.html">Cancel</button></footer>
+    </div>`;
+  const s = IMP_SRC[src], found = IMP_FOUND[src].map((r, i) => (st === "dupe" && i === 1 ? [...r.slice(0, 7), "dupe:cache_prod"] : r));
+  const used = s.lines.filter(([t, c]) => c >= 0 && t.trim()).length, total = s.lines.filter(([t]) => t.trim()).length;
+  const on = found.filter(([, , , , , , , f]) => !f).length;
+  return `
+    <div class="imp-st" data-imp-st="${st}" hidden>
+      <div class="auth-head imp-head"><span class="auth-badge">${ic("clipboard-paste")}</span><div class="auth-head-text"><h2 id="imp-t-${st}">${found.length === 2 ? "Two" : "Three"} connections in the clipboard</h2><p>From ${s.fmt === "key and value rows" ? "" : "a "}${s.fmt}, ${used} of ${total} lines used. Tick the ones to save.</p></div></div>
+      <ul class="imp-list" aria-labelledby="imp-t-${st}">${found.map((r, i) => impRow(r, i, st)).join("")}
+      </ul>
+      <button type="button" class="imp-raw-btn" aria-expanded="false" aria-controls="imp-raw-${st}">${ic("chevron-right", "imp-caret")}Clipboard text<span class="imp-raw-n">${used} of ${total} lines used</span></button>
+      <div class="imp-raw" id="imp-raw-${st}" hidden>
+        <pre class="imp-pre" aria-label="The clipboard text">${s.lines.map((l) => impLine(l, found)).join("")}</pre>
+        ${impEye("Show the secrets in the text")}
+      </div>
+      <p class="imp-note">${ic("key-round")}Read just now and not kept. Passwords go to the macOS login keychain when you save.</p>
+      <footer class="imp-foot"><button type="button" class="btn btn--quiet imp-again">${ic("refresh-cw")}Read again</button><span class="imp-gap"></span><button type="button" class="btn" data-href="./home.html">Cancel</button><button type="button" class="btn btn--primary imp-save" data-href="./home.html"${on ? "" : " disabled"}>${ic("plus")}<span class="imp-save-l">Save ${on}</span></button></footer>
+    </div>`;
+};
+pages["import.html"] = page({
+  title: "ypacapy preview, import from clipboard",
+  desc: "Design preview of importing connections from the clipboard in ypacapy: .env, YAML and key and value rows copied from Infisical, with each password filled in and shown only on request.",
+  barHtml: bar("import", IMP_ST.map(([k, , l]) => [k, l])),
+  body: `
+<div class="app">${strip("home")}
+  <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div><div class="home-actions"><button type="button" class="btn home-import" aria-pressed="true">${ic("clipboard-paste")}Import from clipboard</button><button type="button" class="btn btn--primary">${ic("plus")}New connection</button></div></div></div></div>
+</div>
+<div class="backdrop" data-close="./home.html">
+  <div class="dialog imp" role="dialog" aria-modal="true" aria-label="Import from the clipboard">${IMP_ST.map(impBlock).join("")}
+  </div>
+</div>`,
+  script: js("page-import.js"),
 });
 
 // In-app updates, ported from voidHTTP's UpdateChip: a chip in the title strip beside the gear, shown only while there is

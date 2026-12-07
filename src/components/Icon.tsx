@@ -5,6 +5,10 @@ import { createLucideIcon } from "lucide-react";
 export {
   // About: the Support us note
   HandHeart,
+  // Import from clipboard: Home's button and the import list (Paste), the Connect form's note (Check), nothing found (X)
+  ClipboardPaste,
+  ClipboardCheck,
+  ClipboardX,
   // the Task manager (TaskManager.tsx): its button, and Stop on a run
   Activity,
   CircleStop,

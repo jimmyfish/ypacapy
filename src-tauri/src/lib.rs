@@ -1,3 +1,4 @@
+mod clipboard;
 mod conns;
 mod console;
 mod db;
@@ -141,6 +142,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             settings::load_settings,
             settings::save_settings,
+            clipboard::read_clipboard,
             conns::list_connections,
             conns::save_connection,
             conns::delete_connection,

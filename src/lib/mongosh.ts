@@ -48,7 +48,9 @@ export function highlightMongo(src: string, cur?: number): string {
 
 /**
  * The statement ⌘↵ runs: the lines around the cursor up to a blank line on each side, or a line that starts
- * a new `db.` statement. Comments stay with it (Rust skips them). Empty when the cursor is on blank lines only.
+ * a new `db.` statement. Comments stay with it (Rust skips them). Comment lines right above a statement go with
+ * that statement, so a caret on a ⌘/'d line runs the statement under it, as SQL's does. Empty when the cursor
+ * is on blank lines only, or on comments that touch no statement.
  */
 export function mongoStatementAt(src: string, cursor: number): string {
   const lines = src.split("\n");
@@ -64,5 +66,13 @@ export function mongoStatementAt(src: string, cursor: number): string {
   while (a > 0 && !blank(a - 1) && !starts(a)) a--;
   let b = row;
   while (b < lines.length - 1 && !blank(b + 1) && !starts(b + 1)) b++;
+  // only comments so far: they belong to the statement right under them, if there is one
+  const note = (i: number) => /^\s*\/\//.test(lines[i]);
+  const onlyNotes = () => lines.slice(a, b + 1).every((l, i) => !l.trim() || note(a + i));
+  if (onlyNotes() && b < lines.length - 1 && starts(b + 1)) {
+    b++;
+    while (b < lines.length - 1 && !blank(b + 1) && !starts(b + 1)) b++;
+  }
+  if (onlyNotes()) return "";
   return lines.slice(a, b + 1).join("\n").trim();
 }

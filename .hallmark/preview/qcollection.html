@@ -243,7 +243,7 @@
         <div class="row collection" data-path="alias"><button type="button" class="row-main" data-group="alias" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Aliases</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Aliases" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="alias/products_live"><button type="button" class="row-main" data-href="./qcollection.html"><svg aria-hidden="true" class="ico kind"><use href="#i-link"/></svg><span class="name">products_live</span><span class="el-alias-to" title="products_live points to products">products</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for products_live" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="alias/kb_current"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-link"/></svg><span class="name">kb_current</span><span class="el-alias-to" title="kb_current points to support_kb">support_kb</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for kb_current" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the collections and aliases read so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches the collections and aliases read so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Collection actions" hidden>
           <button type="button" role="menuitem" data-href="./qcollection.html"><svg aria-hidden="true" class="ico"><use href="#i-layers"/></svg>Open points</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New request on this collection</button>
@@ -739,7 +739,7 @@
             </div></div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading products</strong><span id="t-reading">vectors_prod, POST collections/products/points/scroll, limit 20</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No point in products matches this filter</strong><span>The scroll ran and found nothing. category is a keyword index, so the value has to match exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No point in <code class="es-obj">products</code> matches this filter</strong><p class="es-line">The scroll ran and found nothing. A match on a keyword has to be exact, case too.</p><div class="es-actions"><button type="button" class="link" id="t-clear">Clear the filter</button></div></div></div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The filter is not valid JSON</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to vectors_prod.</span>
@@ -1090,7 +1090,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

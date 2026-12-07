@@ -55,6 +55,25 @@ const ic = (n, cls = "") => `<svg aria-hidden="true" class="ico${cls ? " " + cls
 const money = (n) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const tr = (i, cells, sel) => `<tr${sel ? ' aria-selected="true"' : ""}>${cells.join("")}</tr>`;
 const esc = (v) => String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+// empty states (src/components/EmptyState.tsx): one family, used by every page and the empty-state gallery
+const kb = (k) => `<kbd>${k}</kbd>`;
+const ob = (n) => `<code class="es-obj">${esc(n)}</code>`;
+const qc = (q, label = "Clear the filter") => `<span class="es-q"><code>${esc(q)}</code><button type="button" class="es-q-x" aria-label="${label}" title="${label}">${ic("x")}</button></span>`;
+const es = ({ tone = "yet", icon, art = "", title, line = "", keys, actions = "", size = "", extra = "", titleId = "" }) =>
+  `<div class="es${size ? ` es--${size}` : ""}" data-tone="${tone}">${art || `<span class="es-mark" aria-hidden="true"><i></i><i></i>${ic(icon)}</span>`}<strong class="es-title"${titleId ? ` id="${titleId}"` : ""}>${title}</strong>${line ? `<p class="es-line">${line}</p>` : ""}${extra}${keys ? `<dl class="es-keys">${keys.map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join("")}</dl>` : ""}${actions ? `<div class="es-actions">${actions}</div>` : ""}</div>`;
+const esRow = (icon, title, line = "") => `<div class="es-row">${ic(icon)}<p><strong>${title}</strong>${line ? ` ${line}` : ""}</p></div>`;
+// a chip whose text the page script fills, and whose × the script wires: a filter typed live
+const qcLive = (idQ, idX, label = "Clear the filter", q = "") => `<span class="es-q"><code id="${idQ}">${esc(q)}</code><button type="button" class="es-q-x" id="${idX}" aria-label="${label}" title="${label}">${ic("x")}</button></span>`;
+const NKEYS = {
+  sql: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "the whole editor"]],
+  mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
+  redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
+  rest: [[`${kb("⌘")}${kb("↵")}`, "the request at the cursor"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every request, in order"]],
+};
+// a query tab before its first run, as QueryPane draws it
+const esRun = (k) => es({ icon: "play", title: k === "rest" ? "Send a request to see its response here" : "Run a query to see its rows here", keys: NKEYS[k] });
+const esHist = (conn) => es({ size: "sm", icon: "history", title: `No queries on ${ob(conn)} yet`, line: "Each query you run is kept here, on this Mac." });
+const esTree = (line) => `<div id="tree-empty" hidden>${es({ size: "sm", tone: "match", icon: "search-x", title: `Nothing matches ${qcLive("tree-empty-q", "tree-clear")}`, line })}</div>`;
 // cells read by their type: the value is what the result set carries; nothing else is fetched
 const NULLC = (cls = "") => `<td class="null${cls}"><span class="null-pill">null</span></td>`;
 const jsonHtml = (o) => "{ " + Object.entries(o).map(([k, v]) => `<span class="jk">"${esc(k)}"</span>: ${v === null ? '<span class="jn">null</span>' : typeof v === "string" ? `<span class="js">"${esc(v)}"</span>` : `<span class="jn">${v}</span>`}`).join(", ") + " }";
@@ -185,7 +204,7 @@ ${item("public/views/open_orders", "eye", "open_orders")}
 ${group("public/functions", "Functions", 3, 16, false)}
 ${["order_total", "touch_updated_at", "refund_window"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
 ${schemaRow("audit", "audit", 2, 0, false, false)}
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches table, view and function names in the schemas loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        ${esTree("Searches table, view and function names in the schemas loaded so far.")}
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem">${ic("table-2")}Open rows</button>
           <button type="button" role="menuitem">${ic("square-code")}New query on this table</button>
@@ -221,7 +240,7 @@ ${hrow("update shipments set carrier = 'dhl' where id in (4410, 4411, 4415)", "1
 ${hrow("select pid, state, query from pg_stat_activity", "16:40", "8", "rows")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on shop_prod yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist("shop_prod")}
       </div>
     </aside>`;
 const histClearDlg = `
@@ -396,9 +415,9 @@ ${TICKET_ROWS}
               </tbody></table>
             </div>${inspector("id", "int8", 1, "812")}
           </div>
-          <div class="state" data-when="full" data-for="q5" hidden><div class="empty"><strong>Not run yet</strong><span>Type in the editor: table and column names come up as you go. Ctrl+Space asks for them.</span></div></div>
+          <div class="state" data-when="full" data-for="q5" hidden>${esRun("sql")}</div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on shop_prod</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>The query returned no rows</strong></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "empty", icon: "inbox", title: "The query returned no rows" })}</div>
           <div class="state" data-when="nomore" data-for="q3" hidden>
             <div class="grid-wrap" tabindex="0" aria-label="Results of Query 3, page 3: no rows">
               <table class="grid pin"><thead><tr>${ROWHEAD}${CUST_COLS.map(([n, t]) => th(n, t, { num: /^(int|numeric)/.test(t) })).join("")}</tr></thead><tbody></tbody></table>
@@ -748,7 +767,7 @@ pages["home.html"] = page({
         </div>
       </div>
       <p class="sr-only" id="home-q-h">Enter opens the first match. Escape clears the search.</p>
-      <div class="empty home-empty" id="home-empty" hidden><strong>No connection matches <span id="home-empty-q"></span></strong><span>Searches names, hosts, users, databases, files, engines and groups.</span><button type="button" class="link" id="home-clear">Clear the search</button></div>
+      <div class="home-empty" id="home-empty" hidden>${es({ size: "xl", tone: "match", icon: "search-x", title: `No connection matches ${qcLive("home-empty-q", "home-clear", "Clear the search")}`, line: "Searches names, hosts, users, databases, files, engines and groups." })}</div>
       <div class="conn-groups" data-when="grouped">${pinnedSection("pinned")}${groupSection("prod", "Production", [C.shop, C.shopCopy, C.events, C.cache, C.logs, C.vectors, C.cms], { open: 2 })}${groupSection("staging", "Staging", [C.staging])}
       <section class="conn-group" data-group-id="none">
         <div class="group-head"><h2>Ungrouped</h2><span class="group-count">2</span><span class="drop-note">Drop to remove from its group</span></div>
@@ -956,7 +975,7 @@ ${ORDERS}
             </div>${inspector("id", "int8", 1, "10463").replace(/<\/div>\s*$/, `${insFail}\n            </div>`)}
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>shop_prod, public.orders</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No row of orders matches this filter</strong><span>No order has the status lost. Status holds paid, shipped, refunded or pending.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>${structure}
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No row of ${ob("orders")} matches this filter`, line: "The where clause is sent as you typed it.", actions: qcLive("t-empty-q", "t-clear", "Clear the filter", "status = 'lost'") })}</div>${structure}
         </section>
       </div>`, overlay: colReview + enumMenu }),
   script: js("page-table.js"),
@@ -1063,7 +1082,7 @@ ${sShell("ep-dlg", "ep-title", `${sHead(sBadge("network"), "ep-title", "Tables t
         <span class="ep-n" id="ep-n" aria-live="polite"></span>
       </div>
       <div class="ep-list" id="ep-list" role="group" aria-label="Tables of public">${TABLES.map(pickRow).join("")}
-        <p class="ep-empty" id="ep-empty" hidden>No table matches <span id="ep-empty-q"></span></p>
+        <div id="ep-empty" hidden>${es({ size: "sm", tone: "match", icon: "search-x", title: `No table matches ${qcLive("ep-empty-q", "ep-clear")}` })}</div>
       </div>
       <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ep-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ep-show">${ic("network")}Show diagram</button></footer>
     </form>`, ' id="erd-pick-dlg" hidden')}`;
@@ -1104,8 +1123,8 @@ pages["diagram.html"] = page({
           <p class="erd-foot">Drag a table to move it. Drag the background or scroll to pan, ⌘ scroll or pinch to zoom. Double-click a table to open its rows. Save keeps the picked tables and this layout with shop_prod; Show diagram brings them back, after a restart too. Tables ticked after a save are placed to the right of the saved ones.</p>
         </div>
         <div class="erd-state" data-erd="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading the catalog of public</strong><span>Tables, columns and foreign keys. No row is read.</span></div></div>
-        <div class="erd-state" data-erd="none" hidden><div class="empty"><strong>No tables picked</strong><span>Pick the tables of public to draw. Only those are read from the catalog.</span><button type="button" class="btn btn--primary" id="erd-pick-empty">${ic("list-checks")}Pick tables</button></div></div>
-        <div class="erd-state" data-erd="error" hidden><div class="empty"><strong>Could not read the catalog of audit</strong><span class="erd-err">permission denied for schema audit</span><span>Ask for USAGE on the schema, then refresh.</span></div></div>
+        <div class="erd-state" data-erd="none" hidden>${es({ icon: "network", title: "No tables picked", line: `Pick the tables of ${ob("public")} to draw. Only those are read from the catalog.`, actions: `<button type="button" class="btn btn--primary" id="erd-pick-empty">${ic("list-checks")}Pick tables</button>` })}</div>
+        <div class="erd-state" data-erd="error" hidden>${es({ tone: "error", icon: "triangle-alert", title: `Could not read the catalog of ${ob("audit")}`, line: "Ask for USAGE on the schema, then refresh.", extra: `<pre class="db-says es-says erd-err">permission denied for schema audit</pre>` })}</div>
       </div>
       <div class="menu ctx-menu" id="erd-menu" role="menu" aria-label="Table" hidden>
         <button type="button" role="menuitem" data-erd-act="rows">${ic("table-2")}Open rows</button>
@@ -1957,7 +1976,7 @@ ${item("events/views/paid_orders", "eye", "paid_orders")}
 ${group("analytics", "analytics", "…", 0, false, false)}
 ${group("system", "System databases", 3, 0, false)}
 ${["admin", "config", "local"].map((n) => item(`system/${n}`, "database", n).replace('class="row"', 'class="row" hidden').replace("--indent:40px", "--indent:24px")).join("\n")}
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches collection and view names in the databases loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        ${esTree("Searches collection and view names in the databases loaded so far.")}
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Collection actions" hidden>
           <button type="button" role="menuitem">${ic("braces")}Open documents</button>
           <button type="button" role="menuitem">${ic("square-code")}New query on this collection</button>
@@ -2063,11 +2082,11 @@ ${mq("q5", 5, MQ5)}
           </div>
           <div class="state" data-when="full" data-for="q3" data-page="20" data-as="json" hidden>${jdocs("Documents of Query 3, 21 to 28", PAIDDOCS.slice(20))}
           </div>
-          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>deleteMany changes data on ${MCONN}, so Run asks first.</span></div></div>
-          <div class="state" data-when="idle" data-for="q5" hidden><div class="empty"><strong>Not run yet</strong><span>It ends in $merge, so it writes to daily_revenue. Run asks first.</span></div></div>
-          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Deleted 312 documents from carts</strong><pre class="db-says" id="w-raw">{ acknowledged: true, deletedCount: 312 }</pre></div></div>
+          <div class="state" data-when="idle" data-for="q4" hidden>${esRun("mongo")}</div>
+          <div class="state" data-when="idle" data-for="q5" hidden>${esRun("mongo")}</div>
+          <div class="state" data-when="written" hidden>${es({ tone: "done", icon: "circle-check", title: "Deleted 312 documents from carts", titleId: "w-title", extra: "<pre class=\"db-says es-says\" id=\"w-raw\">{ acknowledged: true, deletedCount: 312 }</pre>" })}</div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${MCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>The query returned no documents</strong></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "empty", icon: "inbox", title: "The query returned no documents" })}</div>
           <div class="state" data-when="nomore" data-as="table" hidden>
             <div class="grid-wrap" tabindex="0" aria-label="Results of Query 3, page 3: no documents">
               <table class="grid"><thead><tr>${ROWHEAD}${mcols(PAIDDOCS.slice(20)).map((x) => th(x.k, x.type, { num: x.num, key: x.k === "_id" ? "Primary key" : "" })).join("")}</tr></thead><tbody></tbody></table>
@@ -2171,7 +2190,7 @@ pages["collection.html"] = page({
             <div class="as-pane" data-as="table" hidden>${mgrid("t", "Documents of orders", MDOCS, 0)}</div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>${MCONN}, events.orders</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No document in orders matches this filter</strong><span>No order has the status lost. In the 20 documents read before, status holds paid, shipped or refunded.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No document in ${ob("orders")} matches this filter`, actions: qcLive("t-empty-q", "t-clear", "Clear the filter", '{ status: "lost" }') })}</div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The filter is not valid</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to ${MCONN}.</span>
@@ -2233,7 +2252,7 @@ ${group("db0", "db0", "1,204,331", 0, true, false)}
 ${RFOLDERS.map(([f, open, ks]) => `${group(`db0/${f}`, `${f}:`, ks.length, 16, open)}
 ${ks.map(([k, t, show]) => ritem(`db0/${f}/${k}`, k, t, show, current === k, 40, `${f}:`).replace(open ? /^$/ : 'class="row"', 'class="row" hidden')).join("\n")}`).join("\n")}
 ${RLOOSE.map(([k, t]) => ritem(`db0/${k}`, k, t, "", current === k, 24)).join("\n")}
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the keys read so far. Press Enter to scan db0 for keys that match.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        ${esTree(`Searches the keys read so far. ${kb("↵")} scans ${ob("db0")} for keys that match.`)}
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Key actions" hidden>
           <button type="button" role="menuitem">${ic("key")}Open key</button>
           <button type="button" role="menuitem">${ic("square-code")}New command on this key</button>
@@ -2359,11 +2378,11 @@ ${rq("q5", 5, RQ5, true, ` data-fixed="${esc(rqLines("SCAN 0 MATCH session:* COU
           </div>
           <div class="state" data-when="full" data-for="q5" data-as="raw" hidden>${rawReply("Reply to Query 5", SESSIONS)}
           </div>
-          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>DEL removes keys on ${RCONN}, so Run asks first.</span></div></div>
-          <div class="state" data-when="idle" data-for="q5" hidden><div class="empty"><strong>Not run yet</strong><span>KEYS reads all 1,204,331 keys in db0, and ${RCONN} answers no one else until it is done. Run asks first.</span></div></div>
-          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Deleted 3 keys</strong><pre class="db-says" id="w-raw">(integer) 3</pre></div></div>
+          <div class="state" data-when="idle" data-for="q4" hidden>${esRun("redis")}</div>
+          <div class="state" data-when="idle" data-for="q5" hidden>${esRun("redis")}</div>
+          <div class="state" data-when="written" hidden>${es({ tone: "done", icon: "circle-check", title: "Deleted 3 keys", titleId: "w-title", extra: "<pre class=\"db-says es-says\" id=\"w-raw\">(integer) 3</pre>" })}</div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${RCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Stop waiting</button><span class="muted">Redis cannot stop a command it started. ypacapy stops waiting and opens a new connection.</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>(nil)</strong><span>session:9a61c7b2 does not exist. It may have expired.</span></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "empty", icon: "circle-slash", title: ob("(nil)"), line: "No value: the key does not exist, or it expired." })}</div>
           <div class="state" data-when="error" hidden><div class="error-box">
             <strong>user:3107 is a hash, and LRANGE reads lists</strong>
             <span class="hint-line">Redis checked the key's type and read nothing. HGETALL reads a whole hash.</span>
@@ -2494,7 +2513,7 @@ ${Object.entries(KEYS).map(([k, [, , , , , , body]]) => `          <div class="s
           <div class="state" data-when="full" data-key-state="string-edit" hidden>${stringEdit}
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading <span data-rk-name>user:3107</span></strong><span>${RCONN}, db0</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No field in user:3107 matches <span id="rk-empty-q">addr*</span></strong><span>HSCAN read all 12 fields. Their names start with email, full_name, phone, country, city and 7 more.</span><button type="button" class="link" id="rk-clear">Clear the pattern</button></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No field in ${ob("user:3107")} matches ${qcLive("rk-empty-q", "rk-clear", "Clear the pattern", "addr*")}` })}</div>
           <div class="state" data-when="gone" hidden><div class="error-box">
             <strong>user:3107 is gone</strong>
             <span class="hint-line">It expired or was deleted after the sidebar read it.</span>
@@ -2753,7 +2772,7 @@ ${elItem("ds/metrics-system-default", "activity", "metrics-system-default", "812
 ${group("alias", "Aliases", 2, 0, true, false)}
 ${elItem("alias/orders_current", "link", "orders_current", "", false, "./esindex.html", 24, '<span class="el-alias-to" title="orders_current points to orders">orders</span>')}
 ${elItem("alias/logs_recent", "link", "logs_recent", "", false, "", 24, '<span class="el-alias-to" title="logs_recent points to 3 indices">3 indices</span>')}
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        ${esTree("Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on.")}
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Index actions" hidden>
           <button type="button" role="menuitem">${ic("braces")}Open documents</button>
           <button type="button" role="menuitem">${ic("square-code")}New request on this index</button>
@@ -2851,10 +2870,10 @@ ${elq("q5", 5, ELQ5, 0)}
           </div>
           <div class="state" data-when="full" data-for="q5" data-as="raw" hidden><pre class="code docs raw" tabindex="0" aria-label="Response to Query 5, as text">${elCatText().map((l) => `<span class="l">${esc(l)}</span>`).join("")}</pre>
           </div>
-          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>_delete_by_query deletes documents on ${ELCONN}, so Run asks first.</span></div></div>
-          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Deleted 3,120 documents from orders</strong><pre class="db-says" id="w-raw">{ "took": 842, "deleted": 3120, "batches": 4, "version_conflicts": 0, "failures": [] }</pre></div></div>
+          <div class="state" data-when="idle" data-for="q4" hidden>${esRun("rest")}</div>
+          <div class="state" data-when="written" hidden>${es({ tone: "done", icon: "circle-check", title: "Deleted 3,120 documents from orders", titleId: "w-title", extra: "<pre class=\"db-says es-says\" id=\"w-raw\">{ \"took\": 842, \"deleted\": 3120, \"batches\": 4, \"version_conflicts\": 0, \"failures\": [] }</pre>" })}</div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${ELCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button><span class="muted">Cancel closes the request, and a search stops with it. _delete_by_query and _update_by_query go on as a task.</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No hits</strong><span>The search ran and matched no document.</span></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "empty", icon: "inbox", title: "No hits", line: "The search ran and matched no document." })}</div>
           <div class="state" data-when="error" hidden><div class="error-box">
             <strong>Elasticsearch doesn't know the query match_phrse</strong>
             <span class="hint-line">It turned the request down before reading anything, and suggests match_phrase.</span>
@@ -2942,7 +2961,7 @@ pages["esindex.html"] = page({
             <div class="as-pane" data-as="table" hidden>${mgrid("t", "Documents of orders", ELDOCS, 0)}</div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>${ELCONN}, GET orders/_search, size 20</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No document in orders matches this query</strong><span>The search ran and found nothing. status is a keyword, so the term has to match it exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the query</button></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No document in ${ob("orders")} matches this query`, line: "The search ran and found nothing. A term on a keyword field has to match it exactly, case too.", actions: `<button type="button" class="link" id="t-clear">Clear the query</button>` })}</div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The query is not valid JSON</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to ${ELCONN}.</span>
@@ -2956,7 +2975,7 @@ pages["esindex.html"] = page({
 <pre class="db-says"><span class="bad">400 search_phase_execution_exception: all shards failed</span>
 caused by: query_shard_exception: failed to create query: For input string: "lots"</pre>
           </div></div>
-          <div class="state" data-when="deep" hidden><div class="empty"><strong>Elasticsearch pages with from and size up to 10,000 documents</strong><span>That's index.max_result_window for orders. Add a sort and ypacapy pages on past it with search_after.</span><button type="button" class="btn" id="t-add-sort">Add a sort</button></div></div>${elStructure}
+          <div class="state" data-when="deep" hidden>${es({ tone: "stop", icon: "arrow-down-to-line", title: "Elasticsearch pages with from and size up to 10,000 documents", line: `That's ${ob("index.max_result_window")} for ${ob("orders")}. Add a sort and ypacapy pages on past it with search_after.`, actions: `<button type="button" class="btn" id="t-add-sort">${ic("arrow-up-down")}Add a sort</button>` })}</div>${elStructure}
         </section>
       </div>` }),
   script: js("page-esindex.js") + js("page-jv.js"),
@@ -3038,7 +3057,7 @@ ${QCOLLS.map(([n, e, h]) => qdItem(`coll/${n}`, "layers", n, e, current === n, n
 ${group("alias", "Aliases", 2, 0, true, false)}
 ${qdItem("alias/products_live", "link", "products_live", "", false, "./qcollection.html", '<span class="el-alias-to" title="products_live points to products">products</span>')}
 ${qdItem("alias/kb_current", "link", "kb_current", "", false, "", '<span class="el-alias-to" title="kb_current points to support_kb">support_kb</span>')}
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the collections and aliases read so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        ${esTree("Searches the collections and aliases read so far.")}
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Collection actions" hidden>
           <button type="button" role="menuitem" data-href="./qcollection.html">${ic("layers")}Open points</button>
           <button type="button" role="menuitem">${ic("square-code")}New request on this collection</button>
@@ -3128,10 +3147,10 @@ ${elq("q5", 5, QQ5, 0)}
           </div>
           <div class="state" data-when="full" data-for="q5" data-as="raw" hidden>${elRawPre("Response to Query 5", QINFO)}
           </div>
-          <div class="state" data-when="idle" data-for="q4" hidden><div class="empty"><strong>Not run yet</strong><span>points/delete deletes points on ${QCONN}, so Run asks first.</span></div></div>
-          <div class="state" data-when="written" hidden><div class="empty write-res">${ic("circle-check", "ok-ico")}<strong id="w-title">Qdrant took the delete on products</strong><span>It doesn't say how many points went. Count with the same filter to check.</span><pre class="db-says" id="w-raw">{ "result": { "operation_id": 48213, "status": "completed" }, "status": "ok", "time": 0.031 }</pre></div></div>
+          <div class="state" data-when="idle" data-for="q4" hidden>${esRun("rest")}</div>
+          <div class="state" data-when="written" hidden>${es({ tone: "done", icon: "circle-check", title: "Qdrant took the delete on products", titleId: "w-title", line: "It doesn't say how many points went. Count with the same filter to check.", extra: "<pre class=\"db-says es-says\" id=\"w-raw\">{ \"result\": { \"operation_id\": 48213, \"status\": \"completed\" }, \"status\": \"ok\", \"time\": 0.031 }</pre>" })}</div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${QCONN}</strong><span>Started 0.4&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button><span class="muted">Cancel closes the request. A search stops with it; a write Qdrant already took goes on.</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No points</strong><span>The search ran and nothing passed the filter.</span></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "empty", icon: "inbox", title: "No points", line: "The request ran and nothing passed the filter." })}</div>
           <div class="state" data-when="error" hidden><div class="error-box">
             <strong>The vector has 4 numbers. products' text vectors have 768</strong>
             <span class="hint-line">ypacapy can't turn words into a vector. Paste a whole one, or search by a point's id: Qdrant then uses that point's own vector.</span>
@@ -3230,7 +3249,7 @@ pages["qcollection.html"] = page({
             <div class="as-pane" data-as="table" data-set="similar" hidden>${qgrid("Points near the one asked for", QSIM, { vec: true })}</div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading products</strong><span id="t-reading">${QCONN}, POST collections/products/points/scroll, limit 20</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No point in products matches this filter</strong><span>The scroll ran and found nothing. category is a keyword index, so the value has to match exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No point in ${ob("products")} matches this filter`, line: "The scroll ran and found nothing. A match on a keyword has to be exact, case too.", actions: `<button type="button" class="link" id="t-clear">Clear the filter</button>` })}</div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The filter is not valid JSON</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to ${QCONN}.</span>
@@ -3382,8 +3401,8 @@ pages["modals.html"] = page({
 
 // ---------- Empty states: every one in src/, drawn at rest in the box it fills in the app ----------
 // The copy is the app's (src/components), with the preview's sample names filled in. Variants that differ in copy
-// (engine, a filter or not, more to scan or not) are separate cards. Only states with nothing to show: no loading
-// (spinner), no outcome of a run (Done, a write, Cancelled, timeout), no error box, no unsupported type.
+// (engine, a filter or not, more to scan or not) are separate cards. A run's outcome with nothing to list (Done, a
+// write, Stopped) is here too. Not here: loading (the spinner), the error box, an unsupported type.
 const eE = (strong, span = "", extra = "") => `<div class="empty">${strong ? `<strong>${strong}</strong>` : ""}${span ? `<span>${span}</span>` : ""}${extra}</div>`;
 const eLink = (t) => `<button type="button" class="link">${t}</button>`;
 const eBtn = (t, cls = "", icon = "") => `<button type="button" class="btn${cls}">${icon ? ic(icon) : ""}${t}</button>`;
@@ -3407,6 +3426,8 @@ const EMPTY_GROUPS = [
     ["messages", "No messages yet", "QueryPane.tsx", "The Messages sub-tab before the first run.", `<div class="eg-pane"><div class="state"><pre class="code messages" aria-label="Messages"><span class="l">No messages yet</span></pre></div></div>`],
     ["history-none", "No history", "Sidebar.tsx", "History rail, nothing run on this connection yet.", sSide("History", "", eE("No queries on shop_prod yet", "Each query you run is kept here, on this Mac."), "Search shop_prod history")],
     ["saved-none", "No saved queries", "Sidebar.tsx", "Saved rail, nothing saved yet.", sSide("Saved queries", "", eE("No saved queries", "Save a query from its tab (⌘S) to keep it here."), "Search saved queries")],
+    ["schemas-none", "No schemas", "Sidebar.tsx", "Schema sidebar, SQL engines: the server has no schema the login can see. Today the tree is blank.", sSide("Schema", "", "", "Filter tables")],
+    ["dbs-none-mongo", "No databases, MongoDB", "Sidebar.tsx", "MongoDB: only admin, config and local. Today only the System databases folder shows. Cassandra the same, with keyspaces.", sSide("Databases", "", group("system", "System databases", 3, 0, false), "Filter collections")],
     ["erd-none", "No tables picked", "DiagramPane.tsx", "A diagram tab before its first Show. The button hides while the picker is open.", sPane(eE("No tables picked", "Pick the tables of public to draw. Only those are read from the catalog.", eBtn("Pick tables", " btn--primary", "list-checks")))],
     ["fields-none", "No fields", "CollectionPane.tsx", "The Fields tab of a collection before a page of documents is read.", sStruct(`<h3>Fields</h3><p class="muted">Read some documents first: Fields come from the page.</p>`)],
     ["home-zero", "No connections", "Home.tsx", "Home on a fresh install: the one list, holding only the New connection card. No search box until there's a connection.", `<div class="home eg-home"><div class="home-inner"><section class="conn-group" aria-label="On this Mac"><div class="group-head"><h2>On this Mac</h2></div><div class="projects">${newCard()}</div></section></div></div>`],
@@ -3420,11 +3441,19 @@ const EMPTY_GROUPS = [
     ["key-empty", "Key is empty", "KeyPane.tsx", "A key tab of a hash, list, set, zset or stream with nothing in it.", sPane(eE("cart:3107 is empty"))],
     ["key-more", "Nothing more", "KeyPane.tsx", "A key tab paged past its last item.", sPane(eE("Nothing more", "", eLink("Back to the first page")))],
     ["tree-nokeys", "Database has no keys", "Sidebar.tsx", "Redis sidebar: the scan finished and the database is empty. A one-line note, not an .empty block.", sSide("Keys", "", `<div class="tree-note">db3 has no keys</div>`, "Filter keys")],
+    ["schema-none", "Schema is empty", "Sidebar.tsx", "Schema sidebar, SQL engines: a schema with no tables, views or functions. Today it opens to folders that each hold (0). Mongo's databases and Cassandra's keyspaces show the same.", sSide("Schema", "", `${schemaRow("public", "public", 13, 0, false, false)}\n${schemaRow("staging", "staging", 0, 0, true, false)}\n${group("staging/tables", "Tables", 0, 16, false)}\n${group("staging/views", "Views", 0, 16, false)}\n${group("staging/functions", "Functions", 0, 16, false)}\n${schemaRow("audit", "audit", 2, 0, false, false)}`, "Filter tables")],
+    ["key-type", "Type Capy can't draw", "KeyPane.tsx", "A key tab of a module's type (ReJSON-RL, a Bloom filter): nothing to draw it with.", sPane(eE("Capy can't draw a ReJSON-RL yet", "Read it in a query tab with the module's own commands."))],
     ["info-gone", "Key is gone", "Modals.tsx", "Info on a Redis key that expired or was deleted after the tree read it.", sInfo("session:9a61c7b2", eE("session:9a61c7b2 is gone", "It expired or was deleted."))],
     ["struct-none", "No indexes, no foreign keys", "TablePane.tsx", "The table's Indexes view when it has neither.", sStruct(`<h3>Indexes</h3><p class="muted">No indexes.</p><h3>Foreign keys</h3><p class="muted">No foreign keys.</p>`)],
     ["coll-noidx", "No indexes, view", "CollectionPane.tsx", "The Indexes view of a MongoDB view.", sStruct(`<h3>Indexes</h3><p class="muted">No indexes. A view has none of its own.</p>`)],
     ["erd-gone", "Picked tables gone", "DiagramPane.tsx", "A saved diagram whose tables were dropped or renamed since.", sPane(eE("The picked tables are not in public any more", "They were dropped or renamed. Pick the tables to draw again.", eBtn("Pick tables", " btn--primary", "list-checks")))],
     ["erd-schema", "Schema has no tables", "DiagramPane.tsx", "The table picker on a schema with no tables.", sPick("", `<p class="ep-empty">audit has no tables</p>`).replace("<strong>public</strong>", "<strong>audit</strong>")],
+  ]],
+  ["outcome", "Outcome", "A run ended with nothing to list: it says what the statement did, or what happened to it.", [
+    ["done-sql", "Done", "QueryPane.tsx", "A statement that changed rows and returned none. SQL engines.", sPane(eE("Done", "3 rows affected."))],
+    ["written", "Write result", "QueryPane.tsx", "MongoDB, Redis, Elasticsearch, Qdrant: a write, with the server's own reply under it.", sPane(`<div class="empty write-res">${ic("circle-check", "ok-ico")}<strong>Deleted 312 documents from carts</strong><pre class="db-says">{ acknowledged: true, deletedCount: 312 }</pre></div>`)],
+    ["stopped", "Cancelled", "QueryPane.tsx", "Cancel while it ran. The line is the engine's own: how it stopped.", sPane(eE("Cancelled", "Capy asked the database to stop the statement."))],
+    ["timeout", "Stopped by the timeout", "QueryPane.tsx", "The statement timeout ran out.", sPane(eE("Stopped by the statement timeout", "Settings › Queries sets how long a statement may run."))],
   ]],
   ["match", "No match", "A filter or a search found nothing. Most offer a way back.", [
     ["home-q", "Home search", "Home.tsx", "Home's search over every connection.", sHome("stagng", `<div class="empty home-empty"><strong>No connection matches "stagng"</strong><span>Searches names, hosts, users, databases, files, engines and groups.</span>${eLink("Clear the search")}</div>`)],
@@ -3447,19 +3476,8 @@ const EMPTY_GROUPS = [
 // mono, one line, then the way out as a real button. Colour says why it is empty: Turquoise nothing yet, River
 // nothing in it, Carrot no match. A filter that found nothing shows what was typed as a chip; its × clears it.
 // Keys are drawn as keys. The capybara itself only greets: no connections, no tab open.
-const kb = (k) => `<kbd>${k}</kbd>`;
-const ob = (n) => `<code class="es-obj">${esc(n)}</code>`;
-const qc = (q, label = "Clear the filter") => `<span class="es-q"><code>${esc(q)}</code><button type="button" class="es-q-x" aria-label="${label}" title="${label}">${ic("x")}</button></span>`;
-const es = ({ tone = "yet", icon, art = "", title, line = "", keys, actions = "", size = "" }) =>
-  `<div class="es${size ? ` es--${size}` : ""}" data-tone="${tone}">${art || `<span class="es-mark" aria-hidden="true"><i></i><i></i>${ic(icon)}</span>`}<strong class="es-title">${title}</strong>${line ? `<p class="es-line">${line}</p>` : ""}${keys ? `<dl class="es-keys">${keys.map(([k, d]) => `<div><dt>${k}</dt><dd>${d}</dd></div>`).join("")}</dl>` : ""}${actions ? `<div class="es-actions">${actions}</div>` : ""}</div>`;
-const esRow = (icon, title, line = "") => `<div class="es-row">${ic(icon)}<p><strong>${title}</strong>${line ? ` ${line}` : ""}</p></div>`;
 const capy = `<span class="es-capy about-onsen ping" aria-hidden="true"><span class="steam"><b></b><b></b><b></b></span><i></i><i></i><i></i><img src="../../public/app-icon.png" alt=""></span>`;
 const nBtn = (t, icon = "", cls = "") => eBtn(t, cls, icon);
-const NKEYS = {
-  sql: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "the whole editor"]],
-  mongo: [[`${kb("⌘")}${kb("↵")}`, "the selection, or the statement at the cursor"]],
-  redis: [[`${kb("⌘")}${kb("↵")}`, "the command on the cursor's line"], [`${kb("⇧")}${kb("⌘")}${kb("↵")}`, "every line, in order"]],
-};
 const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
@@ -3483,11 +3501,21 @@ const EMPTY_NEXT = {
   "key-empty": sPane(es({ tone: "empty", icon: "key-round", title: `${ob("cart:3107")} is empty` })),
   "key-more": sPane(es({ tone: "empty", icon: "inbox", title: "Nothing more", actions: nBtn("Back to the first page", "chevrons-left") })),
   "tree-nokeys": sSide("Keys", "", es({ size: "sm", tone: "empty", icon: "key-round", title: `${ob("db3")} has no keys` }), "Filter keys"),
+  // the schema tree: a schema (database, keyspace) with nothing in it shows this in place of its (0) folders
+  "schema-none": sSide("Schema", "", `${schemaRow("public", "public", 13, 0, false, false)}\n${schemaRow("staging", "staging", 0, 0, true, false)}\n${es({ size: "sm", tone: "empty", icon: "table-2", title: `${ob("staging")} is empty`, line: "No tables, views or functions." })}\n${schemaRow("audit", "audit", 2, 0, false, false)}`, "Filter tables"),
+  "schemas-none": sSide("Schema", "", es({ size: "sm", icon: "database", title: "No schemas yet", line: "Create one in a query tab, then refresh." }), "Filter tables"),
+  "dbs-none-mongo": sSide("Databases", "", `${es({ size: "sm", icon: "database", title: "No databases yet", line: "A database shows here once something writes to it." })}\n${group("system", "System databases", 3, 0, false)}`, "Filter collections"),
+  "key-type": sPane(es({ tone: "stop", icon: "square-code", title: `Capy can't draw a ${ob("ReJSON-RL")} yet`, line: "Read it in a query tab with the module's own commands." })),
   "info-gone": sInfo("session:9a61c7b2", es({ tone: "empty", icon: "timer-off", title: `${ob("session:9a61c7b2")} is gone`, line: "It expired or was deleted." })),
   "struct-none": sStruct(`<h3>Indexes</h3>${esRow("key-round", "No indexes.")}<h3>Foreign keys</h3>${esRow("link", "No foreign keys.")}`),
   "coll-noidx": sStruct(`<h3>Indexes</h3>${esRow("key-round", "No indexes.", "A view has none of its own.")}`),
   "erd-gone": sPane(es({ tone: "empty", icon: "unlink", title: `The picked tables are not in ${ob("public")} any more`, line: "They were dropped or renamed. Pick the tables to draw again.", actions: nBtn("Pick tables", "list-checks", " btn--primary") })),
   "erd-schema": sPick("", es({ size: "sm", tone: "empty", icon: "table-2", title: `${ob("audit")} has no tables` })).replace("<strong>public</strong>", "<strong>audit</strong>"),
+  // outcome: Emerald says what it did, Asphalt what happened to it; Run again keeps the statement and its ⌘↵
+  "done-sql": sPane(es({ tone: "done", icon: "circle-check", title: "Done", line: "3 rows affected." })),
+  written: sPane(es({ tone: "done", icon: "circle-check", title: `Deleted 312 documents from ${ob("carts")}`, extra: `<pre class="db-says es-says">{ acknowledged: true, deletedCount: 312 }</pre>` })),
+  stopped: sPane(es({ tone: "stop", icon: "circle-stop", title: "Cancelled", line: "Capy asked the database to stop the statement.", actions: `${nBtn("Run again", "rotate-ccw")}<span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })),
+  timeout: sPane(es({ tone: "stop", icon: "timer-off", title: "Stopped by the statement timeout", line: "Settings › Queries sets how long a statement may run.", actions: `${nBtn("Run again", "rotate-ccw")}<span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })),
   // no match
   "home-q": sHome("stagng", es({ size: "xl", tone: "match", icon: "search-x", title: `No connection matches ${qc("stagng", "Clear the search")}`, line: "Searches names, hosts, users, databases, files, engines and groups." })),
   "tree-sql": sSide("Schema", "invoce", es({ size: "sm", tone: "match", icon: "search-x", title: `Nothing matches ${qc("invoce")}`, line: "Searches table, view and function names in the schemas loaded so far." }), "Filter tables"),
@@ -3533,7 +3561,7 @@ pages["empty.html"] = page({
     <ul data-toc="${g}">${items.map(([id, title]) => `<li><a href="#e-${id}">${title}</a></li>`).join("")}</ul>`).join("")}
   </nav>
   <main class="mg-main">
-    <div class="eg-ver"><div class="seg" role="group" aria-label="Design"><button type="button" data-ver="new" aria-pressed="true">Redesign</button><button type="button" data-ver="cur" aria-pressed="false">Current</button></div><p>Redesign: one family in three sizes. Turquoise is nothing yet, River nothing in it, Carrot no match.</p></div>${EMPTY_BY_KIND.map(([g, name, note, items]) => `
+    <div class="eg-ver"><div class="seg" role="group" aria-label="Design"><button type="button" data-ver="new" aria-pressed="true">Redesign</button><button type="button" data-ver="cur" aria-pressed="false">Current</button></div><p>Redesign: one family in three sizes. Turquoise is nothing yet, River nothing in it, Carrot no match, Emerald done, Asphalt stopped.</p></div>${EMPTY_BY_KIND.map(([g, name, note, items]) => `
     <section class="mg-group" data-group="${g}" aria-labelledby="eg-${g}">
       <header class="mg-group-head"><h2 id="eg-${g}">${name}</h2><span class="mg-n">${items.length}</span><p>${note}</p></header>
       <div class="mg-grid eg-grid">${items.map(eItem).join("")}
@@ -3867,7 +3895,7 @@ ${MS_SETS.q3.map((g, i) => MS_STATE("full", g, ` data-for="q3" data-set="${i}"`)
 ${MS_STATE("full", msGrid("Results of Query 4", [["id", "int"], ["number", "nvarchar(20)"], ["amount", "decimal(14,2)"]], MSINV.filter((_, i) => i % 5 === 1).map((r, i) => tr(i + 1, [c.id(r[0]), c.text(r[1]), c.num(r[3], true)])).join("\n")), ' data-for="q4"')}
 ${MS_STATE("full", msGrid("Results of Query 5", [["id", "int"], ["name", "nvarchar(120)"], ["country", "char(2)"], ["payment_terms", "nvarchar(20)"]], MS_VENDORS), ' data-for="q5"')}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${MSCONN}</strong><span>Session 57, started 4.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent an attention signal on the query's own connection, and SQL Server stopped the statement and rolled it back. No second connection and no KILL permission needed. If SQL Server doesn't answer within 5&nbsp;s, ypacapy closes that connection instead.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped", line: "ypacapy sent an attention signal on the query's own connection, and SQL Server stopped the statement and rolled it back. No second connection and no KILL permission needed. If SQL Server doesn't answer within 5&nbsp;s, ypacapy closes that connection instead.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
           <div class="state" data-when="error" hidden><div class="error-box">
             <strong>There's no table called dbo.invoice</strong>
             <span class="hint-line">SQL Server stopped at line 2. This schema has dbo.invoices.</span>
@@ -3897,7 +3925,7 @@ ${["fn_net_amount", "fn_fx"].map((n) => item(`dbo/functions/${n}`, "square-funct
 ${schemaRow("sales", "sales", 9, 0, false, false)}
 ${schemaRow("audit", "audit", 3, 0, false, false)}
 `;
-const msSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${MS_TREE}${b.replace(/^\n/, "")}`).replace("Searches table, view and function names", "Searches table, view, procedure and function names").replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views, procedures and functions"');
+const msSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${MS_TREE}${b.replace(/^\n/, "")}`).replace("Searches table, view and function names", "Searches table, view, procedure and function names").replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views, procedures and functions"');
 const mshrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${MSCONN} / ${db || "erp"}`);
 const msHistory = `
     <aside class="sidebar" data-side="history" hidden>
@@ -3913,7 +3941,7 @@ ${mshrow("select count(*) from dbo.gl_entries where posted_on >= '2026-11-01'", 
 ${mshrow("select session_id, status, command, wait_type from sys.dm_exec_requests", "17:40", "6", "rows", "master")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on ${MSCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist(MSCONN)}
       </div>
     </aside>`;
 const MS_EXEC = { sub: "ypacapy can't see what a procedure does, so it asks before EXEC.", kinds: ["EXEC"], cmd: "exec dbo.usp_invoice_summary @invoice_id = 48213;", icon: "circle-alert" };
@@ -3989,12 +4017,12 @@ ${Object.entries(CRQ).map(([q, l]) => crCode(q, l, q !== "q1")).join("\n")}
             <div class="res-tools sub-tools">${resActions("q")}</div>${foldBtn("results")}
           </nav>
 ${CR_STATE("full", crGrid("Results of Query 1", CRORD_COLS, CRORD.map((r, i) => crOrdRow(r, i + 1)).join("\n"), inspector("customer_id", "int8", 3, CRORD[2][1])), ' data-for="q1"')}
-${CR_STATE("full", `<div class="empty"><strong>Committed</strong><span>2 statements in a transaction: 1 row updated, 1 row inserted.</span></div>`, ' data-for="q2"')}
+${CR_STATE("full", es({ tone: "done", icon: "git-commit-horizontal", title: "Committed", line: "2 statements in a transaction: 1 row updated, 1 row inserted." }), ' data-for="q2"')}
 ${CR_STATE("full", crGrid("Results of Query 3", [["start_key", "text"], ["end_key", "text"], ["range_id", "int8"], ["replicas", "int8[]"], ["replica_localities", "text[]"]], CR_RANGES.map((r, i) => tr(i + 1, [`<td class="mono">${r[0]}</td>`, `<td class="mono">${r[1]}</td>`, c.id(r[2]), `<td class="mono">${r[3]}</td>`, `<td class="mono">${esc(r[4])}</td>`])).join("\n")), ' data-for="q3"')}
-${CR_STATE("full", `<div class="empty"><strong>1 row written</strong><span>UPSERT inserted or replaced the row with that id.</span></div>`, ' data-for="q4"')}
-${CR_STATE("full", `<div class="empty"><strong>Cluster setting changed</strong><span>sql.defaults.statement_timeout is 30s for new sessions on every node.</span></div>`, ' data-for="q5"')}
+${CR_STATE("full", es({ tone: "done", icon: "circle-check", title: "1 row written", line: "UPSERT inserted or replaced the row with that id." }), ' data-for="q4"')}
+${CR_STATE("full", es({ tone: "done", icon: "settings-2", title: "Cluster setting changed", line: "sql.defaults.statement_timeout is 30s for new sessions on every node." }), ' data-for="q5"')}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${CRCONN}</strong><span>Session 187f3a2c91d04e6b, started 4.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent CANCEL QUERY for this session's statement from a second connection, and CockroachDB stopped it and rolled it back. Cancelling your own query needs no extra privilege.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped", line: "ypacapy sent CANCEL QUERY for this session's statement from a second connection, and CockroachDB stopped it and rolled it back. Cancelling your own query needs no extra privilege.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
           <div class="state" data-when="retry" hidden><div class="error-box">
             <strong>Another transaction got to these rows first</strong>
             <span class="hint-line">CockroachDB rolled this one back, so nothing from it was kept. Running it again usually goes through. ypacapy never re-runs a write on its own.</span>
@@ -4023,7 +4051,7 @@ ${group("public/functions", "Functions", 1, 16, false)}
 ${["order_total"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
 ${schemaRow("inventory", "inventory", 4, 0, false, false)}
 `;
-const crSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${CR_TREE}${b.replace(/^\n/, "")}`);
+const crSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${CR_TREE}${b.replace(/^\n/, "")}`);
 const crhrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${CRCONN} / ${db || "shop"}`);
 const crHistory = `
     <aside class="sidebar" data-side="history" hidden>
@@ -4037,7 +4065,7 @@ ${crhrow("show ranges from table orders", "13:51", "3", "rows")}
 ${crhrow("select job_id, job_type, status, fraction_completed from [show jobs] where status = 'running'", "11:20", "2", "rows", "defaultdb")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on ${CRCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist(CRCONN)}
       </div>
     </aside>`;
 const CR_UPSERT = { sub: "UPSERT writes rows, so it's asked about with INSERT.", kinds: ["INSERT"], cmd: "upsert into customers (id, email, name)\n  values (1031925417260302337, 'rina@capy.id', 'Rina Hartono');", icon: "circle-alert" };
@@ -4107,11 +4135,11 @@ ${Object.entries(CHQ).map(([q, l]) => chCode(q, l, q !== "q1")).join("\n")}
           </nav>
 ${CH_STATE("full", chGrid("Results of Query 1", CHTOP_COLS, CHTOP.map((r, i) => chTopRow(r, i + 1)).join("\n"), inspector("views", "UInt64", 2, CHTOP[1][1].toLocaleString("en-US"))), ' data-for="q1"')}
 ${CH_STATE("full", chGrid("Results of Query 2", CHEV_COLS, CHEVROWS.map((r, i) => chEvRow(r, i + 1)).join("\n"), inspector("user_id", "UInt64", 4, CHEVROWS[3][1])), ' data-for="q2"')}
-${CH_STATE("full", `<div class="empty"><strong>Mutation started</strong><span>ClickHouse took the delete and rewrites the parts that hold those rows in the background. Until it's done, the rows can still show up in a select. system.mutations says when it's finished.</span></div>`, ' data-for="q3"')}
-${CH_STATE("full", `<div class="empty"><strong>Merged</strong><span>Every part of events is now one part per partition.</span></div>`, ' data-for="q4"')}
-${CH_STATE("full", `<div class="empty"><strong>Merges stopped on events</strong><span>On this server only, until system start merges events or a restart.</span></div>`, ' data-for="q5"')}
+${CH_STATE("full", es({ tone: "done", icon: "hourglass", title: "Mutation started", line: "ClickHouse took the delete and rewrites the parts that hold those rows in the background. Until it's done, the rows can still show up in a select. system.mutations says when it's finished." }), ' data-for="q3"')}
+${CH_STATE("full", es({ tone: "done", icon: "merge", title: "Merged", line: "Every part of events is now one part per partition." }), ' data-for="q4"')}
+${CH_STATE("full", es({ tone: "done", icon: "circle-pause", title: `Merges stopped on ${ob("events")}`, line: "On this server only, until system start merges events or a restart." }), ' data-for="q5"')}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${CHCONN}</strong><span class="ch-read" id="ch-read">Read 48.2M of 182.3M rows, 612 MB</span><span class="ch-prog" role="progressbar" aria-label="Rows read" aria-valuemin="0" aria-valuemax="100" aria-valuenow="26" id="ch-prog" style="--p: 0.26"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent KILL QUERY for this query's id on a second request, and ClickHouse stopped it after reading 61.0M rows. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped", line: "ypacapy sent KILL QUERY for this query's id on a second request, and ClickHouse stopped it after reading 61.0M rows. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
           <div class="state" data-when="memory" hidden><div class="error-box">
             <strong>Not enough memory for this query</strong>
             <span class="hint-line">ClickHouse stopped it at this user's memory cap. Narrow the date range, or let the group by spill to disk: end the query with settings max_bytes_before_external_group_by = '4G'.</span>
@@ -4150,7 +4178,7 @@ ${schemaRow("default", "default", 0, 0, false, false)}
 ${schemaRow("system", "system", 104, 0, false, false)}
 `;
 // no foreign keys in ClickHouse, so no Show diagram in its menus
-const chSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${CH_TREE}${b.replace(/^\n/, "")}`)
+const chSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${CH_TREE}${b.replace(/^\n/, "")}`)
   .replace(/\s*<button type="button" role="menuitem" data-erd-open="(table|schema)"[^\n]*<\/button>/g, "")
   .replace("Refresh schema</button>", "Refresh database</button>").replace('aria-label="Schema actions"', 'aria-label="Database actions"').replace("<h2>Schema</h2>", "<h2>Databases</h2>").replace('title="Refresh schema" aria-label="Refresh schema"', 'title="Refresh databases" aria-label="Refresh databases"')
   .replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views and dictionaries"').replace("Searches table, view and function names in the schemas loaded so far.", "Searches table, view and dictionary names in the databases loaded so far.");
@@ -4167,7 +4195,7 @@ ${chhrow("alter table events delete where user_id = 14613752098331207719", "13:4
 ${chhrow("select table, mutation_id, parts_to_do, is_done from mutations where not is_done", "13:41", "1", "rows", "system")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on ${CHCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist(CHCONN)}
       </div>
     </aside>`;
 const CH_OPTIMIZE = { sub: "OPTIMIZE … FINAL merges every part of the table into one per partition. On a big table that's hours of disk and CPU.", kinds: ["OPTIMIZE"], cmd: "optimize table events final;", icon: "circle-alert" };
@@ -4245,11 +4273,11 @@ ${Object.entries(DKQ).map(([q, l]) => dkCode(q, l, q !== "q1")).join("\n")}
           </nav>
 ${DK_STATE("full", dkGrid("Results of Query 1", DKCOLS, DKROWS.map((r, i) => dkRow(r, i + 1)).join("\n"), inspector("sessions", "hugeint", 2, DKROWS[1][2].toLocaleString("en-US"))), ' data-for="q1"')}
 ${DK_STATE("full", dkGrid("Results of Query 2", [["event", "varchar"], ["events", "bigint"], ["users", "bigint"]], DKEV.map((r, i) => tr(i + 1, [c.text(r[0]), c.num(r[1]), c.num(r[2])])).join("\n")), ' data-for="q2"')}
-${DK_STATE("full", `<div class="empty"><strong>Wrote 186 rows to ~/Desktop/dec_traffic.csv</strong><span>A CSV with a header line. funnels.duckdb didn't change.</span></div>`, ' data-for="q3"')}
-${DK_STATE("full", `<div class="empty"><strong>httpfs installed and loaded</strong><span>Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions.</span></div>`, ' data-for="q4"')}
-${DK_STATE("full", `<div class="empty"><strong>100 rows read over https</strong><span>httpfs is loaded, so this works now. The preview has no rows to show for it.</span></div>`, ' data-for="q6"')}
+${DK_STATE("full", es({ tone: "done", icon: "file-down", title: `Wrote 186 rows to ${ob("~/Desktop/dec_traffic.csv")}`, line: "A CSV with a header line. funnels.duckdb didn't change." }), ' data-for="q3"')}
+${DK_STATE("full", es({ tone: "done", icon: "puzzle", title: `${ob("httpfs")} installed and loaded`, line: "Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions." }), ' data-for="q4"')}
+${DK_STATE("full", es({ tone: "done", icon: "globe", title: "100 rows read over https", line: "httpfs is loaded, so this works now. The preview has no rows to show for it." }), ' data-for="q6"')}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${DKCONN}</strong><span class="ch-read" id="dk-read">38% done, by DuckDB's own estimate</span><span class="ch-prog" role="progressbar" aria-label="Done, by DuckDB's estimate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" id="dk-prog" style="--p: 0.38"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped", line: "ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
           <div class="state" data-when="readonly" hidden><div class="error-box">
             <strong>This connection opens the file read only</strong>
             <span class="hint-line">So nothing here writes to funnels.duckdb. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it.</span>
@@ -4276,7 +4304,7 @@ ${group("main/macros", "Macros", 2, 16, false)}
 ${["revenue_idr", "week_of"].map((n) => item(`main/macros/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
 ${schemaRow("staging", "staging", 3, 0, false, false)}
 `;
-const dkSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${DK_TREE}${b.replace(/^\n/, "")}`);
+const dkSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${DK_TREE}${b.replace(/^\n/, "")}`);
 const dkhrow = (sql, time, status, cls, db = "") => hrow(sql, time, status, cls, db).replace(`shop_prod / ${db || "shop"}`, `${DKCONN} / ${db || "main"}`);
 const dkHistory = `
     <aside class="sidebar" data-side="history" hidden>
@@ -4290,7 +4318,7 @@ ${dkhrow("copy (select * from daily_traffic where day >= '2026-12-01') to '~/Des
 ${dkhrow("summarize users", "11:02", "9", "rows", "staging")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on ${DKCONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist(DKCONN)}
       </div>
     </aside>`;
 const DK_COPY = { sub: "It writes a file on this Mac: ~/Desktop/dec_traffic.csv. A file already there is replaced.", kinds: ["COPY … TO"], cmd: "copy (select * from daily_traffic where day >= '2026-12-01')\n  to '~/Desktop/dec_traffic.csv' (header);", icon: "circle-alert" };
@@ -4369,10 +4397,10 @@ ${Object.entries(CAQ).map(([q, l]) => caCode(q, l, q !== "q1")).join("\n")}
           </div>
 ${CA_STATE("full", `<p class="el-from">Cassandra read every partition on every node to find these. On a big table that's slow and can time out.</p>${caGrid("Results of Query 2", [["customer_id", "uuid", "Partition key"], ["order_id", "timeuuid", "Clustering key, newest first"], ["total", "decimal"]], CA_UNPAID.map((r, i) => tr(i + 1, [`<td class="mono">${r[0]}</td>`, `<td class="mono">${r[1]}</td>`, `<td class="num">${r[2]}</td>`])).join("\n"))}`, ' data-for="q2"')}
 ${CA_STATE("full", `<p class="el-from">Not applied: an order with this id is already there. Cassandra sent the row it found, and changed nothing.</p>${caGrid("Results of Query 3", CA_LWT_COLS, tr(1, [c.bool(false), `<td class="mono">${CACUST}</td>`, `<td class="mono">${caTimeuuid(0)}</td>`, c.ts(caTs(0)), c.text("unpaid"), `<td class="num">24.90</td>`]))}`, ' data-for="q3"')}
-${CA_STATE("full", `<div class="empty"><strong>Truncated cart_items</strong><span>Every node dropped its data for the table. Each one kept a snapshot first, as auto_snapshot is on: nodetool clearsnapshot frees that disk.</span></div>`, ' data-for="q4"')}
-${CA_STATE("full", `<div class="empty"><strong>Batch applied</strong><span>Both statements went as one logged batch: Cassandra applies all of them or, if a node fails mid-way, replays the rest later. They aren't isolated from other reads.</span></div>`, ' data-for="q5"')}
+${CA_STATE("full", es({ tone: "done", icon: "eraser", title: `Truncated ${ob("cart_items")}`, line: "Every node dropped its data for the table. Each one kept a snapshot first, as auto_snapshot is on: nodetool clearsnapshot frees that disk." }), ' data-for="q4"')}
+${CA_STATE("full", es({ tone: "done", icon: "circle-check", title: "Batch applied", line: "Both statements went as one logged batch: Cassandra applies all of them or, if a node fails mid-way, replays the rest later. They aren't isolated from other reads." }), ' data-for="q5"')}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${CACONN}</strong><span>Coordinator 10.0.4.31, at LOCAL_ONE</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped waiting</strong><span>Cassandra has no way to stop a request it started, so ypacapy stopped waiting for this one. The coordinator may still finish it. A select leaves nothing behind, but a write you stop can still land.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped waiting", line: "Cassandra has no way to stop a request it started, so ypacapy stopped waiting for this one. The coordinator may still finish it. A select leaves nothing behind, but a write you stop can still land.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
           <div class="state" data-when="filtering" hidden><div class="error-box">
             <strong>Cassandra won't filter on status without asking</strong>
             <span class="hint-line">status isn't in the partition key, so finding these rows means reading every partition on every node. Filter on customer_id instead, or add allow filtering yourself if the table is small. ypacapy never adds it for you.</span>
@@ -4417,7 +4445,7 @@ ${schemaRow("metrics", "metrics", 3, 0, false, false)}
 ${group("system-ks", "System keyspaces", 7, 0, false)}
 `;
 // no foreign keys in Cassandra, so no Show diagram in its menus
-const caSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div class="empty" id="tree-empty")/, (_, a, b) => `${a}${CA_TREE}${b.replace(/^\n/, "")}`)
+const caSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${CA_TREE}${b.replace(/^\n/, "")}`)
   .replace(/\s*<button type="button" role="menuitem" data-erd-open="(table|schema)"[^\n]*<\/button>/g, "")
   .replace("Refresh schema</button>", "Refresh keyspace</button>").replace('aria-label="Schema actions"', 'aria-label="Keyspace actions"').replace("<h2>Schema</h2>", "<h2>Keyspaces</h2>").replace('title="Refresh schema" aria-label="Refresh schema"', 'title="Refresh keyspaces" aria-label="Refresh keyspaces"')
   .replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables, views and types"').replace("Searches table, view and function names in the schemas loaded so far.", "Searches table, view and type names in the keyspaces loaded so far.");
@@ -4434,7 +4462,7 @@ ${cahrow(`insert into orders_by_customer (customer_id, order_id, status, total, 
 ${cahrow("select peer, data_center, rack, release_version from peers", "13:30", "2", "rows", "system")}
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on ${CACONN} yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        ${esHist(CACONN)}
       </div>
     </aside>`;
 const CA_TRUNCATE = { sub: "TRUNCATE removes every row of cart_items on every node. Cassandra needs all of them up to do it.", kinds: ["TRUNCATE"], cmd: "truncate cart_items;", tone: "danger", icon: "shredder", final: true };

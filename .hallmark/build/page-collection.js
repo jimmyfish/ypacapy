@@ -62,7 +62,7 @@
     view = "docs";
     if (!valid(where.value) || (sort.value && !valid(sort.value)) || (proj.value && !valid(proj.value))) { state = "bad"; render(); return; }
     state = "loading"; render();
-    setTimeout(() => { state = /"lost"/.test(where.value) ? "empty" : "full"; render(); }, 500);
+    setTimeout(() => { state = /"lost"/.test(where.value) ? "empty" : "full"; $("#t-empty-q").textContent = where.value.trim(); render(); }, 500);
   }
   run.addEventListener("click", reload);
   $("#t-refresh").addEventListener("click", reload);

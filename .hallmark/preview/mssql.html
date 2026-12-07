@@ -254,7 +254,7 @@
         <div class="row" hidden style="--indent:40px" data-path="dbo/functions/fn_fx"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">fn_fx</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for fn_fx" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row collection" data-row-menu="schema-menu" data-path="sales"><button type="button" class="row-main" data-group="sales" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">sales</span><span class="count">(9)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for sales" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row collection" data-row-menu="schema-menu" data-path="audit"><button type="button" class="row-main" data-group="audit" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">audit</span><span class="count">(3)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for audit" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches table, view, procedure and function names in the schemas loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches table, view, procedure and function names in the schemas loaded so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
@@ -284,7 +284,7 @@
         <div class="row"><button type="button" class="row-main" title="erp_prod / master&#10;select session_id, status, command, wait_type from sys.dm_exec_requests"><span class="hdb">master</span><span class="name hq">select session_id, status, command, wait_type from sys.dm_exec_requests</span><span class="htime">17:40</span><span class="hstatus rows">6</span></button></div>
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on erp_prod yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        <div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-history"/></svg></span><strong class="es-title">No queries on <code class="es-obj">erp_prod</code> yet</strong><p class="es-line">Each query you run is kept here, on this Mac.</p></div>
       </div>
     </aside>
     <aside class="sidebar" data-side="saved" hidden>
@@ -480,7 +480,7 @@
               </tbody></table>
             </div></div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on erp_prod</strong><span>Session 57, started 4.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy sent an attention signal on the query's own connection, and SQL Server stopped the statement and rolled it back. No second connection and no KILL permission needed. If SQL Server doesn't answer within 5&nbsp;s, ypacapy closes that connection instead.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="es" data-tone="stop"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-circle-stop"/></svg></span><strong class="es-title">Stopped</strong><p class="es-line">ypacapy sent an attention signal on the query's own connection, and SQL Server stopped the statement and rolled it back. No second connection and no KILL permission needed. If SQL Server doesn't answer within 5&nbsp;s, ypacapy closes that connection instead.</p><div class="es-actions"><button type="button" class="btn" data-rerun><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Run again</button><span class="es-hint"><kbd>⌘</kbd><kbd>↵</kbd></span></div></div></div>
           <div class="state" data-when="error" hidden><div class="error-box">
             <strong>There's no table called dbo.invoice</strong>
             <span class="hint-line">SQL Server stopped at line 2. This schema has dbo.invoices.</span>
@@ -799,7 +799,7 @@ Invalid object name 'dbo.invoice'.</pre>
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

@@ -11,7 +11,7 @@ import { ErrorState, RefreshBtn, RunGroup } from "./QueryPane";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
-import { ChevronDown, KeyRound, Link, Rows3, SearchX, ico } from "./Icon";
+import { ChevronDown, CircleStop, KeyRound, Link, RotateCcw, Rows3, SearchX, TimerOff, ico } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
 /**
@@ -145,9 +145,17 @@ export function TablePane({ tab }: { tab: TableTab }) {
   else if (o?.kind === "cancelled")
     rowsBody = (
       <div className="state">
-        <div className="empty">
-          <strong>{o.timeout ? "Stopped by the statement timeout" : "Cancelled"}</strong>
-        </div>
+        <EmptyState
+          tone="stop"
+          icon={o.timeout ? TimerOff : CircleStop}
+          title={o.timeout ? "Stopped by the statement timeout" : "Cancelled"}
+          actions={
+            <button type="button" className="btn" onClick={() => void st.readTable(tab.id, { offset: tab.offset })}>
+              <RotateCcw {...ico} />
+              Read again
+            </button>
+          }
+        />
       </div>
     );
   else if (shownSet)

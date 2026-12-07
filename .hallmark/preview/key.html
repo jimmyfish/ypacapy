@@ -272,7 +272,7 @@
         <div class="row" style="--indent:40px" data-path="db0/user/user:3121" data-key="user:3121"><button type="button" class="row-main" title="user:3121"><span class="rtype" style="--fg: var(--proj-4-fg); --bg: var(--proj-4-bg)" title="hash">HASH</span><span class="name">3121</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for user:3121" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="db0/feature_flags" data-key="feature_flags"><button type="button" class="row-main" title="feature_flags"><span class="rtype" style="--fg: var(--proj-4-fg); --bg: var(--proj-4-bg)" title="hash">HASH</span><span class="name">feature_flags</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for feature_flags" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="db0/maintenance" data-key="maintenance"><button type="button" class="row-main" title="maintenance"><span class="rtype" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="string">STR</span><span class="name">maintenance</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for maintenance" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the keys read so far. Press Enter to scan db0 for keys that match.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches the keys read so far. <kbd>↵</kbd> scans <code class="es-obj">db0</code> for keys that match.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Key actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-key"/></svg>Open key</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New command on this key</button>
@@ -677,7 +677,7 @@
             <p class="help str-note">Save writes it with SET … KEEPTTL, so its expiry stays. Format keeps JSON two spaces deep.</p>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading <span data-rk-name>user:3107</span></strong><span>cache_prod, db0</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No field in user:3107 matches <span id="rk-empty-q">addr*</span></strong><span>HSCAN read all 12 fields. Their names start with email, full_name, phone, country, city and 7 more.</span><button type="button" class="link" id="rk-clear">Clear the pattern</button></div></div>
+          <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No field in <code class="es-obj">user:3107</code> matches <span class="es-q"><code id="rk-empty-q">addr*</code><button type="button" class="es-q-x" id="rk-clear" aria-label="Clear the pattern" title="Clear the pattern"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong></div></div>
           <div class="state" data-when="gone" hidden><div class="error-box">
             <strong>user:3107 is gone</strong>
             <span class="hint-line">It expired or was deleted after the sidebar read it.</span>
@@ -1036,7 +1036,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

@@ -45,8 +45,6 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
 .request-line .btn--save { min-width: 96px; gap: 6px; }
 .btn--save .save-ico { width: 15px; height: 15px; color: var(--color-ok); }
 .btn--save[data-saved="true"]:disabled { opacity: 1; cursor: default; color: var(--color-muted); background: var(--color-paper); }
-.write-res .ok-ico { width: 24px; height: 24px; color: var(--color-ok); }
-.write-res .db-says { text-align: left; }
 .rk-bar .mq-row .btn--run { min-height: 32px; }
 .ctx .ctx-db { color: var(--color-ink-2); font-family: var(--font-mono); }
 @container mq-bar (max-width: 760px) {

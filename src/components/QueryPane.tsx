@@ -18,8 +18,8 @@ import { DocsActions } from "./ResultExport";
 import { hasNextPage, Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { useDismiss } from "./useDismiss";
-import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, Table2, WandSparkles, ico, icoC } from "./Icon";
-import { EmptyState, Obj } from "./EmptyState";
+import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, CircleStop, FileCode, Inbox, LoaderCircle, MessageSquareText, Play, RefreshCw, RotateCcw, Table2, TimerOff, WandSparkles, ico, icoC } from "./Icon";
+import { EmptyState, Keys, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { LinkNote } from "./ConnStatus";
 
@@ -506,28 +506,42 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   else if (o.kind === "cancelled")
     body = (
       <div className="state">
-        <div className="empty">
-          <strong>{o.timeout ? "Stopped by the statement timeout" : "Cancelled"}</strong>
-          <span>
-            {rest
+        <EmptyState
+          tone="stop"
+          icon={o.timeout ? TimerOff : CircleStop}
+          title={o.timeout ? "Stopped by the statement timeout" : "Cancelled"}
+          line={
+            rest
               ? rest.cancelled
               : o.timeout
                 ? (caps(conn?.engine).timedOut ?? "Settings › Queries sets how long a statement may run.")
-                : (caps(conn?.engine).cancelled ?? "Capy asked the database to stop the statement.")}
-          </span>
-        </div>
+                : (caps(conn?.engine).cancelled ?? "Capy asked the database to stop the statement.")
+          }
+          actions={
+            <>
+              <button type="button" className="btn" onClick={() => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined)}>
+                <RotateCcw {...ico} />
+                {rest ? "Send again" : "Run again"}
+              </button>
+              <span className="es-hint">
+                <Keys k="⌘↵" />
+              </span>
+            </>
+          }
+        />
       </div>
     );
   // Elasticsearch: a write says what it did, with the server's reply under it
   else if (o.kind === "done" && rest && !o.lastIsQuery)
     body = (
       <div className="state">
-        <div className="empty write-res">
-          <CircleCheck {...icoC("ok-ico")} />
-          <strong>{rest.writeTitle(raw[raw.length - 1]?.raw)}</strong>
-          {rest.writeNote && <span>{rest.writeNote}</span>}
-          {raw[raw.length - 1]?.raw && <pre className="db-says">{raw[raw.length - 1].raw}</pre>}
-        </div>
+        <EmptyState
+          tone="done"
+          icon={CircleCheck}
+          title={rest.writeTitle(raw[raw.length - 1]?.raw)}
+          line={rest.writeNote}
+          extra={raw[raw.length - 1]?.raw && <pre className="db-says es-says">{raw[raw.length - 1].raw}</pre>}
+        />
       </div>
     );
   else if (o.kind === "done" && shown && rest && as === "raw")
@@ -580,11 +594,12 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   else if (o.kind === "done" && redis && !o.lastIsQuery)
     body = (
       <div className="state">
-        <div className="empty write-res">
-          <CircleCheck {...icoC("ok-ico")} />
-          <strong>{[...o.messages].reverse().find((m) => / replied /.test(m.text))?.text ?? "Done"}</strong>
-          {shown?.raw !== undefined && <pre className="db-says">{shown.raw}</pre>}
-        </div>
+        <EmptyState
+          tone="done"
+          icon={CircleCheck}
+          title={[...o.messages].reverse().find((m) => / replied /.test(m.text))?.text ?? "Done"}
+          extra={shown?.raw !== undefined && <pre className="db-says es-says">{shown.raw}</pre>}
+        />
       </div>
     );
   else if (o.kind === "done" && nil)
@@ -627,11 +642,12 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   else if (o.kind === "done" && mongo && o.affected !== null)
     body = (
       <div className="state">
-        <div className="empty write-res">
-          <CircleCheck {...icoC("ok-ico")} />
-          <strong>{o.messages[0]?.text ?? "Done"}</strong>
-          {shown?.docs?.[0] !== undefined && <pre className="db-says">{shellPretty(shown.docs[0])}</pre>}
-        </div>
+        <EmptyState
+          tone="done"
+          icon={CircleCheck}
+          title={o.messages[0]?.text ?? "Done"}
+          extra={shown?.docs?.[0] !== undefined && <pre className="db-says es-says">{shellPretty(shown.docs[0])}</pre>}
+        />
       </div>
     );
   else if (o.kind === "done" && shown && mongo && as === "json")
@@ -695,10 +711,12 @@ function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) =>
   else if (o.kind === "done")
     body = (
       <div className="state">
-        <div className="empty">
-          <strong>Done</strong>
-          <span>{o.affected !== null ? `${o.affected} row${o.affected === 1 ? "" : "s"} affected.` : o.messages.map((m) => m.text).join(", ")}</span>
-        </div>
+        <EmptyState
+          tone="done"
+          icon={CircleCheck}
+          title="Done"
+          line={o.affected !== null ? `${o.affected} row${o.affected === 1 ? "" : "s"} affected.` : o.messages.map((m) => m.text).join(", ")}
+        />
       </div>
     );
 

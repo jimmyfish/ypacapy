@@ -985,7 +985,7 @@
           <label class="ep-row"><input type="checkbox" value="shipments"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">shipments</span><span class="ep-est" title="Estimate from table statistics">~11k</span></label>
           <label class="ep-row"><input type="checkbox" value="warehouses"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">warehouses</span><span class="ep-est" title="Estimate from table statistics">~4</span></label>
           <label class="ep-row"><input type="checkbox" value="schema_migrations"><svg aria-hidden="true" class="ico ep-ico"><use href="#i-table-2"/></svg><span class="ep-name">schema_migrations</span><span class="ep-est" title="Estimate from table statistics">~57</span></label>
-        <p class="ep-empty" id="ep-empty" hidden>No table matches <span id="ep-empty-q"></span></p>
+        <div id="ep-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No table matches <span class="es-q"><code id="ep-empty-q"></code><button type="button" class="es-q-x" id="ep-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong></div></div>
       </div>
       <footer class="auth-actions"><button type="button" class="btn auth-btn" data-ep-close>Cancel</button><button type="submit" class="btn auth-btn auth-btn--primary" id="ep-show"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram (3)</button></footer>
     </form>
@@ -2352,7 +2352,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

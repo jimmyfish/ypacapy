@@ -40,10 +40,12 @@ import {
   Maximize,
   Network,
   RefreshCw,
+  RotateCcw,
   Save,
   SquareCode,
   Table2,
   ToggleLeft,
+  TriangleAlert,
   Type,
   Undo2,
   ZoomIn,
@@ -318,13 +320,22 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   };
 
   const body = tab.error ? (
-    <div className="empty">
-      <strong>Could not read the catalog of {tab.schema}</strong>
-      <span className="erd-err">{tab.error}</span>
-      <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
-        Try again
-      </button>
-    </div>
+    <EmptyState
+      tone="error"
+      icon={TriangleAlert}
+      title={
+        <>
+          Could not read the catalog of <Obj>{tab.schema}</Obj>
+        </>
+      }
+      extra={<pre className="db-says es-says erd-err">{tab.error}</pre>}
+      actions={
+        <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
+          <RotateCcw {...ico} />
+          Try again
+        </button>
+      }
+    />
   ) : !tab.tables.length ? (
     <EmptyState
       icon={Network}

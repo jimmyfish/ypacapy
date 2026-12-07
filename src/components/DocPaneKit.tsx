@@ -7,7 +7,8 @@ import type { Conn, DocFormats, ResultSet, RunOutcome, TableTab } from "../types
 import { ErrorState } from "./QueryPane";
 import { ResultGrid } from "./ResultGrid";
 import { DocsActions } from "./ResultExport";
-import { Braces, Table2, ico } from "./Icon";
+import { Braces, CircleStop, RotateCcw, Table2, TimerOff, ico } from "./Icon";
+import { EmptyState } from "./EmptyState";
 
 /**
  * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection): a box of the
@@ -108,9 +109,17 @@ export function DocResults({
   if (o?.kind === "cancelled")
     return (
       <div className="state">
-        <div className="empty">
-          <strong>{o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}</strong>
-        </div>
+        <EmptyState
+          tone="stop"
+          icon={o.timeout ? TimerOff : CircleStop}
+          title={o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
+          actions={
+            <button type="button" className="btn" onClick={() => void st.readTable(tab.id)}>
+              <RotateCcw {...ico} />
+              Read again
+            </button>
+          }
+        />
       </div>
     );
   if (set && shown)

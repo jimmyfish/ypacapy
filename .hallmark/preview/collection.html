@@ -257,7 +257,7 @@
         <div class="row" hidden style="--indent:24px" data-path="system/admin"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-database"/></svg><span class="name">admin</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for admin" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" hidden style="--indent:24px" data-path="system/config"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-database"/></svg><span class="name">config</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for config" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" hidden style="--indent:24px" data-path="system/local"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-database"/></svg><span class="name">local</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for local" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches collection and view names in the databases loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches collection and view names in the databases loaded so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Collection actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-braces"/></svg>Open documents</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this collection</button>
@@ -1420,7 +1420,7 @@
             </div></div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>events_prod, events.orders</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No document in orders matches this filter</strong><span>No order has the status lost. In the 20 documents read before, status holds paid, shipped or refunded.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No document in <code class="es-obj">orders</code> matches this filter</strong><div class="es-actions"><span class="es-q"><code id="t-empty-q">{ status: &quot;lost&quot; }</code><button type="button" class="es-q-x" id="t-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></div></div></div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The filter is not valid</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to events_prod.</span>
@@ -1821,7 +1821,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";
@@ -2191,7 +2191,7 @@
     view = "docs";
     if (!valid(where.value) || (sort.value && !valid(sort.value)) || (proj.value && !valid(proj.value))) { state = "bad"; render(); return; }
     state = "loading"; render();
-    setTimeout(() => { state = /"lost"/.test(where.value) ? "empty" : "full"; render(); }, 500);
+    setTimeout(() => { state = /"lost"/.test(where.value) ? "empty" : "full"; $("#t-empty-q").textContent = where.value.trim(); render(); }, 500);
   }
   run.addEventListener("click", reload);
   $("#t-refresh").addEventListener("click", reload);

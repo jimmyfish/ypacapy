@@ -62,7 +62,7 @@
     });
     $("#home-empty").hidden = !v || any;
     $("#home-q-clear").hidden = !qIn.value;
-    $("#home-empty-q").textContent = `"${qIn.value.trim()}"`;
+    $("#home-empty-q").textContent = qIn.value.trim();
   };
   qIn.addEventListener("input", search);
   qIn.addEventListener("keydown", (e) => {

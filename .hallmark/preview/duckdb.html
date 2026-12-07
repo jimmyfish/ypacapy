@@ -243,7 +243,7 @@
         <div class="row" hidden style="--indent:40px" data-path="main/macros/revenue_idr"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">revenue_idr</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for revenue_idr" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" hidden style="--indent:40px" data-path="main/macros/week_of"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">week_of</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for week_of" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row collection" data-row-menu="schema-menu" data-path="staging"><button type="button" class="row-main" data-group="staging" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">staging</span><span class="count">(3)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for staging" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches table, view and function names in the schemas loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches table, view and function names in the schemas loaded so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
@@ -271,7 +271,7 @@
         <div class="row"><button type="button" class="row-main" title="funnels.duckdb / staging&#10;summarize users"><span class="hdb">staging</span><span class="name hq">summarize users</span><span class="htime">11:02</span><span class="hstatus rows">9</span></button></div>
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on funnels.duckdb yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        <div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-history"/></svg></span><strong class="es-title">No queries on <code class="es-obj">funnels.duckdb</code> yet</strong><p class="es-line">Each query you run is kept here, on this Mac.</p></div>
       </div>
     </aside>
     <aside class="sidebar" data-side="saved" hidden>
@@ -380,11 +380,11 @@
 <tr><td>refund</td><td class="num">1,204</td><td class="num">1,180</td></tr>
               </tbody></table>
             </div></div>
-          <div class="state" data-when="full" data-for="q3" hidden><div class="empty"><strong>Wrote 186 rows to ~/Desktop/dec_traffic.csv</strong><span>A CSV with a header line. funnels.duckdb didn't change.</span></div></div>
-          <div class="state" data-when="full" data-for="q4" hidden><div class="empty"><strong>httpfs installed and loaded</strong><span>Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions.</span></div></div>
-          <div class="state" data-when="full" data-for="q6" hidden><div class="empty"><strong>100 rows read over https</strong><span>httpfs is loaded, so this works now. The preview has no rows to show for it.</span></div></div>
+          <div class="state" data-when="full" data-for="q3" hidden><div class="es" data-tone="done"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-file-down"/></svg></span><strong class="es-title">Wrote 186 rows to <code class="es-obj">~/Desktop/dec_traffic.csv</code></strong><p class="es-line">A CSV with a header line. funnels.duckdb didn't change.</p></div></div>
+          <div class="state" data-when="full" data-for="q4" hidden><div class="es" data-tone="done"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-puzzle"/></svg></span><strong class="es-title"><code class="es-obj">httpfs</code> installed and loaded</strong><p class="es-line">Queries on this connection can read https:// and s3:// files now. It stays installed in ~/.duckdb/extensions.</p></div></div>
+          <div class="state" data-when="full" data-for="q6" hidden><div class="es" data-tone="done"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-globe"/></svg></span><strong class="es-title">100 rows read over https</strong><p class="es-line">httpfs is loaded, so this works now. The preview has no rows to show for it.</p></div></div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on funnels.duckdb</strong><span class="ch-read" id="dk-read">38% done, by DuckDB's own estimate</span><span class="ch-prog" role="progressbar" aria-label="Done, by DuckDB's estimate" aria-valuemin="0" aria-valuemax="100" aria-valuenow="38" id="dk-prog" style="--p: 0.38"><i></i></span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
-          <div class="state" data-when="cancelled" hidden><div class="empty"><strong>Stopped</strong><span>ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.</span><button type="button" class="btn" data-rerun>Run again</button></div></div>
+          <div class="state" data-when="cancelled" hidden><div class="es" data-tone="stop"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-circle-stop"/></svg></span><strong class="es-title">Stopped</strong><p class="es-line">ypacapy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.</p><div class="es-actions"><button type="button" class="btn" data-rerun><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Run again</button><span class="es-hint"><kbd>⌘</kbd><kbd>↵</kbd></span></div></div></div>
           <div class="state" data-when="readonly" hidden><div class="error-box">
             <strong>This connection opens the file read only</strong>
             <span class="hint-line">So nothing here writes to funnels.duckdb. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it.</span>
@@ -705,7 +705,7 @@ load httpfs;</pre></div>
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

@@ -253,7 +253,7 @@
         <div class="row" hidden style="--indent:40px" data-path="public/functions/touch_updated_at"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">touch_updated_at</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for touch_updated_at" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" hidden style="--indent:40px" data-path="public/functions/refund_window"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">refund_window</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for refund_window" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row collection" data-row-menu="schema-menu" data-path="audit"><button type="button" class="row-main" data-group="audit" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">audit</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for audit" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches table, view and function names in the schemas loaded so far.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches table, view and function names in the schemas loaded so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
@@ -285,7 +285,7 @@
         <div class="row"><button type="button" class="row-main" title="shop_prod / shop&#10;select pid, state, query from pg_stat_activity"><span class="name hq">select pid, state, query from pg_stat_activity</span><span class="htime">16:40</span><span class="hstatus rows">8</span></button></div>
       </div>
       <div class="tree" id="hist-none" hidden>
-        <div class="empty"><strong>No queries on shop_prod yet</strong><span>Each query you run is kept here, on this Mac.</span></div>
+        <div class="es es--sm" data-tone="yet"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-history"/></svg></span><strong class="es-title">No queries on <code class="es-obj">shop_prod</code> yet</strong><p class="es-line">Each query you run is kept here, on this Mac.</p></div>
       </div>
       <div class="conn-status" data-cs="connected" role="status" title="Heartbeat: select 1 answered 8 s ago"><span class="cs-mark" aria-hidden="true"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span><span class="cs-label">Connected</span></div>
     </aside>
@@ -378,7 +378,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
             </div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>shop_prod, public.orders</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No row of orders matches this filter</strong><span>No order has the status lost. Status holds paid, shipped, refunded or pending.</span><button type="button" class="link" id="t-clear">Clear the filter</button></div></div>
+          <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No row of <code class="es-obj">orders</code> matches this filter</strong><p class="es-line">The where clause is sent as you typed it.</p><div class="es-actions"><span class="es-q"><code id="t-empty-q">status = 'lost'</code><button type="button" class="es-q-x" id="t-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></div></div></div>
           <div class="structure col-ed" data-view-of="columns" hidden>
             <div class="res-tools col-tools"><span class="muted" id="col-hint">Click a cell to change it</span><div class="edit-bar" role="group" aria-label="Unsaved changes" id="col-bar" hidden><span class="edit-n" id="col-n">0 changes</span><button type="button" class="btn btn--primary" id="col-review" title="See the SQL, then apply it  ⌘S">Review SQL</button><button type="button" class="btn" id="col-discard" title="Drop the changes">Discard</button></div></div>
             <p class="col-note" id="col-sqlite" hidden><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console.</span></p>
@@ -716,7 +716,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";
@@ -1043,7 +1043,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
   function reload() {
     if (state === "loading") return;
     view = "rows"; state = "loading"; render();
-    setTimeout(() => { state = /'lost'/.test(where.value) ? "empty" : "full"; render(); }, 500);
+    setTimeout(() => { state = /'lost'/.test(where.value) ? "empty" : "full"; $("#t-empty-q").textContent = where.value.trim(); render(); }, 500);
   }
   run.addEventListener("click", reload);
   // rows per page: a pick reads this tab's first page again (the preview replays the sample)

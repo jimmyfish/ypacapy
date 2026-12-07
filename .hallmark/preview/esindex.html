@@ -249,7 +249,7 @@
         <div class="row collection" data-path="alias"><button type="button" class="row-main" data-group="alias" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">Aliases</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Aliases" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="alias/orders_current"><button type="button" class="row-main" data-href="./esindex.html"><svg aria-hidden="true" class="ico kind"><use href="#i-link"/></svg><span class="name">orders_current</span><span class="el-alias-to" title="orders_current points to orders">orders</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for orders_current" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:24px" data-path="alias/logs_recent"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-link"/></svg><span class="name">logs_recent</span><span class="el-alias-to" title="logs_recent points to 3 indices">3 indices</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for logs_recent" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="empty" id="tree-empty" hidden><strong>Nothing matches <span id="tree-empty-q"></span></strong><span>Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on.</span><button type="button" class="link" id="tree-clear">Clear the filter</button></div>
+        <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches the indices, data streams and aliases read so far. Hidden ones too, once Show hidden is on.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Index actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-braces"/></svg>Open documents</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New request on this index</button>
@@ -1126,7 +1126,7 @@
             </div></div>
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>logs_prod, GET orders/_search, size 20</span></div></div>
-          <div class="state" data-when="empty" hidden><div class="empty"><strong>No document in orders matches this query</strong><span>The search ran and found nothing. status is a keyword, so the term has to match it exactly, case too.</span><button type="button" class="link" id="t-clear">Clear the query</button></div></div>
+          <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No document in <code class="es-obj">orders</code> matches this query</strong><p class="es-line">The search ran and found nothing. A term on a keyword field has to match it exactly, case too.</p><div class="es-actions"><button type="button" class="link" id="t-clear">Clear the query</button></div></div></div>
           <div class="state" data-when="bad" hidden><div class="error-box" id="where-err">
             <strong>The query is not valid JSON</strong>
             <span class="hint-line">ypacapy reads it before sending, so nothing was sent to logs_prod.</span>
@@ -1140,7 +1140,7 @@
 <pre class="db-says"><span class="bad">400 search_phase_execution_exception: all shards failed</span>
 caused by: query_shard_exception: failed to create query: For input string: "lots"</pre>
           </div></div>
-          <div class="state" data-when="deep" hidden><div class="empty"><strong>Elasticsearch pages with from and size up to 10,000 documents</strong><span>That's index.max_result_window for orders. Add a sort and ypacapy pages on past it with search_after.</span><button type="button" class="btn" id="t-add-sort">Add a sort</button></div></div>
+          <div class="state" data-when="deep" hidden><div class="es" data-tone="stop"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-arrow-down-to-line"/></svg></span><strong class="es-title">Elasticsearch pages with from and size up to 10,000 documents</strong><p class="es-line">That's <code class="es-obj">index.max_result_window</code> for <code class="es-obj">orders</code>. Add a sort and ypacapy pages on past it with search_after.</p><div class="es-actions"><button type="button" class="btn" id="t-add-sort"><svg aria-hidden="true" class="ico"><use href="#i-arrow-up-down"/></svg>Add a sort</button></div></div></div>
           <div class="structure" data-view-of="mapping" hidden>
             <h3>Mapping</h3>
             <p class="fields-note">From GET orders/_mapping: every field the index has, whether or not this page shows it.</p>
@@ -1458,7 +1458,7 @@ caused by: query_shard_exception: failed to create query: For input string: "lot
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";

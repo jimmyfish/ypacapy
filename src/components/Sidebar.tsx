@@ -63,6 +63,9 @@ export function Sidebar({ view, onResizeStart }: { view: SideView; onResizeStart
   );
 }
 
+/** "tables, views or functions": a list in words, the last joined with "or" */
+const listWords = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} or ${w[w.length - 1]}`);
+
 function SchemaSide() {
   const { id, conn, session } = useCurrent();
   const [filter, setFilter] = useState("");
@@ -157,8 +160,23 @@ function SchemaSide() {
             {node.error}
           </div>
         )}
+        {/* nothing in it: one line in place of folders that each hold (0) */}
+        {open && node?.state === "loaded" && count === 0 && (
+          <EmptyState
+            size="sm"
+            tone="empty"
+            icon={mongo ? Braces : Table2}
+            title={
+              <>
+                <Obj>{schema}</Obj> is empty
+              </>
+            }
+            line={`No ${listWords(groups.map(([, l]) => l.toLowerCase()))}.`}
+          />
+        )}
         {open &&
           node?.state === "loaded" &&
+          count !== 0 &&
           matching.map(([key, label, items]) => {
             const path = `${schema}/${key}`;
             const gOpen = q ? items.length > 0 : !!session.expanded[path];
@@ -211,6 +229,15 @@ function SchemaSide() {
   const sysDbs = schemas.filter((x) => system.includes(x));
   const body = (
     <>
+      {/* no schema (database, keyspace) of the person's own: MongoDB still lists admin, config and local below */}
+      {session.status === "open" && session.info && !q && !userDbs.length && (
+        <EmptyState
+          size="sm"
+          icon={Database}
+          title={`No ${dbs ? top : "schema"}s yet`}
+          line={mongo ? "A database shows here once something writes to it." : "Create one in a query tab, then refresh."}
+        />
+      )}
       {userDbs.map(renderSchema)}
       {sysDbs.length > 0 && (
         <>

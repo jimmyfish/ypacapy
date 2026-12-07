@@ -10,7 +10,7 @@ import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { Box, DocResults, FieldPath, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
-import { Braces, ChevronRight, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
+import { ArrowDownToLine, ArrowUpDown, Braces, ChevronRight, ChevronsLeft, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
 /** the query box empty, or match_all: nothing to count, the index's own docs.count stands */
@@ -125,19 +125,25 @@ export function IndexPane({ tab }: { tab: TableTab }) {
       error={(o, shown) =>
         o.page?.kind === "deep" ? (
           <div className="state">
-            <div className="empty">
-              <strong>{o.title}</strong>
-              <span>{o.message}</span>
-              {tab.sort?.trim() ? (
-                <button type="button" className="btn" onClick={() => read(0)}>
-                  Back to the first page
-                </button>
-              ) : (
-                <button type="button" className="btn" onClick={addSort}>
-                  Add a sort
-                </button>
-              )}
-            </div>
+            <EmptyState
+              tone="stop"
+              icon={ArrowDownToLine}
+              title={o.title}
+              line={o.message}
+              actions={
+                tab.sort?.trim() ? (
+                  <button type="button" className="btn" onClick={() => read(0)}>
+                    <ChevronsLeft {...ico} />
+                    Back to the first page
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={addSort}>
+                    <ArrowUpDown {...ico} />
+                    Add a sort
+                  </button>
+                )
+              }
+            />
           </div>
         ) : (
           shown()

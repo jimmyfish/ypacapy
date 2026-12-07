@@ -19,7 +19,7 @@
   function reload() {
     if (state === "loading") return;
     view = "rows"; state = "loading"; render();
-    setTimeout(() => { state = /'lost'/.test(where.value) ? "empty" : "full"; render(); }, 500);
+    setTimeout(() => { state = /'lost'/.test(where.value) ? "empty" : "full"; $("#t-empty-q").textContent = where.value.trim(); render(); }, 500);
   }
   run.addEventListener("click", reload);
   // rows per page: a pick reads this tab's first page again (the preview replays the sample)

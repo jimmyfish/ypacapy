@@ -599,10 +599,16 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   else if (d)
     body = (
       <div className="state">
-        <div className="empty">
-          <strong>Capy can't draw a {type} yet</strong>
-          <span>Read it in a query tab with the module's own commands.</span>
-        </div>
+        <EmptyState
+          tone="stop"
+          icon={SquareCode}
+          title={
+            <>
+              Capy can't draw a <Obj>{type}</Obj> yet
+            </>
+          }
+          line="Read it in a query tab with the module's own commands."
+        />
       </div>
     );
 

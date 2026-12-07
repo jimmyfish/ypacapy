@@ -181,6 +181,7 @@
       $("#ep-empty").hidden = shown().length > 0; $("#ep-empty-q").textContent = filter.value.trim();
       count();
     }
+    $("#ep-clear").addEventListener("click", () => { filter.value = ""; runFilter(); filter.focus(); });
     /** Opens the picker ticked with `picked`; `first`: nothing drawn yet, so Cancel leaves the tab empty. */
     function openPicker(ticked, first = false, q = "") {
       firstOpen = first;

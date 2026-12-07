@@ -2088,6 +2088,12 @@ body.cards-dragging .group-drop-new { display: flex; }
 }
 .es[data-tone="empty"] { --fg: var(--proj-1-fg); --bg: var(--proj-1-bg); }
 .es[data-tone="match"] { --fg: var(--proj-3-fg); --bg: var(--proj-3-bg); }
+/* a run's outcome: done (Emerald) says what the statement did; stop (Asphalt) says what happened to it */
+.es[data-tone="done"] { --fg: var(--proj-2-fg); --bg: var(--proj-2-bg); }
+.es[data-tone="stop"] { --fg: var(--proj-8-fg); --bg: var(--proj-8-bg); }
+.es[data-tone="error"] { --fg: var(--proj-6-fg); --bg: var(--proj-6-bg); }
+/* the server's own reply under a write's title */
+.es-says { width: min(100%, 60ch); margin-top: var(--space-xs); }
 .es-mark {
   position: relative; display: grid; place-items: center; width: 52px; height: 52px; margin-bottom: var(--space-sm);
   border-radius: 16px; background: var(--bg); color: var(--fg); isolation: isolate;

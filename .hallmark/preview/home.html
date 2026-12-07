@@ -231,7 +231,7 @@
         </div>
       </div>
       <p class="sr-only" id="home-q-h">Enter opens the first match. Escape clears the search.</p>
-      <div class="empty home-empty" id="home-empty" hidden><strong>No connection matches <span id="home-empty-q"></span></strong><span>Searches names, hosts, users, databases, files, engines and groups.</span><button type="button" class="link" id="home-clear">Clear the search</button></div>
+      <div class="home-empty" id="home-empty" hidden><div class="es es--xl" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No connection matches <span class="es-q"><code id="home-empty-q"></code><button type="button" class="es-q-x" id="home-clear" aria-label="Clear the search" title="Clear the search"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches names, hosts, users, databases, files, engines and groups.</p></div></div>
       <div class="conn-groups" data-when="grouped">
       <section class="conn-group conn-pinned" data-group-id="pinned" aria-label="Pinned" hidden>
         <div class="group-head"><h2><svg aria-hidden="true" class="ico pin-mark"><use href="#i-pin"/></svg>Pinned</h2><span class="group-count">0</span><span class="drop-note">Drop to pin</span></div>
@@ -2465,7 +2465,7 @@
         r.hidden = filter ? !(leaf && hit) && !(!leaf && rows.some((x) => x.dataset.path.startsWith(r.dataset.path + "/") && !$(".row-main", x).hasAttribute("aria-expanded") && $(".name", x).textContent.toLowerCase().includes(filter))) : !shown(r);
         if (leaf && !r.hidden) any = true;
       });
-      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = `"${filter}"`; }
+      const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
     $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
       const open = g.getAttribute("aria-expanded") !== "true";
@@ -2835,7 +2835,7 @@
     });
     $("#home-empty").hidden = !v || any;
     $("#home-q-clear").hidden = !qIn.value;
-    $("#home-empty-q").textContent = `"${qIn.value.trim()}"`;
+    $("#home-empty-q").textContent = qIn.value.trim();
   };
   qIn.addEventListener("input", search);
   qIn.addEventListener("keydown", (e) => {

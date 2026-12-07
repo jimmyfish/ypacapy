@@ -118,7 +118,8 @@ export {
   ScanSearch,
   Camera,
   Clock,
-  // empty states (EmptyState.tsx)
+  // empty states (EmptyState.tsx); ArrowDownToLine: Elasticsearch's paging limit
+  ArrowDownToLine,
   ChevronsLeft,
   CircleSlash,
   // console history: a failed statement's outcome

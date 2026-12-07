@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { save } from "@tauri-apps/plugin-dialog";
 import { FORMATS, FORMAT_EXT, render } from "../lib/cells";
 import { api, errText } from "../lib/api";
+import { keyLabel } from "../lib/platform";
 import { useStore } from "../store";
 import type { DocFormat, DocFormats, ResultSet } from "../types";
 import { useDismiss } from "./useDismiss";
@@ -78,7 +79,7 @@ export function CellMenu({ x, y, isNull, items, formats, onValue, onRow, onClose
       ))}
       {items.length > 0 && <hr />}
       <button type="button" role="menuitem" disabled={isNull} onClick={onValue}>
-        Copy value<kbd>⌘C</kbd>
+        Copy value<kbd>{keyLabel("⌘C")}</kbd>
       </button>
       <hr />
       <p className="menu-note">Copy row as</p>

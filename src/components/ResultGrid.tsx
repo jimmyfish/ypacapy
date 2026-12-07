@@ -12,6 +12,7 @@ import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
 import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, CircleAlert, CircleDot, Columns3, Copy, Download, Hash, IdCard, KeyRound, Link, ToggleLeft, Type, icoC, ico } from "./Icon";
+import { isMod, keyLabel } from "../lib/platform";
 
 export interface ColKey {
   primary?: boolean;
@@ -285,7 +286,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   useEffect(() => {
     if (!edit) return;
     const onKey = (ev: KeyboardEvent) => {
-      if (!ev.metaKey || ev.key !== "s" || useStore.getState().modal) return;
+      if (!isMod(ev) || ev.key !== "s" || useStore.getState().modal) return;
       if (!editingRef.current && !editCount(latest())) return;
       const a = document.activeElement;
       if (a instanceof HTMLTextAreaElement && !wrap.current?.contains(a)) return;
@@ -304,12 +305,12 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       return;
     }
     if (edit && sel && !editing) {
-      if ((e.key === "Enter" && !e.metaKey) || e.key === "F2") {
+      if ((e.key === "Enter" && !isMod(e)) || e.key === "F2") {
         e.preventDefault();
         startEdit(sel.r, sel.c);
         return;
       }
-      if (e.metaKey && e.key === "Backspace") {
+      if (isMod(e) && e.key === "Backspace") {
         e.preventDefault();
         toggleDelete(order[sel.r]);
         return;
@@ -325,7 +326,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     if (!d || !set.rows.length) return;
     e.preventDefault();
     const cur = sel ?? { r: 0, c: view[0] };
-    const jump = e.metaKey;
+    const jump = isMod(e);
     const r = jump ? (d[0] > 0 ? order.length - 1 : d[0] < 0 ? 0 : cur.r) : Math.max(0, Math.min(order.length - 1, cur.r + d[0]));
     // left and right follow the columns as drawn
     const p = view.indexOf(cur.c);
@@ -455,7 +456,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       { label: "Edit value", kbd: "↵", disabled: locked, run: close(() => startEdit(dr, c)) },
       ...(edit.noNull ? [] : [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: close(() => setCell(r, c, null)) }]),
       ...(changed ? [{ label: "Revert value", run: close(() => setCell(r, c, set.rows[r][c])) }] : []),
-      { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${edit.rowWord ?? "row"}`, kbd: "⌘⌫", disabled: !target, run: close(() => toggleDelete(r)) },
+      { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${edit.rowWord ?? "row"}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: close(() => toggleDelete(r)) },
     ];
   };
 
@@ -481,7 +482,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
               {pending} change{pending === 1 ? "" : "s"}
             </span>
           )}
-          <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving} title={edit.saveTitle ?? "Write the changes in one transaction  ⌘S"} onClick={() => void submit()}>
+          <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving} title={edit.saveTitle ?? `Write the changes in one transaction  ${keyLabel("⌘S")}`} onClick={() => void submit()}>
             {saving && <span className="spinner" />}
             Save
           </button>

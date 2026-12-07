@@ -999,6 +999,9 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .pass-forgot { justify-self: start; padding: 0; border: none; background: none; color: var(--color-link); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .pass-forgot:hover { color: var(--color-ink); }
 .pass-forgot[hidden] { display: none; }
+/* Windows and Linux (proposal 2026-12-07): no in-app reset, so the passphrase row says where to remove it */
+.pass-forgot-note { justify-self: start; color: var(--color-muted); font-size: var(--text-sm); }
+.pass-forgot-note[hidden] { display: none; }
 .set-pane h3 .cx-h-note { margin-left: var(--space-2xs); font-size: var(--text-sm); }
 .cx-protect-head { display: flex; align-items: center; justify-content: space-between; margin: 0 0 var(--space-xs); }
 .cx-protect-head .cx-h { margin: 0; }
@@ -2792,3 +2795,8 @@ body.cards-dragging .group-drop-new { display: flex; }
 .cxn .field[data-imp]:not(:focus) { border-color: color-mix(in srgb, var(--color-ok) 50%, var(--color-rule)); }
 .cxn .field[data-imp-miss]:not(:focus) { border-color: color-mix(in srgb, var(--color-warn) 60%, var(--color-rule)); background: color-mix(in srgb, var(--color-warn) 6%, var(--color-paper)); }
 .imp-pass--none { color: var(--color-muted); }
+
+/* ---------- Windows and Linux (proposal 2026-12-07) ----------
+   The OS draws its own title bar above the window there, so the title strip has no traffic lights to leave room for:
+   the 84px gap goes and the Home tab starts at the edge, as the narrow-window rule already does on macOS. */
+:root[data-platform="windows"] .app-strip, :root[data-platform="linux"] .app-strip { padding-left: var(--space-md); }

@@ -7,6 +7,7 @@ import { QD_DOCS, deletePointReq, pointDoc, pointsOf, qdOf, rangeIndexReq, searc
 import { badBox } from "../lib/tabPages";
 import { QD_REST, qdPointsReq } from "../lib/qdTab";
 import { duration } from "../lib/time";
+import { keyLabel } from "../lib/platform";
 import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
@@ -254,7 +255,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
             <span className="btn-label">Open as a request</span>
           </button>
           <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd="⌘↵" />
+          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd={keyLabel("⌘↵")} />
         </div>
         {!browse && (
           <div className="mq-row qd-target">

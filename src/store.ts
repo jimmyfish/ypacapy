@@ -118,7 +118,7 @@ export const useStore = create<State>()((set, get) => {
     toast: null,
     history: [],
     saved: [],
-    pass: { set: false, touchIdAvailable: false },
+    pass: { set: false, touchIdAvailable: false, resetAvailable: false },
     edits: {},
     colEdits: {},
     ...tabActions(ctx),
@@ -159,7 +159,7 @@ export const useStore = create<State>()((set, get) => {
           get().showToast(errText(e));
           return [] as Conn[];
         }),
-        api.passphraseStatus().catch(() => ({ set: false, touchIdAvailable: false })),
+        api.passphraseStatus().catch(() => ({ set: false, touchIdAvailable: false, resetAvailable: false })),
       ]);
       set({ settings, conns, pass, loaded: true });
       void get().loadSaved();

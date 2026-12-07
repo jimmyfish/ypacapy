@@ -18,6 +18,7 @@ import { RELEASES_URL, mb, releaseDate } from "../lib/updater";
 import { DEV_BUILD } from "../build";
 import { AuthDialog, PassphraseDialog, type PassKind } from "./AuthDialog";
 import { heartbeatOn } from "../lib/heartbeat";
+import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
 import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, WARNINGS, SecuritySection } from "./ConnFields";
@@ -52,7 +53,7 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
     ["queries", "Queries", <Terminal {...ico} key="q" />],
     ["console", "Console history", <SquareTerminal {...ico} key="ch" />],
     ["security", "Security", <ShieldCheck {...ico} key="s" />],
-    ["data", "Data on this Mac", <Lock {...ico} key="d" />],
+    ["data", COPY.dataNav, <Lock {...ico} key="d" />],
     ["updates", "Updates", <CircleArrowDown {...ico} key="u" />],
   ];
   const navItem = ([k, label, icon]: [SettingsSection, string, ReactNode]) => (
@@ -555,6 +556,8 @@ function PassphraseManager() {
   const set = useStore((st) => st.setSettings);
   const [sub, setSub] = useState<SubKind | null>(null);
   const refreshPass = async () => useStore.setState({ pass: await api.passphraseStatus() });
+  // only macOS can reset a forgotten passphrase in the app; elsewhere the row says where to remove it instead
+  const canReset = pass.resetAvailable || !COPY.forgotNote;
 
   return (
     <>
@@ -563,15 +566,20 @@ function PassphraseManager() {
           <div className="set-text">
             <span className="set-label">Passphrase</span>
             <span className="desc">
-              {pass.set ? "Set, in the macOS login keychain" : "Not set. With one, the statements you pick ask for it before they run"}
+              {pass.set ? `Set, in ${COPY.store}` : "Not set. With one, the statements you pick ask for it before they run"}
               {/* a reset cannot be prevented (the Mac's owner can always do it), so it is never silent */}
-              {pass.set && s.passphraseResetAt && <span className="pass-reset"> Reset with Touch ID or your login password {when(s.passphraseResetAt)}.</span>}
+              {pass.set && canReset && s.passphraseResetAt && <span className="pass-reset"> Reset with Touch ID or your login password {when(s.passphraseResetAt)}.</span>}
             </span>
-            {pass.set && (
-              <button type="button" className="pass-forgot" onClick={() => setSub("reset")}>
-                Forgot passphrase?
-              </button>
-            )}
+            {pass.set &&
+              (canReset ? (
+                <button type="button" className="pass-forgot" onClick={() => setSub("reset")}>
+                  Forgot passphrase?
+                </button>
+              ) : (
+                <span className="pass-forgot-note" title={COPY.forgotNoteTitle ?? undefined}>
+                  {COPY.forgotNote}
+                </span>
+              ))}
           </div>
           {pass.set ? (
             <div className="set-ctl" data-pass="set">
@@ -773,24 +781,24 @@ function DataPane() {
   const show = (p: string) => <span className="set-path">{p}</span>;
   return (
     <div className="set-pane">
-      <h3>Data on this Mac</h3>
+      <h3>{COPY.dataNav}</h3>
       <div className="set-list">
-        <SetItem label="Settings">{show("~/.config/ypacapy/settings.toml")}</SetItem>
+        <SetItem label="Settings">{show(COPY.dataFile("settings.toml"))}</SetItem>
         <SetItem label="Connections" desc="No passwords">
-          {show("~/.config/ypacapy/connections.toml")}
+          {show(COPY.dataFile("connections.toml"))}
         </SetItem>
-        <SetItem label="History and saved queries">{show("~/.config/ypacapy/ypacapy.db")}</SetItem>
+        <SetItem label="History and saved queries">{show(COPY.dataFile("ypacapy.db"))}</SetItem>
         <SetItem label="Console history" desc="Cleared when ypacapy quits">
           Memory only
         </SetItem>
-        <SetItem label="Passwords" desc="Never synced to iCloud">
-          macOS login keychain
+        <SetItem label="Passwords" desc={COPY.storeNote}>
+          {COPY.storeValue}
         </SetItem>
         <SetItem label="Network">The databases you add, and GitHub for updates</SetItem>
       </div>
       <button type="button" className="btn" disabled={!dir} onClick={() => void revealItemInDir(dir).catch((e) => useStore.getState().showToast(errText(e)))}>
         <FolderOpen {...ico} />
-        Show in Finder
+        {COPY.reveal}
       </button>
     </div>
   );

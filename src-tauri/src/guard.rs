@@ -767,12 +767,15 @@ pub async fn approve_default_lowering(approval: Option<Approval>) -> Result<(), 
 pub struct PassStatus {
     set: bool,
     touch_id_available: bool,
+    /// Forgot passphrase can be reset in the app (macOS only: the Mac's owner approves it). Elsewhere the
+    /// passphrase item is removed in the system's own keyring tool instead.
+    reset_available: bool,
 }
 
 #[tauri::command]
 pub async fn passphrase_status() -> Result<PassStatus, String> {
     let set = tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())??;
-    Ok(PassStatus { set, touch_id_available: touchid::available() })
+    Ok(PassStatus { set, touch_id_available: touchid::available(), reset_available: cfg!(target_os = "macos") })
 }
 
 async fn verify(passphrase: String) -> Result<(), String> {
@@ -808,8 +811,13 @@ pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>) -
 /// Forgot the passphrase: the Mac's owner (Touch ID or the login password) sets a new one. The old one
 /// cannot be shown: the keychain holds only its hash. Connections keep their protection; any unlock and
 /// open What to protect end, so the new passphrase is asked for from the next protected run.
+/// Off macOS there is no owner check to lean on, so there is no in-app reset: the error says where to
+/// remove the passphrase item by hand (then Set passphrase works again).
 #[tauri::command]
 pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Result<(), String> {
+    if !cfg!(target_os = "macos") {
+        return Err(reset_elsewhere());
+    }
     if new.is_empty() {
         return Err("The passphrase cannot be empty.".into());
     }
@@ -820,6 +828,18 @@ pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Resu
     tokio::task::spawn_blocking(move || crate::keychain::set_passphrase(&new)).await.map_err(|e| e.to_string())??;
     guard.reset();
     Ok(())
+}
+
+/// Where to remove a forgotten passphrase by hand, off macOS (APP_DIR, so a dev build names ypacapy_dev).
+fn reset_elsewhere() -> String {
+    let dir = crate::paths::APP_DIR;
+    if cfg!(windows) {
+        format!("Open Credential Manager › Windows Credentials and remove {dir}:app-passphrase, then set a new one.")
+    } else if cfg!(target_os = "linux") {
+        format!("Remove the '{dir}: app-passphrase' item in Seahorse or KWallet Manager (or run `secret-tool clear service {dir} username app-passphrase`), then set a new one.")
+    } else {
+        "Resetting a forgotten passphrase is only available on macOS.".into()
+    }
 }
 
 /// Opens a Strict connection for lowering changes until lock_protect (the connection dialog closes).
@@ -909,12 +929,12 @@ mod touchid {
 
     #[cfg(not(target_os = "macos"))]
     pub async fn authenticate(_: String) -> Result<(), String> {
-        Err("Touch ID is only available on macOS".into())
+        Err("Touch ID is only on macOS".into())
     }
 
     #[cfg(not(target_os = "macos"))]
     pub async fn authenticate_owner(_: String) -> Result<(), String> {
-        Err("macOS authentication is only available on macOS".into())
+        Err("Touch ID is only on macOS".into())
     }
 }
 

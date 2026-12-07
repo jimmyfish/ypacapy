@@ -92,7 +92,7 @@ export const api = {
     invoke<RunOutcome & { statement?: number }>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */
   guardAsk: (connId: string, sql: string) => invoke<Omit<Ask, "kind"> | null>("guard_ask", { connId, sql }),
-  passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean }>("passphrase_status"),
+  passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean; resetAvailable: boolean }>("passphrase_status"),
   setPassphrase: (newPass: string, current?: string) => invoke<void>("set_passphrase", { new: newPass, current }),
   disablePassphrase: (current: string) => invoke<void>("disable_passphrase", { current }),
   /** forgot it: macOS asks for Touch ID or the login password, then the new one replaces it */

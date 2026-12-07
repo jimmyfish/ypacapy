@@ -13,6 +13,7 @@ import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/sql";
 import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { isMod, keyLabel } from "../lib/platform";
 
 /** what a key's value is made of, by type */
 const PARTS: Record<string, [string, string]> = { string: ["Value", "bytes"], hash: ["Fields", "fields"], list: ["Items", "items"], set: ["Members", "members"], zset: ["Members", "members"], stream: ["Entries", "entries"] };
@@ -290,7 +291,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   // ⌘R reads the page again
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "r" || useStore.getState().modal) return;
+      if (!isMod(e) || e.key !== "r" || useStore.getState().modal) return;
       e.preventDefault();
       void st.readKey(tab.id, { page: tab.page });
     };
@@ -309,7 +310,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           connName: conn.name,
           database: session.database,
           key: `${tab.id}:0`,
-          saveTitle: "Write the changes with HSET and HDEL  ⌘S",
+          saveTitle: `Write the changes with HSET and HDEL  ${keyLabel("⌘S")}`,
           rowWord: "field",
           noNull: true,
           lockCell: (r) => (looksBinary(set.rows[r][0]) || looksBinary(set.rows[r][1]) ? "This field may hold raw bytes (shown as \\xHH), so edit it in a query tab." : null),
@@ -390,7 +391,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   );
   const lead =
     type === "hash" ? (
-      <span className="muted">Fields in HSCAN order. Double-click a value to change it, ⌘⌫ deletes a field.</span>
+      <span className="muted">Fields in HSCAN order. Double-click a value to change it, {keyLabel("⌘⌫")} deletes a field.</span>
     ) : type === "set" ? (
       <span className="muted">Members in SSCAN order. A set has no order of its own.</span>
     ) : type === "list" ? (
@@ -464,7 +465,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           </span>
           <div className="edit-bar" role="group" aria-label="Unsaved changes">
             <span className={`edit-n${same ? " edit-n--none" : ""}`}>{same ? "No changes" : "Changed"}</span>
-            <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving || same} title="Write it with SET … KEEPTTL  ⌘S" onClick={() => void saveStr()}>
+            <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving || same} title={`Write it with SET … KEEPTTL  ${keyLabel("⌘S")}`} onClick={() => void saveStr()}>
               {saving && <span className="spinner" />}
               Save
             </button>
@@ -485,7 +486,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
         <div
           className="rk-edit"
           onKeyDown={(e) => {
-            if (e.metaKey && e.key === "s") {
+            if (isMod(e) && e.key === "s") {
               e.preventDefault();
               e.stopPropagation();
               void saveStr();
@@ -641,7 +642,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             <SquareCode {...ico} />
             <span className="btn-label">Open as a query</span>
           </button>
-          <button type="button" className="btn" title="Read this page again  ⌘R" disabled={busy || session.status !== "open"} aria-label="Refresh" onClick={() => void st.readKey(tab.id, { page: tab.page })}>
+          <button type="button" className="btn" title={`Read this page again  ${keyLabel("⌘R")}`} disabled={busy || session.status !== "open"} aria-label="Refresh" onClick={() => void st.readKey(tab.id, { page: tab.page })}>
             <RefreshCw {...ico} />
             <span className="btn-label">Refresh</span>
           </button>

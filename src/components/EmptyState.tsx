@@ -2,6 +2,7 @@ import "./EmptyState.css";
 import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { X, ico } from "./Icon";
+import { keyParts } from "../lib/platform";
 
 /**
  * Empty states: one family in three sizes (preview .hallmark/preview/empty.html). A tinted mark in water rings, like
@@ -78,11 +79,11 @@ export function EmptyState({
   );
 }
 
-/** A shortcut drawn as keys, one cap per symbol: <Keys k="⇧⌘↵" /> */
+/** A shortcut drawn as keys: one cap per symbol on macOS (<Keys k="⇧⌘↵" />), one per word elsewhere (Ctrl Shift Enter). */
 export function Keys({ k }: { k: string }) {
   return (
     <>
-      {[...k].map((c, i) => (
+      {keyParts(k).map((c, i) => (
         <kbd key={i}>{c}</kbd>
       ))}
     </>

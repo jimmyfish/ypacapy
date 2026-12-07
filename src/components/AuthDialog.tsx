@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefOb
 import { api, errText } from "../lib/api";
 import { LEVELS, type Approval, type Engine, type SecurityLevel } from "../types";
 import { family } from "../lib/engines";
+import { COPY, isMac } from "../lib/platform";
 import { LEVEL_ICON } from "./LevelPicker";
 import {
   ArrowRight,
@@ -259,10 +260,13 @@ export function AuthDialog({
                 <ListChecks {...ico} />
                 <span>{unit[0].toUpperCase() + unit.slice(1)}s to ask about</span>
               </li>
-              <li>
-                <Fingerprint {...ico} />
-                <span>Allow Touch ID</span>
-              </li>
+              {/* Touch ID is macOS only */}
+              {isMac && (
+                <li>
+                  <Fingerprint {...ico} />
+                  <span>Allow Touch ID</span>
+                </li>
+              )}
               <li>
                 <Timer {...ico} />
                 <span>Stay unlocked for</span>
@@ -290,7 +294,7 @@ export function AuthDialog({
           />
           <Caps on={caps} />
           <Err text={err} />
-          {touch && (
+          {touch && isMac && (
             <div className="auth-touch">
               <div className="auth-or" aria-hidden="true">
                 <span>or</span>
@@ -342,7 +346,7 @@ const PASS: Record<
       ["Passphrase", "new-password"],
       ["Type it again", "new-password"],
     ],
-    note: [<Info {...ico} key="i" />, "It cannot be shown again. If you forget it, reset it with Touch ID or your login password."],
+    note: [<Info {...ico} key="i" />, `It cannot be shown again. ${COPY.forgotHint}`],
   },
   change: {
     title: "Change passphrase",
@@ -378,7 +382,8 @@ const PASS: Record<
     fields: [["Current passphrase", "current-password"]],
     effects: [
       ["off", <LockOpen {...ico} key="l" />, "Strict connections", "ask to confirm, as Low does"],
-      ["off", <Fingerprint {...ico} key="f" />, "Allow Touch ID", "turns off on every connection"],
+      // Touch ID is macOS only, so elsewhere there is none to turn off
+      ...(isMac ? [["off", <Fingerprint {...ico} key="f" />, "Allow Touch ID", "turns off on every connection"] as ["off", ReactNode, string, string]] : []),
       ["keep", <ShieldCheck {...ico} key="s" />, "Security levels and warnings", "stay as they are"],
     ],
     note: [<KeyRound {...ico} key="k" />, "You can set a new one any time, here in Security."],

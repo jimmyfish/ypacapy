@@ -286,10 +286,16 @@
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
   </div>
+  <div class="pv-theme" role="group" aria-label="Platform">
+    <button type="button" data-pf-set="mac" aria-pressed="true">macOS</button>
+    <button type="button" data-pf-set="windows" aria-pressed="false">Windows</button>
+    <button type="button" data-pf-set="linux" aria-pressed="false">Linux</button>
+  </div>
 </header>
 <div class="pv-stage">
 <div class="app">
-  <!-- title strip: the native macOS traffic lights sit in the empty 84px on the left (not drawn here) -->
+  <!-- title strip: on macOS the native traffic lights sit in the empty 84px on the left (not drawn here); Windows and
+       Linux keep the OS's own title bar above the window, so the strip starts at the edge (CSS: :root[data-platform]) -->
   <!-- a connection tab carries its colour (--fg/--bg) on the tab itself; the tile inside inherits it, so tab, ring and
        tile are always one colour. The tile shows the engine glyph, as on the Home cards. -->
   <div class="app-strip" data-tauri-drag-region>
@@ -882,7 +888,7 @@
 
   // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
-  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "" };
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
   // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
@@ -1082,7 +1088,7 @@
   });
   document.addEventListener("keydown", (e) => {
     const b = $("[data-close]"); if (e.key === "Escape" && b && !$(".menu:not([hidden])")) location.href = b.dataset.close;
-    if (e.metaKey && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
+    if ((root.dataset.platform === "mac" ? e.metaKey : e.ctrlKey) && e.key === ",") { e.preventDefault(); location.href = $(".strip-settings").dataset.href; }
   });
   // the bar: a screen picker that carries the theme, density and fonts to the next page, and a state picker
   $("[data-pv-screen]")?.addEventListener("change", (e) => {
@@ -1460,6 +1466,120 @@
       setTimeout(rm, 600);
     }
   }).observe(document.body, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true, subtree: true });
+
+
+  // ---------- platform (proposal): macOS, Windows or Linux ----------
+  // The bar's Platform picks the OS the screens are drawn for (?pf=, carried between screens like the theme). macOS is
+  // the app as it ships. Windows and Linux get the port's changes, the same rules src/lib/platform.ts follows:
+  // Ctrl+ labels for the ⌘ glyphs, the per-OS words for the keychain, the file manager and "this Mac", no Touch ID
+  // (passphrase only), no in-app passphrase reset (the passphrase row says where to remove it), and no 84px gap for the
+  // traffic lights in the title strip (CSS: :root[data-platform]). The window's own title bar is the OS's and isn't drawn.
+  {
+    const pf = ["mac", "windows", "linux"].includes(st.pf) ? st.pf : "mac";
+    root.dataset.platform = pf;
+    $$("[data-pf-set]").forEach((b) => {
+      b.setAttribute("aria-pressed", String(b.dataset.pfSet === pf));
+      b.addEventListener("click", () => { if (b.dataset.pfSet === pf) return; st.pf = b.dataset.pfSet; writeUrl(); location.reload(); });
+    });
+    if (pf !== "mac") {
+      const W = pf === "windows";
+      // ⌘ glyphs as words: Ctrl, Alt, Shift, then the key (Windows and Linux order)
+      const KEY = { "↵": "Enter", "⌫": "Backspace" };
+      const keyParts = (g) => {
+        const mods = new Set(); let key = "";
+        for (const c of g) { if (c === "⌘" || c === "⌃") mods.add("Ctrl"); else if (c === "⌥") mods.add("Alt"); else if (c === "⇧") mods.add("Shift"); else key += KEY[c] ?? c; }
+        return [...["Ctrl", "Alt", "Shift"].filter((m) => mods.has(m)), ...(key ? [key] : [])];
+      };
+      const keyLabel = (g) => keyParts(g).join("+");
+      const GLYPHS = /[⇧⌥⌃⌘]+[⇧⌥⌃⌘]*(?:↵|⌫|[A-Za-z0-9,\\./\[\]]|↑|↓|←|→)?/g;
+      const DATA = W ? "%APPDATA%\\ypacapy" : "~/.config/ypacapy";
+      const HERE = W ? "this PC" : "this computer";
+      const STORE = W ? "Windows Credential Manager" : "your system keyring";
+      // longest first; each is a sentence the app shows, as it reads on this platform
+      const PHRASES = [
+        ["If you forget it, reset it with Touch ID or your login password.", W ? "If you forget it, remove ypacapy:app-passphrase in Credential Manager and set a new one." : "If you forget it, remove ypacapy's app-passphrase from your keyring (Seahorse or KWallet) and set a new one."],
+        ["The API key stays in the macOS login keychain on this Mac", `The API key stays in ${STORE} on ${HERE}`],
+        ["Passwords stay in the macOS login keychain on this Mac", `Passwords stay in ${STORE} on ${HERE}`],
+        ["Passwords go to the macOS login keychain when you save.", `Passwords go to ${STORE} when you save.`],
+        ["Passwords stay in the macOS keychain.", `Passwords stay in ${STORE}.`],
+        ["Set, in the macOS login keychain", `Set, in ${STORE}`],
+        ["Never synced to iCloud", W ? "Kept on this PC, never roams" : "GNOME Keyring, KWallet or KeePassXC"],
+        ["macOS login keychain", W ? "Windows Credential Manager" : "System keyring (Secret Service)"],
+        ["keychain password", "saved password"],
+        ["moves to the keychain", W ? "moves to Credential Manager" : "moves to the keyring"],
+        ["goes into the keychain", W ? "goes into Credential Manager" : "goes into the keyring"],
+        ["the keychain", W ? "Credential Manager" : "the keyring"],
+        ["Show in Finder", W ? "Show in Explorer" : "Show in folder"],
+        ["On this Mac", W ? "On this PC" : "On this computer"],
+        // the Settings nav item and its heading: "Data on this computer" wraps in the nav, so Linux says Local data
+        ["Data on this Mac", W ? "Data on this PC" : "Local data"],
+        ["this Mac", HERE],
+      ];
+      const rewrite = (t) => {
+        let out = t;
+        for (const [a, b] of PHRASES) if (out.includes(a)) out = out.split(a).join(b);
+        out = out.replace(/~\/\.config\/ypacapy((?:\/[\w.-]+)*)/g, (_, rest) => W ? DATA + rest.replace(/\//g, "\\") : DATA + rest);
+        return out.replace(GLYPHS, (g) => keyLabel(g));
+      };
+      const skip = (el) => el.closest(".pv-bar, script, style, pre.code, textarea, .code-ed, .cm");
+      // a run of glyph <kbd>s (⇧ ⌘ ↵) becomes one <kbd> per word (Ctrl Shift Enter); a lone <kbd>⌘C</kbd> reads Ctrl+C
+      const fixKbds = (scope) => {
+        $$("kbd", scope).forEach((k) => {
+          if (!k.isConnected || k.dataset.pf || skip(k)) return;
+          const run = [k];
+          for (let n = k.nextSibling; n; n = n.nextSibling) {
+            if (n.nodeType === 3 && !n.data.trim()) continue;
+            if (n.nodeType === 1 && n.tagName === "KBD" && /^[⇧⌥⌃⌘↵⌫]$/.test(n.textContent) && /^[⇧⌥⌃⌘]$/.test(run[run.length - 1].textContent)) { run.push(n); continue; }
+            break;
+          }
+          const g = run.map((x) => x.textContent).join("");
+          if (!/[⇧⌥⌃⌘]/.test(g)) { k.dataset.pf = "1"; return; }
+          const parts = run.length > 1 ? keyParts(g) : [keyLabel(g)];
+          const made = parts.map((p) => { const e = document.createElement("kbd"); e.textContent = p; e.dataset.pf = "1"; return e; });
+          k.replaceWith(...made); run.slice(1).forEach((x) => x.remove());
+        });
+      };
+      // Touch ID is macOS only: its buttons, switches, hints and effect rows go, with the "or" in front of a button
+      const hideTouch = (scope) => {
+        $$("button, li, .set-item, [data-touch-hint]", scope).forEach((el) => {
+          if (el.dataset.pfTouch || skip(el)) return;
+          const own = el.matches("[data-touch-hint]") || (el.querySelector('use[href="#i-fingerprint"]') && /Touch ID/.test(el.textContent)) || (el.matches(".set-item") && /^\s*Allow Touch ID/.test($(".set-label, label", el)?.textContent ?? ""));
+          if (!own) return;
+          el.dataset.pfTouch = "1"; el.style.display = "none";
+          const prev = el.previousElementSibling; if (prev?.matches(".auth-or")) prev.style.display = "none";
+        });
+        // Forgot passphrase? has no in-app reset here: the row says where to remove it instead
+        $$(".pass-forgot", scope).forEach((b) => {
+          if (b.dataset.pfTouch) return;
+          b.dataset.pfTouch = "1"; b.style.display = "none";
+          const note = document.createElement("span"); note.className = "pass-forgot-note"; note.dataset.pass = "set"; note.hidden = b.hidden;
+          note.textContent = W ? "Forgot it? Remove it in Credential Manager, then set a new one." : "Forgot it? Remove it in your keyring app, then set a new one.";
+          note.title = W ? "Windows Credentials › ypacapy:app-passphrase" : "The item named ypacapy: app-passphrase, in Seahorse or KWallet Manager";
+          b.after(note);
+          new MutationObserver(() => { note.hidden = b.hidden; }).observe(b, { attributes: true, attributeFilter: ["hidden"] });
+        });
+      };
+      const walk = (scope) => {
+        const tw = document.createTreeWalker(scope, NodeFilter.SHOW_TEXT);
+        for (let n; (n = tw.nextNode()); ) { if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+        const els = scope.nodeType === 1 ? [scope, ...$$("[title], [aria-label], [placeholder]", scope)] : [];
+        els.forEach((el) => { if (skip(el)) return; for (const a of ["title", "aria-label", "placeholder"]) { const v = el.getAttribute(a); if (v) { const r = rewrite(v); if (r !== v) el.setAttribute(a, r); } } });
+        if (scope.nodeType === 1) { fixKbds(scope); hideTouch(scope); }
+      };
+      walk(document.body);
+      // page scripts write text later (a state switch, a picked engine): rewrite what they write
+      let busy = false;
+      new MutationObserver((ms) => {
+        if (busy) return; busy = true;
+        for (const m of ms) {
+          if (m.type === "characterData") { const n = m.target; if (n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } }
+          else if (m.type === "attributes") { const el = m.target, v = el.getAttribute(m.attributeName); if (v && !skip(el)) { const r = rewrite(v); if (r !== v) el.setAttribute(m.attributeName, r); } }
+          else m.addedNodes.forEach((n) => { if (n.nodeType === 1) walk(n); else if (n.nodeType === 3 && n.parentElement && !skip(n.parentElement)) { const v = rewrite(n.data); if (v !== n.data) n.data = v; } });
+        }
+        busy = false;
+      }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["title", "aria-label", "placeholder"] });
+    }
+  }
 
 // New connection: tabs, engine swaps the fields, URL and fields fill each other, the name is required.
   // Test and Save call Tauri commands in the app; the preview has no backend.

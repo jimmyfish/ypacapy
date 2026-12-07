@@ -10,6 +10,7 @@ import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
+import { isMod, keyLabel } from "../lib/platform";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -247,7 +248,7 @@ export function ConsoleHistory() {
   // ⌘J opens and closes it
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key.toLowerCase() !== "j" || e.shiftKey || e.altKey || useStore.getState().modal) return;
+      if (!isMod(e) || e.key.toLowerCase() !== "j" || e.shiftKey || e.altKey || useStore.getState().modal) return;
       e.preventDefault();
       toggle();
     };
@@ -324,7 +325,7 @@ export function ConsoleHistory() {
     <section className="ch" aria-label="Console history" data-open={open}>
       <div className="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" onPointerDown={startResize} />
       <header className="ch-bar">
-        <button type="button" className="ch-toggle" aria-expanded={open} title="Console history  ⌘J" onClick={() => toggle()}>
+        <button type="button" className="ch-toggle" aria-expanded={open} title={`Console history  ${keyLabel("⌘J")}`} onClick={() => toggle()}>
           <SquareTerminal {...icoC("ch-ico")} />
           <span className="ch-title">Console history</span>
           <span className="ch-n">{count}</span>
@@ -379,7 +380,7 @@ export function ConsoleHistory() {
             </button>
           </div>
         )}
-        <button type="button" className="icon-btn ch-chev" aria-label={open ? "Close console history" : "Open console history"} title="⌘J" onClick={() => toggle()}>
+        <button type="button" className="icon-btn ch-chev" aria-label={open ? "Close console history" : "Open console history"} title={keyLabel("⌘J")} onClick={() => toggle()}>
           <ChevronUp {...ico} />
         </button>
       </header>

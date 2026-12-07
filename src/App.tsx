@@ -28,12 +28,25 @@ import type { Link, TableTab } from "./types";
 import { family, type Family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
+import { isMac, isMod, isOtherMod, keyLabel } from "./lib/platform";
 
 export const SIDEBAR_DEFAULT = 296;
 const SIDEBAR_MIN = 220;
 const SIDEBAR_MAX = 560;
 /** dragging the edge this far below the minimum hides the sidebar */
 const SIDEBAR_HIDE_AT = SIDEBAR_MIN - 80;
+
+/** Close tab (⌘W from the native menu on macOS, Ctrl+W on Windows/Linux): an open dialog closes first. */
+function closeTabOrModal() {
+  const s = useStore.getState();
+  if (s.modal) s.openModal(null);
+  else if (s.view === "conn" && s.currentId) {
+    const ses = s.sessions[s.currentId];
+    if (ses?.activeTabId) s.closeTab(ses.activeTabId);
+  }
+}
+/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
+const openSettings = () => useStore.getState().openModal({ kind: "settings" });
 
 const UI_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const MONO_FALLBACK = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
@@ -139,7 +152,7 @@ function AppStrip() {
       <div className="strip-end">
         <RunsChip />
         <UpdateChip />
-        <button type="button" className="icon-btn strip-settings" title="Settings  ⌘," aria-label="Settings" aria-expanded={settingsOpen} onClick={() => st.openModal({ kind: "settings" })}>
+        <button type="button" className="icon-btn strip-settings" title={`Settings  ${keyLabel("⌘,")}`} aria-label="Settings" aria-expanded={settingsOpen} onClick={() => st.openModal({ kind: "settings" })}>
           <Settings2 {...ico} />
         </button>
       </div>
@@ -245,7 +258,18 @@ export default function App() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
-      if (!e.metaKey || s.modal) return;
+      if (!isMod(e)) return;
+      // no app menu on Windows/Linux: Ctrl+W and Ctrl+, do what the macOS menu items do
+      if (!isMac && !isOtherMod(e) && !e.altKey && !e.shiftKey) {
+        const k = e.key.toLowerCase();
+        if (k === "w" || k === ",") {
+          e.preventDefault();
+          if (k === "w") closeTabOrModal();
+          else openSettings();
+          return;
+        }
+      }
+      if (s.modal) return;
       if (e.key === "t" && s.view === "conn") {
         e.preventDefault();
         s.newQueryTab();
@@ -264,15 +288,8 @@ export default function App() {
 
   useEffect(() => {
     const offs = [
-      listen("menu:close-tab", () => {
-        const s = useStore.getState();
-        if (s.modal) s.openModal(null);
-        else if (s.view === "conn" && s.currentId) {
-          const ses = s.sessions[s.currentId];
-          if (ses?.activeTabId) s.closeTab(ses.activeTabId);
-        }
-      }),
-      listen("menu:settings", () => useStore.getState().openModal({ kind: "settings" })),
+      listen("menu:close-tab", closeTabOrModal),
+      listen("menu:settings", openSettings),
       // the heartbeat's word on each open connection: the status on its tab and in the sidebar
       listen<{ id: string; state: Link }>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),
       // "About ypacapy" opens our own dialog instead of the native panel

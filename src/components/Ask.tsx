@@ -4,6 +4,7 @@ import type { LucideIcon } from "lucide-react";
 import { useStore, type AskAlt, type AskEffect, type AskIcon, type AskSubject, type AskTone, type Modal } from "../store";
 import type { Approval, Warning } from "../types";
 import { family } from "../lib/engines";
+import { COPY, isMac } from "../lib/platform";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { ConnTile } from "./ConnTile";
 import {
@@ -238,7 +239,7 @@ export function SaveQueryAsk({ tabId, onClose }: { tabId: string; onClose: () =>
   const [folder, setFolder] = useState(tab?.kind === "query" ? (tab.savedFolder ?? "") : "");
   const folders = [...new Set(saved.map((s) => s.folder).filter(Boolean))].sort();
   return (
-    <Shell title="Save query" sub="Capy keeps it in ypacapy.db, on this Mac." badge={<Save {...ico} />} onClose={onClose}>
+    <Shell title="Save query" sub={`Capy keeps it in ypacapy.db, on ${COPY.here}.`} badge={<Save {...ico} />} onClose={onClose}>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -380,7 +381,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
             <PassField id="ask-pass" label="Passphrase" value={pass} onChange={setPass} autoComplete="current-password" autoFocus invalid={!!ask.error} placeholder="Capy's passphrase" onCaps={setCaps} />
             <Caps on={caps} />
             <Err text={ask.error ?? ""} />
-            {ask.touchId && (
+            {ask.touchId && isMac && (
               <>
                 <div className="auth-or" aria-hidden="true">
                   <span>or</span>

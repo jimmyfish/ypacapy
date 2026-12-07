@@ -13,6 +13,7 @@ import { useStore } from "../store";
 import type { DiagramTab } from "../types";
 import { Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { basename } from "../lib/platform";
 
 /** The theme's colours as the canvas paints them, for the image export */
 function palette(): DiagramPalette {
@@ -34,7 +35,7 @@ const blobBase64 = (b: Blob) =>
     r.onerror = () => rej(r.error);
     r.readAsDataURL(b);
   });
-export const fileName = (path: string) => path.split("/").pop() ?? path;
+export const fileName = (path: string) => basename(path);
 
 /** Esc closes a dialog of this pane (App's Modals only know the store's modal) */
 function useEscape(close: () => void) {

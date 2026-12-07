@@ -17,6 +17,7 @@ import { heartbeatOn } from "../lib/heartbeat";
 import { CircleAlert, CircleCheck, ClipboardCheck, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, TriangleAlert, X, ico, icoC } from "./Icon";
 import type { ImportSeed } from "../lib/connImport";
 import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection } from "./ConnFields";
+import { basename, COPY } from "../lib/platform";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
@@ -444,7 +445,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const chooseFile = async () => {
     const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", setFile);
     if (f) edit("file");
-    if (f && !name.trim()) setName(f.split("/").pop() ?? "");
+    if (f && !name.trim()) setName(basename(f));
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -522,7 +523,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
           <ConnTile conn={{ engine, color }} typed />
           <div className="auth-head-text">
             <h2 id="cx-title">{conn ? "Edit connection" : "New connection"}</h2>
-            <p>Everything stays on this Mac, in ~/.config/ypacapy.</p>
+            <p>Everything stays on {COPY.here}, in {COPY.dataDir}.</p>
           </div>
           {/* one connection in the clipboard opens a fresh New connection, filled; two or more (or none), the import list */}
           {!conn && (
@@ -826,7 +827,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               {!lite && !(rest && auth === "none") && (
                 <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
                   <KeyRound {...ico} />
-                  {rest && auth === "key" ? "The API key stays in the macOS login keychain on this Mac" : "Passwords stay in the macOS login keychain on this Mac"}
+                  {rest && auth === "key" ? `The API key stays in ${COPY.store} on ${COPY.here}` : `Passwords stay in ${COPY.store} on ${COPY.here}`}
                 </span>
               )}
             </div>
@@ -894,7 +895,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
 
           <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
             {lite ? (
-              none(`${ENGINE_NAME[engine]} opens a file on this Mac. There is no network to secure.`)
+              none(`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`)
             ) : rest ? (
               tlsGrid({
                 value: cloudOn ? "on" : tlsNow,

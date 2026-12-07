@@ -114,7 +114,7 @@ export interface State {
   toast: string | null;
   history: HistoryEntry[];
   saved: Saved[];
-  pass: { set: boolean; touchIdAvailable: boolean };
+  pass: { set: boolean; touchIdAvailable: boolean; resetAvailable: boolean };
   /** result grid changes not yet saved, by tab id and result set index (kept while the tab is away) */
   edits: Record<string, Edits>;
   setEdits(key: string, e: Edits | null): void;

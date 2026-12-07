@@ -9,6 +9,7 @@ import { ResultGrid } from "./ResultGrid";
 import { DocsActions } from "./ResultExport";
 import { Braces, CircleStop, RotateCcw, Table2, TimerOff, ico } from "./Icon";
 import { EmptyState } from "./EmptyState";
+import { isMod } from "../lib/platform";
 
 /**
  * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection): a box of the
@@ -148,7 +149,7 @@ export function useRunKey(run: () => void) {
   latest.current = run;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "Enter" || useStore.getState().modal) return;
+      if (!isMod(e) || e.key !== "Enter" || useStore.getState().modal) return;
       e.preventDefault();
       latest.current();
     };

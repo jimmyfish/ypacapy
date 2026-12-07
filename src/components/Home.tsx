@@ -11,13 +11,14 @@ import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { useDismiss } from "./useDismiss";
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
 function address(c: Conn): [string, string] {
   if (isFile(c.engine)) {
     const f = c.file ?? "";
-    const i = f.lastIndexOf("/");
-    return i < 0 ? ["", f] : [f.slice(0, i + 1), f.slice(i + 1)];
+    const name = basename(f);
+    return [f.slice(0, f.length - name.length), name];
   }
   const db = c.database ? ` / ${c.database}` : "";
   // MongoDB: an SRV name or a seed list has no single port to show
@@ -182,7 +183,7 @@ export function Home() {
   // ⌘F finds, while Home is showing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.metaKey && e.key.toLowerCase() === "f" && !useStore.getState().modal) {
+      if (isMod(e) && e.key.toLowerCase() === "f" && !useStore.getState().modal) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -195,7 +196,7 @@ export function Home() {
   // ⌘V imports from the clipboard, while Home is showing with no dialog open and no field taking the paste
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v" || e.repeat || e.defaultPrevented) return;
+      if (!isMod(e) || isOtherMod(e) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v" || e.repeat || e.defaultPrevented) return;
       if (useStore.getState().modal) return;
       const el = document.activeElement;
       if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select"))) return;
@@ -217,7 +218,7 @@ export function Home() {
     st.openModal({
       kind: "confirm",
       title: `Remove ${c.name}?`,
-      message: "Capy wipes it from this Mac.",
+      message: `Capy wipes it from ${COPY.here}.`,
       confirmLabel: "Remove",
       final: isFile(c.engine) ? true : "It can't be undone. To get it back, add it again with its password.",
       icon: "unplug",
@@ -225,7 +226,7 @@ export function Home() {
       effects:
         isFile(c.engine)
           ? [["off", "unplug", "The connection", "goes"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "hard-drive", "The database file", "stays put"]]
-          : [["off", "unplug", "The connection and its keychain password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
+          : [["off", "unplug", isMac ? "The connection and its keychain password" : "The connection and its saved password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
       onConfirm: () => void st.deleteConn(c.id),
     });
 
@@ -404,7 +405,7 @@ export function Home() {
         <div className="home-head">
           <div>
             <h1>Connections</h1>
-            <p className="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p>
+            <p className="muted">Everything stays on {COPY.here}, in {COPY.dataDir}.</p>
           </div>
           <div className="home-actions">
             {conns.length > 0 && (
@@ -443,12 +444,12 @@ export function Home() {
                     <X {...ico} />
                   </button>
                 ) : (
-                  <kbd aria-hidden="true">⌘F</kbd>
+                  <kbd aria-hidden="true">{keyLabel("⌘F")}</kbd>
                 )}
               </div>
             )}
             {/* shown with no connections too: an import is a quick way to the first one */}
-            <button type="button" className="btn home-import" title="⌘V on Home does the same" onClick={() => void st.importClipboard()}>
+            <button type="button" className="btn home-import" title={`${keyLabel("⌘V")} on Home does the same`} onClick={() => void st.importClipboard()}>
               <ClipboardPaste {...ico} />
               Import from clipboard
             </button>
@@ -470,7 +471,7 @@ export function Home() {
             size="xl"
             capy
             title="No connections yet"
-            line="Add a database and Capy keeps it here. Passwords stay in the macOS keychain."
+            line={isMac ? "Add a database and Capy keeps it here. Passwords stay in the macOS keychain." : `Add a database and Capy keeps it here. Passwords stay in ${COPY.store}.`}
             actions={
               <>
                 <button type="button" className="btn btn--primary" onClick={() => st.openModal({ kind: "connect" })}>
@@ -574,9 +575,9 @@ export function Home() {
 
             {/* Ungrouped (or, before any group exists, the one list) shows while it has connections, and as a drop target while a grouped card is dragged */}
             {(shownUngrouped.length > 0 || (!needle && !hasGroups) || ((dragged?.group || dragged?.pinned) && !needle)) && (
-              <section className={`conn-group${drop === "none" ? " drop-target" : ""}`} data-drop="none" aria-label={hasGroups ? "Ungrouped" : "On this Mac"}>
+              <section className={`conn-group${drop === "none" ? " drop-target" : ""}`} data-drop="none" aria-label={hasGroups ? "Ungrouped" : COPY.onHere}>
                 <div className="group-head">
-                  <h2>{hasGroups ? "Ungrouped" : "On this Mac"}</h2>
+                  <h2>{hasGroups ? "Ungrouped" : COPY.onHere}</h2>
                   {hasGroups && <span className="group-count">{needle ? `${shownUngrouped.length} of ${ungrouped.length}` : ungrouped.length}</span>}
                   <span className="drop-note">Drop to remove from its group</span>
                 </div>

@@ -46,6 +46,9 @@
 .pass-forgot:hover { color: var(--color-ink); }
 .pass-forgot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
 .pass-reset { color: var(--color-warn); }
+/* off macOS there is no in-app reset: where Forgot passphrase? would be, a muted line says where to remove it */
+.pass-forgot-note { justify-self: start; color: var(--color-muted); font-size: var(--text-sm); }
+.pass-forgot-note[hidden] { display: none; }
 .set-pane h3 .cx-h-note { margin-left: var(--space-2xs); font-size: var(--text-sm); }
 /* Settings > Updates */
 /* Settings > Updates, as an onsen: the capy soaking big in the middle, the version under it, the state as a pill, the action below */

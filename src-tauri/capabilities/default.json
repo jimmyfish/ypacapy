@@ -21,6 +21,12 @@
         },
         {
           "path": "$HOME/.config/ypacapy"
+        },
+        {
+          "path": "$CONFIG/ypacapy/**"
+        },
+        {
+          "path": "$CONFIG/ypacapy"
         }
       ]
     },

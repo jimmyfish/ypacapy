@@ -17,6 +17,7 @@ import { QD_REST } from "./qdTab";
 import { MONGO_DOCS } from "./bson";
 import { QD_DOCS } from "./qdreq";
 import { caps } from "./caps";
+import { keyLabel } from "./platform";
 import { ES_KINDS, MONGO_KINDS, QD_KINDS, REDIS_KINDS, STATEMENTS, type DocFormats, type Engine } from "../types";
 
 export type Family = "sql" | "mongo" | "redis" | "es" | "qd";
@@ -126,7 +127,7 @@ const restText = { editor: "Request", unit: "request", timeout: "request", synta
 const ES: FamilySpec = {
   ...restText,
   family: "es",
-  hint: (name) => ({ title: `Write a request for ${name}`, line: "As in Kibana Dev Tools: GET orders/_search, then its JSON body. # starts a comment; ⌘↵ sends the request at the cursor." }),
+  hint: (name) => ({ title: `Write a request for ${name}`, line: `As in Kibana Dev Tools: GET orders/_search, then its JSON body. # starts a comment; ${keyLabel("⌘↵")} sends the request at the cursor.` }),
   noTab: "Open an index from the tree, or start a request.",
   rowUnit: "hits",
   queries: ["Hits per page", "The size an index tab asks for. A request you type goes as you wrote it", "Request timeout", "Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks", "Keeps idle connections open with HEAD /"],
@@ -141,7 +142,7 @@ const ES: FamilySpec = {
 const QD: FamilySpec = {
   ...restText,
   family: "qd",
-  hint: (name) => ({ title: `Write a request for ${name}`, line: "Its REST API, as in Kibana Dev Tools: POST collections/products/points/query, then its JSON body. # starts a comment; ⌘↵ sends the request at the cursor." }),
+  hint: (name) => ({ title: `Write a request for ${name}`, line: `Its REST API, as in Kibana Dev Tools: POST collections/products/points/query, then its JSON body. # starts a comment; ${keyLabel("⌘↵")} sends the request at the cursor.` }),
   noTab: "Open a collection from the tree, or start a request.",
   rowUnit: "points",
   queries: ["Points per page", "The limit a collection tab asks for. A request you type goes as you wrote it", "Request timeout", "Closing the request stops a search. A write Qdrant already took goes on", "Keeps idle connections open with GET /healthz"],

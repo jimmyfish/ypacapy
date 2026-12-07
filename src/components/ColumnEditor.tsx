@@ -9,6 +9,7 @@ import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type Tabl
 import { Actions, FinalLine, Shell } from "./Ask";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { Fingerprint, Info, Key, Link, LoaderCircle, Lock, LockOpen, Play, Plus, Shield, Shredder, SquareCode, TriangleAlert, Undo2, X, ico, icoC } from "./Icon";
+import { isMac, isMod, keyLabel } from "../lib/platform";
 
 /** the types the Type field suggests; anything the server takes can be typed */
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
@@ -49,7 +50,7 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
   // ⌘S opens Review while the Columns view is up
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "s" || useStore.getState().modal) return;
+      if (!isMod(e) || e.key !== "s" || useStore.getState().modal) return;
       e.preventDefault();
       e.stopPropagation();
       review();
@@ -101,7 +102,7 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
         {n > 0 && (
           <div className="edit-bar" role="group" aria-label="Unsaved changes">
             <span className="edit-n">{plural(n, "change")}</span>
-            <button type="button" className="btn btn--primary" disabled={!!bad.length} title="See the SQL, then apply it  ⌘S" onClick={review}>
+            <button type="button" className="btn btn--primary" disabled={!!bad.length} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={review}>
               Review SQL
             </button>
             <button type="button" className="btn" title="Drop the changes" onClick={() => put(null)}>
@@ -348,7 +349,7 @@ export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alt
             <PassField id="col-pass" label="Passphrase" value={pass} onChange={setPass} autoComplete="current-password" autoFocus invalid={!!ask?.error} placeholder="Capy's passphrase" onCaps={setCaps} />
             <Caps on={caps} />
             <Err text={ask?.error ?? ""} />
-            {ask?.touchId && (
+            {ask?.touchId && isMac && (
               <button type="button" className="btn auth-btn auth-touch-btn" disabled={busy} onClick={() => void submit({ kind: "touchId" })}>
                 <Fingerprint {...ico} />
                 Use Touch ID

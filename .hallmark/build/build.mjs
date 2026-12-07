@@ -157,7 +157,8 @@ const tabStatus = (name) => (HB[name] ? `<span class="cs-mark cs-tab" data-cs="c
 const connStatus = (name) => `
       <div class="conn-status" data-cs="connected" role="status" title="Heartbeat: select 1 answered 8 s ago"><span class="cs-mark" aria-hidden="true">${ic("refresh-cw", "cs-spin")}</span><span class="cs-label">Connected</span></div>`;
 const strip = (current, chip = "", conns = CONNS.slice(0, 2)) => `
-  <!-- title strip: the native macOS traffic lights sit in the empty 84px on the left (not drawn here) -->
+  <!-- title strip: on macOS the native traffic lights sit in the empty 84px on the left (not drawn here); Windows and
+       Linux keep the OS's own title bar above the window, so the strip starts at the edge (CSS: :root[data-platform]) -->
   <!-- a connection tab carries its colour (--fg/--bg) on the tab itself; the tile inside inherits it, so tab, ring and
        tile are always one colour. The tile shows the engine glyph, as on the Home cards. -->
   <div class="app-strip" data-tauri-drag-region>
@@ -479,6 +480,11 @@ ${states.map(([k, l]) => `      <option value="${k}">${l}</option>`).join("\n")}
   <div class="pv-theme" role="group" aria-label="Mac appearance">
     <button type="button" data-os-set="light" aria-pressed="true">Light</button>
     <button type="button" data-os-set="dark" aria-pressed="false">Dark</button>
+  </div>
+  <div class="pv-theme" role="group" aria-label="Platform">
+    <button type="button" data-pf-set="mac" aria-pressed="true">macOS</button>
+    <button type="button" data-pf-set="windows" aria-pressed="false">Windows</button>
+    <button type="button" data-pf-set="linux" aria-pressed="false">Linux</button>
   </div>
 </header>`;
 

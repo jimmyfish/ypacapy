@@ -4,6 +4,7 @@ import { useStore } from "../store";
 import { dupeOf, type ImportCandidate, type ImportResult } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { ENGINE_FULL_NAME } from "../lib/caps";
+import { COPY } from "../lib/platform";
 import { EmptyState } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { ChevronRight, CircleAlert, ClipboardPaste, ClipboardX, Copy, Database, Eye, EyeOff, KeyRound, Plus, RefreshCw, ico, icoC } from "./Icon";
@@ -232,7 +233,7 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
       </div>
       <p className="imp-note">
         <KeyRound {...ico} />
-        Read just now and not kept. Passwords go to the macOS login keychain when you save.
+        Read just now and not kept. Passwords go to {COPY.store} when you save.
       </p>
       <footer className="imp-foot">
         <button type="button" className="btn btn--quiet imp-again" onClick={readAgain}>

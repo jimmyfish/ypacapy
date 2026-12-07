@@ -1,14 +1,17 @@
-# Builds ypacapy for macOS when a version tag (v0.2.0, v0.2.1, ...) is pushed, and
-# uploads it to a draft GitHub release together with latest.json, the manifest the
-# in-app updater reads. Publish the draft by hand: until then /releases/latest/ (and so
-# every installed copy) keeps pointing at the previous release.
+# Builds ypacapy for macOS, Windows and Linux when a version tag (v0.2.0, v0.2.1, ...)
+# is pushed, and uploads it to a draft GitHub release together with latest.json, the
+# manifest the in-app updater reads. Publish the draft by hand: until then
+# /releases/latest/ (and so every installed copy) keeps pointing at the previous release.
 #
 # Required repository secrets (Settings > Secrets and variables > Actions):
 #   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/ypacapy.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  the password chosen when generating it
 #
-# The app is ad-hoc signed (no Apple Developer ID), so a first install still needs
-# `xattr -cr /Applications/ypacapy.app`. Updates installed by the app itself do not.
+# Nothing is signed by an OS vendor. The macOS app is ad-hoc signed (no Apple Developer
+# ID), so a first install still needs `xattr -cr /Applications/ypacapy.app`; the Windows
+# installer has no code-signing certificate, so SmartScreen warns on its first run
+# ("More info", then "Run anyway"). Updates installed by the app itself need neither:
+# the updater checks them against the key above.
 
 name: release
 
@@ -62,20 +65,54 @@ jobs:
             core.setOutput("body", body);
             return data.id;
 
-  # A separate build per architecture instead of one universal app, so each Mac downloads
-  # only its own half: latest.json maps darwin-aarch64 and darwin-x86_64 to their own
-  # .app.tar.gz. The builds run one after the other because each merges its platform into
-  # the release's latest.json, and two at once would overwrite each other's entry.
-  macos:
+  # One build per platform and architecture. macOS gets a build per architecture instead
+  # of one universal app, so each Mac downloads only its own half. latest.json ends up
+  # with darwin-aarch64 / darwin-x86_64 (.app.tar.gz), windows-x86_64 / windows-aarch64
+  # (the NSIS setup.exe) and linux-x86_64 (the AppImage), plus an {os}-{arch}-{bundle}
+  # key for each of those and for the .deb and .rpm, which the updater picks by how the
+  # app was installed.
+  #
+  # The builds run one after the other because each merges its platform into the
+  # release's latest.json, and two at once would overwrite each other's entry. That's
+  # why it's one matrix with max-parallel 1 and not a job per OS.
+  build:
     needs: create-release
-    runs-on: macos-latest
+    runs-on: ${{ matrix.runner }}
     strategy:
       max-parallel: 1
       fail-fast: true
       matrix:
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
+        include:
+          - os: macos
+            runner: macos-latest
+            target: aarch64-apple-darwin
+          - os: macos
+            runner: macos-latest
+            target: x86_64-apple-darwin
+          - os: windows
+            runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          # Built natively on an Arm runner, not cross-compiled from x64: DuckDB's C++ and
+          # ring's assembly would need the ARM64 MSVC tools and clang set up by hand,
+          # and the Arm image already has both.
+          - os: windows
+            runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+          # 22.04, not the newest Ubuntu: the .deb, .rpm and AppImage link against the
+          # build machine's glibc, so an older one runs on more distros.
+          - os: linux
+            runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v5
+
+      # WebKitGTK and the rest of what Tauri needs to build and bundle on Linux
+      # (xdg-utils goes into the AppImage). Passwords reach the Secret Service over
+      # D-Bus through pure-Rust zbus, so there's no libdbus or libsecret here.
+      - if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf xdg-utils
 
       - uses: oven-sh/setup-bun@v2
 
@@ -89,12 +126,16 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: macos-${{ matrix.target }}
+          shared-key: ${{ matrix.os }}-${{ matrix.target }}
           save-if: false
 
       - run: bun install --frozen-lockfile
 
-      - uses: tauri-apps/tauri-action@v0
+      # v1 writes latest.json's download URLs as GitHub API asset URLs, which the updater
+      # fetches with Accept: application/octet-stream (it has since 2.0). --target is
+      # always passed, even for the runner's own architecture: the action names and finds
+      # the bundles from it rather than guessing from the runner.
+      - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -104,4 +145,7 @@ jobs:
           args: --target ${{ matrix.target }}
           releaseId: ${{ needs.create-release.outputs.id }}
           releaseBody: ${{ needs.create-release.outputs.body }}
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
+          # Windows only builds NSIS (tauri.windows.conf.json), so this changes nothing
+          # today; it keeps windows-{arch} on the setup.exe if an .msi is ever added.
+          updaterJsonPreferNsis: true

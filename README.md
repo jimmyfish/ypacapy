@@ -20,14 +20,27 @@ A local macOS database client on a small Rust core (Tauri v2).
 
 ## <img src="docs/assets/icons/download.svg" width="24" height="24" align="top" alt="" /> Install
 
-1. Get the `.dmg` (Apple Silicon or Intel) from the [latest release](https://github.com/jimmyfish/ypacapy/releases/latest) and drag ypacapy into Applications.
-2. The app is ad-hoc signed, so clear the quarantine flag once:
+Everything's on the [latest release](https://github.com/jimmyfish/ypacapy/releases/latest).
 
-   ```sh
-   xattr -cr /Applications/ypacapy.app
-   ```
+**macOS.** Get the `.dmg` (Apple Silicon or Intel) and drag ypacapy into Applications. The app is ad-hoc signed, so clear the quarantine flag once:
 
-It updates itself after that.
+```sh
+xattr -cr /Applications/ypacapy.app
+```
+
+**Windows** (x64 or Arm64). Run `ypacapy_<version>_x64-setup.exe` (or `_arm64-setup.exe`). It isn't code-signed, so SmartScreen will stop it the first time: click **More info**, then **Run anyway**. It installs for your user only, no admin needed, and fetches WebView2 if Windows doesn't have it already. Passwords go in Credential Manager.
+
+**Linux** (x86_64). Take the `.deb` (Debian, Ubuntu), the `.rpm` (Fedora, openSUSE) or the `.AppImage` (anything else):
+
+```sh
+sudo apt install ./ypacapy_<version>_amd64.deb
+sudo dnf install ./ypacapy-<version>-1.x86_64.rpm
+chmod +x ypacapy_<version>_amd64.AppImage && ./ypacapy_<version>_amd64.AppImage
+```
+
+Saved passwords need a Secret Service keyring running: GNOME Keyring, KWallet or KeePassXC (with Secret Service on).
+
+It updates itself after that, on every platform.
 
 ## <img src="docs/assets/icons/sparkles.svg" width="24" height="24" align="top" alt="" /> On every connection
 

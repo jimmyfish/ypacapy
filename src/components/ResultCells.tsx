@@ -3,6 +3,7 @@ import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { boolOf, tsParts, type Kind } from "../lib/cells";
 import { shellTokens } from "../lib/bson";
 import type { CellDone } from "../lib/edit";
+import { isMod } from "../lib/platform";
 
 /**
  * The result grid's cells (ResultGrid.tsx): a value drawn by its column's kind, a row of them, and the textbox over a
@@ -205,7 +206,7 @@ export function CellEditor({ value, onChange, onDone }: { value: string; onChang
       value={value}
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={(e) => {
-        if (e.metaKey && e.key === "s") return;
+        if (isMod(e) && e.key === "s") return;
         e.stopPropagation();
         if (e.key === "Escape") {
           e.preventDefault();

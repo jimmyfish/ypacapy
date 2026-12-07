@@ -7,6 +7,7 @@ import { writes } from "../lib/engines";
 import { ConnTile } from "./ConnTile";
 import { EmptyState } from "./EmptyState";
 import { Activity, CircleCheck, CircleStop, LoaderCircle, X, ico } from "./Icon";
+import { COPY, isMod, keyLabel } from "../lib/platform";
 
 /**
  * The Task manager (preview .hallmark/preview/tasks.html): what ypacapy is running, on every open connection, and Stop.
@@ -152,7 +153,7 @@ export function RunsChip() {
   // ⌥⌘A (by its key, since ⌥ changes the letter)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey && e.altKey && e.code === "KeyA")) return;
+      if (!(isMod(e) && e.altKey && e.code === "KeyA")) return;
       const s = useStore.getState();
       if (s.modal && s.modal.kind !== "tasks") return;
       e.preventDefault();
@@ -171,7 +172,7 @@ export function RunsChip() {
 
   if (!busy && !open) {
     return (
-      <button type="button" className="icon-btn tm-idle" title="Task manager  ⌥⌘A" aria-label="Task manager: nothing running" onClick={openDialog}>
+      <button type="button" className="icon-btn tm-idle" title={`Task manager  ${keyLabel("⌥⌘A")}`} aria-label="Task manager: nothing running" onClick={openDialog}>
         <Activity {...ico} />
       </button>
     );
@@ -181,7 +182,7 @@ export function RunsChip() {
   const oldest = runs[0];
   return (
     <div className="tm-anchor" ref={ref}>
-      <button type="button" className="tm-chip" aria-haspopup="dialog" aria-expanded={open} title="Running queries  ⌥⌘A" onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="tm-chip" aria-haspopup="dialog" aria-expanded={open} title={`Running queries  ${keyLabel("⌥⌘A")}`} onClick={() => setOpen((o) => !o)}>
         <span className="tm-pulse" aria-hidden="true">
           <i />
         </span>
@@ -192,7 +193,7 @@ export function RunsChip() {
         <div className="tm-pop" role="dialog" aria-label="Running queries">
           <div className="tm-pop-head">
             <p className="upd-title">{runs.length === 1 ? "1 query running" : `${runs.length} queries running`}</p>
-            {busy && <span className="upd-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from this Mac</span>}
+            {busy && <span className="upd-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from {COPY.here}</span>}
           </div>
           {busy ? (
             <ol className="tm-runs">

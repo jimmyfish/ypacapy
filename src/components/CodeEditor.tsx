@@ -5,6 +5,7 @@ import { kindOf, type Kind } from "../lib/cells";
 import { completeContext, suggest, type Ctx, type Item, type Source } from "../lib/complete";
 import { INDENT, applyEdit, insertAt, shiftLines, toggleComment, wrapSelection, type Edit } from "../lib/textEdit";
 import { Braces, CalendarClock, Eye, Folder, Hash, KeyRound, Table2, ToggleLeft, Type, ico, icoC } from "./Icon";
+import { isMod } from "../lib/platform";
 
 /** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete stops here too. */
 const HIGHLIGHT_LIMIT = 200 * 1024;
@@ -220,7 +221,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
         setAc({ ...ac, sel: (sel + (e.key === "ArrowDown" ? 1 : -1) + n) % n });
         return;
       }
-      if (n && ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) || (e.key === "Tab" && !e.shiftKey && !e.metaKey && !e.altKey))) {
+      if (n && ((e.key === "Enter" && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) || (e.key === "Tab" && !e.shiftKey && !isMod(e) && !e.altKey))) {
         // the name is already typed in full: Enter goes on to a new line, Tab only closes the list
         if (sug!.items[sel].name.toLowerCase() === ac.ctx.word.toLowerCase()) {
           setAc(null);
@@ -237,7 +238,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
         setAc(null);
         return;
       }
-      if (e.metaKey || /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown)$/.test(e.key)) setAc(null);
+      if (isMod(e) || /^(ArrowLeft|ArrowRight|ArrowUp|ArrowDown|Home|End|PageUp|PageDown)$/.test(e.key)) setAc(null);
     }
     // the editor's own keys: the key is taken even when there is nothing to change (Tab never moves focus)
     const { selectionStart: s, selectionEnd: end } = el;
@@ -250,7 +251,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     // a quote typed over a selection wraps it instead of replacing it
     if (QUOTES.includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey && s !== end) return take(wrapSelection(value, s, end, e.key));
     // Tab: a selection, or Shift, moves the lines as a block; a plain caret gets two spaces
-    if (e.key === "Tab" && !e.metaKey && !e.altKey) return take(e.shiftKey || s !== end ? shiftLines(value, s, end, e.shiftKey) : insertAt(s, end, INDENT));
+    if (e.key === "Tab" && !isMod(e) && !e.altKey) return take(e.shiftKey || s !== end ? shiftLines(value, s, end, e.shiftKey) : insertAt(s, end, INDENT));
   };
 
   return (

@@ -10,6 +10,7 @@ import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { Box, DocResults, FieldPath, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
+import { keyLabel } from "../lib/platform";
 import { ArrowDownToLine, ArrowUpDown, Braces, ChevronRight, ChevronsLeft, Funnel, ListTree, RotateCcw, SearchX, SlidersHorizontal, SquareCode, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
@@ -289,7 +290,7 @@ export function IndexPane({ tab }: { tab: TableTab }) {
             <span className="btn-label">Open as a query</span>
           </button>
           <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd="⌘↵" />
+          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read(0)} kbd={keyLabel("⌘↵")} />
         </div>
         <div className="mq-row mq-opts" id={`mq-opts-${tab.id}`} hidden={!showOpts}>
           <Box id={`mq-s-${tab.id}`} label="sort" placeholder='[{ "created_at": "desc" }]' value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CellDone } from "../lib/edit";
 import { Check, ChevronDown, icoC } from "./Icon";
+import { isMod } from "../lib/platform";
 
 /**
  * Editing an enum cell: the box filters the type's labels (prefix matches first, then the rest that contain the
@@ -71,7 +72,7 @@ export function EnumEditor({ value, orig, typed, values, type, onDone }: { value
           setAt(0);
         }}
         onKeyDown={(e) => {
-          if (e.metaKey && e.key === "s") return;
+          if (isMod(e) && e.key === "s") return;
           e.stopPropagation();
           if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();

@@ -30,9 +30,9 @@ Run the `/hallmark` skill (the Skill tool, `hallmark`) before you start work on 
 
 This file names Hallmark, which counts as the owner naming it, so the skill's verbs apply here too (`redesign`, `audit`).
 
-- A proposal is a Hallmark preview, not a markdown plan or a written spec. Data-layer notes (Rust, guard rules, drivers) can go alongside it, but the preview is the proposal.
+- A proposal is a Hallmark preview, not a markdown plan or a written spec. Data-layer notes (Rust, guard rules, drivers) can go alongside it as written notes, not code, but the preview is the proposal.
 - The preview is built from `.hallmark/build/`: `build.mjs` and the `page-*.js` and `ypacapy.css` files there. Regenerate it with `node .hallmark/build/build.mjs`. Never edit `.hallmark/preview/` by hand.
-- `src/` components and CSS change only after the owner approves the preview. Work that doesn't depend on the design (Rust commands, store actions, types) can go ahead.
+- Nothing gets implemented until the owner approves the preview. That covers everything, not only `src/` components and CSS: no Rust commands, drivers, store actions, types, CI, test writing or test runs before approval. Before approval the only work is the preview itself (and the read-only research it needs). Show the preview, then stop and wait.
 
 ## Styles: one CSS file per component
 
@@ -48,8 +48,11 @@ This file names Hallmark, which counts as the owner naming it, so the skill's ve
 
 Capy doesn't like to wait. For any frontend (`src/`) or Rust (`src-tauri/`) work bigger than a few edits, don't hand the whole job to one agent and sit waiting on it.
 
+This starts only after the work is approved. When the work needs a Hallmark preview (see above), no agent is launched until the owner approves it.
+
 - Split the work into independent slices first: Rust commands and drivers, store actions and types, components and their CSS, preview sync. Give each slice its own implementation agent and launch them **in one message** so they run at the same time.
 - Write tests in parallel with the code. Start a separate test agent (Rust `#[test]`s, frontend checks) alongside the implementation agents. Don't wait for the code to finish before tests get written.
+- Writing tests and running them are different things. The test agent only writes them; it doesn't run them. Running tests (`cargo test`, `bun test`, Docker or cross-target builds) happens once, in the main session, after the merge.
 - Each agent gets a narrow, explicit scope: which files it owns, which it must not touch, and the contract it builds against (command names, payload types, store shape). Settle that contract before launching so slices don't block each other or edit the same file.
 - Slices that truly depend on each other (a component that needs a new Rust command's types) build against the agreed contract, not the finished code.
 - When the agents finish, the main session merges, runs `bun run typecheck`, `bun run build` and `cargo test`, and fixes the seams.

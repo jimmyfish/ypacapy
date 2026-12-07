@@ -17,6 +17,7 @@ import { qualified as qualifiedIn } from "../lib/sql";
 import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
 import { toDrawio } from "../lib/diagramExport";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, savedAtLabel } from "../lib/diagramTab";
+import { keyLabel } from "../lib/platform";
 import { useCurrent, useStore } from "../store";
 import type { DiagramPoint, DiagramTab } from "../types";
 import { useDismiss } from "./useDismiss";
@@ -437,7 +438,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           })}
         </div>
       </div>
-      <p className="erd-foot">Drag a table to move it. Drag the background or scroll to pan, ⌘ scroll or pinch to zoom. Double-click a table to open its rows. Save keeps the picked tables and this layout with {conn?.name}; Show diagram brings them back, after a restart too. Tables ticked after a save are placed to the right of the saved ones.</p>
+      <p className="erd-foot">Drag a table to move it. Drag the background or scroll to pan, {keyLabel("⌘")} scroll or pinch to zoom. Double-click a table to open its rows. Save keeps the picked tables and this layout with {conn?.name}; Show diagram brings them back, after a restart too. Tables ticked after a save are placed to the right of the saved ones.</p>
     </>
   );
 
@@ -489,7 +490,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
             </div>
           )}
         </div>
-        <button type="button" className="btn btn--quiet erd-save" disabled={!canSave} title={`Save the tables and layout with ${conn?.name ?? "this connection"}  ⌘S`} onClick={save}>
+        <button type="button" className="btn btn--quiet erd-save" disabled={!canSave} title={`Save the tables and layout with ${conn?.name ?? "this connection"}  ${keyLabel("⌘S")}`} onClick={save}>
           <Save {...ico} />
           <span>{ready && !canSave && saved ? "Saved" : "Save"}</span>
         </button>

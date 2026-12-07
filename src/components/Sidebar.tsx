@@ -9,6 +9,7 @@ import { ttlLeft } from "../lib/time";
 import type { Engine, Saved, ScanKey, TreeTable } from "../types";
 import { caps } from "../lib/caps";
 import { family, type Family } from "../lib/engines";
+import { COPY } from "../lib/platform";
 import { Row, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
@@ -642,7 +643,7 @@ function HistorySide() {
                 </>
               )
             }
-            line={search ? "Searches the SQL text." : "Each query you run is kept here, on this Mac."}
+            line={search ? "Searches the SQL text." : `Each query you run is kept here, on ${COPY.here}.`}
           />
         )}
         {days.map(([d, items]) => (

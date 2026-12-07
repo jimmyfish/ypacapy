@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
 import { duration } from "../lib/time";
+import { keyLabel } from "../lib/platform";
 import { lostRun, type ColMeta, type TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./QueryPane";
 import { RowPick, useTablePage } from "./TablePane";
@@ -282,7 +283,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
             <span className="btn-label">Open as a query</span>
           </button>
           <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => read()} />
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read()} kbd="⌘↵" />
+          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => read()} kbd={keyLabel("⌘↵")} />
         </div>
         <div className="mq-row mq-opts" id={`mq-opts-${tab.id}`} hidden={!showOpts}>
           <Box id={`mq-p-${tab.id}`} label="project" placeholder="{ field: 0 }" value={tab.project ?? ""} invalid={bad === "project"} onChange={(v) => put({ project: v })} />

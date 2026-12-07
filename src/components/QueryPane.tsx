@@ -22,6 +22,7 @@ import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, CircleStop, F
 import { EmptyState, Keys, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
 import { LinkNote } from "./ConnStatus";
+import { isMod, keyLabel } from "../lib/platform";
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -824,7 +825,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   // ⌘↵ runs the selection or the statement at the cursor, ⇧⌘↵ everything, wherever the focus is in this tab
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "Enter" || useStore.getState().modal) return;
+      if (!isMod(e) || e.key !== "Enter" || useStore.getState().modal) return;
       e.preventDefault();
       if (e.shiftKey) runAll();
       else runSel();
@@ -912,7 +913,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             className="btn btn--save"
             data-saved={saved}
             disabled={saved}
-            title={saved ? "No changes since the last save" : "Save  ⌘S"}
+            title={saved ? "No changes since the last save" : `Save  ${keyLabel("⌘S")}`}
             onClick={() => void st.saveTab(tab.id)}
           >
             {saved && <CircleCheck {...icoC("save-ico")} />}
@@ -921,7 +922,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           {/* a paged run: Refresh runs the page on screen again */}
           {pagedRun && <RefreshBtn title="Run this page again" disabled={busy || session.status !== "open"} onClick={() => void st.page(tab.id, tab.offset ?? 0)} />}
           {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor */}
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={runSel} kbd="⌘↵" />
+          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={runSel} kbd={keyLabel("⌘↵")} />
         </div>
         <div className="req-title">
           <button type="button" className="name" title="Rename" onClick={rename}>

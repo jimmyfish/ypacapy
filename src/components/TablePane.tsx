@@ -13,6 +13,7 @@ import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
 import { ChevronDown, CircleStop, KeyRound, Link, RotateCcw, Rows3, SearchX, TimerOff, ico } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
+import { isMod, keyLabel } from "../lib/platform";
 
 /**
  * Rows (or documents) per page on a table or collection tab: just the number. The default is the connection's row
@@ -99,7 +100,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   // ⌘↵ re-reads the rows
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.metaKey || e.key !== "Enter" || useStore.getState().modal) return;
+      if (!isMod(e) || e.key !== "Enter" || useStore.getState().modal) return;
       e.preventDefault();
       void st.readTable(tab.id);
     };
@@ -321,9 +322,9 @@ export function TablePane({ tab }: { tab: TableTab }) {
           busy={busy}
           disabled={session.status !== "open"}
           onRun={() => void st.readTable(tab.id)}
-          kbd="⌘↵"
+          kbd={keyLabel("⌘↵")}
           items={[
-            { label: "Run", kbd: "⌘↵", run: () => void st.readTable(tab.id) },
+            { label: "Run", kbd: keyLabel("⌘↵"), run: () => void st.readTable(tab.id) },
             ...(tab.order
               ? [
                   {

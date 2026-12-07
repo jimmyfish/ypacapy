@@ -81,6 +81,19 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAError"] }
 block2 = "0.6"
 
+[target.'cfg(windows)'.dependencies]
+# Connection passwords and the passphrase hash in Credential Manager (CredWriteW/CredReadW/CredDeleteW),
+# persisted LOCAL_MACHINE: device-only, never roamed. The same windows-sys Tauri already builds.
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Credentials"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Connection passwords and the passphrase hash through the Secret Service (GNOME Keyring, KWallet, KeePassXC).
+# Pure Rust over zbus (the zbus 5 Tauri already builds on Linux), so no libdbus/libsecret at run time: the
+# AppImage, .deb and .rpm work on any distro. Session encryption (DH + AES) in Rust too, no OpenSSL.
+secret-service = { version = "5.2", default-features = false, features = ["rt-async-io-crypto-rust"] }
+# only to read zbus's error types (no provider on the bus); features come from secret-service
+zbus = { version = "5", default-features = false }
+
 [profile.release]
 codegen-units = 1
 lto = true

@@ -22,6 +22,7 @@ import {
 } from "../lib/docEdit";
 import { ShellText } from "./ResultCells";
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePlus, Copy, CopyPlus, Lock, Pencil, Shredder, Undo2, WandSparkles, ico } from "./Icon";
+import { isMod, keyLabel } from "../lib/platform";
 
 /**
  * MongoDB's JSON view, as Compass shows it: a card per document, a line per field. Objects and arrays fold
@@ -182,7 +183,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json,
 
   const onKey = (e: KeyboardEvent) => {
     if (!mode) return;
-    if (e.key === "Enter" && e.metaKey) {
+    if (e.key === "Enter" && isMod(e)) {
       e.preventDefault();
       e.stopPropagation();
       if (canSend) void send();
@@ -504,7 +505,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json,
               className={`btn ${mine.kind === "del" ? "btn--danger" : "btn--primary"}`}
               disabled={!canSend}
               aria-busy={mine.busy || undefined}
-              title={`${mine.kind === "del" ? "Delete" : mine.kind === "new" ? "Insert" : "Update"}  ⌘↵`}
+              title={`${mine.kind === "del" ? "Delete" : mine.kind === "new" ? "Insert" : "Update"}  ${keyLabel("⌘↵")}`}
               onClick={() => void send()}
             >
               {mine.busy && <span className="spinner" />}

@@ -8,6 +8,7 @@ import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, kindsOf } from "../lib/engines";
 import { AuthDialog } from "./AuthDialog";
+import { isMac } from "../lib/platform";
 import { Lock, LockOpen, ico } from "./Icon";
 
 /**
@@ -170,9 +171,12 @@ export function SecuritySection({
         </SetItem>
         {level === "strict" && (
           <>
-            <SetItem label="Allow Touch ID" htmlFor="c-touch" sub desc={pass.touchIdAvailable ? undefined : "Touch ID isn't set up on this Mac"}>
-              <input id="c-touch" className="switch" type="checkbox" role="switch" disabled={locked || !pass.touchIdAvailable} checked={value.touchId} onChange={(e) => put({ touchId: e.target.checked })} />
-            </SetItem>
+            {/* Touch ID is macOS only: elsewhere the row isn't there at all */}
+            {isMac && (
+              <SetItem label="Allow Touch ID" htmlFor="c-touch" sub desc={pass.touchIdAvailable ? undefined : "Touch ID isn't set up on this Mac"}>
+                <input id="c-touch" className="switch" type="checkbox" role="switch" disabled={locked || !pass.touchIdAvailable} checked={value.touchId} onChange={(e) => put({ touchId: e.target.checked })} />
+              </SetItem>
+            )}
             <SetItem label="Stay unlocked for" desc="After the passphrase, for this connection only" htmlFor="c-window" sub>
               <Select id="c-window" className="field set-choice" disabled={locked} value={String(value.window)} onChange={(e) => put({ window: Number(e.target.value) })}>
                 {UNLOCK_WINDOWS.map(([v, t]) => (

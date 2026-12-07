@@ -5,6 +5,7 @@ import { isDirty, useCurrent, useStore } from "../store";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
 import { LEVELS } from "../types";
 import { family, type Family } from "../lib/engines";
+import { keyLabel } from "../lib/platform";
 import { useDismiss } from "./useDismiss";
 import { LEVEL_ICON, LevelItems } from "./LevelPicker";
 import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
@@ -92,7 +93,7 @@ function TabMenu({ x, y, pinned, unpinnable, bulk, onPin, onClose, onCloseMany, 
       )}
       <button type="button" role="menuitem" disabled={pinned} onClick={onClose}>
         <X {...ico} />
-        Close tab<kbd>⌘W</kbd>
+        Close tab<kbd>{keyLabel("⌘W")}</kbd>
       </button>
       <button type="button" role="menuitem" disabled={!bulk.others.length} onClick={() => onCloseMany(bulk.others)}>
         <CopyX {...ico} />
@@ -245,7 +246,7 @@ export function TabsBar() {
       <button
         type="button"
         className="icon-btn side-toggle"
-        title={`${sidebarHidden ? "Show" : "Hide"} sidebar  ⌘\\`}
+        title={`${sidebarHidden ? "Show" : "Hide"} sidebar  ${keyLabel("⌘\\")}`}
         aria-label={sidebarHidden ? "Show sidebar" : "Hide sidebar"}
         onClick={() => st.setSettings({ sidebarHidden: !sidebarHidden })}
       >
@@ -295,7 +296,7 @@ export function TabsBar() {
           );
         })}
         {session?.status === "open" && (
-          <button type="button" className="icon-btn tab-add" title="New query  ⌘T" aria-label="New query tab" onClick={() => st.newQueryTab()}>
+          <button type="button" className="icon-btn tab-add" title={`New query  ${keyLabel("⌘T")}`} aria-label="New query tab" onClick={() => st.newQueryTab()}>
             <Plus {...ico} />
           </button>
         )}

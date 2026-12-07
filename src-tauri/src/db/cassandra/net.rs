@@ -167,17 +167,9 @@ impl ServerCertVerifier for NoCheck {
     }
 }
 
-/// The file a connection names, read; None when the field is empty
-fn read_file(f: &Option<String>, what: &str) -> Result<Option<Vec<u8>>, String> {
-    match file(f) {
-        Some(p) => std::fs::read(&p).map(Some).map_err(|e| format!("Couldn't read the {what} {}: {e}", p.display())),
-        None => Ok(None),
-    }
-}
-
 /// The connection's TLS, as rustls config; None when TLS is off
 pub(super) fn tls_config(conn: &Conn) -> Result<Option<Arc<rustls::ClientConfig>>, String> {
-    let mode = conn.tls.unwrap_or(TlsMode::Off);
+    let mode = conn.tls_mode();
     if mode == TlsMode::Off {
         return Ok(None);
     }
@@ -188,9 +180,9 @@ pub(super) fn tls_config(conn: &Conn) -> Result<Option<Arc<rustls::ClientConfig>
     } else {
         // a CA file: the cluster's own CA and nothing else, any name. Without one: the macOS roots, and the name checked
         let mut roots = rustls::RootCertStore::empty();
-        let names = match read_file(&conn.ssl_ca, "CA file")? {
+        let names = match tls::read_named(&conn.ssl_ca, "CA file")? {
             Some(pem) => {
-                let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(|e| format!("The CA file isn't a PEM certificate: {e}"))?;
+                let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(tls::ca_not_pem)?;
                 if certs.is_empty() {
                     return Err("The CA file has no PEM certificate in it.".into());
                 }
@@ -209,11 +201,11 @@ pub(super) fn tls_config(conn: &Conn) -> Result<Option<Arc<rustls::ClientConfig>
         let inner = rustls::client::WebPkiServerVerifier::builder_with_provider(Arc::new(roots), provider.clone()).build().map_err(|e| e.to_string())?;
         builder.dangerous().with_custom_certificate_verifier(Arc::new(Verify { inner, names }))
     };
-    let config = match read_file(&conn.tls_cert, "client certificate")? {
+    let config = match tls::read_named(&conn.tls_cert, "client certificate")? {
         Some(pem) => {
             // one PEM file holds the client certificate and its key
             let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(|e| format!("The client certificate file isn't PEM: {e}"))?;
-            let key = PrivateKeyDer::from_pem_slice(&pem).map_err(|_| "The client certificate file needs the certificate and its key, in PEM.".to_string())?;
+            let key = PrivateKeyDer::from_pem_slice(&pem).map_err(|_| tls::needs_key(None))?;
             builder.with_client_auth_cert(certs, key).map_err(|e| format!("The client certificate can't be used: {e}"))?
         }
         None => builder.with_no_client_auth(),

@@ -1,6 +1,7 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { ENGINE_NAME, isFile } from "../lib/caps";
+import { ENGINE_NAME } from "../lib/caps";
 import { restForm, type ConnDraft } from "../lib/connDraft";
+import { connSpec } from "../lib/connSpec";
 import { COPY } from "../lib/platform";
 import type { SslMode, TlsMode } from "../types";
 import { Select } from "./Select";
@@ -11,9 +12,6 @@ import { FolderOpen, ico } from "./Icon";
 const SSL_MODES: [SslMode, string][] = [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]];
 
 const TLS_CHOICES: [TlsMode, string][] = [["off", "Off"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
-
-/** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
-const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
 
 /** Picks a file for set; the path, or null when the dialog was closed */
 export async function pickFile(title: string, set: (f: string) => void): Promise<string | null> {
@@ -50,29 +48,19 @@ export function ConnTls(p: {
   /** TLS as it will be: picked, or the engine's default */
   tlsNow: TlsMode;
   cloudOn: boolean;
-  /** the URL is built from the fields again */
-  dropUrl: () => void;
 }) {
-  const { draft, set, tlsNow, cloudOn, dropUrl } = p;
+  const { draft, set, tlsNow, cloudOn } = p;
   const { engine, sslMode, sslCa, tlsCert } = draft;
-  const rest = restForm(engine);
-  const setTls = (v: TlsMode) => set({ tls: v });
+  const panel = connSpec(engine).tlsPanel;
   const setSslCa = (v: string) => set({ sslCa: v });
   const setTlsCert = (v: string) => set({ tlsCert: v });
-
-  // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
-  const chTls = (v: TlsMode) => {
-    setTls(v);
-    dropUrl();
-    if (!draft.port || draft.port === "8123" || draft.port === "8443") set({ port: v === "off" ? "8123" : "8443" });
-  };
 
   // The TLS tab of an engine that turns TLS off and on (every one but the SQL ones with an SSL mode): the choice,
   // its help line, a CA file and, where the server can ask for one, a client certificate. A function, not a
   // component: the fields keep their focus across renders.
   const tlsGrid = (o: {
     label?: string;
-    options?: [TlsMode, string][];
+    options?: readonly [TlsMode, string][];
     value?: TlsMode;
     disabled?: boolean;
     onChange: (v: TlsMode) => void;
@@ -97,57 +85,34 @@ export function ConnTls(p: {
     </div>
   );
 
-  return isFile(engine) ? (
-    <p className="cx-none">{`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`}</p>
-  ) : rest ? (
-    tlsGrid({
+  if (panel.kind === "file") return <p className="cx-none">{`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`}</p>;
+  const rest = restForm(engine);
+  if (panel.kind === "rest" && rest)
+    return tlsGrid({
       value: cloudOn ? "on" : tlsNow,
       disabled: cloudOn,
-      onChange: (v) => { setTls(v); dropUrl(); },
+      onChange: (v) => set({ tls: v }),
       help: rest.tlsHelp,
       ca: { placeholder: "~/certs/http_ca.crt", help: rest.caHelp },
       cert: { help: rest.certHelp },
-    })
-  ) : engine === "redis" ? (
-    tlsGrid({
-      onChange: (v) => { setTls(v); dropUrl(); },
-      help: "On uses rediss://. ElastiCache with encryption in transit requires it.",
-      ca: { placeholder: "~/certs/ca.pem" },
-      cert: { help: "A file with the certificate and its key. Needed only when the server asks for one." },
-    })
-  ) : engine === "mssql" ? (
-    tlsGrid({
-      label: "Encrypt",
-      options: MS_ENCRYPT,
-      onChange: (v) => { setTls(v); dropUrl(); },
-      help: "Azure SQL needs On. A server with its own self-signed certificate needs its CA file, or the last choice.",
-      ca: { placeholder: "~/certs/sqlserver-ca.pem", disabled: tlsNow !== "on" },
-    })
-  ) : engine === "mongo" ? (
-    tlsGrid({
-      onChange: setTls,
-      help: "An SRV record turns TLS on. Atlas requires it.",
-      ca: { placeholder: "~/certs/ca.pem" },
-      cert: { help: "For X.509 sign-in: one file with the certificate and its key. Leave the user and password empty." },
-    })
-  ) : engine === "cassandra" ? (
-    tlsGrid({
-      onChange: (v) => setTls(v),
-      help: "On when the cluster has client_encryption_options enabled. Same port, 9042. Astra DB's secure connect bundle isn't in yet.",
-      ca: { placeholder: "~/certs/cassandra-ca.pem", disabled: tlsNow === "off" },
-      cert: { help: "A file with the certificate and its key. Needed only when the cluster asks for one." },
-    })
-  ) : engine === "clickhouse" ? (
-    tlsGrid({
-      onChange: chTls,
-      help: "On uses https, on port 8443. ClickHouse Cloud needs it.",
-      ca: { placeholder: "~/certs/clickhouse-ca.pem", disabled: tlsNow === "off" },
-    })
-  ) : (
+    });
+  if (panel.kind === "tls") {
+    const { ports } = panel;
+    return tlsGrid({
+      label: panel.label,
+      options: panel.choices,
+      // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
+      onChange: (v) => set({ tls: v, ...(ports && (!draft.port || ports.includes(draft.port)) ? { port: ports[v === "off" ? 0 : 1] } : {}) }),
+      help: panel.help,
+      ca: { placeholder: panel.ca, disabled: panel.caOff?.(tlsNow) },
+      cert: panel.cert ? { help: panel.cert } : undefined,
+    });
+  }
+  return (
     <div className="cx-grid">
       <label htmlFor="c-sslmode">Mode</label>
       <span className="cx-full">
-        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => { set({ sslMode: e.target.value as SslMode }); dropUrl(); }}>
+        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => set({ sslMode: e.target.value as SslMode })}>
           {SSL_MODES.map(([v, t]) => (
             <option key={v} value={v}>
               {t}
@@ -159,7 +124,7 @@ export function ConnTls(p: {
         {sslMode === "verify-ca" ? "Checks the server certificate against the CA file." : sslMode === "verify-full" ? "Checks the certificate and that it names this host." : "Verify CA and Verify full check the server's certificate."}
       </span>
       <FileField id="c-ca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
-      {engine === "cockroach" && (
+      {panel.kind === "sslMode" && panel.clientKey && (
         <>
           <span className="help cx-full cx-under">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
           <FileField id="c-crcert" label="Client certificate" placeholder="~/.cockroach-certs/client.ops.crt" value={tlsCert} set={setTlsCert} title="Choose the client certificate" />

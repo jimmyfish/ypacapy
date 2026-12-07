@@ -173,29 +173,49 @@ impl DkOpen {
         let call = async move {
             tokio::task::spawn_blocking(move || read(&db, &text, &owned.iter().map(String::as_str).collect::<Vec<_>>())).await.map_err(|e| e.to_string())?
         };
-        console::sent(console::with_binds(sql, params, console::Binds::Dollar)).run(call, rows_text, String::clone).await
+        console::sent(console::with_binds(sql, params, Marks::Dollar.binds())).run(call, rows_text, String::clone).await
     }
 }
 
-impl DbState {
-    /// The connection's DuckDB file, opened on first use and kept for the session
-    pub(super) async fn duckdb(&self, conn: &Conn) -> Result<Arc<DkOpen>, String> {
-        kept(&self.duckdb, conn.id.clone(), async {
-            let c = conn.clone();
-            let (db, server) = tokio::task::spawn_blocking(move || {
-                let db = open_db(&c)?;
-                let server = version(&db)?;
-                Ok::<_, String>((db, server))
-            })
-            .await
-            .map_err(|e| e.to_string())??;
-            Ok(DkOpen { db, server })
+/// The connection's DuckDB file, opened on first use and kept for the session. Closing lets go of it: its database
+/// closes once no other connection or run holds it.
+impl Kept for DkOpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.duckdb
+    }
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, _secret: Option<String>) -> Result<Self, OpenErr> {
+        let c = conn.clone();
+        let (db, server) = tokio::task::spawn_blocking(move || {
+            let db = open_db(&c)?;
+            let server = version(&db)?;
+            Ok::<_, String>((db, server))
         })
         .await
+        .map_err(|e| e.to_string())??;
+        Ok(DkOpen { db, server })
     }
-    /// Lets go of the connection's file: its database closes once no other connection or run holds it
-    pub(super) async fn drop_duckdb(&self, id: &str) {
-        self.duckdb.lock().await.remove(id);
+    fn heartbeat(&self) -> Option<bool> {
+        None
+    }
+    /// A file doesn't drop like a server does: never pinged, as SQLite isn't
+    fn beats(&self) -> bool {
+        false
+    }
+    async fn beat(&self) -> Option<bool> {
+        None
+    }
+}
+
+impl sql_run::Served for DkOpen {
+    fn server(&self) -> &str {
+        &self.server
     }
 }
 
@@ -237,7 +257,7 @@ pub async fn test(conn: &Conn) -> Result<TestResult, String> {
 
 /// The query line: no databases to pick (the file is the database), its schemas with main first
 pub async fn open_info(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
-    let o = state.duckdb(conn).await?;
+    let o = state.open::<DkOpen>(conn, "").await?;
     let rows = o
         .rows(
             "select schema_name from duckdb_schemas() where database_name = current_database() and schema_name not in ('information_schema', 'pg_catalog') order by schema_name <> 'main', schema_name",
@@ -252,7 +272,7 @@ pub async fn open_info(state: &DbState, conn: &Conn) -> Result<OpenInfo, String>
 
 /// One schema of the tree: tables with DuckDB's row estimate, views, and macros (the tree's functions)
 pub async fn schema_objects(state: &DbState, conn: &Conn, schema: &str) -> Result<SchemaObjects, String> {
-    let o = state.duckdb(conn).await?;
+    let o = state.open::<DkOpen>(conn, "").await?;
     let tables = o
         .rows("select table_name, estimated_size::varchar from duckdb_tables() where database_name = current_database() and schema_name = $1 and not temporary order by table_name", &[schema])
         .await?;
@@ -264,8 +284,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, schema: &str) -> Resul
             "select distinct function_name from duckdb_functions() where database_name = current_database() and schema_name = $1 and not internal and function_type in ('macro', 'table_macro') order by function_name",
             &[schema],
         )
-        .await
-        .unwrap_or_default();
+        .await?;
     let mut out: Vec<TreeTable> = tables.iter().map(|r| TreeTable { name: col(r, 0), kind: "table".into(), estimate: col(r, 1).parse().ok() }).collect();
     out.extend(views.iter().map(|r| TreeTable { name: col(r, 0), kind: "view".into(), estimate: None }));
     out.sort_by(|a, b| a.name.cmp(&b.name));
@@ -284,11 +303,11 @@ async fn primary_key(o: &DkOpen, schema: &str, table: &str) -> Result<Vec<String
 }
 
 pub async fn table_columns(state: &DbState, conn: &Conn, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
-    let o = state.duckdb(conn).await?;
+    let o = state.open::<DkOpen>(conn, "").await?;
     let rows = o
         .rows("select column_name, data_type from duckdb_columns() where database_name = current_database() and schema_name = $1 and table_name = $2 order by column_index", &[schema, table])
         .await?;
-    let pk = primary_key(&o, schema, table).await.unwrap_or_default();
+    let pk = primary_key(&o, schema, table).await?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1).to_lowercase(), primary: pk.contains(&col(r, 0)) }).collect())
 }
 
@@ -298,7 +317,7 @@ const KEY_INDEX: &str = "constraint";
 
 /// An index's columns as the Indexes tab lists them: duckdb_indexes() writes them as a list of expressions,
 /// ['"name"', 'lower(b)'], each quoted the way it was written
-fn index_columns(exprs: &str) -> String {
+fn index_columns(exprs: &str) -> Vec<String> {
     let inner = exprs.trim().trim_start_matches('[').trim_end_matches(']');
     inner
         .split("', '")
@@ -310,13 +329,12 @@ fn index_columns(exprs: &str) -> String {
             }
         })
         .filter(|e| !e.is_empty())
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect()
 }
 
 /// A table's columns, its primary key, unique constraints and indexes, and its foreign keys
 pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str) -> Result<TableInfo, String> {
-    let o = state.duckdb(conn).await?;
+    let o = state.open::<DkOpen>(conn, "").await?;
     let p = [schema, table];
     let cols = o
         .rows(
@@ -324,28 +342,29 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
             &p,
         )
         .await?;
+    // the key columns as JSON arrays: exact whatever the names hold
     let cons = o
         .rows(
-            "select constraint_type, coalesce(constraint_name, ''), array_to_string(constraint_column_names, ', '), coalesce(referenced_table, ''), array_to_string(referenced_column_names, ', ') \
+            "select constraint_type, coalesce(constraint_name, ''), to_json(constraint_column_names)::varchar, coalesce(referenced_table, ''), array_to_string(referenced_column_names, ', ') \
              from duckdb_constraints() where database_name = current_database() and schema_name = $1 and table_name = $2 \
              and constraint_type in ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY') order by constraint_index",
             &p,
         )
         .await?;
-    let mut idx: Vec<IdxRow> = vec![];
-    let mut fks: Vec<KeyRow> = vec![];
+    let names = |r: &[Option<String>]| serde_json::from_str::<Vec<String>>(&col(r, 2)).unwrap_or_default();
+    let mut idx: Vec<TableIndex> = vec![];
+    let mut fks: Vec<TableKey> = vec![];
     for r in &cons {
         match col(r, 0).as_str() {
-            "PRIMARY KEY" => idx.insert(0, (Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "primary key".into()), col(r, 2), KEY_INDEX.into(), true, true)),
-            "UNIQUE" => idx.push((Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unique".into()), col(r, 2), KEY_INDEX.into(), true, false)),
-            _ => fks.push((col(r, 1), col(r, 2), format!("{}({})", col(r, 3), col(r, 4)), String::new())),
+            "PRIMARY KEY" => idx.insert(0, TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "primary key".into()), names(r), KEY_INDEX, true, true)),
+            "UNIQUE" => idx.push(TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unique".into()), names(r), KEY_INDEX, true, false)),
+            _ => fks.push(TableKey::new(col(r, 1), names(r), format!("{}({})", col(r, 3), col(r, 4)), "")),
         }
     }
     let own = o
         .rows("select index_name, coalesce(expressions, ''), is_unique::varchar from duckdb_indexes() where database_name = current_database() and schema_name = $1 and table_name = $2 order by index_name", &p)
-        .await
-        .unwrap_or_default();
-    idx.extend(own.iter().map(|r| (col(r, 0), index_columns(&col(r, 1)), "art".into(), truthy(&col(r, 2)), false)));
+        .await?;
+    idx.extend(own.iter().map(|r| TableIndex::new(col(r, 0), index_columns(&col(r, 1)), "art", truthy(&col(r, 2)), false)));
     let cols: Vec<ColRow> = cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect();
     Ok(build_info(cols, idx, fks))
 }

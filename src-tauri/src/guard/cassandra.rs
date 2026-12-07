@@ -7,11 +7,10 @@
 //! The row limit is the page size the driver asks for, so any one SELECT without a LIMIT of its own takes it; the
 //! text goes as written.
 
-use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::tokens::{keyword, own_limit, Piece};
-use super::{keyword_kinds, pieces, Classified, Kind};
+use super::tokens::{own_limit, Piece};
+use super::{apply, lead, lead_rule, pieces, Classified, EngineGuard, Kind, Lead, Rows};
 use crate::conns::Engine;
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
@@ -71,18 +70,27 @@ fn after_batch_head(words: &[String]) -> &[String] {
     }
 }
 
-/// A statement's kinds of write by its first word, from the shared keyword_kinds but for MERGE (no CQL statement);
-/// none for reads and the rest (USE, LIST, DESCRIBE)
-fn kinds_of(lead: &str) -> &'static [Kind] {
-    match keyword(lead) {
-        Keyword::MERGE => &[],
-        k => keyword_kinds(k),
-    }
-}
+/// CQL's statements by their first word: the kinds of write (as SQL's, but CQL has no MERGE), and the reads that answer
+/// with rows. Any other (USE, a batch's head) writes nothing and answers with none.
+pub(super) const LEAD: &[Lead] = &[
+    lead(&["INSERT"], &[Kind::Insert], Rows::No),
+    lead(&["UPDATE"], &[Kind::Update], Rows::No),
+    lead(&["DELETE"], &[Kind::Delete], Rows::No),
+    lead(&["ALTER"], &[Kind::Alter], Rows::No),
+    lead(&["DROP"], &[Kind::Drop], Rows::No),
+    lead(&["TRUNCATE"], &[Kind::Truncate], Rows::No),
+    lead(&["CREATE"], &[Kind::Create], Rows::No),
+    lead(&["GRANT"], &[Kind::Grant], Rows::No),
+    lead(&["REVOKE"], &[Kind::Revoke], Rows::No),
+    lead(&["SELECT"], &[], Rows::Yes),
+    lead(&["DESCRIBE"], &[], Rows::Yes),
+    lead(&["DESC"], &[], Rows::Yes),
+    lead(&["LIST"], &[], Rows::Yes),
+];
 
 /// The text read once: its statements (a batch is one, read inside, so a DELETE in a BATCH asks as a DELETE), the
 /// kinds they write, and the SELECTs' limits
-pub(super) fn classify(sql: &str) -> Classified {
+pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
     let mut c = Classified { end: sql.trim_end().len(), ..Default::default() };
     let Some(stmts) = batches(sql) else {
         c.count = 1;
@@ -97,13 +105,16 @@ pub(super) fn classify(sql: &str) -> Classified {
             for (j, s) in group.iter().enumerate() {
                 let all = words(&s.tokens);
                 let w = if j == 0 { after_batch_head(&all) } else { &all[..] };
-                if let Some(l) = w.first() {
-                    c.kinds.extend(kinds_of(l));
+                if let Some(r) = lead_rule(g.lead, w) {
+                    apply(r, &s.tokens, &mut c, false);
                 }
             }
             continue;
         }
-        c.kinds.extend(kinds_of(lead));
+        let rule = lead_rule(g.lead, &first);
+        if let Some(r) = rule {
+            apply(r, &group[0].tokens, &mut c, false);
+        }
         if lead == "SELECT" {
             match select_limit(&group[0].tokens) {
                 Some(n) => c.limits.push(n),
@@ -111,7 +122,7 @@ pub(super) fn classify(sql: &str) -> Classified {
             }
         }
         if i + 1 == stmts.len() {
-            c.last_is_query = matches!(lead, "SELECT" | "DESCRIBE" | "DESC" | "LIST");
+            c.last_is_query = rule.is_some_and(|r| r.rows == Rows::Yes);
             c.limitable = stmts.len() == 1 && lead == "SELECT" && c.unlimited == 1;
         }
     }

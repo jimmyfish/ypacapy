@@ -14,11 +14,11 @@ import { ES_DOCS, esRequestAt, formatEs, highlightEs } from "./esreq";
 import type { RestSpec } from "./tabPages";
 import { ES_REST } from "./esTab";
 import { QD_REST } from "./qdTab";
-import { MONGO_DOCS } from "./bson";
+import { MONGO_DOCS, docsToSet } from "./bson";
 import { QD_DOCS } from "./qdreq";
 import { caps } from "./caps";
 import { keyLabel } from "./platform";
-import { ES_KINDS, MONGO_KINDS, QD_KINDS, REDIS_KINDS, STATEMENTS, type DocFormats, type Engine } from "../types";
+import { ES_KINDS, MONGO_KINDS, QD_KINDS, REDIS_KINDS, STATEMENTS, type DocFormats, type Engine, type ResultSet } from "../types";
 
 export type Family = "sql" | "mongo" | "redis" | "es" | "qd";
 
@@ -27,6 +27,39 @@ export type Family = "sql" | "mongo" | "redis" | "es" | "qd";
  *  every kind's name. */
 export type GuardKinds = { rows: [string, string[], string?][] | null; all: string[] };
 const kindsWith = (rows: [string, string[], string?][]): GuardKinds => ({ rows, all: rows.map(([k]) => k) });
+
+/** How a query tab's results can show: the table, a family's documents (JSON, Points), or the reply as sent */
+export type ResultView = "table" | "json" | "raw";
+
+/**
+ * A query tab's results in a family's words (QueryResults.tsx): its views, what a set and a row are, the run's
+ * shortcuts, whether its pages can shift, and whether its grid edits. A family's own body for a done run (a REST
+ * response, a Redis reply, MongoDB's documents) is QueryResults' OWN_BODY, by family.
+ */
+export interface ResultsSpec {
+  /** the view picker: its label, the seg on the left (seg--lead), its views in order with their icon, and the view
+   *  a run opens on. None: the table only (SQL) */
+  views?: { label: string; lead: boolean; items: { as: ResultView; label: string; icon?: "braces" | "table" | "file" }[]; first: ResultView };
+  /** one result set, in the set picker: Result 1, Reply 1, Request 1 */
+  set: string;
+  /** what the rows are: No more rows, The query returned no documents */
+  rows: "rows" | "documents";
+  /** the empty results' line and the run's shortcuts (⇧⌘↵ only where it runs everything) */
+  idle: string;
+  keys: [string, string][];
+  /** the cancelled screen's button */
+  again: string;
+  /** the text has an order of its own, so its rows don't shift between pages; else the pager's hint */
+  ordered: RegExp;
+  shift: string;
+  /** a set's rows as the grid reads them (MongoDB's documents as columns and rows) */
+  grid?: (set: ResultSet) => ResultSet;
+  /** its rows can be edited in the grid (one table's select, with its key) */
+  editable: boolean;
+}
+
+const SQL_ORDER = { ordered: /\border\s+by\b/i, shift: "No order by, so rows can shift between pages" };
+const RUN_QUERY = "Run a query to see its rows here";
 
 export interface FamilySpec {
   family: Family;
@@ -65,6 +98,8 @@ export interface FamilySpec {
   /** results that are documents (the set's docs, as the server sent them): how they copy and export, in the cards
    *  and the grid alike */
   docs?: DocFormats;
+  /** a query tab's results */
+  results: ResultsSpec;
 }
 
 const SQL: FamilySpec = {
@@ -83,6 +118,18 @@ const SQL: FamilySpec = {
   queries: ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with select 1"],
   write: /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|exec|execute|copy|vacuum|reindex|cluster|load)\b/i,
   guard: { rows: null, all: STATEMENTS.map(([k]) => k) },
+  results: {
+    ...SQL_ORDER,
+    set: "Result",
+    rows: "rows",
+    idle: RUN_QUERY,
+    keys: [
+      ["⌘↵", "the selection, or the statement at the cursor"],
+      ["⇧⌘↵", "the whole editor"],
+    ],
+    again: "Run again",
+    editable: true,
+  },
 };
 
 const MONGO: FamilySpec = {
@@ -101,6 +148,19 @@ const MONGO: FamilySpec = {
   write: /\.(insert\w*|update\w*|replace\w*|delete\w*|findOneAnd\w+|bulkWrite|drop\w*|create\w*|renameCollection)\s*\(|\$(out|merge)\b/,
   guard: kindsWith(MONGO_KINDS),
   docs: MONGO_DOCS,
+  results: {
+    // JSON first and on the left: the results are documents (lib/bson.ts makes them columns and rows for the table)
+    views: { label: "Show documents as", lead: true, items: [{ as: "json", label: "JSON", icon: "braces" }, { as: "table", label: "Table", icon: "table" }], first: "json" },
+    set: "Result",
+    rows: "documents",
+    idle: RUN_QUERY,
+    keys: [["⌘↵", "the selection, or the statement at the cursor"]],
+    again: "Run again",
+    ordered: /\.sort\s*\(|\$sort\b/,
+    shift: "No sort, so documents can shift between pages",
+    grid: (x) => (x.docs ? docsToSet(x.docs, x.truncated) : x),
+    editable: false,
+  },
 };
 
 const REDIS: FamilySpec = {
@@ -119,7 +179,37 @@ const REDIS: FamilySpec = {
   write: /^(set\w*|mset\w*|del|unlink|expire\w*|persist|incr\w*|decr\w*|append|hset\w*|hdel|hincr\w*|[lr]push\w*|[lr]pop|lrem|ltrim|lset|sadd|srem|smove|zadd|zrem\w*|zincrby|xadd|xdel|xtrim|rename\w*|flushdb|flushall|copy|move|restore)\b/i,
   guard: kindsWith(REDIS_KINDS),
   ctx: { title: "The connection's database. Change it in Edit connection.", text: (db) => `db${db || "0"}` },
+  results: {
+    ...SQL_ORDER,
+    // a reply as a table, or as redis-cli prints it; the picker after the set's own words
+    views: { label: "Show the reply as", lead: false, items: [{ as: "table", label: "Table" }, { as: "raw", label: "Raw" }], first: "table" },
+    set: "Reply",
+    rows: "rows",
+    idle: RUN_QUERY,
+    keys: [
+      ["⌘↵", "the command on the cursor's line"],
+      ["⇧⌘↵", "every line, in order"],
+    ],
+    again: "Run again",
+    editable: false,
+  },
 };
+
+/** Elasticsearch, OpenSearch and Qdrant: a request's response as its documents (cards: rest.seg), the table, or the
+ *  response as the server sent it; the documents first */
+const restResults = (cards: string): ResultsSpec => ({
+  ...SQL_ORDER,
+  views: { label: "Show the response as", lead: true, items: [{ as: "json", label: cards, icon: "braces" }, { as: "table", label: "Table", icon: "table" }, { as: "raw", label: "Response", icon: "file" }], first: "json" },
+  set: "Request",
+  rows: "rows",
+  idle: "Send a request to see its response here",
+  keys: [
+    ["⌘↵", "the request at the cursor"],
+    ["⇧⌘↵", "every request, in order"],
+  ],
+  again: "Send again",
+  editable: false,
+});
 
 /** Elasticsearch, OpenSearch and Qdrant share the console's text (a method line, then a JSON body) */
 const restText = { editor: "Request", unit: "request", timeout: "request", syntax: { highlight: highlightEs, comment: "#" }, at: esRequestAt, format: (src: string) => formatEs(src), complete: false, history: "rest" } as const;
@@ -137,6 +227,7 @@ const ES: FamilySpec = {
   ctx: { title: "The cluster's name, from GET /", text: (db) => db },
   rest: ES_REST,
   docs: ES_DOCS,
+  results: restResults(ES_REST.seg),
 };
 
 const QD: FamilySpec = {
@@ -152,6 +243,7 @@ const QD: FamilySpec = {
   ctx: { title: "The version, from GET /", text: (db) => db },
   rest: QD_REST,
   docs: QD_DOCS,
+  results: restResults(QD_REST.seg),
 };
 
 const SPECS: Record<Family, FamilySpec> = { sql: SQL, mongo: MONGO, redis: REDIS, es: ES, qd: QD };

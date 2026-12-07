@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { X, ico } from "./Icon";
 import { keyParts } from "../lib/platform";
+import { Onsen } from "./Onsen";
 
 /**
  * Empty states: one family in three sizes (preview .hallmark/preview/empty.html). A tinted mark in water rings, like
@@ -39,17 +40,7 @@ export function EmptyState({
   return (
     <div className={`es${size ? ` es--${size}` : ""}`} data-tone={tone}>
       {capy ? (
-        <span className="es-capy about-onsen ping" aria-hidden="true">
-          <span className="steam">
-            <b />
-            <b />
-            <b />
-          </span>
-          <i />
-          <i />
-          <i />
-          <img src="/app-icon.png" alt="" />
-        </span>
+        <Onsen className="es-capy" still />
       ) : (
         Icon && (
           <span className="es-mark" aria-hidden="true">

@@ -2,27 +2,39 @@
 
 use scylla::errors::{DbError, ExecutionError, NewSessionError, RequestAttemptError};
 
-/// What went wrong: Cassandra's own error, a connection that's gone, or anything else on the way
+use crate::conns::Conn;
+use crate::db::sql_run::{EngineErr, Fault, RunErr};
+
+/// Cassandra's own error: its code and its words
 #[derive(Debug)]
-pub(super) enum CErr {
-    Db { e: DbError, msg: String },
-    Lost(String),
-    Other(String),
+pub(super) struct CDb {
+    pub(super) e: DbError,
+    pub(super) msg: String,
 }
 
-impl CErr {
-    pub(super) fn text(&self) -> String {
-        match self {
-            CErr::Db { e, msg } => says(e, msg),
-            CErr::Lost(t) | CErr::Other(t) => t.clone(),
-        }
+/// What went wrong: Cassandra's own error, a connection that's gone, or anything else on the way
+pub(super) type CErr = EngineErr<CDb>;
+
+impl RunErr for CDb {
+    fn text(&self) -> String {
+        says(&self.e, &self.msg)
+    }
+    fn fault(&self) -> Fault {
+        Fault::Server
+    }
+    fn lost_hint(_: &Conn) -> String {
+        "Cassandra stopped answering while the statement ran. A write may still have landed.".into()
+    }
+    const DID_NOT_RUN: &'static str = "The statement did not run";
+    fn said(&self) -> Vec<String> {
+        vec![self.text()]
     }
 }
 
 impl From<ExecutionError> for CErr {
     fn from(e: ExecutionError) -> Self {
         match e {
-            ExecutionError::LastAttemptError(RequestAttemptError::DbError(e, msg)) => CErr::Db { e, msg },
+            ExecutionError::LastAttemptError(RequestAttemptError::DbError(e, msg)) => CErr::Server(CDb { e, msg }),
             ExecutionError::LastAttemptError(RequestAttemptError::BrokenConnectionError(b)) => CErr::Lost(b.to_string()),
             ExecutionError::LastAttemptError(RequestAttemptError::UnableToAllocStreamId) => CErr::Lost("The connection has no room for another request.".into()),
             ExecutionError::ConnectionPoolError(p) => CErr::Lost(p.to_string()),

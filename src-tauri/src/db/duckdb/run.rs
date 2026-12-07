@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ::duckdb::Connection;
 
 use super::super::run_log::Outcome;
-use super::super::sql_run::{self, Failed, Gathered, Ran};
+use super::super::sql_run::{self, Failed, Fault, Gathered, Ran, RunErr};
 use super::*;
 
 /// How long a run waits for DuckDB to stop after the interrupt before it reports the stop anyway
@@ -19,6 +19,22 @@ pub(in crate::db) struct DkErr(pub String);
 impl DkErr {
     pub(in crate::db) fn text(&self) -> String {
         self.0.clone()
+    }
+}
+
+/// DuckDB runs in-process: every error is DuckDB's own, never a lost connection
+impl RunErr for DkErr {
+    fn text(&self) -> String {
+        self.0.clone()
+    }
+    fn fault(&self) -> Fault {
+        Fault::Server
+    }
+    fn lost_hint(_: &Conn) -> String {
+        String::new()
+    }
+    fn said(&self) -> Vec<String> {
+        vec![self.0.clone()]
     }
 }
 
@@ -62,11 +78,9 @@ pub(super) fn missing_extension(text: &str) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
-/// The run's error, in DuckDB's words, with what to try. Messages keeps the lines the run gave before it.
-pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> RunOutcome {
+/// The error in DuckDB's words, with what to try
+fn words(e: &DkErr, conn: &Conn) -> RunError {
     let text = e.0.clone();
-    let mut messages = before.to_vec();
-    messages.push(Note::new(NoteKind::Err, text.clone()));
     let file = file_of(conn).map(|p| short(&p)).unwrap_or_default();
     let mut recover = None;
     let (title, hint) = if text.contains("read-only mode") {
@@ -90,7 +104,12 @@ pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> Run
     } else {
         (title_of(&text), None)
     };
-    RunOutcome::Error(RunError { title, message: bare(&text), says: Some(text), hint, ms, recover, messages })
+    RunError { title, message: bare(&text), says: Some(text), hint, recover, ..Default::default() }
+}
+
+/// The run's error, in DuckDB's words, with what to try. Messages keeps the lines the run gave before it.
+pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> RunOutcome {
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| words(e, conn)))
 }
 
 /// `run:progress`: DuckDB's estimate for a run's statement, in percent, and the rows it has processed of the rows it
@@ -111,37 +130,20 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx);
     let mut stmts = guard::split(&run.text, Engine::Duckdb);
-    let adds = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
-    let mut notes = vec![];
+    let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
+    let (adds, notes) = sql_run::plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit, "limit", Some(first));
     if adds {
-        let offset = run.rows.offset();
-        stmts = vec![sql_run::limited(&run.text, &run.c, run.row_limit, offset)];
-        notes.push(Note::new(
-            NoteKind::Note,
-            if offset == 0 {
-                format!("No limit of its own, so ypacapy added limit {}.", run.row_limit)
-            } else {
-                sql_run::page_note(offset as usize, run.row_limit, &format!("offset {offset}, limit {}", run.row_limit))
-            },
-        ));
-    } else {
-        notes.extend(sql_run::as_written(run.rows.adds(), &run.c, "limit"));
+        stmts = vec![sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset())];
     }
     if let Some(ask) = run.ask(adds).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let (token, running) = run.start();
-    let mut g: Gathered = Gathered::new(notes);
-    let open = cx.db.duckdb(&conn).await;
-    let cap = if adds { run.row_limit } else { HARD_CAP };
-    let ran = match &open {
-        Ok(o) => run_on(o, &run, schema.as_deref(), stmts.clone(), cap, token, &mut g).await.map_err(Failed::Run),
-        Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),
-    };
-    drop(running);
-    let f = Finish { limit: adds.then_some(run.row_limit), server: open.ok().map(|o| o.server.clone()), ..Default::default() };
+    let (cap, row_limit) = (if adds { run.row_limit } else { HARD_CAP }, run.row_limit);
     let sent = adds.then(|| stmts.join(";\n"));
-    Ok(run.finish(sent.as_deref(), ran, g, f, DkErr::text, |e, ms, before| run_error(e, &conn, ms, before)).await)
+    let open = cx.db.open::<DkOpen>(&conn, "");
+    let run_on = async |o: &DkOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, schema.as_deref(), stmts.clone(), cap, token, g).await;
+    let then = |_: &Ran<Failed<DkErr>>, _: &mut Gathered| Finish { limit: adds.then_some(row_limit), ..Default::default() };
+    Ok(run.execute(sent.as_deref(), Gathered::new(notes), open, run_on, then, |e, _| words(e, &conn)).await)
 }
 
 /// A connection of the run's own, in the schema picked in the query line, with progress tracking on
@@ -156,7 +158,7 @@ fn session(o: &DkOpen, schema: Option<&str>) -> Result<Connection, DkErr> {
 
 /// The statements in turn, off the async threads; progress to the window meanwhile, the interrupt when Cancel or the
 /// timeout stops one
-async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<DkErr> {
+async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
     let c = session(o, schema)?;
     let (progress, interrupt) = (c.progress_handle(), c.interrupt_handle());
     let stop = Arc::new(AtomicBool::new(false));
@@ -187,7 +189,7 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
             let (col, notes, res) = r.map_err(|e| DkErr(e.to_string()))?;
             g.col = col;
             g.notes = notes;
-            return res.map(|_| None);
+            return Ok(res.map(|_| None)?);
         }
         Err(timeout) => timeout,
     };

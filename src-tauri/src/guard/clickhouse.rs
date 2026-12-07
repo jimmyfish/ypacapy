@@ -9,88 +9,38 @@
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::tokens::{own_limit, top_level};
-use super::{classify_one, statements, words, Classified, Kind};
-use crate::conns::Engine;
+use super::tokens::top_words;
+use super::{lead, Classified, Kind, Lead, Rows};
 
-/// The shared reading (sqlparser, else the keyword scan), then what ClickHouse's own words change in it. The words
-/// win on purpose: the dialect reads LIMIT n BY as the query's limit, and can't read SYSTEM or ALTER … DELETE.
-pub(super) fn classify(sql: &str) -> Classified {
-    let mut c = classify_one(sql, Engine::Clickhouse);
-    let Some(stmts) = statements(sql, Engine::Clickhouse) else { return c };
-    for s in &stmts {
-        own_kinds(s, &mut c);
-    }
-    if let Some(last) = stmts.last() {
-        match lead(last).as_str() {
-            // DESCRIBE, EXISTS and CHECK TABLE return rows, as SHOW does
-            "DESCRIBE" | "DESC" | "EXISTS" | "CHECK" => c.last_is_query = true,
-            "OPTIMIZE" | "SYSTEM" | "DETACH" | "ATTACH" | "EXCHANGE" | "KILL" => c.last_is_query = false,
-            _ => {}
-        }
-    }
-    if let [s] = stmts.as_slice() {
-        let first = s.iter().find_map(|t| if let Token::Word(w) = t { Some(w.keyword) } else { None });
-        if c.kinds.is_empty() && matches!(first, Some(Keyword::SELECT | Keyword::WITH)) {
-            limit_by_words(s, &mut c);
-        }
-    }
-    c
+/// ClickHouse's own statements, by their leading words, parsed or not. The words win on purpose: the dialect can't
+/// read SYSTEM or ALTER … DELETE.
+pub(super) const LEAD: &[Lead] = &[
+    lead(&["OPTIMIZE"], &[Kind::Optimize], Rows::No),
+    lead(&["SYSTEM"], &[Kind::System], Rows::No),
+    lead(&["DETACH"], &[Kind::Drop], Rows::No),
+    lead(&["ATTACH"], &[Kind::Create], Rows::No),
+    lead(&["EXCHANGE"], &[Kind::Alter], Rows::No),
+    lead(&["KILL"], &[], Rows::No),
+    lead(&["ALTER"], &[Kind::Alter], Rows::No).then(mutation),
+    // DESCRIBE, EXISTS and CHECK TABLE return rows, as SHOW does
+    lead(&["DESCRIBE"], &[], Rows::Yes),
+    lead(&["DESC"], &[], Rows::Yes),
+    lead(&["EXISTS"], &[], Rows::Yes),
+    lead(&["CHECK"], &[], Rows::Yes),
+];
+
+/// ALTER TABLE t [ON CLUSTER c] DELETE WHERE … / UPDATE x = … WHERE …: a mutation
+fn mutation(s: &[Token], c: &mut Classified) {
+    let words = top_words(s);
+    let delete = words.windows(2).any(|w| w[0] == "DELETE" && w[1] == "WHERE");
+    let update = words.iter().any(|w| w == "UPDATE");
+    c.kinds.extend(delete.then_some(Kind::Delete).into_iter().chain(update.then_some(Kind::Update)));
 }
 
-/// One SELECT or WITH's row limit, by its words, parsed or not
-fn limit_by_words(s: &[Token], c: &mut Classified) {
-    c.last_is_query = true;
-    c.limits.clear();
-    // LIMIT n BY caps rows per group, not the result: it doesn't count
-    match own_limit(s, |_, after| matches!(after, Some(Token::Word(b)) if b.keyword == Keyword::BY)) {
-        Some(n) => {
-            c.limits.push(n);
-            c.unlimited = 0;
-            c.limitable = false;
-        }
-        None => {
-            c.unlimited = 1;
-            // INTO OUTFILE writes a file on the server's side: no result to limit
-            c.limitable = !has_words(s, &["INTO", "OUTFILE"]);
-        }
-    }
-}
-
-/// The statement's first word, in capitals
-fn lead(s: &[Token]) -> String {
-    words(s.iter()).next().unwrap_or_default()
-}
-
-/// The statement's words outside any parentheses, in capitals
-fn top_words(s: &[Token]) -> Vec<String> {
-    words(top_level(s)).collect()
-}
-
-/// The words appear one after the other, at the top level
-fn has_words(s: &[Token], words: &[&str]) -> bool {
-    top_words(s).windows(words.len()).any(|x| x.iter().zip(words).all(|(a, b)| a == b))
-}
-
-/// ClickHouse's own statements, by their leading words
-fn own_kinds(s: &[Token], c: &mut Classified) {
-    let kinds: &[Kind] = match lead(s).as_str() {
-        "OPTIMIZE" => &[Kind::Optimize],
-        "SYSTEM" => &[Kind::System],
-        "DETACH" => &[Kind::Drop],
-        "ATTACH" => &[Kind::Create],
-        "EXCHANGE" => &[Kind::Alter],
-        "ALTER" => {
-            // ALTER TABLE t [ON CLUSTER c] DELETE WHERE … / UPDATE x = … WHERE …: a mutation
-            let words = top_words(s);
-            let delete = words.windows(2).any(|w| w[0] == "DELETE" && w[1] == "WHERE");
-            let update = words.iter().any(|w| w == "UPDATE");
-            c.kinds.extend(delete.then_some(Kind::Delete).into_iter().chain(update.then_some(Kind::Update)));
-            &[Kind::Alter]
-        }
-        _ => &[],
-    };
-    c.kinds.extend(kinds);
+/// The dialect reads LIMIT n BY as the query's limit: it caps rows per group, not the result, so it doesn't count
+/// (SqlGuard::limit_by_words)
+pub(super) fn per_group(_: Option<&Token>, after: Option<&Token>) -> bool {
+    matches!(after, Some(Token::Word(b)) if b.keyword == Keyword::BY)
 }
 
 #[cfg(test)]

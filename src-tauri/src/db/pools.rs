@@ -1,12 +1,14 @@
 //! PostgreSQL, MySQL, SQLite and CockroachDB on sqlx: a pool per connection and database. Connecting, Test, the
-//! query line's info and the heartbeat are here; the tree and a table's catalog in `catalog`, the console's run in
-//! `run`. db.rs keeps what the other engines share.
+//! query line's info and the heartbeat are here; what sets each engine apart in `dialect`, the tree and a table's
+//! catalog in `catalog`, the console's run in `run`. db.rs keeps what the other engines share.
 
 use super::*;
 
 mod catalog;
+mod dialect;
 mod run;
 pub(in crate::db) use catalog::*;
+pub(in crate::db) use dialect::*;
 pub(in crate::db) use run::*;
 
 pub(in crate::db) trait Cells {
@@ -139,6 +141,7 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
     let ca = file(&conn.ssl_ca);
     Ok(match conn.engine.sqlx() {
         Some(kind @ (Sqlx::Postgres | Sqlx::Cockroach)) => {
+            let d = Dialect::of(kind);
             let app = conn.app_name.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("ypacapy");
             let mut o = PgConnectOptions::new()
                 .host(&host_of(conn))
@@ -155,7 +158,7 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
                 o = o.ssl_root_cert(ca);
             }
             // CockroachDB: a client certificate signs the user in; its key may sit in the same file
-            if let Some(cert) = file(&conn.tls_cert).filter(|_| kind == Sqlx::Cockroach) {
+            if let Some(cert) = file(&conn.tls_cert).filter(|_| d.client_cert) {
                 o = o.ssl_client_key(file(&conn.tls_key).unwrap_or_else(|| cert.clone())).ssl_client_cert(cert);
             }
             if let Some(u) = &user {
@@ -227,7 +230,7 @@ pub(in crate::db) async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Re
             Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
         })
     };
-    console::sent(console::with_binds(sql, binds, if pool.kind().pg() { console::Binds::Dollar } else { console::Binds::Question })).run(fetch, rows_text, err_text).await
+    console::sent(console::with_binds(sql, binds, pool.dialect().marks.binds())).run(fetch, rows_text, err_text).await
 }
 
 /// Raw SQL (text protocol), rows only. One console history entry per call.
@@ -243,24 +246,10 @@ pub(in crate::db) async fn fetch_raw(pool: &Pool, sql: &str) -> Result<Vec<Vec<O
     })
 }
 
-pub(in crate::db) async fn server_version(pool: &Pool) -> Result<String, sqlx::Error> {
-    Ok(match pool.kind() {
-        Sqlx::Postgres => {
-            let v = first(&raw_rows(pool, "select version()").await?);
-            v.split_whitespace().take(2).collect::<Vec<_>>().join(" ")
-        }
-        Sqlx::Mysql => {
-            let v = first(&raw_rows(pool, "select version()").await?);
-            let num = v.split('-').next().unwrap_or(&v).to_string();
-            if v.to_lowercase().contains("mariadb") {
-                format!("MariaDB {num}")
-            } else {
-                format!("MySQL {num}")
-            }
-        }
-        Sqlx::Sqlite => format!("SQLite {}", first(&raw_rows(pool, "select sqlite_version()").await?)),
-        Sqlx::Cockroach => crdb::version(&first(&raw_rows(pool, "select version()").await?)),
-    })
+/// The server's name and version, as the query line shows it ("PostgreSQL 16.4"), and whether it's MariaDB
+pub(in crate::db) async fn server_version(pool: &Pool) -> Result<(String, bool), sqlx::Error> {
+    let d = pool.dialect();
+    Ok((d.version)(&first(&raw_rows(pool, d.version_sql).await?)))
 }
 
 pub(in crate::db) fn err_text(e: &sqlx::Error) -> String {
@@ -271,65 +260,9 @@ pub(in crate::db) fn err_text(e: &sqlx::Error) -> String {
     }
 }
 
-// ---------- commands: connections ----------
-
-/// Test on a sqlx pool: one connection, the server's version, closed again
-pub(in crate::db) async fn sqlx_test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let pool = connect(conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
-    let server = server_version(&pool).await.map_err(|e| err_text(&e));
-    let ms = t.elapsed().as_millis() as u64;
-    on_pool!(&pool, p => p.close().await);
-    Ok(TestResult { server: server?, ms, note: None, mismatch: None })
-}
-
-/// What the query line shows on a sqlx pool: the databases, the schemas, where it starts
-pub(in crate::db) async fn sqlx_open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
-    let pool = &open.pool;
-    let r = async {
-        Ok::<_, sqlx::Error>(match open.pool.kind() {
-            Sqlx::Postgres | Sqlx::Cockroach => {
-                let databases = catalog(pool, "select datname::text from pg_database where datallowconn and not datistemplate order by datname", &[]).await?;
-                let cur = raw_rows(pool, "select current_database()::text, coalesce(current_schema()::text, 'public')").await?;
-                let def = cur.first().and_then(|r| r.get(1).cloned().flatten()).unwrap_or_else(|| "public".into());
-                let cur = first(&cur);
-                // crdb_internal is CockroachDB's own internals, like pg_catalog
-                let schemas = catalog(
-                    pool,
-                    "select nspname::text from pg_namespace where nspname !~ '^pg_' and nspname not in ('information_schema', 'crdb_internal') order by nspname",
-                    &[],
-                )
-                .await?;
-                OpenInfo {
-                    server: open.server.clone(),
-                    databases: match pinned(conn) {
-                        Some(db) => vec![db.to_string()],
-                        None => databases.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
-                    },
-                    database: cur,
-                    schemas: schemas.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
-                    default_schema: def,
-                }
-            }
-            Sqlx::Mysql if pinned(conn).is_some() => {
-                let db = pinned(conn).unwrap_or_default().to_string();
-                OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db }
-            }
-            Sqlx::Mysql => {
-                let dbs: Vec<String> = catalog(pool, "select cast(SCHEMA_NAME as char) from information_schema.SCHEMATA order by SCHEMA_NAME", &[])
-                    .await?
-                    .into_iter()
-                    .filter_map(|r| r.into_iter().next().flatten())
-                    .collect();
-                let cur = first(&raw_rows(pool, "select cast(coalesce(database(), '') as char)").await?);
-                OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur }
-            }
-            Sqlx::Sqlite => OpenInfo { server: open.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() },
-        })
-    }
-    .await;
-    r.map_err(|e| err_text(&e))
+/// The connection is gone, or never answered: the wire, TLS, the pool
+pub(in crate::db) fn is_lost(e: &sqlx::Error) -> bool {
+    matches!(e, sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed)
 }
 
 /// One pool's check: `select 1` on each idle connection. One that doesn't answer is closed, and a fresh one is
@@ -371,32 +304,68 @@ pub(in crate::db) fn select_1(_: &()) -> String {
     "1 row".into()
 }
 
-/// The heartbeat on the sqlx pools (PostgreSQL, MySQL, CockroachDB): every pool of a connection (one per database)
-/// has to answer
-pub(in crate::db) async fn sqlx_heartbeat(state: &DbState, global: bool, beat: &mut Beat<'_>) {
-    let pools = beating(&*state.open.lock().await, |o| o.heartbeat.unwrap_or(global) && !matches!(o.pool, Pool::Lite(_)));
-    for (id, opens) in pools {
-        beat.start(&id);
-        let mut up = None;
-        for o in opens {
-            let r = console::scope(&id, Who::App, "Heartbeat", async {
-                match &o.pool {
-                    Pool::Pg(p) => beat_pool!(p),
-                    Pool::My(p) => beat_pool!(p),
-                    Pool::Crdb(p) => beat_pool!(p),
-                    Pool::Lite(_) => None,
-                }
-            })
-            .await;
-            match r {
-                Some(false) => {
-                    up = Some(false);
-                    break;
-                }
-                Some(true) => up = Some(true),
-                None => {}
-            }
-        }
-        beat.done(&id, up);
+/// A pool for a connection and database, kept for the session
+impl Kept for Open {
+    type Key = (String, String);
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<Self::Key, Arc<Self>>> {
+        &state.pools
     }
+    /// a connection with a Database field opens that database only
+    fn key(conn: &Conn, database: &str) -> Result<Self::Key, String> {
+        Ok((conn.id.clone(), pool_db(conn, database)?.to_string()))
+    }
+    fn conn_id(key: &Self::Key) -> &str {
+        &key.0
+    }
+    async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
+        let pool = connect(conn, &key.1, secret, false, 4).await.map_err(|e| OpenErr::new(err_text(&e), is_lost(&e)))?;
+        let (server, mariadb) = server_version(&pool).await.unwrap_or_else(|_| (conn.engine.label().to_string(), false));
+        Ok(Open { pool, server, mariadb, heartbeat: conn.heartbeat })
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// SQLite is never pinged
+    fn beats(&self) -> bool {
+        self.pool.dialect().beats
+    }
+    async fn beat(&self) -> Option<bool> {
+        on_pool!(&self.pool, p => beat_pool!(p))
+    }
+    fn reopens(conn: &Conn) -> bool {
+        Dialect::of_conn(conn).beats
+    }
+    /// close() waits for every checked-out connection (a query still running) to come back: the closing tab doesn't
+    /// wait for that. Off the map already, so reopening gets a fresh pool.
+    fn closed(gone: Vec<Arc<Self>>) {
+        tauri::async_runtime::spawn(async move {
+            for o in gone {
+                on_pool!(&o.pool, p => p.close().await);
+            }
+        });
+    }
+}
+
+impl sql_run::Served for Open {
+    fn server(&self) -> &str {
+        &self.server
+    }
+}
+
+// ---------- commands: connections ----------
+
+/// Test on a sqlx pool: one connection, the server's version, closed again
+pub(in crate::db) async fn sqlx_test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+    let t = Instant::now();
+    let pool = connect(conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
+    let server = server_version(&pool).await.map_err(|e| err_text(&e));
+    let ms = t.elapsed().as_millis() as u64;
+    on_pool!(&pool, p => p.close().await);
+    Ok(TestResult { server: server?.0, ms, note: None, mismatch: None })
+}
+
+/// What the query line shows on a sqlx pool: the databases, the schemas, where it starts
+pub(in crate::db) async fn sqlx_open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+    let open = state.open::<Open>(conn, database).await?;
+    (open.pool.dialect().places)(&open, conn).await.map_err(|e| err_text(&e))
 }

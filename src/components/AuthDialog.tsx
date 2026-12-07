@@ -2,9 +2,11 @@ import "./AuthDialog.css";
 import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { api, errText } from "../lib/api";
 import { LEVELS, type Approval, type Engine, type SecurityLevel } from "../types";
+import { useStore, type PassKind, type StrictAsk } from "../store";
 import { family } from "../lib/engines";
 import { COPY, isMac } from "../lib/platform";
-import { useEscapeOnTop } from "../lib/useEscape";
+import { useRestartClass } from "../lib/useRestartClass";
+import { Dialog } from "./Dialog";
 import { LEVEL_ICON } from "./LevelPicker";
 import {
   ArrowRight,
@@ -27,21 +29,10 @@ import {
   icoC,
 } from "./Icon";
 
+export type { PassKind };
+
 /** A busy action button keeps its label and swaps its icon for a turning loader. */
 const Spin = () => <LoaderCircle {...icoC("spin")} />;
-
-/** A short shake of the dialog on a miss, restarted each time. */
-function useShake(): [RefObject<HTMLDivElement>, () => void] {
-  const box = useRef<HTMLDivElement>(null);
-  const shake = () => {
-    const el = box.current;
-    if (!el) return;
-    el.classList.remove("auth-shake");
-    void el.offsetWidth;
-    el.classList.add("auth-shake");
-  };
-  return [box, shake];
-}
 
 /** A passphrase field: its key, show or hide, and Caps Lock reported to `onCaps`. */
 export function PassField(p: {
@@ -108,62 +99,45 @@ export function Err({ text }: { text: string }) {
   ) : null;
 }
 
-function Head({ badge, icon, title, sub }: { badge?: "warn" | "danger"; icon: ReactNode; title: string; sub: string }) {
-  return (
-    <div className="auth-head">
-      <span className={`auth-badge${badge ? ` auth-badge--${badge}` : ""}`}>{icon}</span>
-      <div className="auth-head-text">
-        <h2 id="auth-t">{title}</h2>
-        <p id="auth-d">{sub}</p>
-      </div>
-    </div>
-  );
+/** What leaving Strict needs: the level it goes to and the work, for a connection (Touch ID when it allows it) or the default */
+export type LowerReq = { to: SecurityLevel; submit: (a: Approval) => Promise<void> } & ({ connName: string; engine?: Engine; touchId?: boolean } | { defaults: true });
+
+/**
+ * Leaving Strict asks for the passphrase first, or Touch ID when the connection allows it and this Mac has it: the
+ * tabs bar's level picker, Settings and the connection dialog all ask this way, stacked over whatever dialog is open.
+ */
+export function useLowerLevel() {
+  const touchIdAvailable = useStore((s) => s.pass.touchIdAvailable);
+  return (r: LowerReq) =>
+    useStore
+      .getState()
+      .pushModal("defaults" in r ? { kind: "lowerDefault", to: r.to, submit: r.submit } : { kind: "lower", to: r.to, connName: r.connName, engine: r.engine, touch: !!r.touchId && touchIdAvailable, submit: r.submit });
 }
 
 /**
  * The passphrase asks of a Strict connection, in one shape: a tinted badge, what is about to change, the passphrase
  * (show or hide, Caps Lock hint) and Touch ID under an "or" rule, then Abort and the action in equal halves.
  *
- * lower: leaving Strict for None or Low (the tabs bar's level picker, Settings, the connection dialog); with
- *   `defaults`, the default level for new connections (Settings › Security), where existing connections keep theirs.
+ * lower: leaving Strict for None or Low (the tabs bar's level picker, Settings, the connection dialog).
+ * lowerDefault: the same for the default level of new connections (Settings › Security); existing ones keep theirs.
  * unlock: opening What to ask about, Touch ID and the unlock window for changes (Change).
  *
  * `submit` does the work; a rejection keeps the dialog open with its reason (a wrong passphrase, Touch ID cancelled)
  * and a short shake. Success closes it.
  */
-export function AuthDialog({
-  kind,
-  connName = "",
-  engine,
-  to = "none",
-  defaults = false,
-  touch,
-  submit,
-  onClose,
-}: {
-  kind: "lower" | "unlock";
-  connName?: string;
-  /** lower: the default level for new connections, not a connection */
-  defaults?: boolean;
-  engine?: Engine;
-  /** lower: the level it goes to */
-  to?: SecurityLevel;
-  /** the connection allows Touch ID and this Mac has it */
-  touch: boolean;
-  submit: (a: Approval) => Promise<void>;
-  onClose: () => void;
-}) {
+export function AuthDialog({ ask, onClose }: { ask: StrictAsk; onClose: () => void }) {
   const [pass, setPass] = useState("");
   const [caps, setCaps] = useState(false);
   const [err, setErr] = useState("");
   // the button that is working: the passphrase's (submit) or Touch ID's
   const [busy, setBusy] = useState<"pass" | "touch" | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [box, shake] = useShake();
-  useEscapeOnTop(onClose);
-  const lower = kind === "lower";
+  const [box, shake] = useRestartClass("auth-shake");
+  const lower = ask.kind !== "unlock";
+  const to = ask.kind === "unlock" ? "none" : ask.to;
+  const connName = ask.kind === "lowerDefault" ? "" : ask.connName;
   // Redis has commands, MongoDB writes, a REST engine requests; the level names say statements
-  const unit = family(engine).unit;
+  const unit = family(ask.kind === "lowerDefault" ? undefined : ask.engine).unit;
   const word = (s: string) => s.replace("statement", unit);
   const level = (l: SecurityLevel) => LEVELS.find(([k]) => k === l)!;
 
@@ -171,7 +145,7 @@ export function AuthDialog({
     if (busy) return;
     setBusy(a.kind === "touchId" ? "touch" : "pass");
     try {
-      await submit(a);
+      await ask.submit(a);
       onClose();
     } catch (e) {
       setErr(errText(e));
@@ -184,8 +158,6 @@ export function AuthDialog({
   };
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
-    // React bubbles events through the portal to the connection dialog's form: stop here
-    e.stopPropagation();
     if (!pass) {
       setErr("Enter the passphrase.");
       shake();
@@ -198,116 +170,110 @@ export function AuthDialog({
   const To = LEVEL_ICON[to];
 
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} className="dialog auth" role="dialog" aria-modal="true" aria-labelledby="auth-t" aria-describedby="auth-d">
-        {lower ? (
-          <Head
-            badge="warn"
-            icon={<LockOpen {...ico} />}
-            title={defaults ? "Lower the default from Strict?" : `Lower ${connName} from Strict?`}
-            sub={defaults ? "Enter the passphrase to change the level new connections start at." : "Enter the passphrase to change its security level."}
-          />
-        ) : (
-          <Head icon={<Lock {...ico} />} title={`Unlock ${connName}'s Strict settings`} sub="Enter the passphrase to change what Strict asks about." />
-        )}
-
-        {lower ? (
-          <>
-            <div className="auth-shift">
-              <span className="auth-level auth-level--from">
-                <From {...ico} />
-                <span className="auth-level-text">
-                  <strong>Strict</strong>
-                  <small>{word(level("strict")[2])}</small>
-                </span>
+    <Dialog
+      className="auth"
+      boxRef={box}
+      onClose={onClose}
+      {...(ask.kind === "unlock"
+        ? { badge: <Lock {...ico} />, title: `Unlock ${connName}'s Strict settings`, sub: "Enter the passphrase to change what Strict asks about." }
+        : ask.kind === "lowerDefault"
+          ? { tone: "warn" as const, badge: <LockOpen {...ico} />, title: "Lower the default from Strict?", sub: "Enter the passphrase to change the level new connections start at." }
+          : { tone: "warn" as const, badge: <LockOpen {...ico} />, title: `Lower ${connName} from Strict?`, sub: "Enter the passphrase to change its security level." })}
+    >
+      {lower ? (
+        <>
+          <div className="auth-shift">
+            <span className="auth-level auth-level--from">
+              <From {...ico} />
+              <span className="auth-level-text">
+                <strong>Strict</strong>
+                <small>{word(level("strict")[2])}</small>
               </span>
-              <span className="auth-arrow" aria-label="to">
-                <ArrowRight {...ico} />
+            </span>
+            <span className="auth-arrow" aria-label="to">
+              <ArrowRight {...ico} />
+            </span>
+            <span className="auth-level auth-level--to">
+              <To {...ico} />
+              <span className="auth-level-text">
+                <strong>{level(to)[1]}</strong>
+                <small>{word(level(to)[2])}</small>
               </span>
-              <span className="auth-level auth-level--to">
-                <To {...ico} />
-                <span className="auth-level-text">
-                  <strong>{level(to)[1]}</strong>
-                  <small>{word(level(to)[2])}</small>
-                </span>
-              </span>
-            </div>
-            <p className="auth-note">
-              {defaults
-                ? `New connections will start at ${level(to)[1]}. Existing connections keep their own level.`
-                : to === "low"
-                  ? `Writes on ${connName} will ask to confirm, without the passphrase.`
-                  : `Writes on ${connName} will run without asking.`}
-            </p>
-          </>
-        ) : (
-          <>
-            <ul className="auth-scope">
+            </span>
+          </div>
+          <p className="auth-note">
+            {ask.kind === "lowerDefault"
+              ? `New connections will start at ${level(to)[1]}. Existing connections keep their own level.`
+              : to === "low"
+                ? `Writes on ${connName} will ask to confirm, without the passphrase.`
+                : `Writes on ${connName} will run without asking.`}
+          </p>
+        </>
+      ) : (
+        <>
+          <ul className="auth-scope">
+            <li>
+              <ListChecks {...ico} />
+              <span>{unit[0].toUpperCase() + unit.slice(1)}s to ask about</span>
+            </li>
+            {/* Touch ID is macOS only */}
+            {isMac && (
               <li>
-                <ListChecks {...ico} />
-                <span>{unit[0].toUpperCase() + unit.slice(1)}s to ask about</span>
+                <Fingerprint {...ico} />
+                <span>Allow Touch ID</span>
               </li>
-              {/* Touch ID is macOS only */}
-              {isMac && (
-                <li>
-                  <Fingerprint {...ico} />
-                  <span>Allow Touch ID</span>
-                </li>
-              )}
-              <li>
-                <Timer {...ico} />
-                <span>Stay unlocked for</span>
-              </li>
-            </ul>
-            <p className="auth-note">
-              <Lock {...ico} />
-              It locks again when you close Settings or the connection dialog.
-            </p>
-          </>
-        )}
+            )}
+            <li>
+              <Timer {...ico} />
+              <span>Stay unlocked for</span>
+            </li>
+          </ul>
+          <p className="auth-note">
+            <Lock {...ico} />
+            It locks again when you close Settings or the connection dialog.
+          </p>
+        </>
+      )}
 
-        <form onSubmit={onSubmit} noValidate>
-          <PassField
-            id="auth-pass"
-            label="Passphrase"
-            value={pass}
-            onChange={(v) => { setPass(v); setErr(""); }}
-            autoComplete="current-password"
-            autoFocus
-            invalid={!!err}
-            placeholder="Capy's passphrase"
-            onCaps={setCaps}
-            inputRef={input}
-          />
-          <Caps on={caps} />
-          <Err text={err} />
-          {touch && isMac && (
-            <div className="auth-touch">
-              <div className="auth-or" aria-hidden="true">
-                <span>or</span>
-              </div>
-              <button type="button" className="btn auth-btn auth-touch-btn" disabled={!!busy} aria-busy={busy === "touch" || undefined} onClick={() => void run({ kind: "touchId" })}>
-                {busy === "touch" ? <Spin /> : <Fingerprint {...ico} />}
-                Use Touch ID
-              </button>
+      <form onSubmit={onSubmit} noValidate>
+        <PassField
+          id="auth-pass"
+          label="Passphrase"
+          value={pass}
+          onChange={(v) => { setPass(v); setErr(""); }}
+          autoComplete="current-password"
+          autoFocus
+          invalid={!!err}
+          placeholder="Capy's passphrase"
+          onCaps={setCaps}
+          inputRef={input}
+        />
+        <Caps on={caps} />
+        <Err text={err} />
+        {ask.touch && isMac && (
+          <div className="auth-touch">
+            <div className="auth-or" aria-hidden="true">
+              <span>or</span>
             </div>
-          )}
-          <footer className="auth-actions">
-            <button type="button" className="btn auth-btn" onClick={onClose}>
-              Abort
+            <button type="button" className="btn auth-btn auth-touch-btn" disabled={!!busy} aria-busy={busy === "touch" || undefined} onClick={() => void run({ kind: "touchId" })}>
+              {busy === "touch" ? <Spin /> : <Fingerprint {...ico} />}
+              Use Touch ID
             </button>
-            <button type="submit" className={`btn auth-btn ${lower ? "auth-btn--danger" : "auth-btn--primary"}`} disabled={!!busy} aria-busy={busy === "pass" || undefined}>
-              {busy === "pass" ? <Spin /> : <LockOpen {...ico} />}
-              {lower ? `Lower to ${level(to)[1]}` : "Unlock"}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+          </div>
+        )}
+        <footer className="auth-actions">
+          <button type="button" className="btn auth-btn" onClick={onClose}>
+            Abort
+          </button>
+          <button type="submit" className={`btn auth-btn ${lower ? "auth-btn--danger" : "auth-btn--primary"}`} disabled={!!busy} aria-busy={busy === "pass" || undefined}>
+            {busy === "pass" ? <Spin /> : <LockOpen {...ico} />}
+            {lower ? `Lower to ${level(to)[1]}` : "Unlock"}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
-
-export type PassKind = "new" | "change" | "disable" | "reset";
 
 /** The app passphrase's own dialogs, each: badge, line under the title, what it does, its fields, the action. */
 const PASS: Record<
@@ -388,8 +354,7 @@ export function PassphraseDialog({ kind, onClose, onDone }: { kind: PassKind; on
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
   const [caps, setCaps] = useState(false);
-  const [box, shake] = useShake();
-  useEscapeOnTop(onClose);
+  const [box, shake] = useRestartClass("auth-shake");
   // a new passphrase and its repeat: the last two fields
   const pair = kind !== "disable";
   const [a, b] = [vals[vals.length - 2], vals[vals.length - 1]];
@@ -402,8 +367,6 @@ export function PassphraseDialog({ kind, onClose, onDone }: { kind: PassKind; on
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    // React bubbles events through the portal to the connection dialog's form: stop here
-    e.stopPropagation();
     const empty = vals.map((v, i) => (v ? -1 : i)).filter((i) => i >= 0);
     if (empty.length) return fail(kind === "disable" ? "Enter the passphrase." : "Fill in every field.", empty);
     if (pair && a !== b) return fail("The two passphrases differ.", [vals.length - 1]);
@@ -422,62 +385,59 @@ export function PassphraseDialog({ kind, onClose, onDone }: { kind: PassKind; on
   };
 
   return (
-    <div className="backdrop sub-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={box} className="dialog auth" role="dialog" aria-modal="true" aria-labelledby="auth-t" aria-describedby="auth-d">
-        <Head badge={d.badge} icon={d.icon} title={d.title} sub={d.sub} />
-        {d.effects && (
-          <ul className="auth-scope auth-effects">
-            {d.effects.map(([k, icon, strong, rest]) => (
-              <li key={strong} className={`auth-effect--${k}`}>
-                {icon}
-                <span>
-                  <strong>{strong}</strong> {rest}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <p className="auth-note">
-          {d.note[0]}
-          <span>{d.note[1]}</span>
-        </p>
-        <form onSubmit={submit} noValidate>
-          {d.fields.map(([label, auto], i) => (
-            <PassField
-              key={label}
-              id={`pass-${i}`}
-              label={label}
-              value={vals[i]}
-              onChange={(v) => {
-                setVals(vals.map((x, j) => (j === i ? v : x)));
-                setErr("");
-                setBad([]);
-              }}
-              autoComplete={auto}
-              autoFocus={i === 0}
-              invalid={bad.includes(i)}
-              onCaps={setCaps}
-            />
+    <Dialog className="auth" backdrop="sub-backdrop" boxRef={box} tone={d.badge} badge={d.icon} title={d.title} sub={d.sub} onClose={onClose}>
+      {d.effects && (
+        <ul className="auth-scope auth-effects">
+          {d.effects.map(([k, icon, strong, rest]) => (
+            <li key={strong} className={`auth-effect--${k}`}>
+              {icon}
+              <span>
+                <strong>{strong}</strong> {rest}
+              </span>
+            </li>
           ))}
-          {pair && b && (
-            <p className={`auth-match ${a === b ? "auth-match--ok" : "auth-match--bad"}`}>
-              {a === b ? <CircleCheck {...ico} /> : <CircleAlert {...ico} />}
-              {a === b ? "They match" : "They differ"}
-            </p>
-          )}
-          <Caps on={caps} />
-          <Err text={err} />
-          <footer className="auth-actions">
-            <button type="button" className="btn auth-btn" onClick={onClose}>
-              Abort
-            </button>
-            <button type="submit" className={`btn auth-btn ${d.danger ? "auth-btn--danger" : "auth-btn--primary"}`} aria-busy={busy || undefined} disabled={busy}>
-              {busy ? <Spin /> : d.icon}
-              {d.primary}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+        </ul>
+      )}
+      <p className="auth-note">
+        {d.note[0]}
+        <span>{d.note[1]}</span>
+      </p>
+      <form onSubmit={submit} noValidate>
+        {d.fields.map(([label, auto], i) => (
+          <PassField
+            key={label}
+            id={`pass-${i}`}
+            label={label}
+            value={vals[i]}
+            onChange={(v) => {
+              setVals(vals.map((x, j) => (j === i ? v : x)));
+              setErr("");
+              setBad([]);
+            }}
+            autoComplete={auto}
+            autoFocus={i === 0}
+            invalid={bad.includes(i)}
+            onCaps={setCaps}
+          />
+        ))}
+        {pair && b && (
+          <p className={`auth-match ${a === b ? "auth-match--ok" : "auth-match--bad"}`}>
+            {a === b ? <CircleCheck {...ico} /> : <CircleAlert {...ico} />}
+            {a === b ? "They match" : "They differ"}
+          </p>
+        )}
+        <Caps on={caps} />
+        <Err text={err} />
+        <footer className="auth-actions">
+          <button type="button" className="btn auth-btn" onClick={onClose}>
+            Abort
+          </button>
+          <button type="submit" className={`btn auth-btn ${d.danger ? "auth-btn--danger" : "auth-btn--primary"}`} aria-busy={busy || undefined} disabled={busy}>
+            {busy ? <Spin /> : d.icon}
+            {d.primary}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }

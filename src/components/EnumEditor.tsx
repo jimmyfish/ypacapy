@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import type { CellDone } from "../lib/edit";
 import { Check, ChevronDown, icoC } from "./Icon";
 import { isMod } from "../lib/platform";
+import { placePopup } from "../lib/popup";
 
 /**
  * Editing an enum cell: the box filters the type's labels (prefix matches first, then the rest that contain the
@@ -40,7 +41,7 @@ export function EnumEditor({ value, orig, typed, values, type, onDone }: { value
       const r = td.getBoundingClientRect();
       const h = m.offsetHeight;
       const w = m.offsetWidth;
-      setPos({ left: Math.max(8, Math.min(r.left, innerWidth - w - 8)), top: r.bottom + h > innerHeight - 8 ? Math.max(8, r.top - h - 4) : r.bottom + 4 });
+      setPos(placePopup(r.left, r.bottom + 4, r.top - 4, w, h));
     };
     place();
     window.addEventListener("resize", place);

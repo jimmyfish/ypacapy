@@ -13,7 +13,7 @@ use sqlparser::ast::Statement;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::{Classified, Kind};
+use super::{keywords, lead, scan_query, Classified, Kind, Lead, Rows};
 
 /// A parsed statement of DuckDB's own: true when it was one (its kind, if any, is in `out`)
 pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
@@ -41,49 +41,43 @@ pub(super) fn returns_rows(s: &Statement) -> bool {
     matches!(s, Statement::ExplainTable { .. } | Statement::Pragma { .. } | Statement::Call(_))
 }
 
-/// One statement the dialect couldn't parse, by its leading words. True when DuckDB's words decided it; false
-/// leaves it to the shared scan.
-pub(super) fn scan(s: &[Token], words: &[Keyword], c: &mut Classified) -> bool {
-    let lead: Vec<String> = super::words(s.iter()).take(2).collect();
-    let first = lead.first().map(String::as_str).unwrap_or("");
-    let second = lead.get(1).map(String::as_str).unwrap_or("");
-    match first {
-        "COPY" => {
-            // COPY t TO 'f' / COPY (select …) TO 'f': the first TO outside parentheses; COPY t FROM 'f' loads rows
-            c.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
-            c.last_is_query = false;
-        }
-        "EXPORT" => {
-            c.kinds.insert(Kind::CopyTo);
-            c.last_is_query = false;
-        }
-        "IMPORT" => {
-            c.kinds.extend([Kind::Create, Kind::Insert]);
-            c.last_is_query = false;
-        }
-        "INSTALL" => {
-            c.kinds.insert(Kind::Install);
-            c.last_is_query = false;
-        }
-        "FORCE" if second == "INSTALL" => {
-            c.kinds.insert(Kind::Install);
-            c.last_is_query = false;
-        }
-        "LOAD" => {
-            c.kinds.insert(Kind::Load);
-            c.last_is_query = false;
-        }
-        // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
-        "FROM" | "DESCRIBE" | "DESC" | "SUMMARIZE" | "PIVOT" | "UNPIVOT" | "SHOW" | "CALL" | "PRAGMA" => {
-            if first == "FROM" {
-                super::scan_query(words, c);
-            }
-            c.last_is_query = true;
-        }
-        "ATTACH" | "DETACH" | "USE" | "SET" | "RESET" | "CHECKPOINT" | "FORCE" => c.last_is_query = false,
-        _ => return false,
-    }
-    true
+/// DuckDB's own statements by their leading words: the ones the dialect can't parse (a rule decides those), and the
+/// same words over what it can.
+pub(super) const LEAD: &[Lead] = &[
+    // COPY t TO 'f' / COPY (select …) TO 'f': the first TO outside parentheses; COPY t FROM 'f' loads rows
+    lead(&["COPY"], &[], Rows::No).then(copy_kind),
+    lead(&["EXPORT"], &[Kind::CopyTo], Rows::No),
+    lead(&["IMPORT"], &[Kind::Create, Kind::Insert], Rows::No),
+    lead(&["INSTALL"], &[Kind::Install], Rows::No),
+    lead(&["FORCE", "INSTALL"], &[Kind::Install], Rows::No),
+    lead(&["LOAD"], &[Kind::Load], Rows::No),
+    // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
+    lead(&["FROM"], &[], Rows::Yes).then(from_first),
+    lead(&["DESCRIBE"], &[], Rows::Yes),
+    lead(&["DESC"], &[], Rows::Yes),
+    lead(&["SUMMARIZE"], &[], Rows::Yes),
+    lead(&["PIVOT"], &[], Rows::Yes),
+    lead(&["UNPIVOT"], &[], Rows::Yes),
+    lead(&["SHOW"], &[], Rows::Yes),
+    lead(&["CALL"], &[], Rows::Yes),
+    lead(&["PRAGMA"], &[], Rows::Yes),
+    lead(&["ATTACH"], &[], Rows::No),
+    lead(&["DETACH"], &[], Rows::No),
+    lead(&["USE"], &[], Rows::No),
+    lead(&["SET"], &[], Rows::No),
+    lead(&["RESET"], &[], Rows::No),
+    lead(&["CHECKPOINT"], &[], Rows::No),
+    lead(&["FORCE"], &[], Rows::No),
+];
+
+/// COPY's direction: COPY … TO writes a file, COPY … FROM loads rows (INSERT)
+fn copy_kind(s: &[Token], c: &mut Classified) {
+    c.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
+}
+
+/// A FROM-first query's data-modifying words, read as the shared scan reads a query's
+fn from_first(s: &[Token], c: &mut Classified) {
+    scan_query(&keywords(s).0, c);
 }
 
 /// A COPY statement's direction: TO at the top level (not inside the parenthesised query) writes a file

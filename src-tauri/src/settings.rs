@@ -4,23 +4,74 @@
 
 use std::sync::RwLock;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tauri::State;
 
+use crate::conns::SecurityLevel;
 use crate::paths::{config_dir, write_atomic};
 
 #[derive(Default)]
 pub struct SettingsState(pub RwLock<Value>);
 
+/// The settings Rust enforces itself, typed. A key that's missing, or of the wrong type in a hand-edited file, is its
+/// default; every other key is the frontend's, kept as it is in `rest`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Enforced {
+    /// Queries › Keep query history
+    pub keep_history: bool,
+    /// Queries › Row limit
+    pub row_limit: u64,
+    /// Queries › Statement timeout, seconds; 0 for as long as it takes
+    pub statement_timeout: u64,
+    /// Security › Warnings: a query that can return more than 100 rows
+    pub warn_big_limit: bool,
+    /// Security › Warnings: an UPDATE without WHERE
+    pub warn_update_all: bool,
+    /// Queries › Connection heartbeat: seconds between beats
+    pub heartbeat_every: u64,
+    /// Queries › Connection heartbeat
+    pub heartbeat: bool,
+    /// Security › Default security level for new connections
+    pub default_level: SecurityLevel,
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
+}
+
+impl Default for Enforced {
+    fn default() -> Self {
+        Enforced {
+            keep_history: true,
+            row_limit: 100,
+            statement_timeout: 30,
+            warn_big_limit: true,
+            warn_update_all: true,
+            heartbeat_every: 30,
+            heartbeat: true,
+            default_level: SecurityLevel::None,
+            rest: Map::new(),
+        }
+    }
+}
+
+impl Enforced {
+    pub fn from_value(v: &Value) -> Enforced {
+        if let Ok(e) = serde_json::from_value(v.clone()) {
+            return e;
+        }
+        let Some(all) = v.as_object() else { return Enforced::default() };
+        // one key of the wrong type is that key's default, not every key's: keep the keys that read on their own
+        let fits = |k: &String, v: &Value| serde_json::from_value::<Enforced>(Value::Object(Map::from_iter([(k.clone(), v.clone())]))).is_ok();
+        let kept: Map<String, Value> = all.iter().filter(|(k, v)| fits(k, v)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        serde_json::from_value(Value::Object(kept)).unwrap_or_default()
+    }
+}
+
 impl SettingsState {
-    fn get(&self, key: &str) -> Option<Value> {
-        self.0.read().ok()?.get(key).cloned()
-    }
-    pub fn bool(&self, key: &str, default: bool) -> bool {
-        self.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
-    }
-    pub fn u64(&self, key: &str, default: u64) -> u64 {
-        self.get(key).and_then(|v| v.as_u64()).unwrap_or(default)
+    /// The settings Rust enforces, as they are now
+    pub fn enforced(&self) -> Enforced {
+        self.0.read().map(|v| Enforced::from_value(&v)).unwrap_or_default()
     }
 }
 
@@ -59,9 +110,9 @@ pub async fn save_settings(state: State<'_, SettingsState>, settings: Value, app
     if !settings.is_object() {
         return Err("Settings must be a table".into());
     }
-    let strict = |v: &Value| v.get("defaultLevel").and_then(|l| l.as_str()) == Some("strict");
-    let old = state.0.read().map_err(|e| e.to_string())?.clone();
-    let lowers = strict(&old) && !strict(&settings);
+    let strict = |e: Enforced| e.default_level == SecurityLevel::Strict;
+    let old = Enforced::from_value(&*state.0.read().map_err(|e| e.to_string())?);
+    let lowers = strict(old) && !strict(Enforced::from_value(&settings));
     if lowers && crate::keychain::has_passphrase().await? {
         crate::auth::approve_default_lowering(approval).await?;
     }

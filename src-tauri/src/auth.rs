@@ -5,7 +5,7 @@
 use serde::Serialize;
 use tauri::State;
 
-use crate::conns::Conn;
+use crate::conns::{Conn, ConnLock};
 use crate::guard::{Approval, GuardState};
 use crate::keychain;
 
@@ -91,22 +91,18 @@ pub async fn set_passphrase(new: String, current: Option<String>) -> Result<(), 
 
 /// Disable the passphrase: Strict connections become Low.
 #[tauri::command]
-pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>) -> Result<(), String> {
+pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>, lock: State<'_, ConnLock>) -> Result<(), String> {
     verify(Some(Approval::Passphrase { passphrase: current }), None).await?.or("Enter the current passphrase.")?;
     keychain::clear_passphrase().await?;
     guard.reset();
-    crate::conns::strict_to_low()
+    crate::conns::strict_to_low(&lock)
 }
 
 /// Why Forgot passphrase can't reset it in the app, and where to remove the passphrase item by hand instead; None
 /// where it can. Off macOS there is no owner check to lean on. The one answer for passphrase_status and
-/// reset_passphrase.
+/// reset_passphrase; each keyring's own (keychain::removal_hint).
 fn no_reset() -> Option<String> {
-    if cfg!(target_os = "macos") {
-        None
-    } else {
-        Some(keychain::passphrase_removal_hint().unwrap_or_else(|| "Resetting a forgotten passphrase is only available on macOS.".into()))
-    }
+    keychain::removal_hint()
 }
 
 /// Forgot the passphrase: the Mac's owner (Touch ID or the login password) sets a new one. The old one
@@ -131,21 +127,21 @@ pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Resu
     Ok(())
 }
 
-/// Opens a Strict connection for lowering changes until lock_protect (the connection dialog closes).
-/// Touch ID only when that connection, as saved, allows it.
+/// Opens a Strict connection, and only that one, for lowering changes until lock_protect (the connection
+/// dialog closes). Touch ID only when that connection, as saved, allows it.
 #[tauri::command]
 pub async fn unlock_protect(conn_id: String, passphrase: Option<String>, touch_id: bool, guard: State<'_, GuardState>) -> Result<(), String> {
     let allows_touch = crate::conns::find(&conn_id).map(|c| c.touch_id).unwrap_or(false);
     // Touch ID asked for where it isn't allowed: the passphrase decides
     let approval = if touch_id && allows_touch { Approval::TouchId } else { Approval::Passphrase { passphrase: passphrase.unwrap_or_default() } };
     verify(Some(approval), allows_touch.then_some("change a Strict connection's settings")).await?.or("Enter the passphrase.")?;
-    guard.set_protect_unlocked(true);
+    guard.unlock_protect_for(&conn_id);
     Ok(())
 }
 
 #[tauri::command]
 pub fn lock_protect(guard: State<'_, GuardState>) {
-    guard.set_protect_unlocked(false);
+    guard.lock_protect();
 }
 
 // ---------- Touch ID ----------

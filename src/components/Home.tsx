@@ -1,15 +1,16 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore } from "../store";
+import { topModal, useStore } from "../store";
 import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES, isFile } from "../lib/caps";
 import { when } from "../lib/time";
-import { serverOf } from "../lib/connUrl";
+import { portOf } from "../lib/connUrl";
+import { connSpec } from "../lib/connSpec";
 import type { Conn } from "../types";
-import { family } from "../lib/engines";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { useDismiss } from "./useDismiss";
+import { SEP, type MenuSep } from "./menuSep";
 import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
 import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
@@ -20,20 +21,15 @@ function address(c: Conn): [string, string] {
     const name = basename(f);
     return [f.slice(0, f.length - name.length), name];
   }
-  const db = c.database ? ` / ${c.database}` : "";
+  const spec = connSpec(c.engine);
   // Elastic Cloud: the deployment's name, from the Cloud ID
-  if (c.engine === "elasticsearch" && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
-  const host = c.host || "localhost";
-  // serverOf's host:port, split so the port stays in the tail; without a port, the head alone:
-  // MongoDB: an SRV name or a seed list has no single port to show
-  // SQL Server: a named instance stands where the port would
-  const server = serverOf(c);
-  if (!server.startsWith(`${host}:`)) return [server, db];
-  const port = server.slice(host.length);
-  if (family(c.engine).rest) return [host, `${port}${c.pathPrefix?.trim() ? `/${c.pathPrefix.trim().replace(/^\/+|\/+$/g, "")}` : ""}`];
-  // Redis: the database is a number, shown as db0
-  if (c.engine === "redis") return [host, `${port} / db${c.database?.trim() || "0"}`];
-  return [host, `${port}${db}`];
+  if (spec.cloud && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
+  // without a port, the server's line alone, then the database: MongoDB's SRV name or seed list has no single port to
+  // show; a SQL Server named instance stands where the port would
+  const line = spec.noPort?.(c);
+  if (line) return [line, c.database ? ` / ${c.database}` : ""];
+  // the host, and the port with what the engine adds (the database, a path prefix, Redis's db0) in the tail
+  return [c.host || "localhost", spec.tail(c, `:${portOf(c)}`)];
 }
 
 /** what the search looks through: name, address, engine (its name and the words people type for it) and group */
@@ -48,17 +44,19 @@ const dropAttr = (d: DropKey) => (d.kind === "group" ? `group:${d.name}` : d.kin
 const parseDrop = (v: string | undefined): DropKey | null =>
   !v ? null : v === "none" || v === "new" || v === "pinned" ? { kind: v } : v.startsWith("group:") ? { kind: "group", name: v.slice(6) } : null;
 
-interface MenuItem {
-  label: string;
-  icon: React.ReactNode;
-  run: () => void;
-  checked?: boolean;
-  sep?: boolean;
-  /** a muted line naming the items below it, as "Move to group" */
-  heading?: boolean;
-  /** red: it deletes for good */
-  danger?: boolean;
-}
+type MenuItem =
+  | {
+      label: string;
+      icon: React.ReactNode;
+      run: () => void;
+      checked?: boolean;
+      sep?: undefined;
+      /** a muted line naming the items below it, as "Move to group" */
+      heading?: boolean;
+      /** red: it deletes for good */
+      danger?: boolean;
+    }
+  | MenuSep;
 
 /** An icon button with its menu below it (the tabs bar's level menu, the tree's "…" menu). */
 function MenuButton({ label, title, icon, note, items, menuClass, onOpenChange }: { label: string; title: string; icon: React.ReactNode; note?: string; items: MenuItem[]; menuClass?: string; onOpenChange?: (open: boolean) => void }) {
@@ -184,7 +182,7 @@ export function Home() {
   // ⌘F finds, while Home is showing
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isMod(e) && e.key.toLowerCase() === "f" && !useStore.getState().modal) {
+      if (isMod(e) && e.key.toLowerCase() === "f" && !topModal(useStore.getState())) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -198,7 +196,7 @@ export function Home() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!isMod(e) || isOtherMod(e) || e.altKey || e.shiftKey || e.key.toLowerCase() !== "v" || e.repeat || e.defaultPrevented) return;
-      if (useStore.getState().modal) return;
+      if (topModal(useStore.getState())) return;
       const el = document.activeElement;
       if (el instanceof HTMLElement && (el.isContentEditable || el.closest("input, textarea, select"))) return;
       e.preventDefault();
@@ -375,12 +373,12 @@ export function Home() {
               { label: "Edit connection", icon: <Settings2 {...ico} />, run: () => st.openModal({ kind: "connect", conn: c }) },
               { label: "Duplicate", icon: <Copy {...ico} />, run: () => void st.duplicateConn(c.id) },
               c.pinned ? { label: "Unpin", icon: <PinOff {...ico} />, run: () => void st.setPinned(c.id, false) } : { label: "Pin to top", icon: <Pin {...ico} />, run: () => void st.setPinned(c.id, true) },
-              { label: "sep", icon: null, sep: true, run: () => {} },
+              SEP,
               { label: "Move to group", icon: null, heading: true, run: () => {} },
               ...groupNames.map((g) => ({ label: g, icon: <Folder {...ico} />, checked: g === c.group, run: () => void (g !== c.group && st.setGroup([c.id], g)) })),
               { label: "New group…", icon: <FolderPlus {...ico} />, run: () => newGroupFor(c) },
               ...(c.group ? [{ label: "Remove from group", icon: <FolderMinus {...ico} />, run: () => void st.setGroup([c.id], null) }] : []),
-              { label: "sep", icon: null, sep: true, run: () => {} },
+              SEP,
               // a shredder, not an X: the connection, its keychain password and history go for good
               { label: "Remove connection", icon: <Shredder {...ico} />, danger: true, run: () => remove(c) },
             ]}
@@ -560,8 +558,8 @@ export function Home() {
                         items={[
                           { label: "New connection here", icon: <Plus {...ico} />, run: () => st.openModal({ kind: "connect", group: g }) },
                           { label: "Rename group", icon: <Pencil {...ico} />, run: () => setRenaming(g) },
-                          ...(live.length ? [{ label: `Close ${live.length} open`, icon: <X {...ico} />, run: () => live.forEach((c) => void st.closeConn(c.id)) }] : []),
-                          { label: "sep", icon: null, sep: true, run: () => {} },
+                          ...(live.length ? [{ label: `Close ${live.length} open`, icon: <X {...ico} />, run: () => void st.closeConns(live.map((c) => c.id)) }] : []),
+                          SEP,
                           { label: "Ungroup", icon: <FolderMinus {...ico} />, run: () => ungroup(g, list) },
                         ]}
                       />

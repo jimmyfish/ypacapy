@@ -4,14 +4,16 @@ import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { runs } from "../lib/sql";
 import { duration, stamp } from "../lib/time";
-import { errText } from "../lib/api";
 import { family, type FamilySpec } from "../lib/engines";
 import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
-import { isMod, keyLabel } from "../lib/platform";
-import { requestLine } from "../lib/esreq";
+import { keyLabel } from "../lib/platform";
+import { requestSegs, type Seg } from "../lib/esreq";
+import { copyText } from "../lib/copyText";
+import { dragResize } from "../lib/dragResize";
+import { useModKey } from "../lib/useRunKey";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -38,41 +40,25 @@ const keep = (k: string, v: string) => {
 /** how a family's statements show: "sql" coloured as SQL, "rest" as a request line, null as sent */
 type Hist = FamilySpec["history"];
 
-/** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent */
+/** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent.
+ * One line (the row folds the newlines), so its runs are the opened statement's, end to end */
 function Stmt({ text, history }: { text: string; history: Hist }) {
-  if (history === "rest") {
-    const m = requestLine(text);
-    if (!m) return <>{text}</>;
-    const [ind, verb, gap, target, rest] = m;
-    const [path, qs = ""] = target.split(/(?=\?)/);
-    return (
-      <>
-        {ind}
-        <span className={`el-m el-m-${verb.toLowerCase()}`}>{verb}</span>
-        {gap}
-        <span className="q-tb">{path}</span>
-        {qs && <span className="q-f">{qs}</span>}
-        {rest}
-      </>
-    );
-  }
-  if (!history) return <>{text}</>;
   return (
     <>
-      {runs(text).map(([c, t], i) =>
-        c ? (
-          <span key={i} className={c}>
-            {t}
-          </span>
-        ) : (
-          t
-        ),
-      )}
+      {lineSegs(text, history)
+        .flat()
+        .map(([c, t], i) =>
+          c ? (
+            <span key={i} className={c}>
+              {t}
+            </span>
+          ) : (
+            t
+          ),
+        )}
     </>
   );
 }
-
-type Seg = [cls: string, text: string];
 
 /** the opened statement, one array of coloured runs per line: SQL is coloured whole, then cut at the newlines */
 function lineSegs(text: string, history: Hist): Seg[][] {
@@ -86,14 +72,7 @@ function lineSegs(text: string, history: Hist): Seg[][] {
     }
     return lines;
   }
-  return text.split("\n").map((l) => {
-    if (history !== "rest") return [["", l]];
-    const m = requestLine(l);
-    if (!m) return [["", l]];
-    const [ind, verb, gap, target, rest] = m;
-    const [path, qs = ""] = target.split(/(?=\?)/);
-    return [["", ind], [`el-m el-m-${verb.toLowerCase()}`, verb], ["", gap], ["q-tb", path], ["q-f", qs], ["", rest]];
-  });
+  return text.split("\n").map((l) => (history === "rest" && requestSegs(l)) || [["", l]]);
 }
 
 /** the name an error complains about ("column "totl"", "[match_phrse]"): underlined where the statement first uses it */
@@ -249,15 +228,7 @@ export function ConsoleHistory() {
   const toggle = () => setOpen((v) => !v);
   useEffect(() => keep(OPEN_KEY, open ? "1" : "0"), [open]);
   // ⌘J opens and closes it
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e) || e.key.toLowerCase() !== "j" || e.shiftKey || e.altKey || useStore.getState().modal) return;
-      e.preventDefault();
-      toggle();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  useModKey((e) => e.key.toLowerCase() === "j" && !e.shiftKey && !e.altKey, toggle);
 
   const shown = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -281,35 +252,23 @@ export function ConsoleHistory() {
   // drag the top edge: between H_MIN and most of the work area; the height is kept for next time
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!open) return;
-    e.preventDefault();
-    const grip = e.currentTarget;
-    grip.setPointerCapture(e.pointerId);
     const y0 = e.clientY;
     const h0 = height;
-    const max = Math.max(H_MIN, (grip.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
+    const max = Math.max(H_MIN, (e.currentTarget.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
     let h = h0;
-    document.body.classList.add("row-resizing");
-    const move = (ev: PointerEvent) => {
-      h = Math.round(Math.max(H_MIN, Math.min(max, h0 + y0 - ev.clientY)));
-      setHeight(h);
-    };
-    const up = () => {
-      grip.removeEventListener("pointermove", move);
-      grip.removeEventListener("pointerup", up);
-      document.body.classList.remove("row-resizing");
-      keep(H_KEY, String(h));
-    };
-    grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", up);
+    dragResize(
+      e,
+      (ev) => {
+        h = Math.round(Math.max(H_MIN, Math.min(max, h0 + y0 - ev.clientY)));
+        setHeight(h);
+      },
+      () => keep(H_KEY, String(h)),
+    );
   };
 
   if (!conn) return null;
   const st = useStore.getState();
-  const copy = (text: string) =>
-    navigator.clipboard?.writeText(text).then(
-      () => st.showToast("Copied the statement"),
-      (err) => st.showToast(errText(err)),
-    );
+  const copy = (text: string) => void copyText(text, "the statement");
   // one at a time: opening a row closes whichever was open
   const flip = (k: number) =>
     setOpened((s) => {

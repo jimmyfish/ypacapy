@@ -7,6 +7,7 @@ import { ENGINE_FULL_NAME } from "../lib/caps";
 import { COPY } from "../lib/platform";
 import { EmptyState } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
+import { Dialog } from "./Dialog";
 import { ChevronRight, CircleAlert, ClipboardPaste, ClipboardX, Copy, Database, Eye, EyeOff, KeyRound, Plus, RefreshCw, ico, icoC } from "./Icon";
 
 const DOTS = "••••••••";
@@ -54,17 +55,8 @@ function EyeBtn({ on, label, onToggle }: { on: boolean; label: string; onToggle:
   );
 }
 
-// each result read gets its own key, so Read again starts the list over (ticks, eyes, the text folded) in the same dialog
-const resultKeys = new WeakMap<ImportResult, number>();
-let nextKey = 0;
-const keyOf = (r: ImportResult) => {
-  let k = resultKeys.get(r);
-  if (k === undefined) {
-    k = ++nextKey;
-    resultKeys.set(r, k);
-  }
-  return k;
-};
+/** the clipboard's lines that went into a connection, and its lines with anything on them */
+const lineCounts = (r: ImportResult) => [r.lines.filter((t, i) => r.lineTo[i] >= 0 && t.trim()).length, r.lines.filter((t) => t.trim()).length];
 
 /**
  * Import from clipboard (preview .hallmark/preview/import.html): what one read of the clipboard held. Two or more
@@ -73,16 +65,21 @@ const keyOf = (r: ImportResult) => {
  */
 export function ImportModal({ result, onClose }: { result: ImportResult; onClose: () => void }) {
   const titleId = useId();
+  const n = result.candidates.length;
+  const [used, total] = lineCounts(result);
+  // each read of the clipboard opens anew (Modals keys it), so Read again starts the list over: ticks, eyes, the text folded
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog imp" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        {result.candidates.length ? (
-          <ImportList key={keyOf(result)} result={result} titleId={titleId} onClose={onClose} />
-        ) : (
-          <ImportNothing key={keyOf(result)} titleId={titleId} onClose={onClose} />
-        )}
-      </div>
-    </div>
+    <Dialog
+      className="imp"
+      headClass="imp-head"
+      titleId={titleId}
+      badge={<ClipboardPaste {...ico} />}
+      title={n ? countTitle(n) : "Import from the clipboard"}
+      sub={n ? `From ${fromLabel(result.label)}, ${used} of ${total} lines used. Tick the ones to save.` : "Read just now. ypacapy doesn't keep the text."}
+      onClose={onClose}
+    >
+      {n ? <ImportList result={result} titleId={titleId} onClose={onClose} /> : <ImportNothing onClose={onClose} />}
+    </Dialog>
   );
 }
 
@@ -107,8 +104,7 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const used = result.lines.filter((t, i) => result.lineTo[i] >= 0 && t.trim()).length;
-  const total = result.lines.filter((t) => t.trim()).length;
+  const [used, total] = lineCounts(result);
   const n = ticked.size;
 
   const flip = (set: Set<number>, i: number) => {
@@ -133,17 +129,6 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
 
   return (
     <>
-      <div className="auth-head imp-head">
-        <span className="auth-badge">
-          <ClipboardPaste {...ico} />
-        </span>
-        <div className="auth-head-text">
-          <h2 id={titleId}>{countTitle(cands.length)}</h2>
-          <p>
-            From {fromLabel(result.label)}, {used} of {total} lines used. Tick the ones to save.
-          </p>
-        </div>
-      </div>
       <ul className="imp-list" aria-labelledby={titleId}>
         {cands.map((c, i) => {
           const dupe = dupes[i];
@@ -256,20 +241,11 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
   );
 }
 
-function ImportNothing({ titleId, onClose }: { titleId: string; onClose: () => void }) {
+function ImportNothing({ onClose }: { onClose: () => void }) {
   const againRef = useRef<HTMLButtonElement>(null);
   useEffect(() => againRef.current?.focus(), []);
   return (
     <>
-      <div className="auth-head imp-head">
-        <span className="auth-badge">
-          <ClipboardPaste {...ico} />
-        </span>
-        <div className="auth-head-text">
-          <h2 id={titleId}>Import from the clipboard</h2>
-          <p>Read just now. ypacapy doesn't keep the text.</p>
-        </div>
-      </div>
       <EmptyState
         size="sm"
         icon={ClipboardX}

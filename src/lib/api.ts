@@ -19,6 +19,9 @@ export type QdPointsReq = {
   cursor?: unknown;
 };
 
+/** An Elasticsearch index tab's page: query, sort and _source are JSON text, read in Rust; after: search_after */
+export type EsSearchReq = { id: string; index: string; query?: string; sort?: string; source?: string; size: number; from: number; after?: unknown[]; label?: string };
+
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
   loadSettings: () => invoke<Settings>("load_settings"),
@@ -54,6 +57,8 @@ export const api = {
   /** MongoDB's collection tab: find(filter, projection).sort().skip().limit(); boxes are read in Rust first */
   mongoFind: (req: { runId: string; connId: string; database?: string; collection: string; filter: string; projection: string; sort: string; skip?: number; limit?: number }) =>
     invoke<RunOutcome>("mongo_find", { req }),
+  /** MongoDB: countDocuments(filter) on a collection, only when asked; the filter is read in Rust first */
+  mongoCount: (id: string, database: string, collection: string, filter: string) => invoke<number>("mongo_count", { id, database, collection, filter }),
   /** MongoDB Info: listCollections and $collStats, once */
   mongoStats: (id: string, database: string, collection: string) => invoke<CollInfo>("mongo_stats", { id, database, collection }),
   /** Redis's tree: one SCAN step from cursor ("0" starts over), with TYPE and PTTL for each key, and DBSIZE */
@@ -65,8 +70,11 @@ export const api = {
   /** Elasticsearch: indices (_cat/indices, hidden ones marked), data streams, aliases and the cluster's health */
   esTree: (id: string) => invoke<EsTree>("es_tree", { id }),
   /** Elasticsearch's index tab: one page of hits, from and size; query, sort and source are JSON text, read in Rust first */
-  esSearch: (req: { id: string; index: string; query?: string; sort?: string; source?: string; size: number; from: number; after?: unknown[]; label?: string }) =>
+  esSearch: (req: EsSearchReq) =>
     invoke<{ set: ResultSet; after: unknown[] | null; took: number | null; ms: number }>("es_search", { req }),
+  /** Elasticsearch: the request an index tab's page sends (path and body), read in Rust as es_search reads it; nothing is sent */
+  esSearchRequest: (req: EsSearchReq) =>
+    invoke<{ path: string; body: unknown }>("es_search_request", { req }),
   /** Elasticsearch: one _count with the query, only when asked */
   esCount: (id: string, index: string, query?: string) => invoke<number>("es_count", { id, index, query }),
   /** Elasticsearch: an index's mapping or settings, as the server sent them */

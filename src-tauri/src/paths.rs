@@ -9,6 +9,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The data folder's name, and the keyring service: `ypacapy_dev` in debug builds.
 pub const APP_DIR: &str = if cfg!(debug_assertions) { "ypacapy_dev" } else { "ypacapy" };
@@ -75,11 +76,20 @@ pub fn config_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// Writes through a temp file and a rename, so a crash never leaves half a file.
+/// Writes through a temp file and a rename, so a crash never leaves half a file. Each write has a temp file of its
+/// own (the process and a count), in the same folder so the rename stays on one volume: two writes at once never
+/// share one.
 pub fn write_atomic(path: &Path, contents: &str) -> Result<(), String> {
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, contents).map_err(|e| format!("Could not write {}: {e}", tmp.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| format!("Could not write {}: {e}", path.display()))
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+    let written = std::fs::write(&tmp, contents)
+        .map_err(|e| format!("Could not write {}: {e}", tmp.display()))
+        .and_then(|()| std::fs::rename(&tmp, path).map_err(|e| format!("Could not write {}: {e}", path.display())));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
 }
 
 /// `~/x` (and `~\x` on Windows) to an absolute path; anything else as typed.
@@ -124,6 +134,10 @@ fn decode_base64(s: &str) -> Option<Vec<u8>> {
     const LENIENT: GeneralPurpose = GeneralPurpose::new(&alphabet::STANDARD, NO_PAD.with_decode_allow_trailing_bits(true));
     LENIENT.decode(s.trim_end_matches('=')).ok()
 }
+
+#[cfg(test)]
+#[path = "paths_tests.rs"]
+mod atomic_tests;
 
 #[cfg(test)]
 mod tests {

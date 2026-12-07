@@ -5,6 +5,7 @@
  */
 
 import { isObj } from "./bson";
+import { jsonHtml } from "./jsonTokens";
 import type { DocFormats } from "../types";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -12,34 +13,34 @@ const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)([\s\S]*)$/i;
 const isMethod = (l: string) => /^\s*(GET|POST|PUT|DELETE|HEAD|PATCH)(\s|$)/i.test(l);
 const isComment = (l: string) => /^\s*(#|\/\/)/.test(l);
 
-/** A request's method line cut up for colouring: the indent, the method as typed, the gap, the path (query string
- * included) and the rest; null when the text doesn't start with a method */
+/** A run of text and its class ("" for none) */
+export type Seg = [cls: string, text: string];
+
+/** A request's method line as typed: indent, method, gap, path, rest. null: the text doesn't start with a method */
 export function requestLine(text: string): [indent: string, method: string, gap: string, path: string, rest: string] | null {
   const m = METHOD.exec(text);
   return m ? [m[1], m[2], m[3], m[4], m[5]] : null;
 }
 
-/** A body line: keys, strings, numbers, true, false and null */
-function bodyLine(src: string): string {
-  let out = "";
-  let at = 0;
-  for (const m of src.matchAll(/("(?:[^"\\]|\\.)*"?)(\s*:)?|\b(true|false|null)\b|(-?\b\d+(?:\.\d+)?(?:[eE][-+]?\d+)?\b)/g)) {
-    out += esc(src.slice(at, m.index));
-    at = m.index + m[0].length;
-    out += m[1] ? (m[2] ? `<span class="j-key">${esc(m[1])}</span>${m[2]}` : `<span class="q-s">${esc(m[1])}</span>`) : m[3] ? `<span class="q-k">${m[3]}</span>` : `<span class="q-n">${m[4]}</span>`;
-  }
-  return out + esc(src.slice(at));
+/** A request's method line in coloured runs: the method in its HTTP colour, the path, the query string, then the
+ * rest as typed. The console, the history log and its rows all cut it this way. null: the text doesn't start with
+ * a method */
+export function requestSegs(text: string): Seg[] | null {
+  const m = requestLine(text);
+  if (!m) return null;
+  const [ind, verb, gap, target, rest] = m;
+  const q = target.indexOf("?");
+  const segs: Seg[] = [["", ind], [`el-m el-m-${verb.toLowerCase()}`, verb], ["", gap], ["q-tb", q < 0 ? target : target.slice(0, q)], ["q-f", q < 0 ? "" : target.slice(q)], ["", rest]];
+  return segs.filter(([, t]) => t);
 }
+
+/** A body line: keys, strings, numbers, true, false and null */
+const bodyLine = (src: string) => jsonHtml(src, { key: "j-key", str: "q-s", lit: "q-k", num: "q-n" });
 
 function line(src: string): string {
   if (isComment(src)) return `<span class="q-c">${esc(src)}</span>`;
-  const m = requestLine(src);
-  if (m) {
-    const [ind, verb, gap, target, rest] = m;
-    const [path, qs = ""] = target.split(/(?=\?)/);
-    const method = verb.toUpperCase();
-    return `${ind}<span class="el-m el-m-${method.toLowerCase()}">${esc(verb)}</span>${gap}<span class="q-tb">${esc(path)}</span>${qs ? `<span class="q-f">${esc(qs)}</span>` : ""}${esc(rest)}`;
-  }
+  const segs = requestSegs(src);
+  if (segs) return segs.map(([c, t]) => (c ? `<span class="${c}">${esc(t)}</span>` : esc(t))).join("");
   const ind = /^ +/.exec(src)?.[0] ?? "";
   return (ind ? `<span class="ind">${ind}</span>` : "") + bodyLine(src.slice(ind.length));
 }

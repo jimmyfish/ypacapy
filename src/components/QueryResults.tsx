@@ -2,24 +2,26 @@ import "./QueryResults.css";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { homeSchema } from "../lib/sql";
-import { family, type FamilySpec } from "../lib/engines";
-import type { RestSpec } from "../lib/tabPages";
+import { family, type Family, type FamilySpec, type ResultView } from "../lib/engines";
+import { outcomeOf, runIdOf } from "../lib/runState";
 import { caps } from "../lib/caps";
 import { bytes, shortCount } from "../lib/cells";
 import { useProgress } from "../lib/progress";
-import { docsToSet, shellPretty } from "../lib/bson";
+import { shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
-import type { Engine, Note, QueryTab, ResultSet, RunOutcome } from "../types";
+import type { Note, QueryTab, ResultSet, RunOutcome } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { ShellText } from "./ResultCells";
 import { DocsActions } from "./ResultExport";
 import { hasNextPage, Pager, Toolbar, ToolbarSlot, useToolbarSlot } from "./ResultTools";
-import { Braces, ChevronDown, ChevronUp, CircleCheck, CircleSlash, CircleStop, FileCode, Inbox, MessageSquareText, Play, RotateCcw, Table2, TimerOff, ico } from "./Icon";
-import { EmptyState, Keys, Obj, ReadingState } from "./EmptyState";
+import { ChevronDown, ChevronUp, CircleCheck, CircleSlash, Inbox, MessageSquareText, Play, ico } from "./Icon";
+import { EmptyState, Keys, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
-import { Elapsed, ErrorState, RunMeta } from "./RunKit";
+import { ShowAs } from "./DocPaneKit";
+import { RunBody } from "./RunBody";
+import { Elapsed, RunMeta } from "./RunKit";
 
 /*
  * A query tab's results: the Results and Messages strip, and the body for the run's state. Each family's own views
@@ -67,7 +69,7 @@ function ReadProgress({ runId }: { runId?: string }) {
  */
 function useEditTarget(tab: QueryTab, shown: ResultSet | undefined, index: number): EditTarget | string | null {
   const { conn, session } = useCurrent();
-  const o = tab.run.outcome;
+  const o = outcomeOf(tab.run);
   const sets = o?.kind === "done" ? o.sets.length : 0;
   const src = (() => {
     if (!conn || !session || !shown) return "";
@@ -140,21 +142,20 @@ function WriteDone({ title, line, says }: { title: ReactNode; line?: ReactNode; 
 /** What the Messages tab shows for an outcome. Each line's kind is its class: ypacapy's own notes read quieter,
  *  the server's error in red. An error's own transcript (SQL Server keeps one: PRINT lines, then the error) wins
  *  over the error text, which is all the other engines have. */
-function messageLines(o: RunOutcome, name: string): Note[] {
+function messageLines(o: RunOutcome, name: string, fam: FamilySpec): Note[] {
   switch (o.kind) {
     case "done":
       return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.server})` }];
     case "error":
       return o.messages?.length ? o.messages : (o.says ?? o.message).split("\n").map((text) => ({ kind: "info", text }));
     case "cancelled":
-      return [{ kind: "info", text: o.timeout ? "Stopped by the statement timeout" : "Cancelled" }];
+      return [{ kind: "info", text: o.timeout ? `Stopped by the ${fam.timeout} timeout` : "Cancelled" }];
     default:
       return [];
   }
 }
 
 type Done = Extract<RunOutcome, { kind: "done" }>;
-type As = "table" | "json" | "raw";
 
 /** What a finished run's view draws on, worked out once in QueryResults */
 interface DoneView {
@@ -167,10 +168,12 @@ interface DoneView {
   shown?: ResultSet;
   shownIdx: number;
   onPick: (i: number) => void;
-  as: As;
+  as: ResultView;
   /** the JSON | Table | Response (or Raw) picker; nothing on SQL */
   asSeg: ReactNode;
   pager: ReactNode;
+  /** a REST engine's hits or points as their cards show them; none when the reply has no documents */
+  restDocs: unknown[] | undefined;
 }
 
 /*
@@ -178,8 +181,8 @@ interface DoneView {
  * that div (and an EmptyState in it) from one state to the next, as it did when they were one if-else chain.
  */
 
-function messagesBody(o: RunOutcome | undefined, name: string): ReactNode {
-  const lines = o ? messageLines(o, name) : [];
+function messagesBody(o: RunOutcome | undefined, name: string, fam: FamilySpec): ReactNode {
+  const lines = o ? messageLines(o, name, fam) : [];
   return (
     <div className="state">
       {lines.length ? (
@@ -197,87 +200,19 @@ function messagesBody(o: RunOutcome | undefined, name: string): ReactNode {
   );
 }
 
-function runningBody(tab: QueryTab, name: string): ReactNode {
-  const st = useStore.getState();
-  return (
-    <ReadingState title={`Running on ${name}`}>
-      <Elapsed since={tab.run.startedAt} />
-      <ReadProgress runId={tab.run.runId} />
-      <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
-        Cancel
-      </button>
-    </ReadingState>
-  );
-}
-
 function notRunBody(fam: FamilySpec): ReactNode {
-  const rest = fam.rest;
-  const redis = fam.family === "redis";
-  const mongo = fam.family === "mongo";
   return (
     <div className="state">
-      <EmptyState
-        icon={Play}
-        title={rest ? "Send a request to see its response here" : "Run a query to see its rows here"}
-        keys={
-          rest
-            ? [
-                ["⌘↵", "the request at the cursor"],
-                ["⇧⌘↵", "every request, in order"],
-              ]
-            : redis
-            ? [
-                ["⌘↵", "the command on the cursor's line"],
-                ["⇧⌘↵", "every line, in order"],
-              ]
-            : mongo
-              ? [["⌘↵", "the selection, or the statement at the cursor"]]
-              : [
-                  ["⌘↵", "the selection, or the statement at the cursor"],
-                  ["⇧⌘↵", "the whole editor"],
-                ]
-        }
-      />
-    </div>
-  );
-}
-
-function cancelledBody(tab: QueryTab, o: Extract<RunOutcome, { kind: "cancelled" }>, fam: FamilySpec, engine: Engine | undefined): ReactNode {
-  const st = useStore.getState();
-  const rest = fam.rest;
-  const run = tab.run;
-  return (
-    <div className="state">
-      <EmptyState
-        tone="stop"
-        icon={o.timeout ? TimerOff : CircleStop}
-        title={o.timeout ? "Stopped by the statement timeout" : "Cancelled"}
-        line={
-          rest
-            ? rest.cancelled
-            : o.timeout
-              ? (caps(engine).timedOut ?? "Settings › Queries sets how long a statement may run.")
-              : (caps(engine).cancelled ?? "Capy asked the database to stop the statement.")
-        }
-        actions={
-          <>
-            <button type="button" className="btn" onClick={() => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined)}>
-              <RotateCcw {...ico} />
-              {rest ? "Send again" : "Run again"}
-            </button>
-            <span className="es-hint">
-              <Keys k="⌘↵" />
-            </span>
-          </>
-        }
-      />
+      <EmptyState icon={Play} title={fam.results.idle} keys={fam.results.keys} />
     </div>
   );
 }
 
 /** Elasticsearch, OpenSearch and Qdrant: a write, the response as the server sent it, or the hits as cards; undefined
  *  leaves the rest to the table */
-function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, asSeg }: DoneView, rest: RestSpec, restDocs: unknown[] | undefined): ReactNode {
+function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, asSeg, restDocs }: DoneView): ReactNode {
+  const rest = fam.rest;
+  if (!rest) return undefined;
   // Elasticsearch: a write says what it did, with the server's reply under it
   if (!o.lastIsQuery) return <WriteDone title={rest.writeTitle(raw[raw.length - 1]?.raw)} line={rest.writeNote} says={raw[raw.length - 1]?.raw || undefined} />;
   if (shown && as === "raw")
@@ -309,7 +244,7 @@ function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, asSeg }
           <DocsActions set={shown} exportName={tab.title} formats={fam.docs} />
         </Toolbar>
         {shown.note && <p className="el-from">{shown.note}</p>}
-        <DocCards docs={restDocs} label={`${rest.cards} of ${tab.title}`} json extra={rest.noun ? { noun: rest.noun } : undefined} />
+        <DocCards key={`${runIdOf(tab.run)}:${shownIdx}`} docs={restDocs} label={`${rest.cards} of ${tab.title}`} json extra={rest.noun ? { noun: rest.noun } : undefined} />
       </div>
     );
   return undefined;
@@ -354,7 +289,7 @@ function redisBody({ tab, o, sets, shown, onPick, as, asSeg }: DoneView): ReactN
 }
 
 /** MongoDB: a write, or the documents as mongosh prints them; undefined leaves the rest to the table */
-function mongoBody({ tab, o, shown, as, asSeg, pager }: DoneView): ReactNode {
+function mongoBody({ tab, o, shown, shownIdx, as, asSeg, pager }: DoneView): ReactNode {
   // MongoDB: a write says what it changed, with the server's own reply under it
   if (o.affected !== null) return <WriteDone title={o.messages[0]?.text ?? "Done"} says={shown?.docs?.[0] !== undefined ? shellPretty(shown.docs[0]) : undefined} />;
   if (shown && as === "json")
@@ -365,7 +300,7 @@ function mongoBody({ tab, o, shown, as, asSeg, pager }: DoneView): ReactNode {
           {shown.truncated ? <span className="muted">First {shown.rows.length} documents; the rest were left unread</span> : <span className="muted">{shown.rows.length} documents</span>}
           {pager}
         </Toolbar>
-        <DocCards docs={shown.docs ?? []} label={`Documents of ${tab.title}`} />
+        <DocCards key={`${runIdOf(tab.run)}:${shownIdx}`} docs={shown.docs ?? []} label={`Documents of ${tab.title}`} />
       </div>
     );
   return undefined;
@@ -374,8 +309,8 @@ function mongoBody({ tab, o, shown, as, asSeg, pager }: DoneView): ReactNode {
 /** Every family's table: the rows (or an empty page), no rows, or a statement's Done */
 function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, gridSet: ResultSet | undefined, edit: GridEdit | undefined): ReactNode {
   const rest = fam.rest;
-  const mongo = fam.family === "mongo";
-  const redis = fam.family === "redis";
+  // the view picker before the set's own words, or after them (Redis)
+  const lead = !!fam.results.views?.lead;
   if (gridSet)
     return (
       <div className="state">
@@ -390,15 +325,15 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
           lead={
             sets.length > 1 ? (
               <>
-                {(mongo || rest) && asSeg}
-                <SetPicker sets={sets} shown={shown} onPick={onPick} noun={redis ? "Reply" : rest ? "Request" : "Result"} label="Result set" />
-                {redis && asSeg}
+                {lead && asSeg}
+                <SetPicker sets={sets} shown={shown} onPick={onPick} noun={fam.results.set} label="Result set" />
+                {!lead && asSeg}
               </>
             ) : gridSet.truncated ? (
               <>
-                {mongo && asSeg}
+                {lead && asSeg}
                 <span className="muted">First {gridSet.rows.length} rows; the rest were left unread</span>
-                {redis && asSeg}
+                {!lead && asSeg}
               </>
             ) : (
               asSeg || undefined
@@ -413,7 +348,7 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
         {rest ? (
           <EmptyState tone="empty" icon={Inbox} title={rest.empty.title} line={rest.empty.line} />
         ) : (
-          <EmptyState tone="empty" icon={Inbox} title={mongo ? "The query returned no documents" : "The query returned no rows"} />
+          <EmptyState tone="empty" icon={Inbox} title={`The query returned no ${fam.results.rows}`} />
         )}
       </div>
     );
@@ -429,83 +364,45 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
   );
 }
 
-/** How a result can show: REST as cards, a table or the response; Redis as a table or raw; MongoDB as JSON or a table */
-function asSegOf(fam: FamilySpec, as: As, setAs: (pick: As) => void, restDocs: unknown[] | undefined): ReactNode {
-  const rest = fam.rest;
-  return rest ? (
-    <span className="seg seg--lead" role="group" aria-label="Show the response as">
-      {restDocs && (
-        <button type="button" aria-pressed={as === "json"} onClick={() => setAs("json")}>
-          <Braces {...ico} />
-          {rest.seg}
-        </button>
-      )}
-      <button type="button" aria-pressed={as === "table"} onClick={() => setAs("table")}>
-        <Table2 {...ico} />
-        Table
-      </button>
-      <button type="button" aria-pressed={as === "raw"} onClick={() => setAs("raw")}>
-        <FileCode {...ico} />
-        Response
-      </button>
-    </span>
-  ) : fam.family === "redis" ? (
-    <span className="seg" role="group" aria-label="Show the reply as">
-      <button type="button" aria-pressed={as === "table"} onClick={() => setAs("table")}>
-        Table
-      </button>
-      <button type="button" aria-pressed={as !== "table"} onClick={() => setAs("raw")}>
-        Raw
-      </button>
-    </span>
-  ) : (
-    fam.family === "mongo" && (
-      // JSON first and on the left: the results are documents
-      <span className="seg seg--lead" role="group" aria-label="Show documents as">
-        <button type="button" aria-pressed={as !== "table"} onClick={() => setAs("json")}>
-          <Braces {...ico} />
-          JSON
-        </button>
-        <button type="button" aria-pressed={as === "table"} onClick={() => setAs("table")}>
-          <Table2 {...ico} />
-          Table
-        </button>
-      </span>
-    )
-  );
-}
+/** A family's own view of a done run, before the table: a REST response, a Redis reply, MongoDB's documents;
+ *  undefined leaves the rest to the table */
+const OWN_BODY: Record<Family, ((v: DoneView) => ReactNode) | null> = {
+  sql: null,
+  mongo: mongoBody,
+  redis: redisBody,
+  es: restBody,
+  qd: restBody,
+};
 
 export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) => void }) {
   const { conn, session } = useCurrent();
   const [sub, setSub] = useState<"results" | "messages">("results");
-  const [setIdx, setSetIdx] = useState<number | null>(null);
+  const run = tab.run;
+  const o = outcomeOf(run);
+  const runId = runIdOf(run);
+  // the set picked, for the run it was picked on: a new run shows its last set; a save replaces a set in place (same
+  // run), so the picked set stays
+  const [pick_, setPick] = useState<{ run?: string; idx: number } | null>(null);
+  const setIdx = pick_ && pick_.run === runId ? pick_.idx : null;
   // the results' toolbar (notes, paging | actions) sits on the Results line
   const { slot, at } = useToolbarSlot();
   const st = useStore.getState();
-  const run = tab.run;
-  const o = run.outcome;
+  // the family's words for its results (a REST response, a Redis reply, MongoDB's documents): its spec's results
   const fam = family(conn?.engine);
-  const mongo = fam.family === "mongo";
-  const redis = fam.family === "redis";
+  const words = fam.results;
   // Elasticsearch, OpenSearch and Qdrant: a request and its JSON response, in the engine's words (its spec's rest)
   const rest = fam.rest;
-  // MongoDB: documents become columns and rows here (lib/bson.ts); shown as a table or as mongosh prints them.
-  // Redis: a reply as a table, or as redis-cli prints it (raw)
-  // MongoDB opens on JSON (documents); Redis and SQL on the table
-  // Elasticsearch opens on JSON too (hits are documents), with the whole response a click away
-  const [asPick, setAs] = useState<As>(mongo || rest ? "json" : "table");
+  // MongoDB and the REST engines open on their documents (JSON), Redis and SQL on the table
+  const [asPick, setAs] = useState<ResultView>(words.views?.first ?? "table");
   const raw = o?.kind === "done" ? o.sets : [];
   // Elasticsearch, Qdrant: Rust flattened the hits or points into columns and rows already; its docs are the hits or
-  // points as the server sent them, for the cards and the formats
-  // MongoDB's documents are BSON, its grid read from them; a REST engine's set comes with its table
-  const sets = useMemo(() => raw.map((x) => (mongo && x.docs ? docsToSet(x.docs, x.truncated) : x)), [raw, mongo]);
+  // points as the server sent them, for the cards and the formats. MongoDB's documents are BSON, its grid read from them
+  const sets = useMemo(() => raw.map((x) => words.grid?.(x) ?? x), [raw, words]);
   const shownIdx = Math.min(setIdx ?? sets.length - 1, sets.length - 1);
   const shown = sets.length ? sets[shownIdx] : undefined;
   const restDocs = useMemo(() => (rest ? raw[shownIdx]?.docs?.map(rest.doc) : undefined), [rest, raw, shownIdx]);
   // a reply with no documents (_cat's text) has no JSON view
   const as = rest && asPick === "json" && !restDocs ? "table" : asPick;
-  // a save replaces a set in place (same run): the picked set stays
-  useEffect(() => setSetIdx(null), [run.runId]);
   // Paging, only on a run ypacapy added the row limit to (o.limit): Next is that run again with an offset.
   // Nothing is counted, so the bar says the page number and Next stays on until a page comes back empty.
   const limit = o?.kind === "done" ? o.limit : null;
@@ -515,14 +412,13 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   const emptyPage: ResultSet | undefined = limit !== null && offset > 0 && pageRows === 0 ? { columns: tab.pageCols ?? [], rows: [], truncated: false } : undefined;
   const gridSet = emptyPage ?? shown;
   // the hint: without an order the database may hand back rows in a different order on each run
-  const ordered = mongo ? /\.sort\s*\(|\$sort\b/.test(run.sql ?? "") : /\border\s+by\b/i.test(run.sql ?? "");
-  // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
-  const shift = mongo ? "No sort, so documents can shift between pages" : "No order by, so rows can shift between pages";
+  const ordered = words.ordered.test(run.sql ?? "");
   // SQL Server: pages need the query's own order by, so without one there's only the first page
   const noPaging = o?.kind === "done" ? o.noPaging : undefined;
   // paged by state (Cassandra): a partition's rows come in clustering order and the paging state keeps its place, so
   // nothing shifts
   const byState = caps(conn?.engine).paging === "state";
+  // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
   const pager =
     limit !== null && limit > 0 && run.status !== "running" ? (
       <Pager
@@ -533,49 +429,72 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
             </span>
           ) : (
             !ordered && !byState && (
-              <span className="pager-hint" title={shift}>
-                {shift}
+              <span className="pager-hint" title={words.shift}>
+                {words.shift}
               </span>
             )
           )
         }
-        range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : mongo ? "No more documents" : "No more rows"}
+        range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : `No more ${words.rows}`}
         onPrev={offset === 0 ? undefined : () => void st.page(tab.id, offset - limit)}
         onNext={!hasNextPage(o, pageRows) ? undefined : () => void st.page(tab.id, offset + limit)}
       />
     ) : undefined;
-  const target = useEditTarget(tab, mongo || redis || rest ? undefined : shown, shownIdx);
-  // no grid editing on MongoDB documents or Redis replies yet
-  const edit: GridEdit | undefined = conn && session && shown && !mongo && !redis && !rest ? { target, connId: conn.id, connName: conn.name, database: session.database, key: `${tab.id}:${shownIdx}`, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
-  const asSeg = asSegOf(fam, as, setAs, restDocs);
+  const target = useEditTarget(tab, words.editable ? shown : undefined, shownIdx);
+  // grid editing on one table's rows only, not on documents, replies or responses
+  const edit: GridEdit | undefined = conn && session && shown && words.editable ? { target, connId: conn.id, connName: conn.name, database: session.database, tabId: tab.id, setIdx: shownIdx, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
+  const views = words.views;
+  // the JSON | Table | Response (or Raw) picker; nothing on SQL. A reply with no documents has no JSON view
+  const asSeg = views && <ShowAs as={as} onAs={setAs} label={views.label} lead={views.lead} views={views.items.filter((x) => x.as !== "json" || !rest || restDocs)} />;
   const name = conn?.name ?? "";
+  const again = () => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined);
+  const v: DoneView | null = o?.kind === "done" ? { tab, o, fam, raw, sets, shown, shownIdx, onPick: (idx) => setPick({ run: runId, idx }), as, asSeg, pager, restDocs } : null;
 
   let body: ReactNode;
-  if (sub === "messages") body = messagesBody(o, name);
-  else if (run.status === "running") body = runningBody(tab, name);
-  else if (!o) body = notRunBody(fam);
-  else if (o.kind === "error")
+  if (sub === "messages") body = messagesBody(o, name, fam);
+  else if (conn)
     body = (
-      <ErrorState
+      <RunBody
+        conn={conn}
+        busy={run.status === "running"}
         o={o}
-        onReconnect={() => conn && void st.reconnect(conn.id).then(() => st.run(tab.id))}
-        onRetry={() => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined)}
+        reading={{
+          title: `Running on ${name}`,
+          children: (
+            <>
+              <Elapsed since={run.startedAt} />
+              <ReadProgress runId={runId} />
+              <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
+                Cancel
+              </button>
+            </>
+          ),
+        }}
+        reread={again}
+        reconnected={() => void st.run(tab.id)}
+        again={words.again}
+        againHint={
+          <span className="es-hint">
+            <Keys k="⌘↵" />
+          </span>
+        }
+        cancelledLine={
+          o?.kind === "cancelled" && (rest ? rest.cancelled : o.timeout ? (caps(conn.engine).timedOut ?? "Settings › Queries sets how long a statement may run.") : (caps(conn.engine).cancelled ?? "Capy asked the database to stop the statement."))
+        }
+        onRetry={again}
         // Redis WRONGTYPE: the line that failed becomes the command that reads the key's type, and runs.
         // Elasticsearch "did you mean": the request that failed, with the server's word in place of the typo.
         onFix={(cmd) => {
           const failed = (run.sql ?? "").trim();
           const next = failed && tab.sql.includes(failed) ? tab.sql.replace(failed, cmd.trim()) : tab.sql;
-          st.updateTab(tab.id, { sql: next });
+          st.updateTab(tab.id, "query", { sql: next });
           void st.run(tab.id, { sql: cmd });
         }}
-      />
+      >
+        {/* a family's own views first (writes, JSON, raw replies); what they leave, the table shows */}
+        {v ? (OWN_BODY[fam.family]?.(v) ?? rowsBody(v, gridSet, edit)) : notRunBody(fam)}
+      </RunBody>
     );
-  else if (o.kind === "cancelled") body = cancelledBody(tab, o, fam, conn?.engine);
-  else if (o.kind === "done") {
-    const v: DoneView = { tab, o, fam, raw, sets, shown, shownIdx, onPick: setSetIdx, as, asSeg, pager };
-    // a family's own views first (writes, JSON, raw replies); what they leave, the table shows
-    body = (rest ? restBody(v, rest, restDocs) : redis ? redisBody(v) : mongo ? mongoBody(v) : undefined) ?? rowsBody(v, gridSet, edit);
-  }
 
   // picking Results or Messages on a folded strip opens the results again
   const pick = (next: "results" | "messages") => {

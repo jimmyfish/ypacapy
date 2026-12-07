@@ -1,15 +1,20 @@
 import "./SideRow.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDismiss } from "./useDismiss";
-import { Ellipsis, ico } from "./Icon";
+import { ChevronDown, ChevronRight, Ellipsis, ico, icoC } from "./Icon";
+import type { MenuSep } from "./menuSep";
 
-export interface MenuItem {
-  label: string;
-  icon?: ReactNode;
-  danger?: boolean;
-  sep?: boolean;
-  run: () => void;
-}
+export { SEP } from "./menuSep";
+
+export type MenuItem =
+  | {
+      label: string;
+      icon?: ReactNode;
+      danger?: boolean;
+      sep?: undefined;
+      run: () => void;
+    }
+  | MenuSep;
 
 /** A tree row's "…" menu, inside the row (voidHTTP's row menu). */
 function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem[]; open: boolean; setOpen: (open: boolean) => void }) {
@@ -33,9 +38,9 @@ function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem
       </button>
       {open && (
         <div className="menu row-menu" role="menu" aria-label={`Actions for ${name}`}>
-          {items.map((it) =>
+          {items.map((it, i) =>
             it.sep ? (
-              <hr key={it.label} />
+              <hr key={`sep-${i}`} />
             ) : (
               <button
                 key={it.label}
@@ -74,8 +79,10 @@ function useSeen(onSeen: (() => void) | undefined) {
   return ref;
 }
 
+type RowProps = { indent?: number; current?: boolean; className?: string; children: ReactNode; name?: string; items?: MenuItem[]; onSeen?: () => void };
+
 /** One tree row; its "…" menu (name + items) marks the row while open. A right-click opens the same menu. */
-export function Row({ indent, current, className = "", children, name, items, onSeen }: { indent?: number; current?: boolean; className?: string; children: ReactNode; name?: string; items?: MenuItem[]; onSeen?: () => void }) {
+export function Row({ indent, current, className = "", children, name, items, onSeen }: RowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const hasMenu = !!(name && items);
   const seen = useSeen(onSeen);
@@ -97,5 +104,34 @@ export function Row({ indent, current, className = "", children, name, items, on
       {children}
       {hasMenu && <RowMore name={name!} items={items!} open={menuOpen} setOpen={setMenuOpen} />}
     </div>
+  );
+}
+
+/** A folder's row in a tree: its caret, an icon, its label and how many it holds (countTitle on hover); a click opens
+ *  or closes it. The rest is the Row's: its indent, class and "…" menu */
+export function FolderRow({
+  open,
+  onToggle,
+  label,
+  icon,
+  count,
+  countTitle,
+  loading,
+  ...row
+}: Omit<RowProps, "children"> & { open: boolean; onToggle: () => void; label: ReactNode; icon?: ReactNode; count?: ReactNode; countTitle?: string; loading?: boolean }) {
+  return (
+    <Row {...row}>
+      <button type="button" className="row-main" aria-expanded={open} onClick={onToggle}>
+        {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
+        {icon}
+        <span className="name">{label}</span>
+        {count !== undefined && count !== null && (
+          <span className="count" title={countTitle}>
+            ({count})
+          </span>
+        )}
+        {loading && <span className="spinner" aria-label="Loading" />}
+      </button>
+    </Row>
   );
 }

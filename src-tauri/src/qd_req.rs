@@ -6,6 +6,7 @@
 //! of the lists below knows is "other", which asks too: a new endpoint is never let through as a read.
 
 use crate::es_req::{self, Examples, Kind, Ops, Req};
+use crate::guard::Vocab;
 
 /// The examples a parse error gives
 pub const EXAMPLES: Examples = Examples { request: "GET collections", first: "GET collections" };
@@ -81,11 +82,13 @@ pub fn kinds(reqs: &[Req]) -> Ops {
     })
 }
 
-/// Whether the kinds asked about delete or overwrite: an upsert replaces a point with the same id, a payload PUT
-/// replaces the whole payload, recovering a snapshot replaces the collection
-pub fn is_final(asked: &[&'static str]) -> bool {
-    asked.iter().any(|k| matches!(*k, "upsert" | "payload" | "delete" | "drop" | "snapshots"))
-}
+/// Requests to ask about, for the guard. Final: an upsert replaces a point with the same id, a payload PUT replaces the
+/// whole payload, recovering a snapshot replaces the collection. After a drop, create or settings change the tree is stale.
+pub static VOCAB: Vocab = Vocab {
+    kinds: &KINDS,
+    is_final: |asked, _| asked.iter().any(|k| matches!(*k, "upsert" | "payload" | "delete" | "drop" | "snapshots")),
+    ddl: &["drop", "create", "settings"],
+};
 
 #[cfg(test)]
 mod tests {
@@ -140,7 +143,7 @@ mod tests {
             kinds(&reqs),
             vec![("delete", "points/delete".to_string()), ("drop", "DELETE collections/kb".to_string()), ("upsert", "PUT points".to_string()), ("other", "POST collections/p/points/migrate".to_string())]
         );
-        assert!(is_final(&["delete"]));
-        assert!(!is_final(&["create", "settings", "other"]));
+        assert!((VOCAB.is_final)(&["delete"], &[]));
+        assert!(!(VOCAB.is_final)(&["create", "settings", "other"], &[]));
     }
 }

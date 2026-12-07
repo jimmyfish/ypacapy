@@ -58,11 +58,14 @@ impl Engine {
             Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => false,
         }
     }
-    /// Runs SQL (CQL too) that the write guard classifies by statement: its kinds are guard::STATEMENTS
-    pub fn is_sql(self) -> bool {
+    /// Its kinds of write (What to protect's list) and how the guard reads them
+    pub fn vocab(self) -> &'static crate::guard::Vocab {
         match self {
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => true,
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => false,
+            Engine::Mongo => &crate::guard::MONGO_VOCAB,
+            Engine::Redis => &crate::redis_cli::VOCAB,
+            Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::VOCAB,
+            Engine::Qdrant => &crate::qd_req::VOCAB,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::SQL_VOCAB,
         }
     }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
@@ -136,9 +139,7 @@ pub enum SearchAuth {
     None,
 }
 
-/// A connection's TLS: off, on, or on without checking the certificate. What missing means is each engine's own:
-/// MongoDB on for an SRV record (Atlas requires it), else off; Redis and Elasticsearch off; SQL Server (Encrypt) on,
-/// and its off still encrypts the sign-in.
+/// A connection's TLS: off, on, or on without checking the certificate. Missing: Conn::tls_mode.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum TlsMode {
@@ -173,7 +174,7 @@ pub enum SecurityLevel {
     Strict,
 }
 
-/// connections.toml before security levels: the write guard. Read once by load(), never written.
+/// connections.toml before security levels: the write guard. Turned into a level when read, never written.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
 pub enum LegacyGuard {
@@ -222,8 +223,8 @@ pub struct Conn {
     pub pinned: bool,
     #[serde(default)]
     pub level: SecurityLevel,
-    /// Before security levels: the write guard and Protect with passphrase. load() turns them into
-    /// `level` and drops them; never written.
+    /// Before security levels: the write guard and Protect with passphrase. Reading turns them into
+    /// `level` and drops them (migrate_legacy writes that back); never written.
     #[serde(default, skip_serializing)]
     pub guard: Option<LegacyGuard>,
     #[serde(default, skip_serializing)]
@@ -346,22 +347,27 @@ fn one() -> u8 {
 }
 
 impl Conn {
-    /// What to protect, in STATEMENTS order (MONGO_KINDS for MongoDB, redis_cli::KINDS for Redis); every kind
-    /// when the list was never changed.
+    /// What to protect, in its engine's kinds' order (Engine::vocab: STATEMENTS, MONGO_KINDS for MongoDB,
+    /// redis_cli::KINDS for Redis …); every kind when the list was never changed.
     pub fn protect_list(&self) -> Vec<&'static str> {
-        let all: &[&'static str] = match self.engine {
-            Engine::Mongo => &crate::guard::MONGO_KINDS,
-            Engine::Redis => &crate::redis_cli::KINDS,
-            Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
-            Engine::Qdrant => &crate::qd_req::KINDS,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::STATEMENTS,
-        };
-        all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
+        self.engine.vocab().kinds.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
+    }
+
+    /// Its TLS: its own choice, else its engine's. What missing means is each engine's own: MongoDB on for an SRV
+    /// record (Atlas requires it) or a CA or client certificate file, else off; Redis and Elasticsearch off; SQL Server
+    /// (Encrypt) on, and its off still encrypts the sign-in.
+    pub fn tls_mode(&self) -> TlsMode {
+        let set = |f: &Option<String>| f.as_deref().is_some_and(|f| !f.trim().is_empty());
+        self.tls.unwrap_or(match self.engine {
+            Engine::Mssql => TlsMode::On,
+            Engine::Mongo if self.srv || set(&self.ssl_ca) || set(&self.tls_cert) => TlsMode::On,
+            _ => TlsMode::Off,
+        })
     }
 
     /// Whether this connection's runs go to history: its own choice, else Settings > Queries > Keep query history.
     pub fn keeps_history(&self, settings: &crate::settings::SettingsState) -> bool {
-        self.keep_history.unwrap_or_else(|| settings.bool("keepHistory", true))
+        self.keep_history.unwrap_or_else(|| settings.enforced().keep_history)
     }
 
     /// How long connecting may take: its own Connect timeout, else 15 s
@@ -371,22 +377,22 @@ impl Conn {
 
     /// Rows a run reads at most where ypacapy adds the limit: its own Row limit, else Settings > Queries (100).
     pub fn row_limit(&self, settings: &crate::settings::SettingsState) -> u64 {
-        self.row_limit.map(u64::from).unwrap_or_else(|| settings.u64("rowLimit", 100))
+        self.row_limit.map(u64::from).unwrap_or_else(|| settings.enforced().row_limit)
     }
 
     /// Seconds a statement may run, 0 for as long as it takes: its own Statement timeout, else Settings (30).
     pub fn timeout_s(&self, settings: &crate::settings::SettingsState) -> u64 {
-        self.statement_timeout.map(u64::from).unwrap_or_else(|| settings.u64("statementTimeout", 30))
+        self.statement_timeout.map(u64::from).unwrap_or_else(|| settings.enforced().statement_timeout)
     }
 
     /// Whether a query that can return more than 100 rows asks first: its own choice, else Settings (on).
     pub fn warns_big_limit(&self, settings: &crate::settings::SettingsState) -> bool {
-        self.warn_big_limit.unwrap_or_else(|| settings.bool("warnBigLimit", true))
+        self.warn_big_limit.unwrap_or_else(|| settings.enforced().warn_big_limit)
     }
 
     /// Whether an UPDATE without WHERE asks first: its own choice, else Settings (on).
     pub fn warns_update_all(&self, settings: &crate::settings::SettingsState) -> bool {
-        self.warn_update_all.unwrap_or_else(|| settings.bool("warnUpdateAll", true))
+        self.warn_update_all.unwrap_or_else(|| settings.enforced().warn_update_all)
     }
 }
 
@@ -404,6 +410,14 @@ fn lowers_protection(old: &Conn, new: &Conn) -> bool {
         || new.unlock_window.unwrap_or(0) > old.unlock_window.unwrap_or(0)
 }
 
+/// Err when the change from `old` to `new` lowers a Strict connection that wasn't opened for it
+fn refuse_lowering(old: &Conn, new: &Conn) -> Result<(), String> {
+    if lowers_protection(old, new) {
+        return Err("Strict is locked. Enter the passphrase to lower the security level.".into());
+    }
+    Ok(())
+}
+
 #[derive(Serialize, Deserialize, Default)]
 struct ConnFile {
     #[serde(default, rename = "connection")]
@@ -418,26 +432,49 @@ fn path() -> Result<std::path::PathBuf, String> {
     Ok(config_dir()?.join("connections.toml"))
 }
 
+/// The lock held: no other read-modify-write of connections.toml runs meanwhile
+fn hold(lock: &ConnLock) -> Result<std::sync::MutexGuard<'_, ()>, String> {
+    lock.0.lock().map_err(|e| e.to_string())
+}
+
+/// Every connection, as stored. Only reads: a file from before security levels is turned into levels here as it is
+/// read, and written back once by migrate_legacy.
 pub fn load() -> Result<Vec<Conn>, String> {
+    Ok(read()?.0)
+}
+
+/// Writes a file from before security levels back with levels, once at startup and under the lock, so no later read
+/// writes.
+pub fn migrate_legacy(lock: &ConnLock) -> Result<(), String> {
+    let _g = hold(lock)?;
+    let (all, legacy) = read()?;
+    if legacy {
+        store(all)?;
+    }
+    Ok(())
+}
+
+/// The file's connections, with levels; true when it was from before security levels.
+fn read() -> Result<(Vec<Conn>, bool), String> {
     let p = path()?;
     let text = match std::fs::read_to_string(&p) {
         Ok(t) => t,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok((vec![], false)),
         Err(e) => return Err(format!("Could not read {}: {e}", p.display())),
     };
     let f: ConnFile = toml::from_str(&text).map_err(|e| format!("{} is not valid TOML: {e}", p.display()))?;
     let mut all = f.connections;
     // files from before security levels: the write guard and Protect with passphrase become one level
-    if all.iter().any(|c| c.guard.is_some() || c.pass_protect) {
+    let legacy = all.iter().any(|c| c.guard.is_some() || c.pass_protect);
+    if legacy {
         let has_pass = keychain::has_passphrase_blocking().unwrap_or(false);
         // the oldest files kept What to protect app-wide, in settings.toml
         let app_list = crate::settings::read_file().ok().and_then(|v| v.get("protect").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()));
         for c in all.iter_mut().filter(|c| c.guard.is_some() || c.pass_protect) {
             to_level(c, has_pass, &app_list);
         }
-        store(all.clone())?;
     }
-    Ok(all)
+    Ok((all, legacy))
 }
 
 /// One connection from before security levels: Ask for passphrase or Protect with passphrase becomes
@@ -472,7 +509,7 @@ pub fn find(id: &str) -> Result<Conn, String> {
 }
 
 fn update(lock: &ConnLock, f: impl FnOnce(&mut Vec<Conn>) -> Result<(), String>) -> Result<Vec<Conn>, String> {
-    let _g = lock.0.lock().map_err(|e| e.to_string())?;
+    let _g = hold(lock)?;
     let mut all = load()?;
     f(&mut all)?;
     store(all.clone())?;
@@ -515,16 +552,16 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
     if conn.level == SecurityLevel::Strict && !has_pass {
         return Err("Strict needs a passphrase. Set one in Settings › Security.".into());
     }
-    // weakening a Strict connection needs it opened with the passphrase first (unlock_protect)
-    if !is_new && has_pass && !guard.protect_unlocked() {
+    // weakening a Strict connection needs that connection opened with the passphrase first (unlock_protect)
+    let locked = !is_new && has_pass && !guard.protect_unlocked_for(&conn.id);
+    // asked early, so a refused change leaves the keychain alone; asked again under the lock, against what's stored then
+    if locked {
         if let Ok(old) = find(&conn.id) {
-            if lowers_protection(&old, &conn) {
-                return Err("Strict is locked. Enter the passphrase to lower the security level.".into());
-            }
+            refuse_lowering(&old, &conn)?;
         }
     }
+    let account = keychain::conn_account(&conn.id);
     if let Some(pw) = password {
-        let account = keychain::conn_account(&conn.id);
         if pw.is_empty() {
             keychain::delete(&account).await?;
         } else {
@@ -532,14 +569,26 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
         }
     }
     let saved = conn.clone();
-    update(&lock, move |all| {
+    let stored = update(&lock, move |all| {
         match all.iter_mut().find(|c| c.id == conn.id) {
-            // the dialog doesn't edit the pin; Home does (set_pinned)
-            Some(c) => *c = Conn { last_opened: c.last_opened, created_at: c.created_at, pinned: c.pinned, ..conn },
+            Some(c) => {
+                if locked {
+                    refuse_lowering(c, &conn)?;
+                }
+                // the dialog doesn't edit the pin; Home does (set_pinned)
+                *c = Conn { last_opened: c.last_opened, created_at: c.created_at, pinned: c.pinned, ..conn };
+            }
             None => all.push(conn),
         }
         Ok(())
-    })?;
+    });
+    if let Err(e) = stored {
+        // a new connection was never listed, so its password must not linger
+        if is_new {
+            let _ = keychain::delete(&account).await;
+        }
+        return Err(e);
+    }
     Ok(saved)
 }
 
@@ -641,11 +690,16 @@ pub async fn set_level(id: String, level: SecurityLevel, approval: Option<crate:
     if level == SecurityLevel::Strict && !has_pass {
         return Err("Strict needs a passphrase. Set one in Settings › Security.".into());
     }
-    if cur.level == SecurityLevel::Strict && has_pass {
+    let approved = cur.level == SecurityLevel::Strict && has_pass;
+    if approved {
         crate::auth::approve_lowering(&cur, approval).await?;
     }
     update(&lock, |all| {
         if let Some(c) = all.iter_mut().find(|c| c.id == id) {
+            // made Strict since the read above: lowering it now needs the passphrase too
+            if has_pass && !approved && c.level == SecurityLevel::Strict && level != SecurityLevel::Strict {
+                return Err("Strict is locked. Enter the passphrase to lower the security level.".into());
+            }
             c.level = level;
         }
         Ok(())
@@ -654,14 +708,13 @@ pub async fn set_level(id: String, level: SecurityLevel, approval: Option<crate:
 }
 
 /// The passphrase was disabled: Strict connections become Low, so they still ask before the same statements.
-pub fn strict_to_low() -> Result<(), String> {
-    let mut all = load()?;
-    if all.iter().any(|c| c.level == SecurityLevel::Strict) {
+pub fn strict_to_low(lock: &ConnLock) -> Result<(), String> {
+    update(lock, |all| {
         for c in all.iter_mut().filter(|c| c.level == SecurityLevel::Strict) {
             c.level = SecurityLevel::Low;
         }
-        store(all)?;
-    }
+        Ok(())
+    })?;
     Ok(())
 }
 

@@ -14,7 +14,8 @@
 //! the command timeout stop the wait here and drop the console's connection, so the next run opens a new one.
 //!
 //! This file holds the connection, the tab commands and the heartbeat. `values` prints replies as redis-cli does
-//! and shapes them into tables, `keys` reads the tree and the key tab, `run` is the console's run.
+//! and shapes them into tables, `keys` reads the tree and the key tab, `types` names the key types it reads, `run` is
+//! the console's run.
 
 use ::redis::aio::MultiplexedConnection;
 use ::redis::{AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
@@ -24,6 +25,7 @@ use crate::conns::TlsMode;
 
 mod keys;
 mod run;
+mod types;
 mod values;
 
 #[cfg(test)]
@@ -63,7 +65,7 @@ pub fn db_of(conn: &Conn) -> Result<i64, String> {
 fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
     let port = port_of(conn);
-    let tls = conn.tls.unwrap_or(TlsMode::Off);
+    let tls = conn.tls_mode();
     let addr = match tls {
         TlsMode::Off => ConnectionAddr::Tcp(host, port),
         TlsMode::On => ConnectionAddr::TcpTls { host, port, insecure: false, tls_params: None },
@@ -77,7 +79,7 @@ fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
         r = r.set_password(p);
     }
     let info = addr.into_connection_info().map_err(|e| err_text(&e))?.set_redis_settings(r);
-    let (ca, cert) = (rest::read_pem(&conn.ssl_ca)?, rest::read_pem(&conn.tls_cert)?);
+    let (ca, cert) = (tls::read_pem(&conn.ssl_ca)?, tls::read_pem(&conn.tls_cert)?);
     if tls != TlsMode::Off && (ca.is_some() || cert.is_some()) {
         // one PEM file holds the client certificate and its key; each is read from it
         let certs = TlsCertificates { client_tls: cert.map(|b| ClientTlsConfig { client_cert: b.clone(), client_key: b }), root_cert: ca };
@@ -217,18 +219,30 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, String>
     Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, heartbeat: conn.heartbeat, db: db_of(conn)?, wait, name })
 }
 
-impl DbState {
-    pub(super) async fn redis(&self, conn: &Conn) -> Result<Arc<ROpen>, String> {
-        kept(&self.redis, conn.id.clone(), async {
-            let password = password_for(conn).await?;
-            // whatever asked for it, opening is part of connecting
-            console::again("Connect", connect(conn, password)).await
-        })
-        .await
+/// One entry per connection, on its own database. Closing only forgets it: dropping the last handle closes the
+/// sockets.
+impl Kept for ROpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.redis
     }
-    pub(super) async fn drop_redis(&self, id: &str) {
-        // dropping the last handle closes the sockets
-        self.redis.lock().await.remove(id);
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, password: Option<String>) -> Result<Self, OpenErr> {
+        Ok(connect(conn, password).await?)
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// The optional heartbeat's PING; one that doesn't answer gets a new connection in its place, if the server
+    /// answers that.
+    async fn beat(&self) -> Option<bool> {
+        let mut c = self.browse();
+        Some(console::ping("PING", BEAT_WAIT, ::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await || self.renew().await)
     }
 }
 
@@ -284,7 +298,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 
 /// The connection's database is the only one: no list of the others is read
 pub async fn open_info(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
-    let open = state.redis(conn).await?;
+    let open = state.open::<ROpen>(conn, "").await?;
     let db = open.db.to_string();
     Ok(OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db })
 }
@@ -390,20 +404,4 @@ pub struct KeyInfo {
 #[tauri::command]
 pub async fn redis_key_info(id: String, key: String, state: State<'_, DbState>) -> Result<KeyInfo, String> {
     console::scope(&id, Who::App, format!("{key} · Info"), redis_key_info_in(&id, &key, &state)).await
-}
-
-/// The optional heartbeat: PING on each open Redis connection that has it on; one that doesn't answer
-/// gets a new connection in its place, if the server answers that.
-pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let opens: Vec<(String, Arc<ROpen>)> = state.redis.lock().await.iter().filter(|(_, o)| o.heartbeat.unwrap_or(global)).map(|(id, o)| (id.clone(), o.clone())).collect();
-    for (id, o) in opens {
-        beat.start(&id);
-        // the spawned heartbeat has no console scope: one per connection checked
-        let up = console::scope(&id, Who::App, "Heartbeat", async {
-            let mut c = o.browse();
-            console::ping("PING", super::BEAT_WAIT, ::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await || o.renew().await
-        })
-        .await;
-        beat.done(&id, Some(up));
-    }
 }

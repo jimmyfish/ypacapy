@@ -2,7 +2,7 @@ use scylla::errors::DbError;
 use scylla::statement::Statement;
 use scylla::value::CqlValue;
 
-use super::errors::says;
+use super::errors::{says, CDb};
 use super::net::nodes_of;
 use super::run::{page, read_page, run_error, use_of, with_allow_filtering};
 use super::values::{big_int, cell, date, decimal, duration, rows_of, time, timestamp};
@@ -82,10 +82,10 @@ fn use_and_allow_filtering() {
 fn errors_read_as_cqlsh_prints_them() {
     assert_eq!(says(&DbError::Invalid, "Undefined column name nope"), "InvalidRequest: Error from server: code=2200 [Invalid query] message=\"Undefined column name nope\"");
     let c = super::super::tests::conn(Engine::Cassandra);
-    let e = CErr::Db { e: DbError::Invalid, msg: "Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING".into() };
+    let e = CErr::Server(CDb { e: DbError::Invalid, msg: "Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING".into() });
     let RunOutcome::Error(re) = run_error(&e, &c, 4, &[], "select * from orders where status = 'unpaid'", true) else { panic!() };
     assert_eq!(re.recover, Some(Recover::Fix { command: "select * from orders where status = 'unpaid' allow filtering".into(), label: "Add allow filtering and run".into() }));
-    let e = CErr::Db { e: DbError::Unavailable { consistency: Consistency::LocalQuorum, required: 2, alive: 1 }, msg: "Cannot achieve consistency level LOCAL_QUORUM".into() };
+    let e = CErr::Server(CDb { e: DbError::Unavailable { consistency: Consistency::LocalQuorum, required: 2, alive: 1 }, msg: "Cannot achieve consistency level LOCAL_QUORUM".into() });
     let RunOutcome::Error(re) = run_error(&e, &c, 3, &[], "select 1", true) else { panic!() };
     assert_eq!(re.title, "Not enough replicas up for LOCAL_QUORUM");
     assert!(re.says.unwrap().contains("code=1000"));
@@ -125,7 +125,7 @@ async fn cassandra_runs() {
     let state = DbState::default();
     let (open, _) = connect(&c, pw.clone()).await.unwrap();
     state.cassandra.lock().await.insert(c.id.clone(), Arc::new(open));
-    let o = state.cassandra(&c).await.unwrap();
+    let o = state.open::<COpen>(&c, "").await.unwrap();
     assert_eq!(o.dc, "datacenter1");
     let s = o.any().await.unwrap();
     exec(&s, "create keyspace if not exists ypacapy_test with replication = {'class': 'SimpleStrategy', 'replication_factor': 1}").await;
@@ -205,7 +205,7 @@ async fn cassandra_runs() {
     let e = page(&ks, "select nope from orders_by_customer", 10, PagingState::start()).await.unwrap_err();
     assert!(e.text().starts_with("InvalidRequest: Error from server: code=2200 [Invalid query]"), "{}", e.text());
     let e = page(&ks, "selec 1", 10, PagingState::start()).await.unwrap_err();
-    assert!(matches!(e, CErr::Db { e: DbError::SyntaxError, .. }), "{e:?}");
+    assert!(matches!(e, CErr::Server(CDb { e: DbError::SyntaxError, .. })), "{e:?}");
 
     // three replicas wanted on one node: QUORUM is unavailable
     exec(&s, "create keyspace if not exists ypacapy_rf3 with replication = {'class': 'SimpleStrategy', 'replication_factor': 3}").await;
@@ -231,8 +231,8 @@ async fn cassandra_runs() {
     let info = table_info(&state, &c, "ypacapy_test", "orders_by_customer").await.unwrap();
     assert_eq!(info.columns.iter().take(2).map(|c| (c.name.as_str(), c.primary)).collect::<Vec<_>>(), [("customer_id", true), ("order_id", true)]);
     assert_eq!(info.columns[2].ty, "text static");
-    assert_eq!(info.indexes[0].columns, "(customer_id, order_id DESC)");
-    assert!(info.indexes.iter().any(|i| i.name == "orders_status" && i.columns == "status"), "{:?}", info.indexes.iter().map(|i| (&i.name, &i.columns)).collect::<Vec<_>>());
+    assert_eq!(info.indexes[0].columns, ["(customer_id, order_id DESC)"]);
+    assert!(info.indexes.iter().any(|i| i.name == "orders_status" && i.columns == ["status"]), "{:?}", info.indexes.iter().map(|i| (&i.name, &i.columns)).collect::<Vec<_>>());
     assert_eq!(table_columns(&state, &c, "ypacapy_test", "orders_by_customer").await.unwrap().len(), 13);
 
     // the console's whole run: guard, pages by paging state, USE, a write, an error with its fix

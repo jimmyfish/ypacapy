@@ -1,27 +1,31 @@
 import { useMemo } from "react";
-import { api } from "../lib/api";
-import { estimate } from "../lib/cells";
-import { ES_DOCS, hitDoc, mappingFields, settingsRows } from "../lib/esreq";
-import { duration } from "../lib/time";
+import { api, errText } from "../lib/api";
+import { hitDoc, mappingFields, settingsRows } from "../lib/esreq";
+import { ES_TAB } from "../lib/docTab";
+import { runIdOf } from "../lib/runState";
+import { badBox, cursorPages } from "../lib/tabPages";
 import type { TableTab } from "../types";
-import { RowPick, useTablePage } from "./TablePane";
-import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box, DocResults, FieldPath, FindBar, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
-import { badBox } from "../lib/tabPages";
-import { ArrowDownToLine, ArrowUpDown, Braces, ChevronsLeft, Funnel, ListTree, SearchX, ico, icoC } from "./Icon";
-import { EmptyRow, EmptyState, InfoState, Obj } from "./EmptyState";
+import { FieldPath, KvTable } from "./DocPaneKit";
+import { DocTabPane, useDocTab } from "./DocTabPane";
+import { ArrowDownToLine, ArrowUpDown, ChevronsLeft, ListTree, ico } from "./Icon";
+import { EmptyRow, EmptyState, InfoState } from "./EmptyState";
+
+/** index.max_result_window's default: past it a page goes on with search_after (lib/esTab.ts) */
+const ES_WINDOW = 10_000;
 
 /** the query box empty, or match_all: nothing to count, the index's own docs.count stands */
 const noQuery = (q: string) => /^\s*(\{\s*"match_all"\s*:\s*\{\s*\}\s*\})?\s*$/.test(q);
 
 /**
  * An Elasticsearch or OpenSearch index (or data stream, or alias): its documents under a Query DSL box, its mapping
- * and its settings. A page is one _search with from and size, track_total_hits off, so nothing is counted unless
- * asked. Past index.max_result_window (10,000) a sorted search pages on with search_after.
+ * and its settings. A page is one POST _search with from and size, track_total_hits off, so nothing is counted
+ * unless asked. Past index.max_result_window (10,000) a sorted search pages on with search_after.
  */
 export function IndexPane({ tab }: { tab: TableTab }) {
-  const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
+  // a read shows the documents, from any subtab
+  const kit = useDocTab(tab);
+  const { conn, session, st, limit, o, last: set, put, read, setOptsOpen } = kit;
   const fields = useMemo(() => mappingFields(tab.es?.mapping), [tab.es?.mapping]);
   const settings = useMemo(() => settingsRows(tab.es?.settings), [tab.es?.settings]);
   const data = session?.es?.data;
@@ -29,38 +33,25 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   const stream = data?.streams.find((s) => s.name === tab.table);
   const aliases = data?.aliases.filter((a) => a.indices.includes(tab.table)) ?? [];
   const est = index?.docs ?? stream?.docs ?? null;
-  // JSON first: an index holds documents
-  const as = tab.as ?? "json";
-  // a read shows the documents, from any subtab
-  const { put, read, reset, optsOpen, setOptsOpen, ms } = useDocPage(tab);
   // "1 – 20 of N": with no query N is _cat's docs.count (~), never counted; with one, N waits for "count", one _count
   const queryText = tab.where.trim();
-  const pagerCount = usePagerCount(tab.run.runId);
 
   if (!conn || !session) return null;
-  const bad = badBox(o);
-  const showOpts = optsOpen || bad === "sort" || bad === "_source";
   // the hits as the server sent them; a card shows one as _id and _source
   const docs = (set?.docs ?? []).map(hitDoc);
   const n = set?.rows.length ?? 0;
-  const view = tab.view;
-  const setView = (v: TableTab["view"]) => put({ view: v });
 
-  const asRequest = () => {
-    const body: Record<string, unknown> = {};
-    const parse = (t: string | undefined) => {
-      try {
-        return t?.trim() ? JSON.parse(t) : undefined;
-      } catch {
-        return undefined;
-      }
-    };
-    body.query = parse(tab.where) ?? { match_all: {} };
-    if (parse(tab.sort) !== undefined) body.sort = parse(tab.sort);
-    if (parse(tab.project) !== undefined) body._source = parse(tab.project);
-    if (tab.offset) body.from = tab.offset;
-    body.size = limit;
-    st.newQueryTab(`GET ${tab.table}/_search\n${JSON.stringify(body, null, 2)}\n`, tab.table);
+  // Open as a query: the search this page sends, read in Rust as es_search reads it (nothing is sent). Past
+  // max_result_window it goes on from the last hit before it (search_after), as the page did; the key is esPage's
+  // (lib/esTab.ts), so this only reads the cursors kept for the boxes as they are
+  const asRequest = async () => {
+    const pages = cursorPages<unknown[]>(tab.id, [tab.where.trim(), tab.sort?.trim() ?? "", tab.project?.trim() ?? "", limit]);
+    try {
+      const { path, body } = await api.esSearchRequest({ id: conn.id, index: tab.table, query: tab.where, sort: tab.sort, source: tab.project, size: limit, from: tab.offset, after: tab.offset + limit > ES_WINDOW ? pages.get(tab.offset) : undefined });
+      st.newQueryTab(`POST ${path}\n${JSON.stringify(body, null, 2)}\n`, tab.table);
+    } catch (e) {
+      st.showToast(errText(e));
+    }
   };
   const addSort = () => {
     // the newest first, on the mapping's first date field; else an empty box to fill
@@ -69,108 +60,6 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     setOptsOpen(true);
     setTimeout(() => document.getElementById(`mq-s-${tab.id}`)?.focus(), 0);
   };
-
-  const optsSet = [tab.project?.trim(), tab.sort?.trim(), tab.limit && Number(tab.limit) !== rowLimit].filter(Boolean).length;
-  const seg = <ShowAs as={as} onAs={(a) => put({ as: a })} />;
-  const pager = (
-    <Pager
-      lead={<RowPick tab={tab} rowLimit={rowLimit} label="Documents" />}
-      range={
-        <>
-          {n ? `${tab.offset + 1} – ${tab.offset + n}` : "No documents"}
-          {n > 0 && (
-            <PagerTotal
-              state={pagerCount}
-              text={queryText}
-              narrowed={!noQuery(queryText)}
-              est={est}
-              estTitle="docs.count from _cat/indices, not counted"
-              countTitle={`Count the documents this query matches: one _count on ${conn.name}`}
-              count={() => st.tabRead(conn.id, api.esCount(conn.id, tab.table, queryText || undefined))}
-            />
-          )}
-        </>
-      }
-      onPrev={tab.offset === 0 ? undefined : () => read(Math.max(0, tab.offset - limit))}
-      onNext={n < limit ? undefined : () => read(tab.offset + limit)}
-    />
-  );
-
-  const docsBody = (
-    <DocResults
-      tab={tab}
-      conn={conn}
-      reading={`GET ${tab.table}/_search, size ${limit}`}
-      set={set}
-      shown={n > 0}
-      table={as === "table"}
-      lead={seg}
-      pager={pager}
-      label={`Documents of ${tab.table}`}
-      formats={ES_DOCS}
-      cards={<DocCards docs={docs} label={`Documents of ${tab.table}`} json />}
-      // a page past max_result_window: nothing was sent; a sort pages on with search_after
-      error={(o, shown) =>
-        o.page?.kind === "deep" ? (
-          <div className="state">
-            <EmptyState
-              tone="stop"
-              icon={ArrowDownToLine}
-              title={o.title}
-              line={o.message}
-              actions={
-                tab.sort?.trim() ? (
-                  <button type="button" className="btn" onClick={() => read(0)}>
-                    <ChevronsLeft {...ico} />
-                    Back to the first page
-                  </button>
-                ) : (
-                  <button type="button" className="btn" onClick={addSort}>
-                    <ArrowUpDown {...ico} />
-                    Add a sort
-                  </button>
-                )
-              }
-            />
-          </div>
-        ) : (
-          shown()
-        )
-      }
-      empty={
-        tab.offset > 0 ? (
-          <EmptyState tone="empty" icon={Braces} title="No more documents" line="The page before this one was the last." actions={<button type="button" className="btn" onClick={() => read(0)}>Back to the first page</button>} />
-        ) : !noQuery(queryText) ? (
-          <EmptyState
-            tone="match"
-            icon={SearchX}
-            title={
-              <>
-                No document in <Obj>{tab.table}</Obj> matches this query
-              </>
-            }
-            line="The search ran and found nothing. A term on a keyword field has to match it exactly, case too."
-            actions={
-              <button type="button" className="link" onClick={reset}>
-                Clear the query
-              </button>
-            }
-          />
-        ) : (
-          <EmptyState
-            tone="empty"
-            icon={Braces}
-            title={
-              <>
-                <Obj>{tab.table}</Obj> has no documents
-              </>
-            }
-            line="A document shows here once something writes to it, and the index refreshes (every second, by default)."
-          />
-        )
-      }
-    />
-  );
 
   const info = tab.es;
   const setting = (k: string) => settings.find(([key]) => key === k)?.[1];
@@ -251,60 +140,50 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     );
 
   return (
-    <div className="work-body">
-      <FindBar
-        id={tab.id}
-        label={`Query for ${tab.table}`}
-        filter={<Box id={`mq-f-${tab.id}`} label="query" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder='{ "match_all": {} }' value={tab.where} invalid={bad === "query"} onChange={(v) => put({ where: v })} />}
-        opts={
-          <>
-            <Box id={`mq-s-${tab.id}`} label="sort" placeholder='[{ "created_at": "desc" }]' value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
-            <Box id={`mq-p-${tab.id}`} label="_source" placeholder='["status", "total"]' value={tab.project ?? ""} invalid={bad === "_source"} onChange={(v) => put({ project: v })} />
-          </>
-        }
-        paging={<SizeInput tab={tab} label="size" rowLimit={rowLimit} onEnter={() => read(0)} />}
-        showOpts={showOpts}
-        optsSet={optsSet}
-        optsTitle="Sort, _source and size"
-        onOpts={setOptsOpen}
-        resetTitle="Back to match_all"
-        onReset={reset}
-        openLabel="Open as a query"
-        openTitle={`Open this search as GET ${tab.table}/_search in a new query tab`}
-        onOpen={asRequest}
-        busy={busy}
-        live={session.status === "open"}
-        onRefresh={() => read()}
-        onRun={() => read(0)}
-      />
-      <div className="req-title">
-        <span className="name name--static">{tab.table}</span>
-        <span className="path">
-          {conn.name} / {tab.table}
-        </span>
-      </div>
-      <section className="response" aria-label={tab.table}>
-        <nav className="subtabs" aria-label="Index">
-          <button type="button" className="subtab" aria-pressed={view === "rows"} onClick={() => setView("rows")}>
-            Documents
-            {est !== null && (
-              <span className="n" title="docs.count from _cat/indices, the index's own number. Nothing is counted">
-                {estimate(est)}
-              </span>
-            )}
-          </button>
-          <button type="button" className="subtab" aria-pressed={view === "columns"} onClick={() => setView("columns")}>
-            Mapping{info?.mapping !== undefined && <span className="n">{fields.length}</span>}
-          </button>
-          <button type="button" className="subtab" aria-pressed={view === "indexes"} onClick={() => setView("indexes")}>
-            Settings
-          </button>
-          <span className="push meta">
-            <span className="dim">{busy ? "reading" : ms !== null ? duration(ms) : ""}</span>
-          </span>
-        </nav>
-        {view === "rows" ? docsBody : view === "columns" ? mapping : settingsView}
-      </section>
-    </div>
+    <DocTabPane
+      tab={tab}
+      spec={ES_TAB}
+      kit={kit}
+      set={set}
+      n={n}
+      bad={badBox(o)}
+      est={est}
+      optsSet={[tab.project?.trim(), tab.sort?.trim()]}
+      onOpen={() => void asRequest()}
+      total={{ text: queryText, narrowed: !noQuery(queryText), count: () => st.tabRead(conn.id, api.esCount(conn.id, tab.table, queryText || undefined)) }}
+      hasNext={n >= limit}
+      cards={<DocCards key={runIdOf(tab.run)} docs={docs} label={`Documents of ${tab.table}`} json />}
+      // a page past max_result_window: nothing was sent; a sort pages on with search_after
+      error={(o, shown) =>
+        o.page?.kind === "deep" ? (
+          <div className="state">
+            <EmptyState
+              tone="stop"
+              icon={ArrowDownToLine}
+              title={o.title}
+              line={o.message}
+              actions={
+                tab.sort?.trim() ? (
+                  <button type="button" className="btn" onClick={() => read(0)}>
+                    <ChevronsLeft {...ico} />
+                    Back to the first page
+                  </button>
+                ) : (
+                  <button type="button" className="btn" onClick={addSort}>
+                    <ArrowUpDown {...ico} />
+                    Add a sort
+                  </button>
+                )
+              }
+            />
+          </div>
+        ) : (
+          shown()
+        )
+      }
+      narrowed={noQuery(queryText) ? null : "query"}
+      badges={{ columns: info?.mapping !== undefined ? { n: fields.length } : undefined }}
+      info={tab.view === "columns" ? mapping : settingsView}
+    />
   );
 }

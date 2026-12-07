@@ -2,7 +2,9 @@
 //! outcome and its history row.
 
 use super::exec::{collect, exec, plural_docs, ExecErr, Out};
+use super::find::Find;
 use super::*;
+use crate::db::step_run::Begun;
 use crate::mongo_shell;
 
 enum Got {
@@ -16,33 +18,32 @@ enum Got {
 
 /// The console's run: parse, ask the guard, run with maxTimeMS, record it in history.
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let Ctx { db: state, settings, guard: guard_state, store } = cx;
-    let t = Instant::now();
-    let cmd = match mongo_shell::parse_command(&req.sql) {
+    let state = cx.db;
+    let mut begun = Begun::new(req, &conn, cx);
+    let cmd = match mongo_shell::parse_command(&begun.req.sql) {
         Ok(c) => c,
         Err(e) => {
-            return Ok(RunOutcome::Error(RunError::unread(&conn, "Capy couldn't make sense of the query", Some(e.says(&req.sql)), e.message.clone(), t.elapsed().as_millis() as u64)))
+            return Ok(RunOutcome::Error(RunError::unread(&conn, "Capy couldn't make sense of the query", Some(e.says(&begun.req.sql)), e.message.clone(), begun.ms())))
         }
     };
     let (ops, unreadable) = mongo_shell::kinds(&cmd);
-    let writes = guard::writes_in(&ops, &guard::MONGO_KINDS);
     // console history: a run with a write method in it is flagged write when it works
-    let wrote = !writes.is_empty();
-    if let Some(ask) = guard::check_kinds(writes, unreadable, Some(ops), &conn, req.approval, guard_state).await? {
-        return Ok(RunOutcome::Ask(ask));
+    let wrote = !ops.is_empty();
+    if let Some(ask) = begun.ask(ops, unreadable).await? {
+        return Ok(ask);
     }
-    let row_limit = if req.rows.adds() { req.rows.limit(&conn, settings) } else { 0 };
-    let timeout_s = conn.timeout_s(settings);
+    let req = &begun.req;
+    let row_limit = if req.rows.adds() { req.rows.limit(&conn, cx.settings) } else { 0 };
+    let timeout_s = begun.timeout_s();
     let database = database_of(&conn, req.database.as_deref());
     let (token, running) = state.track(&req.run_id);
     let started_at = conns::now_ms();
     let st = console::start();
-    let res = match state.mongo(&conn).await {
+    let res = match state.open::<MOpen>(&conn, "").await.map_err(String::from) {
         Ok(open) => {
             let db = open.client.database(&database);
+            let fut = exec(&db, &open.client, &cmd, row_limit, req.rows.offset(), max_time(timeout_s));
             // the server stops at maxTimeMS; the wait here stops a little later, or on Cancel
-            let max_time = Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 });
-            let fut = exec(&db, &open.client, &cmd, row_limit, req.rows.offset(), max_time);
             match race(fut, &token, if timeout_s > 0 { timeout_s + 2 } else { 0 }).await {
                 Ok(Ok(out)) => Got::Done(out, open.server.clone()),
                 Ok(Err(ExecErr::Usage(msg))) => Got::Refused(msg),
@@ -53,7 +54,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
         Err(e) => Got::NoConn(e),
     };
     drop(running);
-    let ms = t.elapsed().as_millis() as u64;
+    let ms = begun.ms();
     // nothing reached the server: no console history entry
     let refused = matches!(res, Got::Refused(_) | Got::NoConn(_));
     let outcome = match res {
@@ -94,9 +95,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
             RunOutcome::Ask(_) => {}
         }
     }
-    if req.history && conn.keeps_history(settings) {
-        remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().and_then(|s| s.docs.as_ref()).map(|d| d.len() as i64))).await;
-    }
+    begun.remember(database, started_at, ms, &outcome).await;
     Ok(outcome)
 }
 
@@ -112,42 +111,20 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
             }
         }
     }
-    let (filter, projection, sort) = (parsed[0].take().unwrap_or_default(), parsed[1].take(), parsed[2].take());
     let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit(&settings) as i64);
+    let find = Find { filter: parsed[0].take().unwrap_or_default(), projection: parsed[1].take(), sort: parsed[2].take(), skip: req.skip.filter(|s| *s > 0), limit: Some(limit), hint: None };
     let timeout_s = conn.timeout_s(&settings);
     let (token, running) = state.track(&req.run_id);
     // console history: the find as sent, in mongosh's words
-    let text = console::on().then(|| {
-        let mut t = format!("{}.find({}", coll_text(&req.collection), shell(&Bson::Document(filter.clone())));
-        if let Some(p) = &projection {
-            t += &format!(", {}", shell(&Bson::Document(p.clone())));
-        }
-        t.push(')');
-        if let Some(s) = &sort {
-            t += &format!(".sort({})", shell(&Bson::Document(s.clone())));
-        }
-        if let Some(s) = req.skip.filter(|s| *s > 0) {
-            t += &format!(".skip({s})");
-        }
-        t + &format!(".limit({limit})")
-    });
+    let text = console::on().then(|| find.text(&req.collection));
     let st = console::start();
-    let open = match state.mongo(&conn).await {
+    let open = match state.open::<MOpen>(&conn, "").await.map_err(String::from) {
         Ok(o) => o,
         // could not open: the connect entries say why, and the find was never sent
         Err(message) => return Ok(RunOutcome::Error(RunError::no_connect(&conn, message, t.elapsed().as_millis() as u64))),
     };
     let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
-    let mut f = coll.find(filter).limit(limit).max_time(Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 }));
-    if let Some(p) = projection {
-        f = f.projection(p);
-    }
-    if let Some(s) = sort {
-        f = f.sort(s);
-    }
-    if let Some(s) = req.skip.filter(|s| *s > 0) {
-        f = f.skip(s);
-    }
+    let f = find.on(&coll, max_time(timeout_s));
     let res = race(async { collect(f.await?, limit as usize).await }, &token, 0).await;
     drop(running);
     let ms = t.elapsed().as_millis() as u64;

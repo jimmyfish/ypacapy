@@ -2,7 +2,7 @@
 //! the engine's words
 
 use super::*;
-use crate::db::sql_run::{self, Failed, Gathered, Ran};
+use crate::db::sql_run::{self, Failed, Fault, Gathered, Ran, RunErr};
 
 #[cfg(test)]
 pub(in crate::db) enum Exec {
@@ -26,10 +26,10 @@ pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str,
 /// `c` gets each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
 /// finished.
 pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64, c: &mut Collected) -> Ran<sqlx::Error> {
-    let kind = open.pool.kind();
+    let d = open.pool.dialect();
     // PostgreSQL and CockroachDB run in the schema picked for the tab
-    let setup = session_id_sql(kind).map(|id| match schema.filter(|s| kind.pg() && !s.is_empty()) {
-        Some(s) => format!("set search_path to {}; {id}", quote_ident(kind.into(), s)),
+    let setup = d.session_id.map(|id| match schema.filter(|s| open.pool.kind().pg() && !s.is_empty()) {
+        Some(s) => format!("set search_path to {}; {id}", quote_ident(d.engine, s)),
         None => id.to_string(),
     });
     // res: whether the timeout (true) or Cancel stopped it
@@ -90,7 +90,7 @@ pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: 
             }
         }
     });
-    if let Some(stop) = pid.as_deref().and_then(|p| cancel_sql(open.pool.kind(), p.trim())) {
+    if let Some(stop) = pid.as_deref().and_then(|p| (d.cancel)(p.trim())) {
         let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
     }
     let res = res?;
@@ -100,26 +100,10 @@ pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: 
     Ok(res)
 }
 
-/// What execute_into's setup asks for: the id of the run's session, which cancel_sql stops the statement on
-pub(in crate::db) fn session_id_sql(kind: Sqlx) -> Option<&'static str> {
-    match kind {
-        Sqlx::Postgres => Some("select pg_backend_pid()::text"),
-        Sqlx::Cockroach => Some(crdb::SESSION_ID),
-        Sqlx::Mysql => Some("select cast(connection_id() as char)"),
-        // TODO: SQLite has no server to ask; a cancelled run stops at the worker's next row step
-        // (sqlite3_interrupt through the raw handle would stop a long single step too).
-        Sqlx::Sqlite => None,
-    }
-}
-
-/// What stops the statement on the session `id` (from session_id_sql), sent on another connection. None when the id
-/// isn't the shape the server gives, so nothing but a number or a hex session id is ever written into SQL.
+/// What stops the statement on the session `id`, on the engine's dialect (see Dialect::cancel)
+#[cfg(test)]
 pub(in crate::db) fn cancel_sql(kind: Sqlx, id: &str) -> Option<String> {
-    match kind {
-        Sqlx::Postgres => id.parse::<i64>().ok().map(|pid| format!("select pg_cancel_backend({pid})")),
-        Sqlx::Mysql | Sqlx::Sqlite => id.parse::<i64>().ok().map(|pid| format!("kill query {pid}")),
-        Sqlx::Cockroach => crdb::cancel(id),
-    }
+    (Dialect::of(kind).cancel)(id)
 }
 
 /// psql's LINE n: … and the caret under the position the server reported (1-based, in characters).
@@ -132,20 +116,33 @@ pub(in crate::db) fn pg_position(sql: &str, pos: usize) -> (usize, String) {
     (line_no, format!("{lead}{line}\n{}^", " ".repeat(lead.len() + col)))
 }
 
-pub(in crate::db) fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn: &Conn, ms: u64) -> RunOutcome {
-    let lost = matches!(e, sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed);
-    if lost {
-        let where_ = match engine {
-            Engine::Sqlite => conn.file.clone().unwrap_or_default(),
-            _ => format!("{}:{}", host_of(conn), port_of(conn)),
-        };
-        return RunOutcome::Error(RunError::connection_lost(conn, err_text(e), format!("{where_} stopped answering while the query ran."), ms));
+/// sqlx's errors: a lost connection, the server's error (by the type its driver gives), anything else on the way
+impl RunErr for sqlx::Error {
+    fn text(&self) -> String {
+        err_text(self)
     }
-    let sqlx::Error::Database(db) = e else {
-        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: err_text(e), ms, ..Default::default() });
-    };
+    fn fault(&self) -> Fault {
+        match self {
+            e if is_lost(e) => Fault::Lost(err_text(e)),
+            sqlx::Error::Database(_) => Fault::Server,
+            e => Fault::Other(err_text(e)),
+        }
+    }
+    fn lost_hint(conn: &Conn) -> String {
+        let where_ = if conn.engine.file_based() { conn.file.clone().unwrap_or_default() } else { format!("{}:{}", host_of(conn), port_of(conn)) };
+        format!("{where_} stopped answering while the query ran.")
+    }
+    /// the server's words are in the error's `says`
+    fn said(&self) -> Vec<String> {
+        vec![]
+    }
+}
+
+/// The error's own type says which server wrote it: psql's, mysql's or sqlite3's words for it
+fn words(e: &sqlx::Error, sql: &str, conn: &Conn) -> RunError {
+    let sqlx::Error::Database(db) = e else { return RunError::default() };
+    let d = Dialect::of_conn(conn);
     let mut hint = None;
-    // the error's own type says which server wrote it
     let says = if let Some(pg) = db.try_downcast_ref::<PgDatabaseError>() {
         Some({
             let sev = format!("{:?}", pg.severity()).to_uppercase();
@@ -153,7 +150,7 @@ pub(in crate::db) fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn:
             if let Some(PgErrorPosition::Original(pos)) = pg.position() {
                 let (line, text) = pg_position(sql, pos);
                 out += &format!("\n{text}");
-                hint = Some(format!("{} stopped at line {line}.", engine.label()));
+                hint = Some(format!("{} stopped at line {line}.", d.engine.label()));
             }
             if let Some(d) = pg.detail() {
                 out += &format!("\nDETAIL:  {d}");
@@ -168,11 +165,16 @@ pub(in crate::db) fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn:
     } else {
         db.try_downcast_ref::<SqliteError>().map(|_| format!("Error: {}", db.message()))
     };
-    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, ms, ..Default::default() };
-    if engine == Engine::Cockroach && db.code().as_deref() == Some(crdb::RETRY) {
+    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, ..Default::default() };
+    if d.retry.is_some() && db.code().as_deref() == d.retry {
         crdb::retry(&mut out);
     }
-    RunOutcome::Error(out)
+    out
+}
+
+/// A run's or a save's error on a sqlx pool, in the engine's words; `sql`: what ran, for the position it stopped at
+pub(in crate::db) fn run_error(e: &sqlx::Error, sql: &str, conn: &Conn, ms: u64) -> RunOutcome {
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, &[], |e| words(e, sql, conn)))
 }
 
 /// A run on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB): the row limit written into the text, one statement
@@ -189,16 +191,17 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
     } else {
         (run.text.clone(), None)
     };
-    let (token, running) = run.start();
-    let mut g: Gathered = Gathered::new(vec![]);
-    let (ran, server) = match cx.db.get(&conn, &run.database).await {
-        Ok(open) => (execute_into(&open, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g.col).await, Some(open.server.clone())),
-        Err(e) => (Err(e), None),
-    };
-    drop(running);
-    // Messages: what each statement did, as the server counted it
-    g.notes = infos(g.col.messages());
     // whether the last statement is a query: the guard's reading alone, not the sets it gave
-    let f = Finish { limit, server, last_is_query: Some(run.c.last_is_query), ..Default::default() };
-    Ok(run.finish(Some(sql.as_str()), ran.map_err(Failed::Run), g, f, err_text, |e, ms, _| run_error(e, conn.engine, &sql, &conn, ms)).await)
+    let last_is_query = Some(run.c.last_is_query);
+    let database = run.database.clone();
+    let open = cx.db.open::<Open>(&conn, &database);
+    let run_on = async |o: &Open, r: &SqlRun<'_>, token, g: &mut Gathered| execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, r.timeout_s, &mut g.col).await.map_err(Failed::Run);
+    let then = |ran: &Ran<Failed<sqlx::Error>>, g: &mut Gathered| {
+        // Messages: what each statement did, as the server counted it (an error keeps none, as before)
+        if ran.is_ok() {
+            g.notes = infos(g.col.messages());
+        }
+        Finish { limit, last_is_query, ..Default::default() }
+    };
+    Ok(run.execute(Some(sql.as_str()), Gathered::new(vec![]), open, run_on, then, |e, _| words(e, &sql, &conn)).await)
 }

@@ -2,7 +2,8 @@ import "./ConnTest.css";
 import { useEffect, useRef, useState } from "react";
 import { uid } from "../store";
 import { api, errText } from "../lib/api";
-import { ENGINE_FULL_NAME } from "../lib/caps";
+import { ENGINES, ENGINE_FULL_NAME, ENGINE_NAME, caps } from "../lib/caps";
+import { family } from "../lib/engines";
 import type { Conn, Engine } from "../types";
 import { CircleAlert, CircleCheck, TriangleAlert, ico } from "./Icon";
 
@@ -40,9 +41,13 @@ export function useConnTest() {
     setLine({ kind: "testing", text });
     try {
       const r = await api.testConnection(c, password, id);
+      // the engine that answered, when it's another one this engine shares a driver with (`wire`) or a REST family with
+      const answered = (same: (e: Engine) => boolean) => ENGINES.find((e) => e !== engine && same(e) && r.server.startsWith(ENGINE_NAME[e])) ?? null;
+      // MySQL's wire only: on PostgreSQL's, CockroachDB has a pool of its own, so it isn't "fine" as the other
+      const wire = caps(engine).wire;
+      const sibling = wire === "my" ? answered((e) => caps(e).wire === wire) : null;
       // Elasticsearch picked and OpenSearch answered (or the other way round): it works, but the type is wrong
-      const sibling: Engine | null = engine === "mysql" && r.server.startsWith("MariaDB") ? "mariadb" : engine === "mariadb" && r.server.startsWith("MySQL") ? "mysql" : null;
-      const other: Engine | null = engine === "elasticsearch" && r.server.startsWith("OpenSearch") ? "opensearch" : engine === "opensearch" && r.server.startsWith("Elasticsearch") ? "elasticsearch" : null;
+      const other = family(engine).rest ? answered((e) => caps(e).family === caps(engine).family) : null;
       if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_FULL_NAME[engine]}.`, swap: other });
       // MySQL picked and MariaDB answered (or the other way round): it works as is, only the name is off
       else if (testId.current === id && sibling)

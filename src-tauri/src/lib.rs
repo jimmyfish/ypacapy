@@ -135,6 +135,10 @@ pub fn run() {
                     *s = v;
                 }
             }
+            // connections.toml from before security levels: written back with levels once, under the lock
+            if let Err(e) = conns::migrate_legacy(&app.state::<conns::ConnLock>()) {
+                eprintln!("ypacapy: could not update connections.toml: {e}");
+            }
             // console history: what each command sends, told to the window as console-entry
             console::init(app.handle().clone());
             db::start_heartbeat(app.handle().clone());
@@ -166,11 +170,13 @@ pub fn run() {
             db::edits::guard_ask,
             db::mongo::mongo_find,
             db::mongo::mongo_stats,
+            db::mongo::mongo_count,
             db::redis::redis_scan,
             db::redis::redis_key,
             db::redis::redis_key_info,
             db::elastic::es_tree,
             db::elastic::es_search,
+            db::elastic::es_search_request,
             db::elastic::es_count,
             db::elastic::es_index_info,
             db::qdrant::qd_tree,

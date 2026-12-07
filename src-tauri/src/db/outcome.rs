@@ -106,17 +106,53 @@ pub struct RunError {
     /// SQL Server: Messages as the run left them, the lines before the error, then the error's
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub messages: Vec<Note>,
+    /// why it failed, for the session: the app reads `recover`, which the constructors derive from it
+    #[serde(skip)]
+    pub cause: Cause,
+}
+
+/// Why a run failed, as the session acts on it
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Cause {
+    /// the server (or the file) answered with an error: nothing to reconnect
+    #[default]
+    Server,
+    /// the connection went while the run had it: dropped, and Reconnect offered
+    Lost,
+    /// the connection never opened because nothing answered: Reconnect offered
+    NoConnect,
+}
+
+impl Cause {
+    /// What the app offers under an error of this cause
+    fn recover(self) -> Option<Recover> {
+        match self {
+            Cause::Lost | Cause::NoConnect => Some(Recover::Reconnect),
+            Cause::Server => None,
+        }
+    }
 }
 
 impl RunError {
+    /// A failure of `cause` with the app's offer derived from it
+    fn caused(cause: Cause, title: String, message: String, hint: Option<String>, ms: u64) -> RunError {
+        RunError { title, message, hint, ms, recover: cause.recover(), cause, ..Default::default() }
+    }
+
     /// "Lost the connection to {name}", with Reconnect under it
     pub fn connection_lost(conn: &Conn, message: String, hint: String, ms: u64) -> RunError {
-        RunError { title: format!("Lost the connection to {}", conn.name), message, hint: Some(hint), ms, recover: Some(Recover::Reconnect), ..Default::default() }
+        RunError::caused(Cause::Lost, format!("Lost the connection to {}", conn.name), message, Some(hint), ms)
     }
 
     /// "Couldn't connect to {name}": the client never opened, with Reconnect under it
     pub fn no_connect(conn: &Conn, message: String, ms: u64) -> RunError {
-        RunError { title: format!("Couldn't connect to {}", conn.name), message, ms, recover: Some(Recover::Reconnect), ..Default::default() }
+        RunError::couldnt_connect(conn, message, ms, true)
+    }
+
+    /// "Couldn't connect to {name}": `lost`, nothing answered (Reconnect under it); else the server refused (a
+    /// password, a database it doesn't have), which reconnecting wouldn't change
+    pub fn couldnt_connect(conn: &Conn, message: String, ms: u64, lost: bool) -> RunError {
+        RunError::caused(if lost { Cause::NoConnect } else { Cause::Server }, format!("Couldn't connect to {}", conn.name), message, None, ms)
     }
 
     /// The text couldn't be read: Capy reads it before sending, so nothing was sent
@@ -124,8 +160,9 @@ impl RunError {
         RunError { title: title.into(), says, message, hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)), ms, ..Default::default() }
     }
 
+    /// The connection is gone, or never opened: the session drops what it had and the app offers Reconnect
     pub fn lost(&self) -> bool {
-        matches!(self.recover, Some(Recover::Reconnect))
+        matches!(self.cause, Cause::Lost | Cause::NoConnect)
     }
 }
 

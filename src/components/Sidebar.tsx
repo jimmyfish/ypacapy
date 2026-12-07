@@ -11,12 +11,12 @@ import { caps } from "../lib/caps";
 import { family, type Family } from "../lib/engines";
 import { COPY } from "../lib/platform";
 import { mongoColl } from "../lib/mongosh";
-import { READ_WHOLE, redisArg } from "../lib/rediscli";
+import { readWhole, redisArg } from "../lib/rediscli";
 import { RedisType } from "./RedisType";
-import { Row, type MenuItem } from "./SideRow";
+import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
-import { Bookmark, Braces, ChevronDown, ChevronRight, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Layers, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
+import { Bookmark, Braces, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Layers, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 type TreeKind = TreeTable["kind"];
@@ -45,6 +45,15 @@ export function Sidebar({ view, onResizeStart }: { view: SideView; onResizeStart
 /** "tables, views or functions": a list in words, the last joined with "or" */
 const listWords = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} or ${w[w.length - 1]}`);
 
+/** what the schema tree lists, in its words and icons: tables and their rows, or MongoDB's collections and their
+ *  documents (caps' `leaf`) */
+const LEAF = {
+  table: { group: "Tables", icon: Table2, open: "rows", est: "From the catalog's statistics, never a count", noDbs: "Create one in a query tab, then refresh." },
+  collection: { group: "Collections", icon: Braces, open: "documents", est: "Estimated from collection metadata", noDbs: "A database shows here once something writes to it." },
+} as const;
+
+type Group = [string, string, { name: string; est?: number | null; kind: TreeKind | "function" | "procedure" }[]];
+
 function SchemaSide() {
   const { id, conn, session } = useCurrent();
   const [filter, setFilter] = useState("");
@@ -57,10 +66,10 @@ function SchemaSide() {
   const hits = (name: string) => !q || name.toLowerCase().includes(q);
   const copy = (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`));
 
-  const mongo = engine === "mongo";
   // ClickHouse: databases are the tree's top level, as MongoDB's are; no foreign keys, so no diagram. Cassandra's
   // keyspaces are, the same way.
   const can = caps(engine);
+  const leaf = LEAF[can.leaf];
   const dbs = can.tree === "db";
   // a database or keyspace, in the tree's words
   const top = can.db.toLowerCase();
@@ -72,7 +81,7 @@ function SchemaSide() {
     { label: "New query on this collection", icon: <SquareCode {...ico} />, run: () => (db !== session.database ? void st.setDatabase(db).then(() => st.newQueryTab(`${mongoColl(name)}.find({})\n`)) : st.newQueryTab(`${mongoColl(name)}.find({})\n`)) },
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     { label: "Info", icon: <Info {...ico} />, run: () => st.openModal({ kind: "collInfo", connId: id, database: db, collection: name }) },
-    { label: "sep", sep: true, run: () => {} },
+    SEP,
     { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, `Drop ${name}`) },
   ];
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
@@ -81,42 +90,47 @@ function SchemaSide() {
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
-    { label: "sep", sep: true, run: () => {} },
+    SEP,
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard
     ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, `Truncate ${name}`) }]),
     { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, `Drop ${name}`) },
   ];
 
-  let anyLeaf = false;
   // MongoDB: admin, config and local go last, under System databases, folded until opened; Cassandra's system_*
   const sysOpen = !!session.expanded["~system/"] || !!q;
   // what the filter searches, in the tree's words
-  const [objects, names] = mongo ? ["collections and views", "collection and view names"] : engine === "mssql" ? ["tables, views, procedures and functions", "table, view, procedure and function names"] : ["tables, views and functions", "table, view and function names"];
-  const renderSchema = (schema: string) => {
-    const base = system.includes(schema) ? 16 : 0;
+  const { objects, names } = can.treeWords;
+  // a materialized view is listed with the tables unless the engine has no other kind of view (Cassandra)
+  const isView = (k: TreeKind) => k === "view" || (k === "matview" && can.matviewsIn === "views");
+  // each schema's groups, and what of them the filter finds: filtered before anything is drawn, so "Nothing matches"
+  // knows up front
+  const shape = (schema: string) => {
     const node = session.tree[schema];
-    const open = !!session.expanded[schema] || (!!q && node?.state === "loaded");
-    // a materialized view is listed with the tables unless the engine has no other kind of view (Cassandra)
-    const isView = (k: TreeKind) => k === "view" || (k === "matview" && can.matviewsIn === "views");
     const tables = node?.data?.tables.filter((t) => !isView(t.kind)) ?? [];
     const views = node?.data?.tables.filter((t) => isView(t.kind)) ?? [];
     const fns = node?.data?.functions ?? [];
     const procs = node?.data?.procedures;
-    type Group = [string, string, { name: string; est?: number | null; kind: TreeKind | "function" | "procedure" }[]];
     const groups: Group[] = [
-      ["tables", mongo ? "Collections" : "Tables", tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
+      ["tables", leaf.group, tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
       ["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))],
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
-      ...(engine === "sqlite" || mongo ? [] : [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group]),
+      ...(can.functions ? [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group] : []),
     ];
     const matching = groups.map(([k, l, items]) => [k, l, items.filter((i) => hits(i.name))] as const);
     const count = node?.data ? node.data.tables.length + node.data.functions.length + (procs?.length ?? 0) : null;
-    if (q && node?.state === "loaded" && !matching.some(([, , items]) => items.length)) return null;
-    if (q && node?.state !== "loaded") return null;
+    return { node, groups, matching, count, found: node?.state === "loaded" && matching.some(([, , items]) => items.length > 0) };
+  };
+  const shapes = new Map(schemas.map((s) => [s, shape(s)]));
+  const anyMatch = [...shapes.values()].some((s) => s.found);
+  const renderSchema = (schema: string) => {
+    const base = system.includes(schema) ? 16 : 0;
+    const { node, groups, matching, count, found } = shapes.get(schema) ?? shape(schema);
+    const open = !!session.expanded[schema] || (!!q && node?.state === "loaded");
+    if (q && !found) return null;
     return (
       <div key={schema}>
-        <Row
+        <FolderRow
           className={base ? undefined : "collection"}
           indent={base || undefined}
           name={schema}
@@ -126,14 +140,12 @@ function SchemaSide() {
             // ER diagram: engines with foreign keys
             ...(can.diagram ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }] : []),
           ]}
-        >
-          <button type="button" className="row-main" aria-expanded={open} onClick={() => st.toggle(schema)}>
-            {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-            <span className="name">{schema}</span>
-            {count !== null && <span className="count">({count})</span>}
-            {node?.state === "loading" && <span className="spinner" aria-label="Loading" />}
-          </button>
-        </Row>
+          open={open}
+          onToggle={() => st.toggle(schema)}
+          label={schema}
+          count={count}
+          loading={node?.state === "loading"}
+        />
         {open && node?.state === "error" && (
           <div className="tree-note err" style={{ "--indent": `${base + 16}px` } as React.CSSProperties}>
             {node.error}
@@ -144,7 +156,7 @@ function SchemaSide() {
           <EmptyState
             size="sm"
             tone="empty"
-            icon={mongo ? Braces : Table2}
+            icon={leaf.icon}
             title={
               <>
                 <Obj>{schema}</Obj> is empty
@@ -162,35 +174,27 @@ function SchemaSide() {
             if (q && !items.length) return null;
             return (
               <div key={key}>
-                <Row indent={base + 16}>
-                  <button type="button" className="row-main" aria-expanded={gOpen} onClick={() => st.toggle(path)}>
-                    {gOpen ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-                    <Folder {...icoC("folder")} />
-                    <span className="name">{label}</span>
-                    <span className="count">({items.length})</span>
-                  </button>
-                </Row>
+                <FolderRow indent={base + 16} open={gOpen} onToggle={() => st.toggle(path)} label={label} icon={<Folder {...icoC("folder")} />} count={items.length} />
                 {gOpen &&
                   items.map((it) => {
-                    anyLeaf = true;
                     // a function or procedure: its name to copy, nothing to open
                     const kind = it.kind;
                     const isFn = kind === "function" || kind === "procedure";
                     const cur = activeTab?.kind === "table" && activeTab.schema === schema && activeTab.table === it.name;
-                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : isView(kind) ? Layers : mongo ? Braces : Table2;
+                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : isView(kind) ? Layers : leaf.icon;
                     return (
                       <Row
                         key={it.name}
                         indent={base + 40}
                         current={cur}
                         name={it.name}
-                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : mongo ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
+                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : can.leaf === "collection" ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
                       >
-                        <button type="button" className="row-main" onClick={() => (isFn ? copy(it.name) : st.openTable(schema, it.name))} title={isFn ? "Copy the name" : mongo ? `Open the documents of ${it.name}` : `Open the rows of ${it.name}`}>
+                        <button type="button" className="row-main" onClick={() => (isFn ? copy(it.name) : st.openTable(schema, it.name))} title={isFn ? "Copy the name" : `Open the ${leaf.open} of ${it.name}`}>
                           <Kind {...icoC("kind")} />
                           <span className="name">{it.name}</span>
                           {it.est !== undefined && it.est !== null && (
-                            <span className="count est" title={mongo ? "Estimated from collection metadata" : "From the catalog's statistics, never a count"}>
+                            <span className="count est" title={leaf.est}>
                               {estimate(it.est)}
                             </span>
                           )}
@@ -209,25 +213,11 @@ function SchemaSide() {
   const body = (
     <>
       {/* no schema (database, keyspace) of the person's own: MongoDB still lists admin, config and local below */}
-      {session.status === "open" && session.info && !q && !userDbs.length && (
-        <EmptyState
-          size="sm"
-          icon={Database}
-          title={`No ${dbs ? top : "schema"}s yet`}
-          line={mongo ? "A database shows here once something writes to it." : "Create one in a query tab, then refresh."}
-        />
-      )}
+      {session.status === "open" && session.info && !q && !userDbs.length && <EmptyState size="sm" icon={Database} title={`No ${dbs ? top : "schema"}s yet`} line={leaf.noDbs} />}
       {userDbs.map(renderSchema)}
       {sysDbs.length > 0 && (
         <>
-          <Row className="collection">
-            <button type="button" className="row-main" aria-expanded={sysOpen} onClick={() => st.toggle("~system/")}>
-              {sysOpen ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-              <Database {...icoC("folder")} />
-              <span className="name">System {top}s</span>
-              <span className="count">({sysDbs.length})</span>
-            </button>
-          </Row>
+          <FolderRow className="collection" open={sysOpen} onToggle={() => st.toggle("~system/")} label={`System ${top}s`} icon={<Database {...icoC("folder")} />} count={sysDbs.length} />
           {sysOpen && sysDbs.map(renderSchema)}
         </>
       )}
@@ -244,7 +234,7 @@ function SchemaSide() {
           <Search {...ico} />
           <input
             className="field"
-            placeholder={mongo ? "Filter collections" : "Filter tables"}
+            placeholder={`Filter ${can.leaf}s`}
             aria-label={`Filter ${objects}`}
             autoComplete="off"
             spellCheck={false}
@@ -259,7 +249,7 @@ function SchemaSide() {
       <div className="tree">
         {session.status === "opening" && <div className="tree-note">Connecting…</div>}
         {body}
-        {q && !anyLeaf && (
+        {q && !anyMatch && (
           <EmptyState
             size="sm"
             tone="match"
@@ -343,10 +333,10 @@ function RedisSide() {
   };
   const keyMenu = (k: ScanKey): MenuItem[] => [
     { label: "Open key", icon: <Key {...ico} />, run: () => st.openKey(k.key) },
-    { label: "New command on this key", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`${(READ_WHOLE[k.type] ?? ((x: string) => `TYPE ${x}`))(redisArg(k.key))}\n`, k.key) },
+    { label: "New command on this key", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`${readWhole(k.type, redisArg(k.key))}\n`, k.key) },
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(k.key) },
     { label: "Info", icon: <Info {...ico} />, run: () => st.openModal({ kind: "keyInfo", connId: id, key: k.key }) },
-    { label: "sep", sep: true, run: () => {} },
+    SEP,
     // asked first, then DEL runs behind the write guard (which asks again on Low and Strict)
     {
       label: "Delete key",
@@ -385,14 +375,7 @@ function RedisSide() {
     const open = opened(f.path);
     return (
       <div key={f.path}>
-        <Row indent={indent}>
-          <button type="button" className="row-main" aria-expanded={open} onClick={() => st.toggle(`k/${f.path}`)}>
-            {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-            <Folder {...icoC("folder")} />
-            <span className="name">{f.name}</span>
-            <span className="count">({f.count})</span>
-          </button>
-        </Row>
+        <FolderRow indent={indent} open={open} onToggle={() => st.toggle(`k/${f.path}`)} label={f.name} icon={<Folder {...icoC("folder")} />} count={f.count} />
         {open && (
           <>
             {f.folders.map((x) => folder(x, indent + 16))}
@@ -440,14 +423,17 @@ function RedisSide() {
       <div className="tree">
         {session.status === "opening" && <div className="tree-note">Connecting…</div>}
         {session.status === "open" && (
-          <Row className="collection" name={db} items={[{ label: "Scan again", icon: <RefreshCw {...ico} />, run: () => void st.scanKeys() }, { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(db) }]}>
-            <button type="button" className="row-main" aria-expanded={dbOpen} onClick={() => st.toggle("k/~db")}>
-              {dbOpen ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
-              <span className="name">{db}</span>
-              {keys && <span className="count" title="DBSIZE">({keys.total.toLocaleString()})</span>}
-              {keys?.state === "loading" && <span className="spinner" aria-label="Loading" />}
-            </button>
-          </Row>
+          <FolderRow
+            className="collection"
+            name={db}
+            items={[{ label: "Scan again", icon: <RefreshCw {...ico} />, run: () => void st.scanKeys() }, { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(db) }]}
+            open={dbOpen}
+            onToggle={() => st.toggle("k/~db")}
+            label={db}
+            count={keys?.total.toLocaleString()}
+            countTitle="DBSIZE"
+            loading={keys?.state === "loading"}
+          />
         )}
         {dbOpen && keys?.state === "error" && (
           <div className="tree-note err" style={{ "--indent": "16px" } as React.CSSProperties}>
@@ -672,7 +658,7 @@ function SavedSide() {
   const menu = (s: Saved): MenuItem[] => [
     { label: "Open", icon: <SquareCode {...ico} />, run: () => openSaved(s) },
     { label: "Rename", icon: undefined, run: () => st.openModal({ kind: "prompt", title: "Rename saved query", message: "Only the name changes. The SQL stays as it is.", label: "Name", fieldIcon: "bookmark", confirmLabel: "Rename", initial: s.name, onSubmit: (name) => void api.saveQuery({ ...s, name }).then(() => useStore.getState().loadSaved()) }) },
-    { label: "sep", sep: true, run: () => {} },
+    SEP,
     {
       label: "Delete",
       danger: true,
@@ -730,13 +716,7 @@ function SavedSide() {
         {folders.map(([folder, items]) =>
           folder ? (
             <div key={folder}>
-              <div className="row collection">
-                <button type="button" className="row-main" aria-expanded={!closed[folder]} onClick={() => setClosed({ ...closed, [folder]: !closed[folder] })}>
-                  {closed[folder] ? <ChevronRight {...icoC("caret")} /> : <ChevronDown {...icoC("caret")} />}
-                  <span className="name">{folder}</span>
-                  <span className="count">({items.length})</span>
-                </button>
-              </div>
+              <FolderRow className="collection" open={!closed[folder]} onToggle={() => setClosed({ ...closed, [folder]: !closed[folder] })} label={folder} count={items.length} />
               {!closed[folder] &&
                 items.map((s) => (
                   <Row key={s.id} indent={24} current={activeSaved?.kind === "query" && activeSaved.savedId === s.id} name={s.name} items={menu(s)}>

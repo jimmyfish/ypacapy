@@ -9,18 +9,22 @@
 //! The console takes mongosh text (mongo_shell parses it). Each run carries maxTimeMS, so the statement
 //! timeout stops the work on the server, not only the wait here.
 //!
-//! This file holds the connection, its errors, the tree and Info. `exec` runs one statement of the console,
-//! `run` is the console's run and the collection tab's find.
+//! This file holds the connection, its errors, the tree, Info and the tab's count. `exec` runs one statement of the
+//! console, `find` is a find as both the console and the tab send it, `run` is the console's run and the collection
+//! tab's find.
 
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
 use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, Tls, TlsOptions};
 use mongodb::{Client, Database, IndexModel};
 
+use super::rest::PageErr;
 use super::*;
 use crate::conns::TlsMode;
+use crate::mongo_shell;
 
 mod exec;
+mod find;
 mod run;
 
 #[cfg(test)]
@@ -38,6 +42,11 @@ pub struct MOpen {
     /// "MongoDB 7.0.14"
     pub server: String,
     pub heartbeat: Option<bool>,
+}
+
+/// maxTimeMS for the statement timeout: a day when there is none, so the server never waits on its own
+fn max_time(timeout_s: u64) -> Duration {
+    Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 })
 }
 
 fn secs(n: Option<u32>, default: u64) -> Duration {
@@ -80,7 +89,8 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
     }
     let ca = trimmed(&conn.ssl_ca).map(|c| crate::paths::expand_tilde(&c));
     let cert = trimmed(&conn.tls_cert).map(|c| crate::paths::expand_tilde(&c));
-    let tls = conn.tls.or(if conn.srv || ca.is_some() || cert.is_some() { Some(TlsMode::On) } else { None });
+    // an off nobody picked stays unset: no choice, the driver's own default
+    let tls = Some(conn.tls_mode()).filter(|m| conn.tls.is_some() || *m != TlsMode::Off);
     match tls {
         Some(TlsMode::Off) => o.tls = Some(Tls::Disabled),
         Some(mode) => {
@@ -136,21 +146,35 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(Client, Strin
     }
 }
 
-impl DbState {
-    pub(super) async fn mongo(&self, conn: &Conn) -> Result<Arc<MOpen>, String> {
-        kept(&self.mongo, conn.id.clone(), async {
-            let password = password_for(conn).await?;
-            // whatever asked for the client, signing in is part of connecting
-            let (client, server) = console::again("Connect", connect(conn, password)).await?;
-            Ok::<_, String>(MOpen { client, server, heartbeat: conn.heartbeat })
-        })
-        .await
+/// One client per connection, for every database on it
+impl Kept for MOpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.mongo
     }
-    pub(super) async fn drop_mongo(&self, id: &str) {
-        let gone = self.mongo.lock().await.remove(id);
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, password: Option<String>) -> Result<Self, OpenErr> {
+        let (client, server) = connect(conn, password).await?;
+        Ok(MOpen { client, server, heartbeat: conn.heartbeat })
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// The optional heartbeat's ping. The driver opens its connections again on its own, so a ping that answers
+    /// after a drop is the reconnect.
+    async fn beat(&self) -> Option<bool> {
+        let admin = self.client.database("admin");
+        Some(console::ping("db.runCommand({ ping: 1 })", BEAT_WAIT, admin.run_command(doc! { "ping": 1 }), console::ok, err_text).await)
+    }
+    fn closed(gone: Vec<Arc<Self>>) {
         // shutdown() waits for the driver's monitors to stop, which can take a heartbeat (seconds):
         // in the background, so closing the tab doesn't wait for it
-        if let Some(o) = gone {
+        for o in gone {
             tauri::async_runtime::spawn(async move { o.client.clone().shutdown().immediate(true).await });
         }
     }
@@ -275,7 +299,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 /// The databases the user may see (listDatabases with authorizedDatabases), or only the connection's own
 /// database when even that is not allowed. admin, config and local are listed; the sidebar folds them away.
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let open = state.mongo(conn).await?;
+    let open = state.open::<MOpen>(conn, "").await?;
     let listed = console::sent("db.adminCommand({ listDatabases: 1, nameOnly: true, authorizedDatabases: true })")
         .run(open.client.list_database_names().authorized_databases(true), |d| console::count(d.len(), "db"), err_text)
         .await;
@@ -295,7 +319,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
 
 /// One database of the tree: its collections and views, loaded when it is expanded
 pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result<SchemaObjects, String> {
-    let open = state.mongo(conn).await?;
+    let open = state.open::<MOpen>(conn, "").await?;
     let db = open.client.database(database);
     let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
     let mut specs = listed.map_err(|e| err_text(&e))?;
@@ -342,7 +366,7 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
 pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &str) -> Result<TableInfo, String> {
-    let open = state.mongo(conn).await?;
+    let open = state.open::<MOpen>(conn, "").await?;
     let coll = open.client.database(database).collection::<Document>(collection);
     let st = console::start();
     let listed = async { coll.list_indexes().await?.try_collect::<Vec<IndexModel>>().await }.await;
@@ -380,7 +404,7 @@ pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &
             if o.hidden == Some(true) {
                 notes.push("hidden".to_string());
             }
-            TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: shell(&Bson::Document(m.keys)), method: notes.join(", "), name }
+            TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: vec![shell(&Bson::Document(m.keys))], method: notes.join(", "), name }
         })
         .collect();
     Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![] })
@@ -411,6 +435,30 @@ pub struct FindRequest {
 pub async fn mongo_find(req: FindRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<RunOutcome, String> {
     let (id, what) = (req.conn_id.clone(), format!("{} · Documents", req.collection));
     console::scope(&id, Who::App, what, mongo_find_in(req, state, settings)).await
+}
+
+/// The documents the collection tab's filter matches: one countDocuments, only when asked. The filter is read as
+/// the tab's find reads it, so a typo never reaches the server.
+#[tauri::command]
+pub async fn mongo_count(id: String, database: String, collection: String, filter: String, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<u64, PageErr> {
+    console::scope(&id, Who::App, format!("{collection} · Count"), async {
+        let conn = conns::find(&id).map_err(PageErr::server)?;
+        let filter = mongo_shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
+        // could not open: lost, as any tab read's
+        let open = state.open::<MOpen>(&conn, "").await.map_err(|e| PageErr::Lost { message: e.into() })?;
+        let coll = open.client.database(&database_of(&conn, Some(&database))).collection::<Document>(&collection);
+        let text = format!("{}.countDocuments({})", coll_text(&collection), shell(&Bson::Document(filter.clone())));
+        let n = console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(&settings))), |n| console::thousands(*n), err_text).await;
+        match n {
+            Ok(n) => Ok(n),
+            Err(e) if lost(&e) => {
+                state.lose(&conn).await;
+                Err(PageErr::Lost { message: err_text(&e) })
+            }
+            Err(e) => Err(PageErr::server(err_text(&e))),
+        }
+    })
+    .await
 }
 
 #[derive(Serialize, Default)]
@@ -445,7 +493,7 @@ pub struct CollInfo {
 pub async fn mongo_stats(id: String, database: Option<String>, collection: String, state: State<'_, DbState>) -> Result<CollInfo, String> {
     let conn = conns::find(&id)?;
     console::scope(&id, Who::App, format!("{collection} · Info"), async {
-        let open = state.mongo(&conn).await?;
+        let open = state.open::<MOpen>(&conn, "").await?;
         stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await
     })
     .await
@@ -516,17 +564,4 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
         _ => None,
     };
     Ok(info)
-}
-
-/// The optional heartbeat: ping on each open MongoDB connection that has it on. The driver opens its
-/// connections again on its own, so a ping that answers after a drop is the reconnect.
-pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let opens: Vec<(String, Arc<MOpen>)> = state.mongo.lock().await.iter().filter(|(_, o)| o.heartbeat.unwrap_or(global)).map(|(id, o)| (id.clone(), o.clone())).collect();
-    for (id, o) in opens {
-        beat.start(&id);
-        let admin = o.client.database("admin");
-        let ping = console::ping("db.runCommand({ ping: 1 })", super::BEAT_WAIT, admin.run_command(doc! { "ping": 1 }), console::ok, err_text);
-        let up = console::scope(&id, Who::App, "Heartbeat", ping).await;
-        beat.done(&id, Some(up));
-    }
 }

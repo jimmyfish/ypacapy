@@ -38,8 +38,3 @@
 .col-ed .col-foot { display: flex; align-items: center; justify-content: flex-start; gap: var(--space-sm); margin: var(--space-xs) 0 0; color: var(--color-muted); font: var(--text-sm) var(--font-ui); }
 .col-ed .col-foot .grid-add { min-height: 28px; }
 .col-ed .col-foot .edit-what.err { color: var(--color-error); }
-/* Review SQL */
-.dialog.ask:has(.col-form) { width: 540px; }
-.dialog.ask .col-sql { max-height: 240px; }
-.col-busy { animation: upd-spin 0.8s linear infinite; }
-@media (prefers-reduced-motion: reduce) { .col-busy { animation: none; } }

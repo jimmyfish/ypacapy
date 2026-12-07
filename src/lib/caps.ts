@@ -16,6 +16,15 @@ export interface EngineCaps {
   label: string;
   /** what the engine filter and the connection search match besides the name: aliases and kinds */
   words: string;
+  /** what config and env keys call it: a key's prefix (PG_HOST, SCYLLA_HOST) or a word glued to another
+   *  (REDISCONFIG), for the clipboard import. Lower case */
+  aliases: readonly string[];
+  /** a driver, dialect or adapter value that names it (pgsql, psycopg, tedious, phpredis): the import's engine key */
+  drivers: RegExp;
+  /** the URL schemes it reads; the first is the one it writes. Lower case */
+  schemes: readonly string[];
+  /** schemes other clients write for it, read as its first (postgis://, pgsql://, crdb://) */
+  schemeAliases: readonly string[];
   /** the default port; undefined: no network, a file on this Mac (SQLite, DuckDB: isFile) */
   port: number | undefined;
   family: Family;
@@ -49,14 +58,16 @@ export interface EngineCaps {
   matviewsIn: "tables" | "views";
   /** the query line picks the session's schema (PostgreSQL's search_path, DuckDB's SET schema) */
   schemaPick: boolean;
-  /** what the tree calls its functions group: DuckDB's are macros */
-  functions: "Functions" | "Macros";
+  /** what the tree calls its functions group: DuckDB's are macros; null: the tree has none (SQLite, MongoDB) */
+  functions: "Functions" | "Macros" | null;
+  /** what the tree lists: tables (their rows), or MongoDB's collections (their documents) */
+  leaf: "table" | "collection";
+  /** what the tree's filter searches, in its words: the objects, and their names */
+  treeWords: { objects: string; names: string };
   /** how a later page is reached: an offset written into the text, or the paging state the server gave back
    *  (Cassandra). By state a table tab's text has no limit or order by, and there's no sorting by a column head; the
    *  run says whether a next page follows (RunOutcome's `more`) */
   paging: "offset" | "state";
-  /** the connection has a URL: the dialog's URL card and its URL only (CQL's native protocol has none) */
-  url: boolean;
   /** what the connection dialog's encryption tab is called */
   tlsTab: "SSL" | "TLS";
   /** the connection dialog's help under Host, Password (not with URL only) and the database field, where the engine
@@ -68,9 +79,10 @@ export interface EngineCaps {
   matview: "materialized view" | "view";
   /** what Cancel did, under Cancelled; null: the database was asked to stop the statement */
   cancelled: string | null;
-  /** how Stop goes, for the task manager: `via`, when the server stops the statement itself (how ypacapy asks), and
-   *  `write`, what a stopped write leaves behind; null: nothing worth saying before Stop */
-  stop: { via?: string; write: string } | null;
+  /** how Stop goes, for the task manager: `via`, when the server stops the statement itself (how ypacapy asks);
+   *  `write`, what a stopped write leaves behind; `any`, what it says before Stop of any run, write or not, and
+   *  `line`, what it says while it stops (SQLite stops at the next row); null: nothing worth saying before Stop */
+  stop: { via?: string; write?: string; any?: string; line?: string } | null;
   /** what the statement timeout did; null: Settings › Queries sets it */
   timedOut: string | null;
   /** the wire protocol and SQL of an engine it shares a driver with: "pg" (PostgreSQL, CockroachDB), "my" (MySQL,
@@ -81,7 +93,7 @@ export interface EngineCaps {
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public" } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [] } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
 const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
@@ -103,16 +115,20 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
 const CAPS: Record<Engine, EngineCaps> = {
-  postgres: { ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
-  mysql: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  postgres: { ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", aliases: ["pg", "postgres", "postgresql"], drivers: /postgres|pgsql|psycopg|asyncpg|^pg$/, schemes: ["postgresql", "postgres"], schemeAliases: ["postgis", "pgsql"], port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
+  mysql: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", aliases: ["mysql"], drivers: /mysql/, schemes: ["mysql"], port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
-  mariadb: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
-  sqlite: { ...SQL, defaultSchema: "main", name: "SQLite", label: "SQLITE", words: "sqlite file", port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
+  mariadb: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", aliases: ["mariadb"], drivers: /mariadb/, schemes: ["mariadb"], port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  sqlite: { ...SQL, defaultSchema: "main", functions: null, stop: { line: "Stopping at the next row", any: "SQLite stops at the next row it reads." }, name: "SQLite", label: "SQLITE", words: "sqlite file", aliases: ["sqlite"], drivers: /sqlite/, schemes: ["sqlite"], port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   mssql: {
     ...SQL, stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
     name: "SQL Server",
     label: "MS",
     words: "sql server sqlserver mssql microsoft azure t-sql tsql",
+    aliases: ["mssql", "sqlserver"],
+    drivers: /sqlsrv|mssql|sqlserver|tedious/,
+    schemes: ["sqlserver", "mssql"],
+    treeWords: { objects: "tables, views, procedures and functions", names: "table, view, procedure and function names" },
     port: 1433,
     dialect: "transactsql",
     lang: "T-SQL",
@@ -134,6 +150,10 @@ const CAPS: Record<Engine, EngineCaps> = {
     name: "CockroachDB",
     label: "CR",
     words: "cockroachdb cockroach crdb",
+    aliases: ["crdb", "cockroach", "cockroachdb"],
+    drivers: /cockroach/,
+    schemes: ["cockroachdb"],
+    schemeAliases: ["crdb"],
     port: 26257,
     dialect: "postgresql",
    
@@ -145,6 +165,9 @@ const CAPS: Record<Engine, EngineCaps> = {
     name: "ClickHouse",
     label: "CH",
     words: "clickhouse ch olap columnar analytics",
+    aliases: ["clickhouse", "ch"],
+    drivers: /clickhouse/,
+    schemes: ["clickhouse", "clickhouses", "ch"],
     port: 8123,
     dialect: "clickhouse",
    
@@ -166,6 +189,9 @@ const CAPS: Record<Engine, EngineCaps> = {
     fullName: "Cassandra / ScyllaDB",
     label: "CA",
     words: "cassandra cql scylla scylladb wide column",
+    aliases: ["cassandra", "scylla"],
+    drivers: /cassandra|scylla/,
+    schemes: ["cassandra", "scylla"],
     port: 9042,
     dialect: "sql",
     lang: "CQL",
@@ -179,7 +205,6 @@ const CAPS: Record<Engine, EngineCaps> = {
     system: ["system", "system_auth", "system_distributed", "system_schema", "system_traces", "system_views", "system_virtual_schema"],
     matviewsIn: "views",
     paging: "state",
-    url: false,
     tlsTab: "TLS",
     help: {
       host: "One node is enough. ypacapy finds the rest of the cluster from it.",
@@ -196,6 +221,9 @@ const CAPS: Record<Engine, EngineCaps> = {
     name: "DuckDB",
     label: "DUCK",
     words: "duckdb duck parquet olap columnar analytics file",
+    aliases: ["duckdb"],
+    drivers: /duckdb/,
+    schemes: ["duckdb"],
     port: undefined,
     dialect: "duckdb",
     schemaPick: true,
@@ -207,11 +235,11 @@ const CAPS: Record<Engine, EngineCaps> = {
     cancelled: "Capy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.",
     timedOut: "Capy interrupted the query at the statement timeout. Anything it had changed is rolled back.",
   },
-  mongo: { ...OWN, stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"] },
-  redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },
-  elasticsearch: { ...OWN, family: "es", name: "Elasticsearch", label: "ES", words: "elasticsearch elastic search es", port: 9200, lang: "Query DSL" },
-  opensearch: { ...OWN, family: "es", name: "OpenSearch", label: "OS", words: "opensearch search os", port: 9200, lang: "Query DSL" },
-  qdrant: { ...OWN, family: "qd", name: "Qdrant", label: "QD", words: "qdrant vector embeddings similarity", port: 6333, lang: "Request" },
+  mongo: { ...OWN, stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: ["mongodb", "mongodb+srv"], port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"], functions: null, leaf: "collection", treeWords: { objects: "collections and views", names: "collection and view names" } },
+  redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", aliases: ["redis", "valkey"], drivers: /redis|valkey/, schemes: ["redis", "rediss", "valkey", "valkeys"], port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },
+  elasticsearch: { ...OWN, family: "es", name: "Elasticsearch", label: "ES", words: "elasticsearch elastic search es", aliases: ["elastic", "elasticsearch", "es"], drivers: /elasticsearch|^elastic$/, port: 9200, lang: "Query DSL" },
+  opensearch: { ...OWN, family: "es", name: "OpenSearch", label: "OS", words: "opensearch search os", aliases: ["opensearch"], drivers: /opensearch/, port: 9200, lang: "Query DSL" },
+  qdrant: { ...OWN, family: "qd", name: "Qdrant", label: "QD", words: "qdrant vector embeddings similarity", aliases: ["qdrant"], drivers: /qdrant/, port: 6333, lang: "Request" },
 };
 
 /** An engine's row; no engine yet (no connection) reads as PostgreSQL's SQL */
@@ -229,3 +257,5 @@ export const editLock = (c: Conn | undefined): string | null =>
 export const isFile = (e: Engine | undefined): boolean => !!e && CAPS[e].port === undefined;
 /** each engine's default port */
 export const PORTS = byEngine((c) => c.port);
+/** every URL scheme an engine reads, and the ones other clients write for it, as the engine */
+export const SCHEME_ENGINE: ReadonlyMap<string, Engine> = new Map(ENGINES.flatMap((e) => [...CAPS[e].schemes, ...CAPS[e].schemeAliases].map((s) => [s, e] as const)));

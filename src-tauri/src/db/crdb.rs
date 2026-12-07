@@ -81,8 +81,8 @@ mod tests {
         fetch_raw(&setup, "create database if not exists ypacapy_test").await.unwrap();
         c.database = Some("ypacapy_test".into());
         let pool = connect(&c, "", None, read_only, 3).await.expect("connect");
-        let server = server_version(&pool).await.unwrap();
-        Open { pool, server, heartbeat: None }
+        let (server, mariadb) = server_version(&pool).await.unwrap();
+        Open { pool, server, mariadb, heartbeat: None }
     }
 
     #[test]
@@ -168,7 +168,7 @@ mod tests {
         sqlx::raw_sql("select 1").fetch_all(&mut *pc).await.unwrap();
         let e = sqlx::raw_sql("select crdb_internal.force_retry('10s')").fetch_all(&mut *pc).await.unwrap_err();
         pc.close_on_drop();
-        let RunOutcome::Error(RunError { title, says, recover, .. }) = run_error(&e, Engine::Cockroach, "", &conn(Engine::Cockroach), 1) else { panic!() };
+        let RunOutcome::Error(RunError { title, says, recover, .. }) = run_error(&e, "", &conn(Engine::Cockroach), 1) else { panic!() };
         assert_eq!(recover, Some(Recover::RunAgain), "{title}");
         assert!(says.unwrap().ends_with("SQLSTATE: 40001"));
 

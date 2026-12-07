@@ -1,5 +1,5 @@
 import "./DocCards.css";
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "../store";
 import { fieldsOf, shellInline, shellPretty, typeOf } from "../lib/bson";
 import {
@@ -20,6 +20,7 @@ import {
   updateOf,
   type Field,
 } from "../lib/docEdit";
+import { copyText } from "../lib/copyText";
 import { ShellText } from "./ResultCells";
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePlus, Copy, CopyPlus, Lock, Pencil, Shredder, Undo2, WandSparkles, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
@@ -97,8 +98,9 @@ function scalarText(f: Field, json?: boolean): string {
 const WRAP: Partial<Record<Field["type"], [string, string]>> = { string: ["'", "'"], int64: ["Long('", "')"], decimal128: ["Decimal128('", "')"], objectId: ["ObjectId('", "')"], date: ["ISODate('", "')"] };
 
 /**
- * addKey: set (non-zero) to open an empty new document at the top; onAdded says it was taken. onDrafting: whether a
- * new document is open, so the page can keep this list up for it even when the page has no documents.
+ * adding: an empty new document is open at the top (the toolbar's Add document); onAdding(false) says it closed
+ * (Cancel, Escape). The page keeps this list up for it even when the page has no documents. A new page remounts the
+ * cards (the caller's key), which closes it with everything else open.
  */
 /** json: plain JSON documents (Elasticsearch), shown and copied as JSON writes them, not as mongosh does */
 /** extra: more on each card (Qdrant: Find similar and Delete point in the toolbar, a row per vector under the
@@ -110,26 +112,29 @@ export interface CardExtra {
   rows?: (at: number) => ReactNode;
   noun?: string;
 }
-export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json, extra }: { docs: unknown[]; label: string; edit?: DocEdit; addKey?: number; onAdded?: () => void; onDrafting?: (on: boolean) => void; json?: boolean; extra?: CardExtra }) {
+export function DocCards({ docs, label, edit, adding = false, onAdding, json, extra }: { docs: unknown[]; label: string; edit?: DocEdit; adding?: boolean; onAdding?: (on: boolean) => void; json?: boolean; extra?: CardExtra }) {
   const st = useStore.getState();
   const drafts = useMemo(() => docs.map(toDraft), [docs]);
-  // open objects and arrays, by document and field path; a new page closes them all
+  // open objects and arrays, by document and field path; the caller remounts this for a new page, which closes them
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const [mode, setMode] = useState<Mode | null>(null);
-  const [copied, setCopied] = useState<number | null>(null);
-  useEffect(() => {
-    setOpen((o) => (Object.keys(o).length ? {} : o));
-    setMode(null);
-  }, [docs]);
-  // Add document (the toolbar's +): after the reset above, so a fresh mount keeps it
-  useEffect(() => {
-    if (!addKey || !edit) return;
+  // Add document: an empty new document at the top, from the first draw when the cards mount for it
+  const blank = (): Mode => {
     const f = newField("field");
-    setMode({ kind: "new", at: -1, draft: [f], focus: f.id, blank: true, note: "New document, not inserted yet" });
-    onAdded?.();
-  }, [addKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const drafting = mode?.kind === "new";
-  useEffect(() => onDrafting?.(drafting), [drafting]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { kind: "new", at: -1, draft: [f], focus: f.id, blank: true, note: "New document, not inserted yet" };
+  };
+  const [mode, setMode] = useState<Mode | null>(() => (adding && edit ? blank() : null));
+  // adding turned on while these cards are up: the new document opens in place of whatever was open
+  const [wasAdding, setWasAdding] = useState(adding);
+  if (adding !== wasAdding) {
+    setWasAdding(adding);
+    if (adding && edit) setMode(blank());
+  }
+  /** Cancel or Escape: the card goes back to how it reads; the new document at the top closing tells the page */
+  const close = () => {
+    if (mode?.kind === "new" && mode.at === -1) onAdding?.(false);
+    setMode(null);
+  };
+  const [copied, setCopied] = useState<number | null>(null);
 
   // Opening slides (styles: .jv-kids). Nested fields mount on first open and stay; one never opened is not drawn,
   // so a long array costs nothing until it is. A first open mounts closed, then opens on the next frame, so it
@@ -193,7 +198,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json,
     } else if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
-      setMode(null);
+      close();
     }
   };
 
@@ -444,7 +449,8 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json,
               title={copied === at ? "Copied" : `Copy ${noun}`}
               aria-label={`Copy ${noun}`}
               onClick={() =>
-                void navigator.clipboard?.writeText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at])).then(() => {
+                void copyText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at]), `the ${noun}`).then((ok) => {
+                  if (!ok) return;
                   setCopied(at);
                   setTimeout(() => setCopied((c) => (c === at ? null : c)), 1200);
                 })
@@ -497,7 +503,7 @@ export function DocCards({ docs, label, edit, addKey, onAdded, onDrafting, json,
                 Example from fields
               </button>
             )}
-            <button type="button" className="btn" disabled={mine.busy} onClick={() => setMode(null)}>
+            <button type="button" className="btn" disabled={mine.busy} onClick={close}>
               Cancel
             </button>
             <button

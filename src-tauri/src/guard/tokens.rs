@@ -1,10 +1,11 @@
-//! Token helpers the guard and its engine parts share: the run cut at top-level semicolons, a statement's words (and
-//! a word's keyword), a LIMIT of its own, and token locations as byte offsets.
+//! Token helpers the guard and its engine parts share: the run cut at top-level semicolons, a statement's words, a
+//! LIMIT of its own, and token locations as byte offsets.
 
+use sqlparser::dialect::Dialect;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer};
 
-use super::dialect;
+use super::guard_of;
 use crate::conns::Engine;
 
 /// One statement of a run: where it sits in the text, trimmed, and its tokens, without whitespace and comments
@@ -13,13 +14,34 @@ pub(super) struct Piece {
     pub tokens: Vec<Token>,
 }
 
+/// A run tokenized once: its statements as `pieces` cuts them, and where its statement text ends
+pub(super) struct Run {
+    pub pieces: Vec<Piece>,
+    /// Byte offset where the statement text ends: before a trailing semicolon and anything after it that is only
+    /// whitespace or comments. Used to add the row limit after the query, not after a comment.
+    pub end: usize,
+}
+
 /// The run's statements, cut at top-level semicolons (a semicolon in a string, identifier or comment is inside its
 /// own token; one inside parentheses is no cut), each with its tokens. The console's split and the guard's keyword
 /// scan both cut here, so they cut at the same places. None when the text doesn't tokenize.
 pub(super) fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
-    let d = dialect(engine);
-    let tokens = Tokenizer::new(&*d, sql).tokenize_with_location().ok()?;
+    run(sql, guard_of(engine).dialect).map(|r| r.pieces)
+}
+
+/// The run tokenized with `d`: its pieces and its end. None when the text doesn't tokenize.
+pub(super) fn run(sql: &str, d: &dyn Dialect) -> Option<Run> {
+    let tokens = Tokenizer::new(d, sql).tokenize_with_location().ok()?;
     let offset = locator(sql);
+    let significant = |t: &Token| !matches!(t, Token::Whitespace(_) | Token::SemiColon | Token::EOF);
+    let end = match tokens.iter().rposition(|t| significant(&t.token)) {
+        None => 0,
+        // tokens are contiguous (whitespace and comments are tokens too): the last one ends where the next starts
+        Some(last) => match tokens.get(last + 1) {
+            Some(next) if next.token != Token::EOF => offset(next.span.start.line, next.span.start.column),
+            _ => sql.len(),
+        },
+    };
     // the range without the whitespace at either end
     let trim = |from: usize, to: usize| {
         let part = &sql[from..to];
@@ -49,23 +71,12 @@ pub(super) fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
     if !cur.is_empty() {
         out.push(Piece { text: trim(from, sql.len()), tokens: cur });
     }
-    Some(out)
-}
-
-/// The run's statements as `pieces` cuts them, tokens only. None when the text doesn't tokenize.
-pub(super) fn statements(sql: &str, engine: Engine) -> Option<Vec<Vec<Token>>> {
-    pieces(sql, engine).map(|p| p.into_iter().map(|p| p.tokens).collect())
+    Some(Run { pieces: out, end })
 }
 
 /// The tokens' words, in capitals
 pub(super) fn words<'a>(tokens: impl Iterator<Item = &'a Token> + 'a) -> impl Iterator<Item = String> + 'a {
     tokens.filter_map(|t| if let Token::Word(w) = t { Some(w.value.to_ascii_uppercase()) } else { None })
-}
-
-/// A word in capitals as sqlparser's keyword (NoKeyword when it is none), the way its tokenizer reads one
-pub(super) fn keyword(word: &str) -> Keyword {
-    use sqlparser::keywords::{ALL_KEYWORDS, ALL_KEYWORDS_INDEX};
-    ALL_KEYWORDS.binary_search_by(|k| (*k).cmp(word)).map_or(Keyword::NoKeyword, |i| ALL_KEYWORDS_INDEX[i])
 }
 
 /// The tokens outside any parentheses
@@ -79,6 +90,16 @@ pub(super) fn top_level(s: &[Token]) -> impl Iterator<Item = &Token> {
         }
         false
     })
+}
+
+/// The statement's words outside any parentheses, in capitals
+pub(super) fn top_words(s: &[Token]) -> Vec<String> {
+    words(top_level(s)).collect()
+}
+
+/// The words appear one after the other, at the top level
+pub(super) fn has_words(s: &[Token], words: &[&str]) -> bool {
+    top_words(s).windows(words.len()).any(|x| x.iter().zip(words).all(|(a, b)| a == b))
 }
 
 /// A LIMIT of the statement's own, outside parentheses: Some(rows it may return, None when not a plain number).

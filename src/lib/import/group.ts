@@ -2,7 +2,7 @@
 
 import type { Conn, Engine, SslMode } from "../../types";
 import type { ImportCandidate, ImportKey, MissingField } from "../connImport";
-import { portless } from "../connRules";
+import { portless } from "../connSpec";
 import { ENGINE_NAME, PORTS, isFile } from "../caps";
 import { family } from "../engines";
 import { myWire } from "../sql";

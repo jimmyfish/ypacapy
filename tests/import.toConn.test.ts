@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { dupeOf, toConn } from "../src/lib/connImport";
 import type { ImportCandidate } from "../src/lib/connImport";
-import { tlsDefault } from "../src/lib/connRules";
+import { tlsDefault } from "../src/lib/connSpec";
 import type { Conn, Engine } from "../src/types";
 import { byName, conn, LARAVEL, parse } from "./importKit";
 

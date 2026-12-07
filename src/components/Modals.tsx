@@ -1,55 +1,67 @@
-import { useEffect } from "react";
-import { useStore } from "../store";
+import { useStore, type Modal } from "../store";
 import { SettingsModal } from "./SettingsModal";
 import { CollInfoModal, KeyInfoModal } from "./InfoModals";
 import { AboutModal } from "./AboutModal";
-import { AuthDialog } from "./AuthDialog";
+import { AuthDialog, PassphraseDialog } from "./AuthDialog";
 import { ConfirmAsk, GuardAsk, PromptAsk, SaveQueryAsk } from "./Ask";
-import { AlterColumnsAsk } from "./ColumnEditor";
 import { TaskManagerModal } from "./TaskManager";
 import { ConnectModal } from "./ConnectModal";
 import { ImportModal } from "./ImportModal";
 
-/** The one modal open at a time, by its kind; Escape closes it. */
+/**
+ * The store's open dialogs, the last on top (an ask over Settings or the connection dialog). Each is keyed by its seq,
+ * so one opened again (Read again, Import from clipboard in the form) starts over. Escape closes the top one (Dialog).
+ */
 export function Modals() {
-  const modal = useStore((s) => s.modal);
-  // a guard's ask closed this way was not approved: openModal tells whoever waits on its answer
-  const close = () => useStore.getState().openModal(null);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && close();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-
-  if (!modal) return null;
-  switch (modal.kind) {
-    case "confirm":
-      return <ConfirmAsk m={modal} onClose={close} />;
-    case "prompt":
-      return <PromptAsk m={modal} onClose={close} />;
-    case "saveQuery":
-      return <SaveQueryAsk tabId={modal.tabId} onClose={close} />;
-    case "connect":
-      return <ConnectModal conn={modal.conn} group={modal.group} imported={modal.imported} onClose={close} />;
-    case "settings":
-      return <SettingsModal section={modal.section} onClose={close} />;
-    case "guard":
-      return <GuardAsk m={modal} onClose={close} />;
-    case "alterColumns":
-      return <AlterColumnsAsk m={modal} onClose={close} />;
-    case "lower":
-      return <AuthDialog kind="lower" connName={modal.connName} engine={modal.engine} to={modal.to} touch={modal.touch} submit={modal.submit} onClose={close} />;
-    case "about":
-      return <AboutModal onClose={close} />;
-    case "collInfo":
-      return <CollInfoModal m={modal} onClose={close} />;
-    case "keyInfo":
-      return <KeyInfoModal m={modal} onClose={close} />;
-    case "tasks":
-      return <TaskManagerModal onClose={close} />;
-    case "import":
-      return <ImportModal result={modal.result} onClose={close} />;
-  }
+  const modals = useStore((s) => s.modals);
+  return (
+    <>
+      {modals.map(({ seq, m }) => (
+        // a guard's ask closed this way was not approved: closeModal tells whoever waits on its answer
+        <One key={seq} m={m} onClose={() => useStore.getState().closeModal(seq)} />
+      ))}
+    </>
+  );
 }
 
+function One({ m, onClose }: { m: Modal; onClose: () => void }) {
+  switch (m.kind) {
+    case "confirm":
+      return <ConfirmAsk m={m} onClose={onClose} />;
+    case "prompt":
+      return <PromptAsk m={m} onClose={onClose} />;
+    case "saveQuery":
+      return <SaveQueryAsk tabId={m.tabId} onClose={onClose} />;
+    case "connect":
+      return <ConnectModal conn={m.conn} group={m.group} imported={m.imported} onClose={onClose} />;
+    case "settings":
+      return <SettingsModal section={m.section} onClose={onClose} />;
+    case "guard":
+      return <GuardAsk m={m} onClose={onClose} />;
+    case "lower":
+    case "lowerDefault":
+    case "unlock":
+      return <AuthDialog ask={m} onClose={onClose} />;
+    case "passphrase":
+      return (
+        <PassphraseDialog
+          kind={m.pass}
+          onClose={onClose}
+          onDone={(k) => {
+            onClose();
+            m.onDone(k);
+          }}
+        />
+      );
+    case "about":
+      return <AboutModal onClose={onClose} />;
+    case "collInfo":
+      return <CollInfoModal m={m} onClose={onClose} />;
+    case "keyInfo":
+      return <KeyInfoModal m={m} onClose={onClose} />;
+    case "tasks":
+      return <TaskManagerModal onClose={onClose} />;
+    case "import":
+      return <ImportModal result={m.result} onClose={onClose} />;
+  }
+}

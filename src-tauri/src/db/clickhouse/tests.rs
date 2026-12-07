@@ -7,7 +7,7 @@ fn errors_read_as_clickhouse_writes_them() {
     assert_eq!(bare(t), "Unknown table expression identifier 'evnts' in scope SELECT * FROM evnts");
     let m = "Code: 241. DB::Exception: Memory limit (for query) exceeded: would use 9.32 GiB, maximum: 9.31 GiB.: While executing AggregatingTransform. (MEMORY_LIMIT_EXCEEDED) (version 25.8.9.20 (official build))";
     assert_eq!(title_of(m), "Memory limit (for query) exceeded");
-    assert!(matches!(server_err(r#"{"exception":"Code: 47. DB::Exception: nope. (UNKNOWN_IDENTIFIER)"}"#), ChErr::Server { code: 47, .. }));
+    assert!(matches!(server_err(r#"{"exception":"Code: 47. DB::Exception: nope. (UNKNOWN_IDENTIFIER)"}"#), ChErr::Server(ChServer { code: 47, .. })));
     // the native port answers HTTP with a pointer to 8123
     assert!(matches!(server_err("Port 9000 is for clickhouse-client program\nYou must use port 8123 for HTTP.\n"), ChErr::Other(m) if m == NATIVE_PORT));
 }
@@ -37,7 +37,7 @@ fn lines_become_columns_rows_and_progress() {
     assert_eq!(a.read, Some(ReadStats { rows: 5, bytes: 40 }));
     assert_eq!(seen, [(5, 10, 40)]);
     let e = take_line(br#"{"exception":"Code: 395. DB::Exception: boom"}"#, &mut a, &mut None, 10, &mut |_, _, _| {}).unwrap_err();
-    assert!(matches!(e, ChErr::Server { code: 395, .. }));
+    assert!(matches!(e, ChErr::Server(ChServer { code: 395, .. })));
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn ch_conn() -> (Conn, Option<String>) {
 
 async fn ch() -> CHOpen {
     let (c, pw) = ch_conn();
-    CHOpen::connect(&c, pw).await.unwrap()
+    <CHOpen as RestClient>::connect(&c, pw).await.unwrap()
 }
 
 async fn test(c: &Conn, pw: Option<String>) -> Result<TestResult, String> {
@@ -146,9 +146,9 @@ async fn clickhouse_runs() {
 
     // errors in ClickHouse's words, before and in the middle of the rows
     let e = o.send("select nope from capy_events", &Opts { database: "ypacapy_test", ..Default::default() }, 10, |_, _, _| {}).await.unwrap_err();
-    assert!(matches!(&e, ChErr::Server { code: 47, .. }), "{e:?}");
+    assert!(matches!(&e, ChErr::Server(ChServer { code: 47, .. })), "{e:?}");
     let e = o.send("select throwIf(number = 3, 'boom') from numbers(10) settings max_block_size = 1", &Opts::default(), 100, |_, _, _| {}).await.unwrap_err();
-    assert!(matches!(&e, ChErr::Server { code: 395, .. }), "{e:?}");
+    assert!(matches!(&e, ChErr::Server(ChServer { code: 395, .. })), "{e:?}");
     let e = o.send("select sleepEachRow(1) from numbers(10) settings max_block_size = 1", &Opts { timeout_s: 1, ..Default::default() }, 100, |_, _, _| {}).await.unwrap_err();
     let RunOutcome::Error(re) = run_error(&e, &c, 1, &[], 1) else { panic!() };
     assert_eq!(re.title, "Stopped at the 1 s statement timeout", "{e:?}");
@@ -182,7 +182,7 @@ async fn clickhouse_runs() {
     let info = table_info(&state, &c, "ypacapy_test", "capy_events").await.unwrap();
     assert_eq!(info.columns.iter().filter(|c| c.primary).map(|c| c.name.as_str()).collect::<Vec<_>>(), ["id", "kind"]);
     assert!(info.columns.iter().any(|c| c.name == "note" && c.nullable));
-    assert_eq!(info.indexes[0].columns, "kind, id");
+    assert_eq!(info.indexes[0].columns, ["kind", "id"]);
     let brief = table_columns(&state, &c, "ypacapy_test", "capy_events").await.unwrap();
     assert_eq!(brief.len(), 7);
     let oi = open_info(&state, &c, "").await.unwrap();

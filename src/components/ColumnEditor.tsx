@@ -1,15 +1,16 @@
 import "./ColumnEditor.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useStore, type Modal } from "../store";
+import { useStore } from "../store";
 import { api, errText } from "../lib/api";
 import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
 import { ENGINE_NAME, caps, editLock } from "../lib/caps";
-import { myWire } from "../lib/sql";
+import { family } from "../lib/engines";
+import { outcomeOf } from "../lib/runState";
+import { myWire, qualified } from "../lib/sql";
+import { useModKey } from "../lib/useRunKey";
 import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type TableTab } from "../types";
-import { Actions, FinalLine, Shell } from "./Ask";
-import { Caps, Err, PassField } from "./AuthDialog";
-import { Fingerprint, Info, Key, Link, LoaderCircle, Lock, LockOpen, Play, Plus, Shield, Shredder, SquareCode, TriangleAlert, Undo2, X, ico, icoC } from "./Icon";
-import { isMac, isMod, keyLabel } from "../lib/platform";
+import { Info, Key, Link, Plus, Shredder, Undo2, X, ico } from "./Icon";
+import { keyLabel } from "../lib/platform";
 
 /** the types the Type field suggests; anything the server takes can be typed */
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
@@ -44,20 +45,63 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
     focusName.current = null;
   });
 
-  const review = () => {
-    if (n && !bad.length) st.openModal({ kind: "alterColumns", tabId: tab.id });
+  // Apply sent and not back yet: Review waits
+  const [applying, setApplying] = useState(false);
+
+  /**
+   * Review SQL: the exact statements and what may go wrong, in the write guard's ask (on Strict, the passphrase well).
+   * Apply sends them with apply_edits (ddl), behind the guard; an error keeps the edits.
+   */
+  const review = async () => {
+    if (!n || bad.length || applying) return;
+    const statements = alterStatements(engine, tab.schema, tab.table, ds);
+    if (!statements.length) return;
+    const text = alterText(engine, statements);
+    const dropped = ds.filter((d) => d.drop && d.from).map((d) => d.from!.name);
+    const help = [
+      `${plural(n, "change")} to ${qualified(engine, tab.schema, tab.table)}. ${myWire(engine) ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing."}`,
+      ...alterWarnings(engine, tab.table, ds, info),
+      dropped.length ? `Dropping ${dropped.join(" and ")} deletes ${dropped.length > 1 ? "their values" : "its value"} in every row.` : "",
+    ].filter(Boolean).join(" ");
+    const open = (a: Omit<Ask, "kind"> | null) =>
+      st.openModal({
+        kind: "guard",
+        // nothing the guard would ask (or it couldn't say): Review still confirms
+        ask: { kinds: [], level: "low", touchId: false, unreadable: false, error: null, ...a, kind: "ask", ops: ["ALTER"], final: dropped.length > 0 },
+        connName: conn.name,
+        write: { cmd: text, help, label: "Apply" },
+        alt: { label: "Open in a console instead", icon: "square-code", run: () => st.newQueryTab(`${text}\n`, tab.table) },
+        onApprove: (approval) => void apply(approval),
+      });
+    const apply = async (approval: Approval) => {
+      setApplying(true);
+      const session = useStore.getState().sessions[conn.id];
+      const out: RunOutcome = await api
+        .applyEdits({ connId: conn.id, database: session?.database, statements, approval, ddl: true, table: tab.table })
+        .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
+      setApplying(false);
+      // Strict and locked (or a wrong passphrase): the ask opens again, with the reason
+      if (out.kind === "ask") return open(out);
+      const now = useStore.getState();
+      if (out.kind === "done") {
+        now.setColEdits(tab.id, null);
+        void now.loadTableInfo(tab.id);
+        now.refreshTree(conn.id);
+        // rows read before have the old columns: read them again (row edits on them can't go anywhere now)
+        const cur = now.sessions[conn.id]?.tabs.find((t) => t.id === tab.id);
+        if (cur?.kind === "table" && outcomeOf(cur.run)) void now.readTable(tab.id, { discard: true });
+        now.showToast(`${plural(n, "change")} applied to ${tab.table}`);
+        return;
+      }
+      const stop = `Stopped by the ${family(engine).timeout} timeout`;
+      if (out.kind === "cancelled")
+        now.showToast(myWire(engine) ? `${stop}. ${ENGINE_NAME[engine]} may still finish the ALTER, so refresh the columns to see where it ended up.` : `${stop}. It was rolled back, so nothing changed.`);
+      else if (out.kind === "error") now.showToast(lostRun(out) ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
+    };
+    open(await api.guardAsk(conn.id, text).catch(() => null));
   };
   // ⌘S opens Review while the Columns view is up
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e) || e.key !== "s" || useStore.getState().modal) return;
-      e.preventDefault();
-      e.stopPropagation();
-      review();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  });
+  useModKey("s", () => void review(), true);
 
   const field = (d: ColDraft, i: number, f: Exclude<ColField, "nullable">) => {
     const lock = locked(conn, d, f, info);
@@ -102,8 +146,8 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
         {n > 0 && (
           <div className="edit-bar" role="group" aria-label="Unsaved changes">
             <span className="edit-n">{plural(n, "change")}</span>
-            <button type="button" className="btn btn--primary" disabled={!!bad.length} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={review}>
-              Review SQL
+            <button type="button" className="btn btn--primary" disabled={!!bad.length || applying} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={() => void review()}>
+              {applying ? "Applying" : "Review SQL"}
             </button>
             <button type="button" className="btn" title="Drop the changes" onClick={() => put(null)}>
               Discard
@@ -224,156 +268,5 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
         <span className={bad.length ? "edit-what err" : "edit-what"}>{bad.length ? bad[0].message : what.join(" · ")}</span>
       </div>
     </div>
-  );
-}
-
-/** the table tab a modal is about, and its connection's id */
-const tabWhere = (s: ReturnType<typeof useStore.getState>, tabId: string) => Object.keys(s.sessions).find((id) => s.sessions[id].tabs.some((t) => t.id === tabId));
-
-/**
- * Review SQL: the exact statements, what may go wrong, then Apply. It stands in for the write guard's ask: on Low
- * this is the confirm; on Strict (and locked) the passphrase well shows here. Apply sends the statements with
- * apply_edits (ddl), behind the guard; an error keeps the dialog and the edits.
- */
-export function AlterColumnsAsk({ m, onClose }: { m: Extract<Modal, { kind: "alterColumns" }>; onClose: () => void }) {
-  const connId = useStore((s) => tabWhere(s, m.tabId));
-  const conn = useStore((s) => s.conns.find((c) => c.id === connId));
-  const session = useStore((s) => (connId ? s.sessions[connId] : undefined));
-  const tab = session?.tabs.find((t) => t.id === m.tabId);
-  const saved = useStore((s) => s.colEdits[m.tabId]);
-  const [ask, setAsk] = useState<Omit<Ask, "kind"> | null | undefined>(undefined);
-  const [pass, setPass] = useState("");
-  const [caps, setCaps] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-
-  const table = tab?.kind === "table" ? tab : undefined;
-  const engine = conn?.engine;
-  const ds = saved ?? [];
-  const statements = useMemo(() => (engine && table ? alterStatements(engine, table.schema, table.table, ds) : []), [engine, table, ds]);
-  const text = engine ? alterText(engine, statements) : "";
-
-  // what the guard will ask (nothing runs): Strict and locked shows the passphrase well up front
-  useEffect(() => {
-    if (!connId || !text) return;
-    let live = true;
-    api.guardAsk(connId, text).then(
-      (a) => live && setAsk(a),
-      () => live && setAsk(null),
-    );
-    return () => {
-      live = false;
-    };
-  }, [connId, text]);
-
-  if (!conn || !session || !table || !engine || !table.info || !statements.length) return null;
-  const n = changeCount(ds);
-  const dropped = ds.filter((d) => d.drop && d.from).map((d) => d.from!.name);
-  const warns = alterWarnings(engine, table.table, ds, table.info);
-  const strict = ask?.level === "strict";
-  const where = engine === "sqlite" && table.schema === "main" ? table.table : `${table.schema}.${table.table}`;
-
-  const submit = async (approval: Approval) => {
-    if (busy) return;
-    setBusy(true);
-    setErr("");
-    const out: RunOutcome = await api
-      .applyEdits({ connId: conn.id, database: session.database, statements, approval, ddl: true, table: table.table })
-      .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
-    setBusy(false);
-    if (out.kind === "ask") {
-      // Strict and locked (or a wrong passphrase): the well shows, with the reason
-      setAsk(out);
-      setPass("");
-      return;
-    }
-    if (out.kind === "done") {
-      const st = useStore.getState();
-      st.setColEdits(table.id, null);
-      onClose();
-      void st.loadTableInfo(table.id);
-      st.refreshTree(conn.id);
-      // rows read before have the old columns: read them again (row edits on them can't go anywhere now)
-      if (table.run.outcome) void st.readTable(table.id, { discard: true });
-      st.showToast(`${plural(n, "change")} applied to ${table.table}`);
-      return;
-    }
-    if (out.kind === "cancelled")
-      setErr(myWire(engine) ? `Stopped by the statement timeout. ${ENGINE_NAME[engine]} may still finish the ALTER, so refresh the columns to see where it ended up.` : "Stopped by the statement timeout. It was rolled back, so nothing changed.");
-    else if (out.kind === "error") setErr(lostRun(out) ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
-  };
-
-  const RunIcon = busy ? LoaderCircle : dropped.length ? Shredder : strict ? LockOpen : Play;
-  return (
-    <Shell
-      title={`Change ${table.table} on ${conn.name}?`}
-      sub={`${plural(n, "change")} to ${where}. ${myWire(engine) ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing."}`}
-      tone={strict ? undefined : "warn"}
-      badge={strict ? <Lock {...ico} /> : <Shield {...ico} />}
-      onClose={onClose}
-    >
-      <div className="ask-what">
-        <div className="ask-kinds">
-          <code className="ask-chip">ALTER</code>
-        </div>
-        <pre className="ask-cmd col-sql">{text}</pre>
-      </div>
-      {warns.length > 0 && (
-        <ul className="auth-scope ask-warns">
-          {warns.map((w) => (
-            <li key={w}>
-              <TriangleAlert {...ico} />
-              <span>{w}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {strict && (
-        <p className="auth-note">
-          <Lock {...ico} />
-          <span>{conn.name} is Strict, so it needs the passphrase.</span>
-        </p>
-      )}
-      <form
-        className="col-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (strict && !pass) return;
-          void submit(strict ? { kind: "passphrase", passphrase: pass } : { kind: "confirm" });
-        }}
-        noValidate
-      >
-        {dropped.length > 0 && <FinalLine text={`Dropping ${dropped.join(" and ")} deletes ${dropped.length > 1 ? "their values" : "its value"} in every row. It can't be undone.`} />}
-        {strict && (
-          <>
-            <PassField id="col-pass" label="Passphrase" value={pass} onChange={setPass} autoComplete="current-password" autoFocus invalid={!!ask?.error} placeholder="Capy's passphrase" onCaps={setCaps} />
-            <Caps on={caps} />
-            <Err text={ask?.error ?? ""} />
-            {ask?.touchId && isMac && (
-              <button type="button" className="btn auth-btn auth-touch-btn" disabled={busy} onClick={() => void submit({ kind: "touchId" })}>
-                <Fingerprint {...ico} />
-                Use Touch ID
-              </button>
-            )}
-          </>
-        )}
-        <Err text={err} />
-        <div className="auth-or" aria-hidden="true">
-          <span>or</span>
-        </div>
-        <button
-          type="button"
-          className="btn auth-btn ask-alt"
-          onClick={() => {
-            onClose();
-            useStore.getState().newQueryTab(`${text}\n`, table.table);
-          }}
-        >
-          <SquareCode {...ico} />
-          Open in a console instead
-        </button>
-        <Actions onClose={onClose} danger={dropped.length > 0} icon={<RunIcon {...(busy ? icoC("col-busy") : ico)} />} label={busy ? "Applying" : "Apply"} autoFocus={!strict} disabled={busy || ask === undefined} />
-      </form>
-    </Shell>
   );
 }

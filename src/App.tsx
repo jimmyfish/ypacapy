@@ -1,7 +1,7 @@
 import "./App.css";
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { useCurrent, useStore, type SideView } from "./store";
+import { topModal, useCurrent, useStore, type SideView } from "./store";
 import { Sidebar } from "./components/Sidebar";
 import { TabsBar } from "./components/TabsBar";
 import { QueryPane } from "./components/QueryPane";
@@ -39,7 +39,7 @@ const SIDEBAR_HIDE_AT = SIDEBAR_MIN - 80;
 /** Close tab (⌘W from the native menu on macOS, Ctrl+W on Windows/Linux): an open dialog closes first. */
 function closeTabOrModal() {
   const s = useStore.getState();
-  if (s.modal) s.openModal(null);
+  if (topModal(s)) s.closeModal();
   else if (s.view === "conn" && s.currentId) {
     const ses = s.sessions[s.currentId];
     if (ses?.activeTabId) s.closeTab(ses.activeTabId);
@@ -114,7 +114,7 @@ function AppStrip() {
   const openIds = useStore((s) => s.openIds);
   const view = useStore((s) => s.view);
   const current = useStore((s) => s.currentId);
-  const settingsOpen = useStore((s) => s.modal?.kind === "settings");
+  const settingsOpen = useStore((s) => s.modals.some((x) => x.m.kind === "settings"));
   const st = useStore.getState();
 
   return (
@@ -142,7 +142,7 @@ function AppStrip() {
                 {c.name}
                 <TabLink conn={c} />
               </button>
-              <button type="button" className="icon-btn ptab-close" aria-label={`Close ${c.name}`} onClick={() => st.closeConn(id)}>
+              <button type="button" className="icon-btn ptab-close" aria-label={`Close ${c.name}`} onClick={() => void st.closeConn(id)}>
                 <X {...ico} />
               </button>
             </div>
@@ -269,7 +269,7 @@ export default function App() {
           return;
         }
       }
-      if (s.modal) return;
+      if (topModal(s)) return;
       if (e.key === "t" && s.view === "conn") {
         e.preventDefault();
         s.newQueryTab();

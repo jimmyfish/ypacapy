@@ -2,7 +2,8 @@ import type { ImportCandidate, ImportResult, ImportSeed } from "../lib/connImpor
 import type { Edits } from "../lib/edit";
 import type { ColDraft } from "../lib/alter";
 import type { RestSpec } from "../lib/tabPages";
-import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, KeyTab, Link, QueryTab, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TableOrder, TableTab } from "../types";
+import type { FamilyReads } from "./families";
+import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
 export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
@@ -28,6 +29,23 @@ export interface AskSubject {
 export type AskEffect = [kind: "off" | "keep", icon: AskIcon, what: string, happens: string];
 /** A second way on, under an "or" (Save and close, Use SCAN instead) */
 export type AskAlt = { label: string; icon?: AskIcon; run: () => void };
+
+/** The app passphrase's own dialogs (PassphraseDialog) */
+export type PassKind = "new" | "change" | "disable" | "reset";
+
+/**
+ * The passphrase asks of Strict (AuthDialog), stacked over the dialog that asked (useLowerLevel). submit does the work
+ * and rejects with the reason (a wrong passphrase, Touch ID cancelled), which keeps the ask open. touch: Touch ID
+ * offered (the connection allows it and this Mac has it).
+ */
+export type StrictAsk = { touch?: boolean; submit: (a: Approval) => Promise<void> } & (
+  /** leaving Strict for a lower level, on a connection (the tabs bar, Settings, the connection dialog) */
+  | { kind: "lower"; to: SecurityLevel; connName: string; engine?: Engine }
+  /** leaving Strict as the level new connections start at (Settings › Security); existing ones keep theirs */
+  | { kind: "lowerDefault"; to: SecurityLevel }
+  /** opening a Strict connection's What to ask about, Touch ID and unlock window for changes */
+  | { kind: "unlock"; connName: string; engine?: Engine }
+);
 
 export type Modal =
   | { kind: "settings"; section?: SettingsSection }
@@ -78,16 +96,16 @@ export type Modal =
       /** a REST engine: the ask names the index, the collection or the kind of write in words (its spec's rest.ask) */
       engine?: Engine;
       onApprove: (a: Approval) => void;
-      /** closed or replaced without Run, whichever way (Cancel, Escape, ⌘W, another dialog): openModal calls it */
+      /** closed or replaced without Run, whichever way (Cancel, Escape, ⌘W, another dialog): openModal or closeModal calls it */
       onCancel?: () => void;
       alt?: AskAlt;
       /** a write ypacapy built (a document edited in the JSON view): what it does, the command itself, the button's word */
       write?: { help: string; cmd: string; label: string; safe?: boolean };
     }
-  /** lowering a Strict connection from the tabs bar: the passphrase or Touch ID (AuthDialog); submit rejects with the reason */
-  | { kind: "lower"; connName: string; engine: Engine; to: SecurityLevel; touch: boolean; submit: (a: Approval) => Promise<void> }
-  /** a table's Columns › Review SQL: the ALTER statements, then Apply (behind the write guard) */
-  | { kind: "alterColumns"; tabId: string }
+  /** the passphrase asks of Strict (AuthDialog): leaving it, or unlocking what it asks about */
+  | StrictAsk
+  /** the app passphrase's own dialogs (Settings › Security): set, change, reset or disable it; onDone after it worked */
+  | { kind: "passphrase"; pass: PassKind; onDone: (k: PassKind) => void }
   /** MongoDB: a collection's sizes and shape, read with $collStats when it opens */
   | { kind: "collInfo"; connId: string; database: string; collection: string }
   /** Redis: a key's type, encoding, length, TTL and memory, read when it opens */
@@ -110,14 +128,17 @@ export interface State {
   currentId: string | null;
   sessions: Record<string, Session>;
   side: SideView;
-  modal: Modal | null;
+  /** the open dialogs, the last on top; seq is new each time one opens, so a dialog opened again starts over */
+  modals: { seq: number; m: Modal }[];
   toast: string | null;
   history: HistoryEntry[];
   saved: Saved[];
   pass: { set: boolean; touchIdAvailable: boolean; resetAvailable: boolean };
-  /** result grid changes not yet saved, by tab id and result set index (kept while the tab is away) */
-  edits: Record<string, Edits>;
-  setEdits(key: string, e: Edits | null): void;
+  /** result grid changes not yet saved, by tab id, then result set index (kept while the tab is away, dropped with
+   *  the tab or its connection) */
+  edits: Record<string, Record<number, Edits>>;
+  /** a result set's grid changes; null or none left drops them (editsAt reads them back) */
+  setEdits(tabId: string, setIdx: number, e: Edits | null): void;
   /** a table tab's Columns, edited and not yet applied, by tab id (kept while the tab is away) */
   colEdits: Record<string, ColDraft[]>;
   setColEdits(tabId: string, d: ColDraft[] | null): void;
@@ -128,9 +149,16 @@ export interface State {
   /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */
   setSettings(patch: Partial<Settings>, approval?: Approval): Promise<void>;
   setThemePeek(id: string | null): void;
-  /** opens a dialog, or closes it with null. A guard's ask it replaces or closes was not approved: its onCancel runs */
+  /**
+   * Opens a dialog in place of every open one, or closes them all with null. A guard's ask it replaces or closes was
+   * not approved: its onCancel runs
+   */
   openModal(m: Modal | null): void;
-  /** the guard's ask approved: it closes without its onCancel, then onApprove runs */
+  /** opens a dialog over the open ones (an ask from Settings or the connection dialog) */
+  pushModal(m: Modal): void;
+  /** closes the dialog on top, or the one with seq and any over it; a guard's ask closed this way gets its onCancel */
+  closeModal(seq?: number): void;
+  /** the guard's ask on top approved: it closes without its onCancel, then onApprove runs */
   approveGuard(a: Approval): void;
   showToast(msg: string): void;
   setSide(v: SideView): void;
@@ -157,14 +185,23 @@ export interface State {
   setPinned(id: string, pinned: boolean): Promise<void>;
   /** opens every connection given, leaving the first one in front */
   openConns(ids: string[]): void;
-  openConn(id: string): Promise<void>;
-  closeConn(id: string): Promise<void>;
+  /** force: opens again even when its session is open (Reconnect) */
+  openConn(id: string, opts?: { force?: boolean }): Promise<void>;
+  /**
+   * Closes connections, asking first when one has a tab whose changes would go (grid and column edits, a diagram's
+   * layout; a query's text is kept with the workspace). Resolves true once closed, false when the ask opened
+   * instead: its Close closes them, its Cancel leaves them open. force: no ask.
+   */
+  closeConns(ids: string[], force?: boolean): Promise<boolean>;
+  /** closeConns for one connection */
+  closeConn(id: string, force?: boolean): Promise<boolean>;
   goHome(): void;
   reconnect(id: string): Promise<void>;
   /** the heartbeat's word on a connection (conn:link) */
   setLink(id: string, link: Link): void;
   setDatabase(db: string): Promise<void>;
   setSchema(schema: string): void;
+  /** the open connection's level; with an approval (the passphrase ask), a failure is thrown back to the ask instead of a toast */
   setLevel(level: SecurityLevel, approval?: Approval): Promise<void>;
 
   toggle(path: string): void;
@@ -210,7 +247,8 @@ export interface State {
   pinTab(id: string, on: boolean): void;
   /** drag to reorder: puts a tab at index `to` of the tab row; a pinned tab stays among the pinned ones, an unpinned one after them */
   moveTab(id: string, to: number): void;
-  updateTab(id: string, patch: Partial<QueryTab> | Partial<TableTab> | Partial<KeyTab> | Partial<DiagramTab>): void;
+  /** changes a tab of `kind` (a tab of another kind is left alone) */
+  updateTab<K extends TabKind>(id: string, kind: K, patch: Partial<TabOf<K>>): void;
   /** `page`: Next or Previous, the last run again `offset` rows on, kept out of history */
   run(tabId: string, opts?: { sql?: string; approval?: Approval; discard?: boolean; offset?: number; page?: boolean }): Promise<void>;
   /** a query tab's Next and Previous: the run that gave the results, again from `offset` (only where ypacapy added the row limit) */
@@ -245,17 +283,35 @@ export interface State {
   loadSaved(): Promise<void>;
 }
 
-/** What the store's slices (tabs.ts, writes.ts) share with store.ts: reads, and the helpers that change a session. */
+/** How much of the tree a read covers: open (a session just opened), back (the connection is back after a run lost
+ *  it: only what isn't loaded reads again), refresh (everything again) */
+export type TreeRead = "open" | "back" | "refresh";
+
+/** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, families.ts) share with store.ts:
+ *  reads, and the helpers that change a session or a tab. */
 export interface Ctx {
   get: () => State;
+  set: (patch: Partial<State> | ((st: State) => Partial<State>)) => void;
   /** Changes a connection's session. */
   patchSession: (id: string, f: (s: Session) => Partial<Session>) => void;
   /** the connection, session and tab of an open tab */
   sessionOfTab: (tabId: string) => [string, Session, Tab] | null;
+  /** an open tab, when it is of `kind` */
+  tabOf: <K extends TabKind>(tabId: string, kind: K) => TabOf<K> | undefined;
+  /** changes a tab of `kind`; a tab of another kind (or none) is left alone */
+  patchTab: <K extends TabKind>(tabId: string, kind: K, patch: Partial<TabOf<K>>) => void;
   /** how many grid edits wait on a tab */
   pendingIn: (tabId: string) => number;
   dropEdits: (tabId: string) => void;
+  /** a new read replaces the rows a tab's grid edits were made on: true when it asked (Discard runs `again`) */
+  askDiscard: (tabId: string, again: () => void) => boolean;
+  /** a tab's own read failed: a connection that's gone (a PageErr or an outcome saying so) marks the session lost */
+  markLost: (connId: string, e: unknown) => void;
   engineOf: (connId: string) => Engine | undefined;
   /** a REST engine's tree, read again into its slot */
   loadRestTree: (id: string, rest: RestSpec) => void;
+  /** how the connection's family reads its tree and its table tabs (families.ts) */
+  readsOf: (connId: string) => FamilyReads;
+  /** the connection's tree, read as its family reads it */
+  loadTree: (id: string, how: TreeRead, schemas: string[]) => void;
 }

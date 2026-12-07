@@ -6,6 +6,7 @@ import { completeContext, suggest, type Ctx, type Item, type Source } from "../l
 import { INDENT, applyEdit, insertAt, shiftLines, toggleComment, wrapSelection, type Edit } from "../lib/textEdit";
 import { Braces, CalendarClock, Eye, Folder, Hash, KeyRound, Table2, ToggleLeft, Type, ico, icoC } from "./Icon";
 import { isMod } from "../lib/platform";
+import { placePopup } from "../lib/popup";
 
 /** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete stops here too. */
 const HIGHLIGHT_LIMIT = 200 * 1024;
@@ -180,11 +181,9 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     const name = m.querySelector(".ac-name");
     const shift = name ? name.getBoundingClientRect().left - m.getBoundingClientRect().left : 12;
     const lineTop = r.top + parseFloat(cs.paddingTop) + row * lh;
-    let y = lineTop + lh + 2;
-    if (y + m.offsetHeight > innerHeight - 8 && lineTop - m.offsetHeight - 2 > 8) y = lineTop - m.offsetHeight - 2;
-    const x = Math.max(8, Math.min(r.left + parseFloat(cs.paddingLeft) + col * cw - shift, innerWidth - m.offsetWidth - 8));
-    m.style.left = `${x}px`;
-    m.style.top = `${y}px`;
+    const { left, top } = placePopup(r.left + parseFloat(cs.paddingLeft) + col * cw - shift, lineTop + lh + 2, lineTop - 2, m.offsetWidth, m.offsetHeight);
+    m.style.left = `${left}px`;
+    m.style.top = `${top}px`;
   };
   useLayoutEffect(() => {
     if (shown) place();
@@ -199,7 +198,12 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     return () => window.removeEventListener("resize", close);
   }, [ac]);
   // a new tab, a new connection: the list goes
-  useEffect(() => setAc(null), [complete === undefined]);
+  const hasComplete = complete !== undefined;
+  const [hadComplete, setHadComplete] = useState(hasComplete);
+  if (hadComplete !== hasComplete) {
+    setHadComplete(hasComplete);
+    setAc(null);
+  }
 
   const track = (el: HTMLTextAreaElement) => {
     const n = el.value.slice(0, el.selectionStart).split("\n").length - 1;

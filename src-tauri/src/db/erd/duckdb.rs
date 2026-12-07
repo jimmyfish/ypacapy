@@ -18,7 +18,7 @@ pub(in crate::db) async fn diagram(open: &crate::db::duckdb::DkOpen, s: &str, pi
                    on pk.schema_name = c.schema_name and pk.table_name = c.table_name \
                  where c.database_name = current_database() and c.schema_name = $1 and not t.temporary and {} \
                  order by c.table_name, c.column_index",
-                among(Engine::Duckdb, "c.table_name", picked, 2)
+                among(Marks::Dollar, "c.table_name", picked, 2)
             ),
             &binds,
         )
@@ -30,7 +30,7 @@ pub(in crate::db) async fn diagram(open: &crate::db::duckdb::DkOpen, s: &str, pi
                  unnest(constraint_column_names), unnest(referenced_column_names) \
                  from duckdb_constraints() where database_name = current_database() and schema_name = $1 and constraint_type = 'FOREIGN KEY' and {} \
                  order by table_name, constraint_index",
-                among(Engine::Duckdb, "table_name", picked, 2)
+                among(Marks::Dollar, "table_name", picked, 2)
             ),
             &binds,
         )
@@ -41,7 +41,7 @@ pub(in crate::db) async fn diagram(open: &crate::db::duckdb::DkOpen, s: &str, pi
                 "select schema_name, table_name, constraint_index::varchar, unnest(constraint_column_names) \
                  from duckdb_constraints() where database_name = current_database() and schema_name = $1 and constraint_type = 'UNIQUE' and {} \
                  order by table_name, constraint_index",
-                among(Engine::Duckdb, "table_name", picked, 2)
+                among(Marks::Dollar, "table_name", picked, 2)
             ),
             &binds,
         )

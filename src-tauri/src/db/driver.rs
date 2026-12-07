@@ -8,42 +8,39 @@ use std::marker::PhantomData;
 
 use async_trait::async_trait;
 
+use super::kept::Lifecycle;
 use super::*;
 
 #[async_trait]
 pub(super) trait Driver: Sync {
-    /// Open the connection again after a drop
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String>;
-    /// Drop what the connection has open on this driver; a run still holding it keeps it until it ends
-    async fn close(&self, state: &DbState, id: &str);
+    /// What the engine keeps open per connection: reopening it after a drop, closing it (a run still holding it
+    /// keeps it until it ends), the heartbeat
+    fn kept(&self) -> &'static dyn Lifecycle;
     /// New connection > Test
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String>;
     /// What the query line's pickers show
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String>;
     /// The console's run, and a table tab's read
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String>;
-    /// The optional heartbeat, on each open connection of the driver
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>);
-    /// One schema of the tree (a database or keyspace, on the engines whose database is the schema). None by
-    /// default: Redis reads keys with redis_scan, the REST engines have sidebars of their own.
-    async fn schema_objects(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str) -> Result<SchemaObjects, String> {
-        Ok(SchemaObjects { tables: vec![], functions: vec![], procedures: None })
-    }
-    /// Autocomplete's columns. None by default: documents and keys have no declared columns.
-    async fn table_columns(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<Vec<ColumnBrief>, String> {
-        Ok(vec![])
-    }
-    /// A table's columns, indexes and foreign keys; nothing by default
-    async fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<TableInfo, String> {
-        Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![] })
-    }
+    /// One schema of the tree (a database or keyspace, on the engines whose database is the schema). No default:
+    /// an engine without one says so (`no_objects`).
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String>;
+    /// Autocomplete's columns
+    async fn table_columns(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String>;
+    /// A table's columns, indexes and foreign keys
+    async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String>;
     /// What `table_info` reads, for the console history's label
     fn info_label(&self) -> &'static str {
         "Columns"
     }
-    /// The grid's edits and the column editor's ALTERs, in one transaction. Not available by default.
+    /// Why the grid doesn't save on this engine, for the default apply_edits
+    fn read_only(&self, conn: &Conn) -> String {
+        format!("Editing in the grid is not available for {} yet.", conn.engine.label())
+    }
+    /// The grid's edits and the column editor's ALTERs, in one transaction. Not available by default: `read_only`
+    /// words why.
     async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
-        Err(format!("Editing in the grid is not available for {} yet.", conn.engine.label()))
+        Err(self.read_only(conn))
     }
     /// The diagram of the `picked` tables of one schema (None: every table). None by default: no foreign keys.
     async fn diagram(&self, _state: &DbState, conn: &Conn, _database: &str, _schema: &str, _picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
@@ -58,6 +55,21 @@ pub(super) trait Driver: Sync {
 /// Why an engine has no diagram
 fn no_keys(conn: &Conn) -> String {
     format!("Diagrams draw foreign keys, and {} declares none.", conn.engine.label())
+}
+
+/// The tree's schema on an engine whose sidebar lists something else (Redis's keys, a REST engine's indexes)
+fn no_objects() -> SchemaObjects {
+    SchemaObjects { tables: vec![], functions: vec![], procedures: None }
+}
+
+/// A table's details on an engine with no declared columns (keys, documents)
+fn no_info() -> TableInfo {
+    TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![] }
+}
+
+/// ClickHouse's and Cassandra's grids stay read only
+fn tables_read_only(conn: &Conn) -> String {
+    format!("{} tables are read only here.", conn.engine.label())
 }
 
 struct Sqlx;
@@ -93,14 +105,8 @@ pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
 /// PostgreSQL, MySQL, SQLite and CockroachDB: a pool per connection and database
 #[async_trait]
 impl Driver for Sqlx {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        if conn.engine == Engine::Sqlite {
-            return Ok(());
-        }
-        state.get(conn, "").await.map(|_| ()).map_err(|e| err_text(&e))
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_pools(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<Open>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         sqlx_test(conn, password).await
@@ -110,9 +116,6 @@ impl Driver for Sqlx {
     }
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         sqlx_run(req, conn, cx).await
-    }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        sqlx_heartbeat(state, global, beat).await;
     }
     async fn schema_objects(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
         sqlx_schema_objects(state, conn, database, schema).await
@@ -128,14 +131,14 @@ impl Driver for Sqlx {
     }
     async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
         check_schema(conn, schema)?;
-        let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+        let open = state.open::<Open>(conn, database).await?;
         // MySQL: a schema is a database, and a connection limited to one database reads no other
         let cross = !(conn.engine.my() && pinned(conn).is_some());
         erd::diagram(&open.pool, schema, picked, cross).await.map_err(|e| err_text(&e))
     }
     async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
         check_schema(conn, schema)?;
-        let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+        let open = state.open::<Open>(conn, database).await?;
         erd::links(&open.pool, schema).await.map_err(|e| err_text(&e))
     }
 }
@@ -143,11 +146,8 @@ impl Driver for Sqlx {
 /// MongoDB: mongosh text, its own guard kinds and runner. The tree's "schema" is a database, a table its collection.
 #[async_trait]
 impl Driver for Mongo {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        state.mongo(conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_mongo(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<mongo::MOpen>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         mongo::test(conn, password).await
@@ -158,11 +158,12 @@ impl Driver for Mongo {
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         mongo::run(req, conn, cx).await
     }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        mongo::heartbeat(state, global, beat).await;
-    }
     async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
         mongo::collections(state, conn, schema).await
+    }
+    /// Documents have no declared columns
+    async fn table_columns(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<Vec<ColumnBrief>, String> {
+        Ok(vec![])
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         mongo::indexes(state, conn, schema, table).await
@@ -170,19 +171,16 @@ impl Driver for Mongo {
     fn info_label(&self) -> &'static str {
         "Indexes"
     }
-    async fn apply_edits(&self, _req: EditRequest, _conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
-        Err("Editing documents in the grid is not available for MongoDB yet.".into())
+    fn read_only(&self, _conn: &Conn) -> String {
+        "Editing documents in the grid is not available for MongoDB yet.".into()
     }
 }
 
 /// Redis: redis-cli text, its own guard kinds and runner
 #[async_trait]
 impl Driver for Redis {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        state.redis(conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_redis(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<redis::ROpen>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         redis::test(conn, password).await
@@ -193,11 +191,18 @@ impl Driver for Redis {
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         redis::run(req, conn, cx).await
     }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        redis::heartbeat(state, global, beat).await;
+    /// The tree reads keys with redis_scan, and keys have no declared columns
+    async fn schema_objects(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str) -> Result<SchemaObjects, String> {
+        Ok(no_objects())
     }
-    async fn apply_edits(&self, _req: EditRequest, _conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
-        Err("Editing values in the grid is not available for Redis yet.".into())
+    async fn table_columns(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<Vec<ColumnBrief>, String> {
+        Ok(vec![])
+    }
+    async fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<TableInfo, String> {
+        Ok(no_info())
+    }
+    fn read_only(&self, _conn: &Conn) -> String {
+        "Editing values in the grid is not available for Redis yet.".into()
     }
 }
 
@@ -205,11 +210,8 @@ impl Driver for Redis {
 /// its own guard kinds (es_req, qd_req); connecting, Test, the run and the heartbeat are rest.rs's.
 #[async_trait]
 impl<C: rest::Console> Driver for Rest<C> {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        rest::open::<C>(state, conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        rest::close::<C>(state, id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<C>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         rest::test::<C>(conn, password).await
@@ -220,19 +222,23 @@ impl<C: rest::Console> Driver for Rest<C> {
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         rest::run::<C>(req, &conn, cx).await
     }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        rest::heartbeat::<C>(state, global, beat).await;
+    /// The REST engines have sidebars of their own, and documents no declared columns
+    async fn schema_objects(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str) -> Result<SchemaObjects, String> {
+        Ok(no_objects())
+    }
+    async fn table_columns(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<Vec<ColumnBrief>, String> {
+        Ok(vec![])
+    }
+    async fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> Result<TableInfo, String> {
+        Ok(no_info())
     }
 }
 
 /// SQL Server: GO batches, top or offset … fetch, TDS attention on Cancel
 #[async_trait]
 impl Driver for Mssql {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        state.mssql(conn, "").await.map(|_| ()).map_err(|e| mssql::ms_err(&e))
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_mssql(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<mssql::SOpen>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         mssql::test(conn, password).await
@@ -242,9 +248,6 @@ impl Driver for Mssql {
     }
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         mssql::run(req, conn, cx).await
-    }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        mssql::heartbeat(state, global, beat).await;
     }
     async fn schema_objects(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
         mssql::schema_objects(state, conn, database, schema).await
@@ -259,11 +262,11 @@ impl Driver for Mssql {
         mssql::apply_edits(req, conn, cx).await
     }
     async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
-        let open = state.mssql(conn, database).await.map_err(|e| mssql::ms_err(&e))?;
+        let open = state.open::<mssql::SOpen>(conn, database).await?;
         erd::sqlserver::diagram(&open, schema, picked).await
     }
     async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
-        let open = state.mssql(conn, database).await.map_err(|e| mssql::ms_err(&e))?;
+        let open = state.open::<mssql::SOpen>(conn, database).await?;
         erd::sqlserver::links(&open, schema).await
     }
 }
@@ -272,11 +275,8 @@ impl Driver for Mssql {
 /// the schema.
 #[async_trait]
 impl Driver for Clickhouse {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        rest::open::<clickhouse::CHOpen>(state, conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        rest::close::<clickhouse::CHOpen>(state, id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<clickhouse::CHOpen>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         rest::test::<clickhouse::CHOpen>(conn, password).await
@@ -286,9 +286,6 @@ impl Driver for Clickhouse {
     }
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         clickhouse::run(req, conn, cx).await
-    }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        rest::heartbeat::<clickhouse::CHOpen>(state, global, beat).await;
     }
     async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
         clickhouse::schema_objects(state, conn, schema).await
@@ -301,19 +298,16 @@ impl Driver for Clickhouse {
     }
     /// ClickHouse rewrites whole data parts to change a row, so the grid stays read only: src/lib/caps.ts
     /// `readOnly` words it for the app, which never sends one.
-    async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
-        Err(format!("{} tables are read only here.", conn.engine.label()))
+    fn read_only(&self, conn: &Conn) -> String {
+        tables_read_only(conn)
     }
 }
 
 /// Cassandra: a driver session per keyspace; the keyspace is the schema
 #[async_trait]
 impl Driver for Cassandra {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        state.cassandra(conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_cassandra(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<cassandra::COpen>::NEW
     }
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
         cassandra::test(conn, password).await
@@ -323,9 +317,6 @@ impl Driver for Cassandra {
     }
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         cassandra::run(req, conn, cx).await
-    }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        cassandra::heartbeat(state, global, beat).await;
     }
     async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
         cassandra::schema_objects(state, conn, schema).await
@@ -338,19 +329,16 @@ impl Driver for Cassandra {
     }
     /// An update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one
     /// behind. The grid stays read only, as ClickHouse's.
-    async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
-        Err(format!("{} tables are read only here.", conn.engine.label()))
+    fn read_only(&self, conn: &Conn) -> String {
+        tables_read_only(conn)
     }
 }
 
 /// DuckDB: a file opened in-process, so nothing to ping; the schema is one of the file's
 #[async_trait]
 impl Driver for Duckdb {
-    async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String> {
-        state.duckdb(conn).await.map(|_| ())
-    }
-    async fn close(&self, state: &DbState, id: &str) {
-        state.drop_duckdb(id).await;
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<duckdb::DkOpen>::NEW
     }
     async fn test(&self, conn: &Conn, _password: Option<String>) -> Result<TestResult, String> {
         duckdb::test(conn).await
@@ -361,8 +349,6 @@ impl Driver for Duckdb {
     async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
         duckdb::run(req, conn, cx).await
     }
-    /// A file doesn't drop like a server does: never pinged, as SQLite isn't
-    async fn heartbeat(&self, _state: &DbState, _global: bool, _beat: &mut Beat<'_>) {}
     async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
         duckdb::schema_objects(state, conn, schema).await
     }
@@ -376,11 +362,11 @@ impl Driver for Duckdb {
         duckdb::apply_edits(req, conn, cx).await
     }
     async fn diagram(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
-        let open = state.duckdb(conn).await?;
+        let open = state.open::<duckdb::DkOpen>(conn, "").await?;
         erd::duckdb::diagram(&open, schema, picked).await
     }
     async fn links(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
-        let open = state.duckdb(conn).await?;
+        let open = state.open::<duckdb::DkOpen>(conn, "").await?;
         erd::duckdb::links(&open, schema).await
     }
 }

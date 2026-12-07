@@ -92,28 +92,13 @@ fn kind_of(raw: &str) -> &'static str {
     }
 }
 
-/// `col in (…)` over the picked tables, always true when every table is wanted (`1 = 1`: T-SQL has no `true`).
-/// PostgreSQL, SQLite and SQL Server number their placeholders from `first` (each list is bound once and may be
+/// `col in (…)` over the picked tables, always true when every table is wanted. Placeholders as the driver numbers
+/// them (`marks`): PostgreSQL, SQLite and SQL Server number theirs from `first` (each list is bound once and may be
 /// named many times); MySQL's `?` take one bind each.
-fn among(engine: Engine, col: &str, picked: Option<&[String]>, first: usize) -> String {
-    let Some(t) = picked else { return if engine == Engine::Mssql { "1 = 1" } else { "true" }.into() };
-    let marks: Vec<String> = (first..first + t.len())
-        .map(|i| match engine {
-            Engine::Postgres | Engine::Cockroach | Engine::Duckdb => format!("${i}"),
-            Engine::Sqlite => format!("?{i}"),
-            Engine::Mssql => format!("@P{i}"),
-            Engine::Mysql
-            | Engine::Mariadb
-            | Engine::Mongo
-            | Engine::Redis
-            | Engine::Elasticsearch
-            | Engine::Opensearch
-            | Engine::Qdrant
-            | Engine::Clickhouse
-            | Engine::Cassandra => "?".into(),
-        })
-        .collect();
-    format!("{col} in ({})", marks.join(", "))
+fn among(marks: Marks, col: &str, picked: Option<&[String]>, first: usize) -> String {
+    let Some(t) = picked else { return marks.always().into() };
+    let list: Vec<String> = (first..first + t.len()).map(|i| marks.mark(i)).collect();
+    format!("{col} in ({})", list.join(", "))
 }
 
 /// `schema` and then the picked names: the binds of a query whose list starts at placeholder 2.
@@ -172,44 +157,47 @@ fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
     }
 }
 
+/// The diagram on a sqlx pool, in its dialect
 pub(super) async fn diagram(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
-    match pool.kind() {
-        Sqlx::Postgres | Sqlx::Cockroach => postgres(pool, s, picked).await,
-        Sqlx::Mysql => mysql(pool, s, picked, cross).await,
-        Sqlx::Sqlite => sqlite(pool, s, picked).await,
-    }
+    (pool.dialect().diagram)(pool, s, picked, cross).await
 }
 
+/// Which tables reference which on a sqlx pool, in its dialect
 pub(super) async fn links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
-    let rows = match pool.kind() {
-        Sqlx::Postgres | Sqlx::Cockroach => {
-            catalog(
-                pool,
-                &format!("select distinct cs.relname::text, cr.relname::text {PG_KEY_FROM} where con.contype = 'f' and ns.nspname::text = $1 and nr.nspname::text = $1 and not coalesce(cs.relispartition, false) and not coalesce(cr.relispartition, false)"),
-                &[s],
-            )
-            .await?
-        }
-        Sqlx::Mysql => {
-            catalog(
-                pool,
-                "select distinct cast(TABLE_NAME as char), cast(REFERENCED_TABLE_NAME as char) from information_schema.KEY_COLUMN_USAGE \
-                 where TABLE_SCHEMA = ? and REFERENCED_TABLE_SCHEMA = ? and REFERENCED_TABLE_NAME is not null",
-                &[s, s],
-            )
-            .await?
-        }
-        Sqlx::Sqlite => {
-            let master = format!("{}.sqlite_master", quote_ident(Engine::Sqlite, s));
-            let names: Vec<String> = catalog(pool, &format!("select name from {master} m where m.type = 'table' and {SQLITE_OWN}"), &[]).await?.iter().map(|r| col(r, 0)).collect();
-            let rows = catalog(pool, &format!("select distinct m.name, p.\"table\" from {master} m join pragma_foreign_key_list(m.name, ?1) p where m.type = 'table' and {SQLITE_OWN}"), &[s]).await?;
-            // SQLite matches the referenced table's name without regard to case
-            rows.into_iter()
-                .filter_map(|r| names.iter().find(|n| n.eq_ignore_ascii_case(&col(&r, 1))).map(|n| vec![r[0].clone(), Some(n.clone())]))
-                .collect()
-        }
-    };
-    Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
+    (pool.dialect().links)(pool, s).await
+}
+
+fn pairs(rows: &Rows) -> Vec<[String; 2]> {
+    rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect()
+}
+
+pub(in crate::db) async fn pg_links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
+    let rows = catalog(
+        pool,
+        &format!("select distinct cs.relname::text, cr.relname::text {PG_KEY_FROM} where con.contype = 'f' and ns.nspname::text = $1 and nr.nspname::text = $1 and not coalesce(cs.relispartition, false) and not coalesce(cr.relispartition, false)"),
+        &[s],
+    )
+    .await?;
+    Ok(pairs(&rows))
+}
+
+pub(in crate::db) async fn my_links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
+    let rows = catalog(
+        pool,
+        "select distinct cast(TABLE_NAME as char), cast(REFERENCED_TABLE_NAME as char) from information_schema.KEY_COLUMN_USAGE \
+         where TABLE_SCHEMA = ? and REFERENCED_TABLE_SCHEMA = ? and REFERENCED_TABLE_NAME is not null",
+        &[s, s],
+    )
+    .await?;
+    Ok(pairs(&rows))
+}
+
+pub(in crate::db) async fn lite_links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
+    let master = format!("{}.sqlite_master", quote_ident(Engine::Sqlite, s));
+    let names: Vec<String> = catalog(pool, &format!("select name from {master} m where m.type = 'table' and {SQLITE_OWN}"), &[]).await?.iter().map(|r| col(r, 0)).collect();
+    let rows = catalog(pool, &format!("select distinct m.name, p.\"table\" from {master} m join pragma_foreign_key_list(m.name, ?1) p where m.type = 'table' and {SQLITE_OWN}"), &[s]).await?;
+    // SQLite matches the referenced table's name without regard to case
+    Ok(rows.iter().filter_map(|r| names.iter().find(|n| n.eq_ignore_ascii_case(&col(r, 1))).map(|n| [col(r, 0), n.clone()])).collect())
 }
 
 /// Foreign keys and the two tables they join; partitions are left out (their parent stands for them). CockroachDB
@@ -218,14 +206,14 @@ const PG_KEY_FROM: &str = "from pg_constraint con \
      join pg_class cs on cs.oid = con.conrelid join pg_namespace ns on ns.oid = cs.relnamespace \
      join pg_class cr on cr.oid = con.confrelid join pg_namespace nr on nr.oid = cr.relnamespace";
 
-async fn postgres(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<SchemaDiagram, sqlx::Error> {
+pub(in crate::db) async fn postgres(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<SchemaDiagram, sqlx::Error> {
     let binds = with_names(s, picked);
     // keys that leave a picked table, or reach one from another schema
     let key_where = format!(
         "con.contype = 'f' and not coalesce(cs.relispartition, false) and not coalesce(cr.relispartition, false) \
          and ((ns.nspname::text = $1 and {}) or (nr.nspname::text = $1 and ns.nspname::text <> $1 and {}))",
-        among(Engine::Postgres, "cs.relname::text", picked, 2),
-        among(Engine::Postgres, "cr.relname::text", picked, 2),
+        among(Marks::Dollar, "cs.relname::text", picked, 2),
+        among(Marks::Dollar, "cr.relname::text", picked, 2),
     );
     let keys = catalog(
         pool,
@@ -253,7 +241,7 @@ async fn postgres(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<Sch
                or c.oid in (select con.confrelid {PG_KEY_FROM} where {key_where} and nr.nspname::text <> $1 \
                             union select con.conrelid {PG_KEY_FROM} where {key_where} and ns.nspname::text <> $1)) \
              order by 1, 2, a.attnum",
-            among(Engine::Postgres, "c.relname::text", picked, 2)
+            among(Marks::Dollar, "c.relname::text", picked, 2)
         ),
         &binds,
     )
@@ -283,10 +271,10 @@ const MY_COLS: &str = "select cast(c.TABLE_SCHEMA as char), cast(c.TABLE_NAME as
      cast(c.COLUMN_TYPE as char), cast(c.IS_NULLABLE = 'YES' as char), cast(c.COLUMN_KEY = 'PRI' as char) \
      from information_schema.COLUMNS c join information_schema.TABLES t on t.TABLE_SCHEMA = c.TABLE_SCHEMA and t.TABLE_NAME = c.TABLE_NAME";
 
-async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
+pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
     // every lookup names its schema and the picked tables: MySQL 5.7 opens each table's definition it has to consider
     let binds = with_names(s, picked);
-    let in_cols = among(Engine::Mysql, "c.TABLE_NAME", picked, 0);
+    let in_cols = among(Marks::Question, "c.TABLE_NAME", picked, 0);
     let mut cols = catalog(
         pool,
         &format!("{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and t.TABLE_TYPE = 'BASE TABLE' and {in_cols} order by c.TABLE_NAME, c.ORDINAL_POSITION"),
@@ -300,7 +288,7 @@ async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> 
              cast(k.REFERENCED_TABLE_NAME as char), cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char) \
              from information_schema.KEY_COLUMN_USAGE k where k.TABLE_SCHEMA = ? and k.REFERENCED_TABLE_NAME is not null and {} \
              order by k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
-            among(Engine::Mysql, "k.TABLE_NAME", picked, 0)
+            among(Marks::Question, "k.TABLE_NAME", picked, 0)
         ),
         &binds,
     )
@@ -328,7 +316,7 @@ async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> 
             "select cast(TABLE_SCHEMA as char), cast(TABLE_NAME as char), cast(INDEX_NAME as char), cast(COLUMN_NAME as char) \
              from information_schema.STATISTICS where TABLE_SCHEMA = ? and NON_UNIQUE = 0 and INDEX_NAME <> 'PRIMARY' and COLUMN_NAME is not null and {} \
              order by TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
-            among(Engine::Mysql, "TABLE_NAME", picked, 0)
+            among(Marks::Question, "TABLE_NAME", picked, 0)
         ),
         &binds,
     )
@@ -340,10 +328,10 @@ async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> 
 
 const SQLITE_OWN: &str = "m.name not like 'sqlite\\_%' escape '\\'";
 
-async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<SchemaDiagram, sqlx::Error> {
+pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]>) -> Result<SchemaDiagram, sqlx::Error> {
     let master = format!("{}.sqlite_master", quote_ident(Engine::Sqlite, s));
     let binds = with_names(s, picked);
-    let picked_only = format!("m.type = 'table' and {SQLITE_OWN} and {}", among(Engine::Sqlite, "m.name", picked, 2));
+    let picked_only = format!("m.type = 'table' and {SQLITE_OWN} and {}", among(Marks::Numbered, "m.name", picked, 2));
     // the 8th value is the column's place in the primary key, for keys that reference it without naming columns
     let cols = catalog(
         pool,

@@ -21,8 +21,8 @@ pub(in crate::db) async fn diagram(open: &mssql::SOpen, s: &str, picked: Option<
     const KEY_FROM: &str = "from sys.foreign_keys fk join sys.objects p on p.object_id = fk.parent_object_id join sys.objects r on r.object_id = fk.referenced_object_id";
     let key_where = format!(
         "((p.schema_id = schema_id(@P1) and {}) or (r.schema_id = schema_id(@P1) and p.schema_id <> schema_id(@P1) and {}))",
-        among(Engine::Mssql, "p.name", picked, 2),
-        among(Engine::Mssql, "r.name", picked, 2)
+        among(Marks::AtP, "p.name", picked, 2),
+        among(Marks::AtP, "r.name", picked, 2)
     );
     let keys = mssql::catalog(
         open,
@@ -47,7 +47,7 @@ pub(in crate::db) async fn diagram(open: &mssql::SOpen, s: &str, picked: Option<
              order by 1, 2, c.column_id",
             mssql::TYPE_OF,
             mssql::is_pk("c"),
-            among(Engine::Mssql, "o.name", picked, 2)
+            among(Marks::AtP, "o.name", picked, 2)
         ),
         &binds,
     )

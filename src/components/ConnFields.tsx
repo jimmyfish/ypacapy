@@ -1,13 +1,14 @@
 import "./ConnFields.css";
 import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
-import { DEFAULT_ROW_LIMIT, useStore } from "../store";
+import { useStore } from "../store";
 import { api } from "../lib/api";
-import { LEVELS, STATEMENTS, stmtOn, type Approval, type Conn, type Consistency, type Engine, type SecurityLevel } from "../types";
+import { DEFAULT_ROW_LIMIT, DEFAULT_STATEMENT_TIMEOUT } from "../lib/connDefaults";
+import type { Protection, Tri, Warn } from "../lib/connDraft";
+import { LEVELS, STATEMENTS, stmtOn, type Approval, type Consistency, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
-import { family, kindsOf, queryWords } from "../lib/engines";
-import { AuthDialog } from "./AuthDialog";
+import { family, queryWords } from "../lib/engines";
+import { useLowerLevel } from "./AuthDialog";
 import { isMac } from "../lib/platform";
 import { Lock, LockOpen, ico } from "./Icon";
 
@@ -15,10 +16,6 @@ import { Lock, LockOpen, ico } from "./Icon";
  * The connection's fields that New connection and Settings share: the guard's kinds and words, the number and
  * three-way fields, a setting's row, and the Security section with its warnings.
  */
-
-
-/** a What to protect list as stored: missing when it holds every kind */
-export const storedList = (l: string[], e: Engine) => (l.length === kindsOf(e).length ? undefined : l);
 
 /** A number field with its unit where empty means "use the value in Settings" (shown as the placeholder). */
 export function OptUnit({ id, value, unit, placeholder, onChange }: { id: string; value: string; unit: string; placeholder: string; onChange: (v: string) => void }) {
@@ -29,13 +26,6 @@ export function OptUnit({ id, value, unit, placeholder, onChange }: { id: string
     </span>
   );
 }
-
-export type Tri = "app" | "on" | "off";
-
-/** A per-connection switch that may follow Settings: missing = "app" (Use Settings). */
-export const tri = (b?: boolean): Tri => (b === undefined ? "app" : b ? "on" : "off");
-
-export const fromTri = (t: Tri) => (t === "app" ? undefined : t === "on");
 
 /** A three-way field: follow `follow` (saying what that is now), On or Off. */
 export function TriSelect({ id, value, onChange, on, follow = "Global" }: { id: string; value: Tri; onChange: (v: Tri) => void; on: boolean; follow?: string }) {
@@ -72,7 +62,7 @@ export function QueryLimits({ id, engine, rowLimit, onRowLimit, stmtTimeout, onS
         <OptUnit id={`${id}-limit`} unit={family(engine).rowUnit} placeholder={String(settings.rowLimit ?? DEFAULT_ROW_LIMIT)} value={rowLimit} onChange={onRowLimit} />
       </SetItem>
       <SetItem label={qTimeout} desc={qTimeoutDesc} htmlFor={`${id}-timeout`}>
-        <OptUnit id={`${id}-timeout`} unit="s" placeholder={String(settings.statementTimeout ?? 30)} value={stmtTimeout} onChange={onStmtTimeout} />
+        <OptUnit id={`${id}-timeout`} unit="s" placeholder={String(settings.statementTimeout ?? DEFAULT_STATEMENT_TIMEOUT)} value={stmtTimeout} onChange={onStmtTimeout} />
       </SetItem>
     </>
   );
@@ -96,23 +86,8 @@ export function ConsistencyItem({ id, value, onChange }: { id: string; value: Co
   );
 }
 
-/** What a connection's Low and Strict ask about, and Strict's Touch ID and unlock window, in its Options. */
-export interface Protection {
-  touchId: boolean;
-  /** seconds it stays unlocked after the passphrase; 0 asks every time */
-  window: number;
-  /** the statements to ask about, every kind in STATEMENTS order when never changed */
-  list: string[];
-}
-
-/** What a connection's guard starts from: as saved; a new one (of engine e) lists every kind */
-export const protectionOf = (c: Conn | undefined, e: Engine): Protection => ({ touchId: !!c?.touchId, window: c?.unlockWindow ?? 0, list: c?.protect ?? kindsOf(e) });
-
 /** A Strict connection opened for changes locks again when the dialog or pane that opened it goes */
 export const useProtectLock = () => useEffect(() => () => void api.lockProtect().catch(() => {}), []);
-
-/** Touch ID and the unlock window mean something only under Strict: what a connection saves of them at level l */
-export const strictOnly = (l: SecurityLevel, p: Protection) => ({ touchId: (l === "strict" && p.touchId) || undefined, unlockWindow: l === "strict" && p.window ? p.window : undefined });
 
 export const UNLOCK_WINDOWS: [number, string][] = [
   [0, "Ask every time"],
@@ -126,15 +101,6 @@ export const UNLOCK_WINDOWS: [number, string][] = [
  * ask about. Strict needs a passphrase (set in Settings › Security). A connection saved as Strict is locked:
  * lowering it, dropping a statement, Touch ID on or a longer unlock needs the passphrase first (unlock_protect).
  */
-/** The warnings a SQL connection asks before a run, whatever its level; "app" follows Settings › Security. */
-export interface Warn {
-  limit: Tri;
-  update: Tri;
-}
-
-/** A connection's warnings as saved; a new one follows Settings */
-export const warnOf = (c?: Conn): Warn => ({ limit: tri(c?.warnBigLimit), update: tri(c?.warnUpdateAll) });
-
 /** The two warnings: [key in Warn, key in Settings, label, description]. */
 export const WARNINGS: [keyof Warn, "warnBigLimit" | "warnUpdateAll", ReactNode, string][] = [
   ["limit", "warnBigLimit", "More than 100 rows", "A select whose LIMIT, or the row limit Capy tacks on, is above 100"],
@@ -186,10 +152,9 @@ export function SecuritySection({
   const pass = useStore((st) => st.pass);
   // Touch ID opens it for changes only when the connection, as saved, allows Touch ID
   const savedTouch = useStore((st) => !!st.conns.find((c) => c.id === connId)?.touchId);
-  const [unlocking, setUnlocking] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   // a lower level picked while Strict is locked: the same ask as the tabs bar's level picker
-  const [lowering, setLowering] = useState<SecurityLevel | null>(null);
+  const lower = useLowerLevel();
   const connName = useStore((st) => st.conns.find((c) => c.id === connId)?.name ?? "");
   const locked = lockable && !unlocked;
   // the passphrase (or Touch ID) opens the connection for changes; a rejection stays in the ask
@@ -209,8 +174,11 @@ export function SecuritySection({
             id="c-level"
             unit={unit}
             value={level}
-            off={(v) => v === "strict" && !pass.set && level !== "strict" && "Set a passphrase in Settings first"}
-            onChange={(v) => (locked && v !== "strict" ? setLowering(v) : onLevel(v))}
+            onChange={(v) =>
+              locked && v !== "strict"
+                ? lower({ to: v, connName, engine, touchId: savedTouch, submit: async (a) => { await unlock(a); onLevel(v); } })
+                : onLevel(v)
+            }
           />
         </SetItem>
         {level === "strict" && (
@@ -247,7 +215,7 @@ export function SecuritySection({
                   if (unlocked) {
                     setUnlocked(false);
                     void api.lockProtect();
-                  } else setUnlocking(true);
+                  } else useStore.getState().pushModal({ kind: "unlock", connName, engine, touch: savedTouch && pass.touchIdAvailable, submit: unlock });
                 }}
               >
                 {unlocked ? <LockOpen {...ico} /> : <Lock {...ico} />}
@@ -296,37 +264,6 @@ export function SecuritySection({
           </div>
         </>
       )}
-      {/* portals: over Settings or the connection dialog (a form, which cannot hold another), where the store's single modal cannot be */}
-      {lowering &&
-        connId &&
-        createPortal(
-          <AuthDialog
-            kind="lower"
-            connName={connName}
-            engine={engine}
-            to={lowering}
-            touch={savedTouch && pass.touchIdAvailable}
-            submit={async (a) => {
-              await unlock(a);
-              onLevel(lowering);
-            }}
-            onClose={() => setLowering(null)}
-          />,
-          document.body,
-        )}
-      {unlocking &&
-        connId &&
-        createPortal(
-          <AuthDialog
-            kind="unlock"
-            connName={connName}
-            engine={engine}
-            touch={savedTouch && pass.touchIdAvailable}
-            submit={unlock}
-            onClose={() => setUnlocking(false)}
-          />,
-          document.body,
-        )}
     </>
   );
 }

@@ -8,7 +8,7 @@ import { api } from "./api";
 import { esAskWords, esWriteTitle, hitDoc } from "./esreq";
 import { ENGINE_NAME } from "./caps";
 import { cursorPages, done, pageError, restTree, type PageRead, type RestSpec } from "./tabPages";
-import type { Conn, TableTab } from "../types";
+import type { Conn, Session, TableTab } from "../types";
 
 /** Elasticsearch refuses from + size past this (index.max_result_window's default) */
 const ES_WINDOW = 10_000;
@@ -38,6 +38,11 @@ function esPage(tabId: string, conn: Conn, tab: TableTab, limit: number, offset:
         .catch((e) => ({ outcome: pageError(e, conn, t0, "The search did not run") })),
   };
 }
+
+/** Show hidden on or off (hidden and system indices in the tree), kept in the tree's slot */
+export const esHidden =
+  (on: boolean) =>
+  (s: Session): Partial<Session> => ({ es: { state: s.es?.state ?? "loading", ...s.es, hidden: on } });
 
 export const ES_REST: RestSpec = {
   doc: hitDoc,

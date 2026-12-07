@@ -5,6 +5,7 @@ import { api, errText } from "../lib/api";
 import { bytes } from "../lib/cells";
 import type { Engine, CollInfo, KeyInfo } from "../types";
 import { ConnTile } from "./ConnTile";
+import { Dialog } from "./Dialog";
 import { RedisType } from "./RedisType";
 import { ttlLeft } from "../lib/time";
 import { Clock, Layers, LoaderCircle, ShieldCheck, ico, RefreshCw, TimerOff } from "./Icon";
@@ -46,24 +47,13 @@ function InfoShell({
 }) {
   const color = useStore((s) => s.conns.find((c) => c.id === connId)?.color ?? 1);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog auth ask inf-dlg" role="dialog" aria-modal="true" aria-labelledby="info-title">
-        <div className="auth-head">
-          <ConnTile conn={{ engine, color }} typed />
-          <div className="auth-head-text">
-            <h2 id="info-title">{name}</h2>
-            <p>{sub}</p>
-          </div>
-        </div>
-        <div className="info-body" aria-busy={busy || undefined}>
-          {busy ? skel : children}
-          {when && (
-            <p className="inf-when">
-              {busy ? <LoaderCircle {...ico} className="ico spin" /> : <Clock {...ico} />}
-              <span>{when}</span>
-            </p>
-          )}
-        </div>
+    <Dialog
+      className="auth ask inf-dlg"
+      tile={<ConnTile conn={{ engine, color }} typed />}
+      title={name}
+      sub={sub}
+      onClose={onClose}
+      footer={
         <footer className="auth-actions">
           <button type="button" className="btn auth-btn" id="info-refresh" aria-busy={busy || undefined} onClick={() => !busy && onRefresh()}>
             {busy ? <LoaderCircle {...ico} className="ico spin" /> : <RefreshCw {...ico} />}
@@ -73,8 +63,18 @@ function InfoShell({
             Close
           </button>
         </footer>
+      }
+    >
+      <div className="info-body" aria-busy={busy || undefined}>
+        {busy ? skel : children}
+        {when && (
+          <p className="inf-when">
+            {busy ? <LoaderCircle {...ico} className="ico spin" /> : <Clock {...ico} />}
+            <span>{when}</span>
+          </p>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }
 

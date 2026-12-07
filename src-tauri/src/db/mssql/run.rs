@@ -3,7 +3,7 @@
 
 use super::schema::{refine, row_cells, type_name};
 use super::*;
-use crate::db::sql_run::{self, Failed, Ran};
+use crate::db::sql_run::{self, Failed, Fault, Ran, RunErr};
 
 /// "(1 row affected)", as SQL Server's clients print a DONE count
 pub(super) fn affected_line(n: u64) -> String {
@@ -98,19 +98,33 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
     Ok(())
 }
 
-/// The run's error, in SQL Server's words: "Msg 208, Level 16, State 1, Line 2" and the message. Messages keeps
-/// the lines the run gave before it, then the error's. The hint gives the line in the whole script.
-pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch: Option<(usize, &Batch)>, batches: usize) -> RunOutcome {
-    if is_lost(e) {
-        let where_ = format!("{}:{}", host_of(conn), conn.port.unwrap_or(1433));
-        return RunOutcome::Error(RunError { messages: before.to_vec(), ..RunError::connection_lost(conn, ms_err(e), format!("{where_} stopped answering while the query ran."), ms) });
+/// SQL Server's errors: a lost connection, the server's own (Msg …), anything else on the way
+impl RunErr for TError {
+    fn text(&self) -> String {
+        ms_err(self)
     }
-    let TError::Server(t) = e else {
-        return RunOutcome::Error(RunError { title: "The query did not run".into(), message: ms_err(e), ms, messages: before.to_vec(), ..Default::default() });
-    };
-    let says = format!("{}\n{}", msg_head(t), t.message());
-    let mut messages = before.to_vec();
-    messages.extend(says.lines().map(|l| Note::new(NoteKind::Err, l)));
+    fn fault(&self) -> Fault {
+        match self {
+            e if is_lost(e) => Fault::Lost(ms_err(e)),
+            TError::Server(_) => Fault::Server,
+            e => Fault::Other(ms_err(e)),
+        }
+    }
+    fn lost_hint(conn: &Conn) -> String {
+        format!("{}:{} stopped answering while the query ran.", host_of(conn), conn.port.unwrap_or(1433))
+    }
+    /// "Msg 208, Level 16, State 1, Line 2" and the message, a Messages line each
+    fn said(&self) -> Vec<String> {
+        match self {
+            TError::Server(t) => format!("{}\n{}", msg_head(t), t.message()).lines().map(String::from).collect(),
+            _ => vec![],
+        }
+    }
+}
+
+/// The server's error in SQL Server's words. The hint gives the line in the whole script.
+fn words(e: &TError, batch: Option<(usize, &Batch)>, batches: usize) -> RunError {
+    let TError::Server(t) = e else { return RunError::default() };
     let hint = match batch {
         _ if !t.procedure().is_empty() => Some(format!("SQL Server stopped at line {} of {}.", t.line(), t.procedure())),
         Some((i, b)) if t.line() > 0 => {
@@ -119,7 +133,13 @@ pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch
         }
         _ => None,
     };
-    RunOutcome::Error(RunError { title: capitalise(t.message().lines().next().unwrap_or("")), says: Some(says), message: t.message().to_string(), hint, ms, messages, ..Default::default() })
+    RunError { title: capitalise(t.message().lines().next().unwrap_or("")), says: Some(format!("{}\n{}", msg_head(t), t.message())), message: t.message().to_string(), hint, ..Default::default() }
+}
+
+/// The run's error, in SQL Server's words: "Msg 208, Level 16, State 1, Line 2" and the message. Messages keeps
+/// the lines the run gave before it, then the error's.
+pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch: Option<(usize, &Batch)>, batches: usize) -> RunOutcome {
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| words(e, batch, batches)))
 }
 
 /// Why Next has no page after this one
@@ -153,7 +173,8 @@ pub(super) struct Page {
 /// one: Err, there's no next page). A query with a top of its own, or an EXEC, runs as written.
 pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
     let note = |text: String| Note::new(NoteKind::Note, text);
-    let mut p = Page { adds: sql_run::adds_limit(add_limit, c, row_limit), ..Default::default() };
+    let (adds, notes) = sql_run::plan_limit(c, add_limit, offset, row_limit, "top", None);
+    let mut p = Page { adds, notes, ..Default::default() };
     if p.adds {
         let b = &mut batches[0];
         if offset == 0 {
@@ -174,9 +195,7 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
         } else {
             return Err(NoNextPage);
         }
-    } else if let Some(n) = sql_run::as_written(add_limit, c, "top") {
-        p.notes.push(n);
-    } else if add_limit && c.kinds.contains(&guard::Kind::Exec) {
+    } else if p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
         p.notes.push(note(format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
     }
     Ok(p)
@@ -197,33 +216,24 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
         return Ok(RunOutcome::Ask(ask));
     }
     let Page { limit, no_paging, notes, .. } = page;
-    let (token, running) = run.start();
-    let mut g = Gathered::new(notes);
-    let open = cx.db.mssql(&conn, &run.database).await;
-    let ran = match &open {
-        Ok(o) => run_on(o, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await,
-        Err(e) => Err(connect_failed(e)),
-    };
-    drop(running);
-    if batches.len() > 1 && ran.is_ok() {
-        g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
-    }
-    let server = open.ok().map(|o| o.server.clone());
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
-    let at = batches.get(g.own.batch).map(|b| (g.own.batch, b));
-    let f = Finish { limit, no_paging, server, ..Default::default() };
-    Ok(run.finish(Some(&sent), ran, g, f, ms_err, |e, ms, before| run_error(e, &conn, ms, before, at, batches.len())).await)
-}
-
-/// Signing in or leasing a client failed: the run never sent a batch
-fn connect_failed(e: &TError) -> Failed<TError> {
-    Failed::Connect { message: connect_err(e), lost: is_lost(e) }
+    let database = run.database.clone();
+    let open = cx.db.open::<SOpen>(&conn, &database);
+    let run_on = async |o: &SOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, &batches, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await;
+    let then = |ran: &Ran<Failed<TError>>, g: &mut Gathered| {
+        if batches.len() > 1 && ran.is_ok() {
+            g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
+        }
+        Finish { limit, no_paging, ..Default::default() }
+    };
+    let word = |e: &TError, own: &Batches| words(e, batches.get(own.batch).map(|b| (own.batch, b)), batches.len());
+    Ok(run.execute(Some(&sent), Gathered::new(notes), open, run_on, then, word).await)
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(timeout)): Cancel (false) or the timeout
-/// (true) stopped it.
+/// (true) stopped it. A client that can't be leased is a failed connect: the run never sent a batch.
 async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
-    let mut lease = open.lease().await.map_err(|e| connect_failed(&e))?;
+    let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
     g.col.mark = console::start();
     let outcome = race(run_batches(lease.client(), batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {

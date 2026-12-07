@@ -15,7 +15,7 @@
  *   the catalog read here can't see, so DuckDB's own error says so and nothing is kept.
  */
 import type { Conn, Engine, TableColumn, TableInfo } from "../types";
-import { myWire, pgWire, qualified, quoteIdent } from "./sql";
+import { qualified, quoteIdent } from "./sql";
 import { caps, editLock } from "./caps";
 
 export interface ColDraft {
@@ -61,48 +61,13 @@ function keyOf(info: TableInfo, name: string): string | null {
 /** Why a field of a column can't be changed on this connection; null: it can. */
 export function locked(conn: Conn, d: ColDraft, f: ColField, info: TableInfo): string | null {
   if (!d.from) return null;
-  const ro = editLock(conn);
-  if (ro) return ro;
-  const engine = conn.engine;
-  if (engine === "sqlite" && f !== "name") return "SQLite can't change this without rebuilding the table. Do that one in a console.";
-  if (myWire(engine) && generated(d.from)) return "It's a generated column. Change it in a console.";
-  if (engine === "duckdb") {
-    const own = ownIndexes(info);
-    if (own.length) return onlyAdds(own);
-    const key = keyOf(info, d.from.name);
-    if (f === "type" && key) return `DuckDB won't change the type of a column in ${key}. Rebuild the table in a console.`;
-    const fk = fkOf(info, d.from.name);
-    if (f === "name" && fk) return `DuckDB won't rename a column in ${fk}. Rebuild the table in a console.`;
-  }
-  return null;
+  return editLock(conn) ?? alterDialect(conn.engine).lock(f, d.from, info);
 }
 
 /** Why a column can't be dropped on this connection; null: it can. */
 export function noDrop(conn: Conn, d: ColDraft, info: TableInfo): string | null {
-  const c = d.from;
-  if (!c) return null;
-  const ro = editLock(conn);
-  if (ro) return ro;
-  const engine = conn.engine;
-  const indexed = info.indexes.some((i) => holds(i.columns, c.name));
-  if (engine === "sqlite" && (c.primary || c.references || indexed)) return "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console.";
-  if (myWire(engine) && c.references) {
-    return `${caps(engine).name} won't drop it while ${fkOf(info, c.name) ?? "a foreign key"} uses it. Drop the key first.`;
-  }
-  if (engine === "mssql" && (c.references || indexed)) {
-    const by = fkOf(info, c.name) ?? info.indexes.find((i) => holds(i.columns, c.name))?.name;
-    return `SQL Server won't drop it while ${by ?? "an index or key"} uses it. Drop that first, in a console.`;
-  }
-  if (engine === "duckdb") {
-    const own = ownIndexes(info);
-    if (own.length) return onlyAdds(own);
-    const key = keyOf(info, c.name);
-    if (key) return `DuckDB can't drop a column in ${key}, nor the key itself. Rebuild the table in a console.`;
-    // a key's index holds the positions of the columns after the one dropped
-    const later = info.columns.slice(info.columns.findIndex((x) => x.name === c.name) + 1).find((x) => keyOf(info, x.name));
-    if (later) return `DuckDB won't drop a column that comes before ${later.name}, which is in ${keyOf(info, later.name)}. Rebuild the table in a console.`;
-  }
-  return null;
+  if (!d.from) return null;
+  return editLock(conn) ?? alterDialect(conn.engine).noDrop(d.from, info, caps(conn.engine).name);
 }
 
 export interface Problem {
@@ -114,28 +79,34 @@ export interface Problem {
 /** What stops Review: a name missing or taken twice, a type missing, SQLite's NOT NULL without a default. */
 export function problems(engine: Engine, ds: ColDraft[]): Problem[] {
   const out: Problem[] = [];
-  const key = (n: string) => (pgWire(engine) ? n.trim() : n.trim().toLowerCase());
+  const dialect = alterDialect(engine);
+  const key = (n: string) => (dialect.foldsLower ? n.trim() : n.trim().toLowerCase());
   const live = ds.map((d, index) => ({ d, index })).filter(({ d }) => !d.drop);
   for (const { d, index } of live) {
     const label = d.name.trim() || "the new column";
     if (!d.name.trim()) out.push({ index, field: "name", message: "Every column needs a name" });
     else if (live.filter((o) => key(o.d.name) === key(d.name)).length > 1) out.push({ index, field: "name", message: `There are two columns named ${d.name.trim()}` });
     if (!d.type.trim()) out.push({ index, field: "type", message: `${label} needs a type` });
-    if (engine === "sqlite" && !d.from && !d.nullable && !d.def.trim()) out.push({ index, field: "def", message: `SQLite needs a default for ${label}, since it's NOT NULL` });
+    if (dialect.needsDefault === "refuse" && !d.from && !d.nullable && !d.def.trim()) out.push({ index, field: "def", message: `${caps(engine).name} needs a default for ${label}, since it's NOT NULL` });
   }
   return out;
 }
 
 // ---------- the SQL ----------
 
-const mysqlStr = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
 const TEXTY = /^\s*(var)?char\b|^\s*(tiny|medium|long)?text\b|^\s*enum\b|^\s*set\b/i;
 
-/** a column as ADD COLUMN, MODIFY and CHANGE say it */
-function colDef(engine: Engine, d: ColDraft): string {
-  const q = (n: string) => quoteIdent(engine, n);
+type Quote = (n: string) => string;
+
+/** a column as ADD COLUMN says it */
+const colDef = (q: Quote, d: ColDraft) => {
   const type = d.type.trim(), def = d.def.trim();
-  if (!myWire(engine)) return `${q(d.name.trim())} ${type}${d.nullable ? "" : " NOT NULL"}${def ? ` DEFAULT ${def}` : ""}`;
+  return `${q(d.name.trim())} ${type}${d.nullable ? "" : " NOT NULL"}${def ? ` DEFAULT ${def}` : ""}`;
+};
+
+/** MySQL and MariaDB: a column as ADD COLUMN, MODIFY and CHANGE say it, restating what the catalog has beyond the fields */
+function myColDef(q: Quote, d: ColDraft): string {
+  const type = d.type.trim(), def = d.def.trim();
   const my = d.from?.mysql;
   const extra = my?.extra ?? "";
   // COLUMN_TYPE carries no charset: say the column's own again while it stays a text type
@@ -146,7 +117,7 @@ function colDef(engine: Engine, d: ColDraft): string {
     (onUpdate ? ` ON UPDATE ${onUpdate.toUpperCase()}` : "") +
     (/\binvisible\b/.test(extra) ? " INVISIBLE" : "") +
     (/\bauto_increment\b/.test(extra) ? " AUTO_INCREMENT" : "") +
-    (my?.comment ? ` COMMENT ${mysqlStr(my.comment)}` : "")
+    (my?.comment ? ` COMMENT ${ALTER.my.str(my.comment)}` : "")
   );
 }
 
@@ -163,10 +134,7 @@ function dropDefault(t: string, col: string, n: number): string {
   );
 }
 
-function mssqlStatements(schema: string, table: string, live: ColDraft[]): string[] {
-  const e: Engine = "mssql";
-  const t = qualified(e, schema, table);
-  const q = (n: string) => quoteIdent(e, n);
+function mssqlStatements(t: string, q: Quote, live: ColDraft[]): string[] {
   const out: string[] = [];
   let n = 0;
   for (const d of live.filter((d) => d.drop)) {
@@ -182,99 +150,207 @@ function mssqlStatements(schema: string, table: string, live: ColDraft[]): strin
     if (retype) out.push(`ALTER TABLE ${t} ALTER COLUMN ${q(c.name)} ${d.type.trim()} ${d.nullable ? "NULL" : "NOT NULL"}`);
     if (redef && d.def.trim()) out.push(`ALTER TABLE ${t} ADD DEFAULT ${d.def.trim()} FOR ${q(c.name)}`);
   }
-  for (const d of live.filter((d) => !d.from)) out.push(`ALTER TABLE ${t} ADD ${colDef(e, d)}`);
+  for (const d of live.filter((d) => !d.from)) out.push(`ALTER TABLE ${t} ADD ${colDef(q, d)}`);
   for (const d of live.filter((d) => d.from && !d.drop && changed(d, "name"))) out.push(`EXEC sp_rename ${nstr(`${t}.${q(d.from!.name)}`)}, ${nstr(d.name.trim())}, 'COLUMN'`);
   return out;
 }
 
+const renames = (t: string, q: Quote, live: ColDraft[]) => live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
+
+function pgStatements(t: string, q: Quote, live: ColDraft[]): string[] {
+  const out = renames(t, q, live);
+  const cl: string[] = [];
+  for (const d of live) {
+    if (d.drop) cl.push(`DROP COLUMN ${q(d.from!.name)}`);
+    else if (!d.from) cl.push(`ADD COLUMN ${colDef(q, d)}`);
+    else {
+      const n = q(d.name.trim());
+      if (changed(d, "type")) cl.push(`ALTER COLUMN ${n} TYPE ${d.type.trim()}`);
+      if (changed(d, "nullable")) cl.push(`ALTER COLUMN ${n} ${d.nullable ? "DROP" : "SET"} NOT NULL`);
+      if (changed(d, "def")) cl.push(d.def.trim() ? `ALTER COLUMN ${n} SET DEFAULT ${d.def.trim()}` : `ALTER COLUMN ${n} DROP DEFAULT`);
+    }
+  }
+  if (cl.length) out.push(`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`);
+  return out;
+}
+
+function duckdbStatements(t: string, q: Quote, live: ColDraft[]): string[] {
+  // one change per ALTER TABLE: DuckDB takes no list of them
+  const out = renames(t, q, live);
+  for (const d of live) {
+    if (d.drop) out.push(`ALTER TABLE ${t} DROP COLUMN ${q(d.from!.name)}`);
+    else if (!d.from) out.push(`ALTER TABLE ${t} ADD COLUMN ${colDef(q, d)}`);
+    else {
+      const n = `ALTER TABLE ${t} ALTER COLUMN ${q(d.name.trim())}`;
+      if (changed(d, "type")) out.push(`${n} TYPE ${d.type.trim()}`);
+      if (changed(d, "nullable")) out.push(`${n} ${d.nullable ? "DROP" : "SET"} NOT NULL`);
+      if (changed(d, "def")) out.push(d.def.trim() ? `${n} SET DEFAULT ${d.def.trim()}` : `${n} DROP DEFAULT`);
+    }
+  }
+  return out;
+}
+
+function myStatements(t: string, q: Quote, live: ColDraft[]): string[] {
+  // CHANGE renames (any MySQL or MariaDB has it; RENAME COLUMN needs 8.0 or 10.5)
+  const cl = live.map((d) =>
+    d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${myColDef(q, d)}` : changed(d, "name") ? `CHANGE COLUMN ${q(d.from.name)} ${myColDef(q, d)}` : `MODIFY COLUMN ${myColDef(q, d)}`,
+  );
+  return cl.length ? [`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`] : [];
+}
+
+const sqliteStatements = (t: string, q: Quote, live: ColDraft[]) =>
+  live.map((d) => `ALTER TABLE ${t} ${d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${colDef(q, d)}` : `RENAME COLUMN ${q(d.from.name)} TO ${q(d.name.trim())}`}`);
+
+// ---------- each dialect ----------
+
+/**
+ * What each SQL dialect does its own way when ypacapy writes for you: a table's columns here (locks, drops, the
+ * ALTER statements, Review's warnings) and a result's rows in lib/edit.ts (names, literals). One record each, so a
+ * function asks its dialect instead of asking which engine it is.
+ */
+export interface AlterDialect {
+  /** why a field of an existing column can't change; null: it can */
+  lock: (f: ColField, c: TableColumn, info: TableInfo) => string | null;
+  /** why an existing column can't be dropped; null: it can. name: the engine's, as the line says it */
+  noDrop: (c: TableColumn, info: TableInfo, name: string) => string | null;
+  /** the statements that make the table match, in the order they run. t: the table, qualified; q quotes a name */
+  statements: (t: string, q: Quote, live: ColDraft[]) => string[];
+  /** the statements as Review shows them: the transaction spelled out where there is one */
+  wrap: (body: string) => string;
+  /** what a column's type change does to the table, after "x changes type." name: the engine's */
+  typeChange: (table: string, name: string) => string;
+  /** a new NOT NULL column without a default: refused before Review (SQLite won't add one), warned of (it fails on
+   *  a table with rows), or neither (MySQL fills in the type's zero) */
+  needsDefault: "refuse" | "warn" | null;
+  /** dropping a column drops the foreign keys on it: Review says so */
+  dropsKeys: boolean;
+  /** dropping a column changes or drops the indexes on it: Review says so */
+  dropsIndexes: boolean;
+  /** an unquoted name folds to lower case and names compare exactly (PostgreSQL); else as written, any case */
+  foldsLower: boolean;
+  /** select top (n) … still reads the rows of one table (SQL Server) */
+  top: boolean;
+  /** a string literal: MySQL doubles backslashes (unless NO_BACKSLASH_ESCAPES is set); SQL Server's N'…' keeps text
+   *  outside the database's code page */
+  str: (s: string) => string;
+}
+
+const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
+const inTx = (body: string) => `BEGIN;\n${body}\nCOMMIT;`;
+const copies = (table: string, name: string) => `${name} copies ${table} for that and blocks writes till it's done.`;
+const free = () => null;
+const SQL_DIALECT = { lock: free, noDrop: free, wrap: inTx, typeChange: copies, needsDefault: "warn", dropsKeys: false, dropsIndexes: true, foldsLower: false, top: false, str: sqlStr } as const;
+
+export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDialect> = {
+  // renames first, then one ALTER TABLE with every other change, all in one transaction
+  pg: {
+    ...SQL_DIALECT,
+    statements: pgStatements,
+    typeChange: (table) => `Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`,
+    dropsKeys: true,
+    foldsLower: true,
+  },
+  // one ALTER TABLE: MySQL commits DDL on its own, so one statement is what keeps it all-or-nothing
+  my: {
+    ...SQL_DIALECT,
+    lock: (_f, c) => (generated(c) ? "It's a generated column. Change it in a console." : null),
+    noDrop: (c, info, name) => (c.references ? `${name} won't drop it while ${fkOf(info, c.name) ?? "a foreign key"} uses it. Drop the key first.` : null),
+    statements: myStatements,
+    wrap: (body) => body,
+    needsDefault: null,
+    str: (s) => sqlStr(s.replace(/\\/g, "\\\\")),
+  },
+  // one ALTER TABLE per change in one transaction; sp_rename renames, last
+  mssql: {
+    ...SQL_DIALECT,
+    noDrop: (c, info) => {
+      if (!c.references && !info.indexes.some((i) => holds(i.columns, c.name))) return null;
+      const by = fkOf(info, c.name) ?? info.indexes.find((i) => holds(i.columns, c.name))?.name;
+      return `SQL Server won't drop it while ${by ?? "an index or key"} uses it. Drop that first, in a console.`;
+    },
+    statements: mssqlStatements,
+    wrap: (body) => `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`,
+    typeChange: (table) => `SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`,
+    top: true,
+    str: nstr,
+  },
+  // one ALTER TABLE per change, in one transaction: it can only add, rename and drop columns
+  sqlite: {
+    ...SQL_DIALECT,
+    lock: (f) => (f !== "name" ? "SQLite can't change this without rebuilding the table. Do that one in a console." : null),
+    noDrop: (c, info) => (c.primary || c.references || info.indexes.some((i) => holds(i.columns, c.name)) ? "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console." : null),
+    statements: sqliteStatements,
+    needsDefault: "refuse",
+    dropsIndexes: false,
+  },
+  // renames first, then one ALTER TABLE per change, all in one transaction
+  duckdb: {
+    ...SQL_DIALECT,
+    lock: (f, c, info) => {
+      const own = ownIndexes(info);
+      if (own.length) return onlyAdds(own);
+      const key = keyOf(info, c.name);
+      if (f === "type" && key) return `DuckDB won't change the type of a column in ${key}. Rebuild the table in a console.`;
+      const fk = fkOf(info, c.name);
+      if (f === "name" && fk) return `DuckDB won't rename a column in ${fk}. Rebuild the table in a console.`;
+      return null;
+    },
+    noDrop: (c, info) => {
+      const own = ownIndexes(info);
+      if (own.length) return onlyAdds(own);
+      const key = keyOf(info, c.name);
+      if (key) return `DuckDB can't drop a column in ${key}, nor the key itself. Rebuild the table in a console.`;
+      // a key's index holds the positions of the columns after the one dropped
+      const later = info.columns.slice(info.columns.findIndex((x) => x.name === c.name) + 1).find((x) => keyOf(info, x.name));
+      return later ? `DuckDB won't drop a column that comes before ${later.name}, which is in ${keyOf(info, later.name)}. Rebuild the table in a console.` : null;
+    },
+    statements: duckdbStatements,
+    typeChange: () => "DuckDB rewrites the column for that. Values that don't cast make it fail.",
+  },
+};
+
+/** Each SQL engine's dialect. CockroachDB is PostgreSQL's, but runs schema changes as jobs and won't take some of
+ *  them (ALTER COLUMN TYPE) inside a transaction. ClickHouse and Cassandra are read only here (editLock says so
+ *  first) and read as SQLite's, the plainest. */
+const DIALECTS: Partial<Record<Engine, AlterDialect>> = {
+  postgres: ALTER.pg,
+  cockroach: { ...ALTER.pg, wrap: (body) => body, typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.", dropsKeys: false },
+  mysql: ALTER.my,
+  mariadb: ALTER.my,
+  mssql: ALTER.mssql,
+  sqlite: ALTER.sqlite,
+  duckdb: ALTER.duckdb,
+};
+export const alterDialect = (engine: Engine): AlterDialect => DIALECTS[engine] ?? ALTER.sqlite;
+
 /** The statements that make the table match the drafts, in the order they run. */
 export function alterStatements(engine: Engine, schema: string, table: string, ds: ColDraft[]): string[] {
-  const live = ds.filter(touched);
-  if (engine === "mssql") return mssqlStatements(schema, table, live);
-  const t = qualified(engine, schema, table);
-  const q = (n: string) => quoteIdent(engine, n);
-  if (pgWire(engine)) {
-    const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
-    const cl: string[] = [];
-    for (const d of live) {
-      if (d.drop) cl.push(`DROP COLUMN ${q(d.from!.name)}`);
-      else if (!d.from) cl.push(`ADD COLUMN ${colDef(engine, d)}`);
-      else {
-        const n = q(d.name.trim());
-        if (changed(d, "type")) cl.push(`ALTER COLUMN ${n} TYPE ${d.type.trim()}`);
-        if (changed(d, "nullable")) cl.push(`ALTER COLUMN ${n} ${d.nullable ? "DROP" : "SET"} NOT NULL`);
-        if (changed(d, "def")) cl.push(d.def.trim() ? `ALTER COLUMN ${n} SET DEFAULT ${d.def.trim()}` : `ALTER COLUMN ${n} DROP DEFAULT`);
-      }
-    }
-    if (cl.length) out.push(`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`);
-    return out;
-  }
-  if (engine === "duckdb") {
-    // one change per ALTER TABLE: DuckDB takes no list of them
-    const out = live.filter((d) => changed(d, "name")).map((d) => `ALTER TABLE ${t} RENAME COLUMN ${q(d.from!.name)} TO ${q(d.name.trim())}`);
-    for (const d of live) {
-      if (d.drop) out.push(`ALTER TABLE ${t} DROP COLUMN ${q(d.from!.name)}`);
-      else if (!d.from) out.push(`ALTER TABLE ${t} ADD COLUMN ${colDef(engine, d)}`);
-      else {
-        const n = `ALTER TABLE ${t} ALTER COLUMN ${q(d.name.trim())}`;
-        if (changed(d, "type")) out.push(`${n} TYPE ${d.type.trim()}`);
-        if (changed(d, "nullable")) out.push(`${n} ${d.nullable ? "DROP" : "SET"} NOT NULL`);
-        if (changed(d, "def")) out.push(d.def.trim() ? `${n} SET DEFAULT ${d.def.trim()}` : `${n} DROP DEFAULT`);
-      }
-    }
-    return out;
-  }
-  if (myWire(engine)) {
-    // CHANGE renames (any MySQL or MariaDB has it; RENAME COLUMN needs 8.0 or 10.5)
-    const cl = live.map((d) =>
-      d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${colDef(engine, d)}` : changed(d, "name") ? `CHANGE COLUMN ${q(d.from.name)} ${colDef(engine, d)}` : `MODIFY COLUMN ${colDef(engine, d)}`,
-    );
-    return cl.length ? [`ALTER TABLE ${t}\n  ${cl.join(",\n  ")}`] : [];
-  }
-  return live.map((d) => `ALTER TABLE ${t} ${d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${colDef(engine, d)}` : `RENAME COLUMN ${q(d.from.name)} TO ${q(d.name.trim())}`}`);
+  return alterDialect(engine).statements(qualified(engine, schema, table), (n) => quoteIdent(engine, n), ds.filter(touched));
 }
 
 /** The SQL as Review shows it and Open in a console writes it: the transaction spelled out where there is one. */
 export function alterText(engine: Engine, statements: string[]): string {
-  const body = statements.map((s) => `${s};`).join("\n");
-  if (engine === "mssql") return `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`;
-  // CockroachDB runs schema changes as jobs and won't take some of them (ALTER COLUMN TYPE) inside a transaction
-  return myWire(engine) || engine === "cockroach" ? body : `BEGIN;\n${body}\nCOMMIT;`;
-}
-
-/** what a column's type change does to the table, after "x changes type." */
-function typeChange(engine: Engine, table: string): string {
-  switch (engine) {
-    case "postgres":
-      return `Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`;
-    case "cockroach":
-      return "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.";
-    case "mssql":
-      return `SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`;
-    case "duckdb":
-      return "DuckDB rewrites the column for that. Values that don't cast make it fail.";
-    default:
-      return `${caps(engine).name} copies ${table} for that and blocks writes till it's done.`;
-  }
+  return alterDialect(engine).wrap(statements.map((s) => `${s};`).join("\n"));
 }
 
 /** What may go wrong or take a while: amber rows in Review. Drops get the shredder line there instead. */
 export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], info: TableInfo): string[] {
+  const dialect = alterDialect(engine);
   const w: string[] = [];
   for (const d of ds.filter(touched)) {
     const c = d.from;
     if (d.drop && c) {
       if (c.primary) w.push(`${c.name} is in the primary key. Dropping it drops the key, and whatever references it stops working.`);
       const fks = info.foreignKeys.filter((k) => k.column.split(", ").includes(c.name)).map((k) => k.name);
-      if (fks.length && engine === "postgres") w.push(`${c.name} is a foreign key. ${fks.join(" and ")} goes with it.`);
+      if (fks.length && dialect.dropsKeys) w.push(`${c.name} is a foreign key. ${fks.join(" and ")} goes with it.`);
       const idx = info.indexes.filter((i) => !i.primary && i.columns.split(", ").includes(c.name)).map((i) => i.name);
-      if (idx.length && engine !== "sqlite") w.push(`Indexes on ${c.name} change or go with it: ${idx.join(", ")}.`);
+      if (idx.length && dialect.dropsIndexes) w.push(`Indexes on ${c.name} change or go with it: ${idx.join(", ")}.`);
       continue;
     }
     const n = d.name.trim();
-    if (c && changed(d, "type")) w.push(`${n} changes type. ${typeChange(engine, table)}`);
+    if (c && changed(d, "type")) w.push(`${n} changes type. ${dialect.typeChange(table, caps(engine).name)}`);
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
-    if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql" || engine === "duckdb")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
+    if (!c && !d.nullable && !d.def.trim() && dialect.needsDefault === "warn") w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }
   return w;
 }

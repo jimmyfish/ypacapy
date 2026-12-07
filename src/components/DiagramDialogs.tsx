@@ -3,7 +3,7 @@
  * DBML listing. Each closes on Esc and on a click outside it.
  */
 import "./DiagramDialogs.css";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, errText } from "../lib/api";
 import { estimate } from "../lib/cells";
@@ -14,7 +14,9 @@ import type { DiagramTab } from "../types";
 import { Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { basename } from "../lib/platform";
-import { useEscapeAfterInner } from "../lib/useEscape";
+import { saveText } from "../lib/saveText";
+import { copyText } from "../lib/copyText";
+import { Dialog } from "./Dialog";
 
 /** The theme's colours as the canvas paints them, for the image export */
 function palette(): DiagramPalette {
@@ -44,12 +46,11 @@ const blobBase64 = (b: Blob) =>
 export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; connId: string; allTables: { name: string; estimate: number | null }[]; loadingTree: "loading" | "loaded" | "error" | undefined }) {
   const st = useStore.getState();
   const names = useMemo(() => allTables.map((t) => t.name), [allTables]);
-  const [ticked, setTicked] = useState<ReadonlySet<string>>(() => new Set(tab.tables.length ? tab.tables : (tab.preset ?? [])));
-  const touched = useRef(false);
-  // a table's diagram: its links arrive after the picker opens; they tick until the person ticks something
-  useEffect(() => {
-    if (!touched.current && tab.preset && !tab.tables.length) setTicked(new Set(tab.preset));
-  }, [tab.preset, tab.tables.length]);
+  // what the person ticked; until then, the tables drawn, else the preset: a table's diagram gets its links after the
+  // picker opens, and they tick until the person ticks something
+  const [own, set] = useState<ReadonlySet<string> | null>(null);
+  const preset = useMemo(() => new Set(tab.tables.length ? tab.tables : (tab.preset ?? [])), [tab.tables, tab.preset]);
+  const ticked = own ?? preset;
   const [q, setQ] = useState("");
   const shown = useMemo(() => {
     const f = q.trim().toLowerCase();
@@ -58,12 +59,7 @@ export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: Di
   const links = useRef<[string, string][] | null>(null);
   const [linking, setLinking] = useState(false);
   const [linkErr, setLinkErr] = useState<string | null>(null);
-  const set = (next: Set<string>) => {
-    touched.current = true;
-    setTicked(next);
-  };
-  const cancel = useCallback(() => st.pickDiagramTables(tab.id, null), [st, tab.id]);
-  useEscapeAfterInner(cancel);
+  const cancel = () => st.pickDiagramTables(tab.id, null);
   const addLinked = async () => {
     setLinkErr(null);
     if (!links.current) {
@@ -83,114 +79,111 @@ export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: Di
   const filtering = !!q.trim();
   const connName = useStore((s) => s.conns.find((c) => c.id === connId)?.name);
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && cancel()}>
-      <div className="dialog auth ask ep-dlg" role="dialog" aria-modal="true" aria-labelledby="ep-title">
-        <div className="auth-head">
-          <span className="auth-badge">
-            <Network {...ico} />
+    <Dialog
+      className="auth ask ep-dlg"
+      badge={<Network {...ico} />}
+      title="Tables to draw"
+      sub={
+        <>
+          Tables of <strong>{tab.schema}</strong>
+          {connName ? ` on ${connName}` : ""}. Only the tables you pick are read from the catalog and drawn.
+        </>
+      }
+      onClose={cancel}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (n) st.pickDiagramTables(tab.id, names.filter((x) => ticked.has(x)));
+        }}
+      >
+        <label className="auth-field ep-filter">
+          <span className="auth-input ask-input">
+            <Search {...ico} />
+            <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
+              if (e.key !== "Escape" || !q) return;
+              e.preventDefault();
+              e.stopPropagation();
+              setQ("");
+            }} />
           </span>
-          <div className="auth-head-text">
-            <h2 id="ep-title">Tables to draw</h2>
-            <p>
-              Tables of <strong>{tab.schema}</strong>
-              {connName ? ` on ${connName}` : ""}. Only the tables you pick are read from the catalog and drawn.
-            </p>
-          </div>
+        </label>
+        <div className="ep-tools">
+          <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked, ...shown.map((t) => t.name)]))}>
+            {filtering ? "Pick shown" : "Pick all"}
+          </button>
+          <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked].filter((x) => !shown.some((t) => t.name === x))))}>
+            {filtering ? "Clear shown" : "Clear all"}
+          </button>
+          <button type="button" className="ep-tool" disabled={!n} aria-busy={linking || undefined} title="Pick every table one foreign key away from a ticked one (reads the schema's foreign keys)" onClick={() => !linking && void addLinked()}>
+            {linking ? <LoaderCircle {...icoC("spin")} /> : <Link {...ico} />}
+            Add linked tables
+          </button>
+          <span className="ep-n" aria-live="polite">
+            {n} of {names.length} picked
+          </span>
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (n) st.pickDiagramTables(tab.id, names.filter((x) => ticked.has(x)));
-          }}
-        >
-          <label className="auth-field ep-filter">
-            <span className="auth-input ask-input">
-              <Search {...ico} />
-              <input className="field" type="search" placeholder="Filter tables" aria-label="Filter tables" autoComplete="off" spellCheck={false} value={q} autoFocus onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
-                if (e.key !== "Escape" || !q) return;
-                e.preventDefault();
-                e.stopPropagation();
-                setQ("");
-              }} />
-            </span>
-          </label>
-          <div className="ep-tools">
-            <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked, ...shown.map((t) => t.name)]))}>
-              {filtering ? "Pick shown" : "Pick all"}
-            </button>
-            <button type="button" className="ep-tool" onClick={() => set(new Set([...ticked].filter((x) => !shown.some((t) => t.name === x))))}>
-              {filtering ? "Clear shown" : "Clear all"}
-            </button>
-            <button type="button" className="ep-tool" disabled={!n} aria-busy={linking || undefined} title="Pick every table one foreign key away from a ticked one (reads the schema's foreign keys)" onClick={() => !linking && void addLinked()}>
-              {linking ? <LoaderCircle {...icoC("spin")} /> : <Link {...ico} />}
-              Add linked tables
-            </button>
-            <span className="ep-n" aria-live="polite">
-              {n} of {names.length} picked
-            </span>
-          </div>
-          {linkErr && <p className="help err">{linkErr}</p>}
-          <div className="ep-list" role="group" aria-label={`Tables of ${tab.schema}`}>
-            {loadingTree !== "loaded" && !allTables.length ? (
-              <p className="ep-empty">{loadingTree === "error" ? `Could not read the tables of ${tab.schema}` : <>Reading the tables of {tab.schema}…</>}</p>
-            ) : !allTables.length ? (
-              <EmptyState
-                size="sm"
-                tone="empty"
-                icon={Table2}
-                title={
-                  <>
-                    <Obj>{tab.schema}</Obj> has no tables
-                  </>
-                }
-              />
-            ) : !shown.length ? (
-              <EmptyState
-                size="sm"
-                tone="match"
-                icon={SearchX}
-                title={
-                  <>
-                    No table matches <QueryChip q={q.trim()} onClear={() => setQ("")} />
-                  </>
-                }
-              />
-            ) : (
-              shown.map((t) => (
-                <label key={t.name} className="ep-row">
-                  <input
-                    type="checkbox"
-                    checked={ticked.has(t.name)}
-                    onChange={(e) => {
-                      const next = new Set(ticked);
-                      if (e.target.checked) next.add(t.name);
-                      else next.delete(t.name);
-                      set(next);
-                    }}
-                  />
-                  <Table2 {...icoC("ep-ico")} />
-                  <span className="ep-name">{t.name}</span>
-                  {t.estimate !== null && (
-                    <span className="ep-est" title="Estimate from table statistics">
-                      {estimate(t.estimate)}
-                    </span>
-                  )}
-                </label>
-              ))
-            )}
-          </div>
-          <footer className="auth-actions">
-            <button type="button" className="btn auth-btn" onClick={cancel}>
-              Cancel
-            </button>
-            <button type="submit" className="btn auth-btn auth-btn--primary" disabled={!n}>
-              <Network {...ico} />
-              {n ? `Show diagram (${n})` : "Show diagram"}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+        {linkErr && <p className="help err">{linkErr}</p>}
+        <div className="ep-list" role="group" aria-label={`Tables of ${tab.schema}`}>
+          {loadingTree !== "loaded" && !allTables.length ? (
+            <p className="ep-empty">{loadingTree === "error" ? `Could not read the tables of ${tab.schema}` : <>Reading the tables of {tab.schema}…</>}</p>
+          ) : !allTables.length ? (
+            <EmptyState
+              size="sm"
+              tone="empty"
+              icon={Table2}
+              title={
+                <>
+                  <Obj>{tab.schema}</Obj> has no tables
+                </>
+              }
+            />
+          ) : !shown.length ? (
+            <EmptyState
+              size="sm"
+              tone="match"
+              icon={SearchX}
+              title={
+                <>
+                  No table matches <QueryChip q={q.trim()} onClear={() => setQ("")} />
+                </>
+              }
+            />
+          ) : (
+            shown.map((t) => (
+              <label key={t.name} className="ep-row">
+                <input
+                  type="checkbox"
+                  checked={ticked.has(t.name)}
+                  onChange={(e) => {
+                    const next = new Set(ticked);
+                    if (e.target.checked) next.add(t.name);
+                    else next.delete(t.name);
+                    set(next);
+                  }}
+                />
+                <Table2 {...icoC("ep-ico")} />
+                <span className="ep-name">{t.name}</span>
+                {t.estimate !== null && (
+                  <span className="ep-est" title="Estimate from table statistics">
+                    {estimate(t.estimate)}
+                  </span>
+                )}
+              </label>
+            ))
+          )}
+        </div>
+        <footer className="auth-actions">
+          <button type="button" className="btn auth-btn" onClick={cancel}>
+            Cancel
+          </button>
+          <button type="submit" className="btn auth-btn auth-btn--primary" disabled={!n}>
+            <Network {...ico} />
+            {n ? `Show diagram (${n})` : "Show diagram"}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
 
@@ -199,7 +192,6 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
   const [fmt, setFmt] = useState<"png" | "jpg">("png");
   const [fill, setFill] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEscapeAfterInner(onClose);
   const n = model.tables.length;
   const go = async () => {
     const path = await saveDialog({ defaultPath: `${name}.${fmt}`, title: "Export diagram as image", filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] }).catch(() => null);
@@ -219,80 +211,68 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
     }
   };
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog auth ask ei-dlg" role="dialog" aria-modal="true" aria-labelledby="ei-title">
-        <div className="auth-head">
-          <span className="auth-badge">
-            <ImageIcon {...ico} />
-          </span>
-          <div className="auth-head-text">
-            <h2 id="ei-title">Export image</h2>
-            <p>
-              The whole diagram as drawn: {n} {n === 1 ? "table" : "tables"}, {{ all: "all columns", keys: "key columns", none: "table names only" }[detail]}. Exported at twice its size so the text stays sharp.
-            </p>
-          </div>
+    <Dialog
+      className="auth ask ei-dlg"
+      badge={<ImageIcon {...ico} />}
+      title="Export image"
+      sub={`The whole diagram as drawn: ${n} ${n === 1 ? "table" : "tables"}, ${{ all: "all columns", keys: "key columns", none: "table names only" }[detail]}. Exported at twice its size so the text stays sharp.`}
+      onClose={onClose}
+    >
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!busy) void go();
+        }}
+      >
+        <div className="ei-cards ei-format" role="radiogroup" aria-label="Format">
+          {(
+            [
+              ["png", "Can be transparent"],
+              ["jpg", "No transparency, always filled"],
+            ] as const
+          ).map(([f, note]) => (
+            <button key={f} type="button" className="ei-card" role="radio" aria-checked={fmt === f} onClick={() => setFmt(f)}>
+              <strong>{f.toUpperCase()}</strong>
+              <small>{note}</small>
+            </button>
+          ))}
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!busy) void go();
-          }}
-        >
-          <div className="ei-cards ei-format" role="radiogroup" aria-label="Format">
-            {(
-              [
-                ["png", "Can be transparent"],
-                ["jpg", "No transparency, always filled"],
-              ] as const
-            ).map(([f, note]) => (
-              <button key={f} type="button" className="ei-card" role="radio" aria-checked={fmt === f} onClick={() => setFmt(f)}>
-                <strong>{f.toUpperCase()}</strong>
-                <small>{note}</small>
-              </button>
-            ))}
-          </div>
-          {fmt === "png" && (
-            <fieldset className="ei-bgs">
-              <legend>Background</legend>
-              <div className="ei-cards">
-                <label className="ei-card ei-swatch-card">
-                  <input type="radio" name="ei-bg" checked={fill} onChange={() => setFill(true)} />
-                  <span className="ei-swatch ei-swatch--fill" aria-hidden="true">
-                    <span />
-                    <span />
-                  </span>
-                  <span>Fill with the diagram's background</span>
-                </label>
-                <label className="ei-card ei-swatch-card">
-                  <input type="radio" name="ei-bg" checked={!fill} onChange={() => setFill(false)} />
-                  <span className="ei-swatch ei-swatch--none" aria-hidden="true">
-                    <span />
-                    <span />
-                  </span>
-                  <span>Transparent</span>
-                </label>
-              </div>
-            </fieldset>
-          )}
-          <footer className="auth-actions">
-            <button type="button" className="btn auth-btn" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn auth-btn auth-btn--primary" aria-busy={busy || undefined} autoFocus>
-              {busy ? <LoaderCircle {...icoC("spin")} /> : <Download {...ico} />}
-              Export {fmt.toUpperCase()}
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+        {fmt === "png" && (
+          <fieldset className="ei-bgs">
+            <legend>Background</legend>
+            <div className="ei-cards">
+              <label className="ei-card ei-swatch-card">
+                <input type="radio" name="ei-bg" checked={fill} onChange={() => setFill(true)} />
+                <span className="ei-swatch ei-swatch--fill" aria-hidden="true">
+                  <span />
+                  <span />
+                </span>
+                <span>Fill with the diagram's background</span>
+              </label>
+              <label className="ei-card ei-swatch-card">
+                <input type="radio" name="ei-bg" checked={!fill} onChange={() => setFill(false)} />
+                <span className="ei-swatch ei-swatch--none" aria-hidden="true">
+                  <span />
+                  <span />
+                </span>
+                <span>Transparent</span>
+              </label>
+            </div>
+          </fieldset>
+        )}
+        <footer className="auth-actions">
+          <button type="button" className="btn auth-btn" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="submit" className="btn auth-btn auth-btn--primary" aria-busy={busy || undefined} autoFocus>
+            {busy ? <LoaderCircle {...icoC("spin")} /> : <Download {...ico} />}
+            Export {fmt.toUpperCase()}
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }
-
-const CODE = {
-  mermaid: { title: "Mermaid code", ext: "mmd", help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
-  dbml: { title: "DBML for dbdiagram.io", ext: "dbml", help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
-} as const;
 
 /**
  * The listing's colours: one line at a time, in the editor's SQL roles (tables, types, keywords, strings).
@@ -370,65 +350,52 @@ function dbmlLine(l: string): ReactNode {
   return l;
 }
 
+/** Mermaid and DBML: the dialog's words, the file type, the listing and how its lines are coloured */
+const CODE: Record<"mermaid" | "dbml", { title: string; ext: string; help: string; word: string; build: (m: DiagramModel, schema: string) => string; line: (l: string) => ReactNode }> = {
+  mermaid: { title: "Mermaid code", ext: "mmd", word: "Mermaid code", build: toMermaid, line: mermaidLine, help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
+  dbml: { title: "DBML for dbdiagram.io", ext: "dbml", word: "DBML", build: toDbml, line: dbmlLine, help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
+};
+
 /** Mermaid or DBML of the tables drawn: Copy, or Save as file */
 export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | "dbml"; model: DiagramModel; schema: string; name: string; onClose: () => void }) {
   const c = CODE[kind];
-  const text = useMemo(() => (kind === "mermaid" ? toMermaid(model) : toDbml(model, schema)), [kind, model, schema]);
-  useEscapeAfterInner(onClose);
-  const st = useStore.getState();
+  const text = useMemo(() => c.build(model, schema), [c, model, schema]);
   const saveFile = async () => {
-    const path = await saveDialog({ defaultPath: `${name}.${c.ext}`, title: `Save ${c.title}`, filters: [{ name: c.title, extensions: [c.ext] }] }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, text);
-      st.showToast(`Saved ${basename(path)}`);
-    } catch (e) {
-      st.showToast(errText(e));
-    }
+    const path = await saveText(name, c.ext, `Save ${c.title}`, text, c.title);
+    if (path) useStore.getState().showToast(`Saved ${basename(path)}`);
   };
   return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog auth ask ec-dlg" role="dialog" aria-modal="true" aria-labelledby="ec-title">
-        <div className="auth-head">
-          <span className="auth-badge">
-            <FileCode {...ico} />
-          </span>
-          <div className="auth-head-text">
-            <h2 id="ec-title">{c.title}</h2>
-            <p>{c.help}</p>
-          </div>
+    <Dialog className="auth ask ec-dlg" badge={<FileCode {...ico} />} title={c.title} sub={c.help} onClose={onClose}>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void copyText(text, `the ${c.word}`);
+        }}
+      >
+        <div className="ask-what ec-card">
+          <pre className="ec-code" tabIndex={0} aria-label="Code">
+            {text.split("\n").map((l, i) => (
+              <span key={i} className="l">
+                {c.line(l)}
+              </span>
+            ))}
+          </pre>
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied the ${kind === "mermaid" ? "Mermaid code" : "DBML"}`));
-          }}
-        >
-          <div className="ask-what ec-card">
-            <pre className="ec-code" tabIndex={0} aria-label="Code">
-              {text.split("\n").map((l, i) => (
-                <span key={i} className="l">
-                  {(kind === "mermaid" ? mermaidLine : dbmlLine)(l)}
-                </span>
-              ))}
-            </pre>
-          </div>
-          <footer className="ec-actions">
-            <button type="button" className="btn auth-btn ask-alt" onClick={() => void saveFile()}>
-              <Download {...ico} />
-              Save as file…
-            </button>
-            <span className="grow" />
-            <button type="button" className="btn auth-btn" onClick={onClose}>
-              Close
-            </button>
-            <button type="submit" className="btn auth-btn auth-btn--primary" autoFocus>
-              <Copy {...ico} />
-              Copy
-            </button>
-          </footer>
-        </form>
-      </div>
-    </div>
+        <footer className="ec-actions">
+          <button type="button" className="btn auth-btn ask-alt" onClick={() => void saveFile()}>
+            <Download {...ico} />
+            Save as file…
+          </button>
+          <span className="grow" />
+          <button type="button" className="btn auth-btn" onClick={onClose}>
+            Close
+          </button>
+          <button type="submit" className="btn auth-btn auth-btn--primary" autoFocus>
+            <Copy {...ico} />
+            Copy
+          </button>
+        </footer>
+      </form>
+    </Dialog>
   );
 }

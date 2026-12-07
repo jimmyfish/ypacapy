@@ -8,6 +8,7 @@ use scylla::response::{PagingState, PagingStateResponse};
 use scylla::statement::Statement;
 
 use super::super::sql_run::{self, Failed, Ran};
+use super::errors::CDb;
 use super::errors::says;
 use super::values::rows_of;
 use super::*;
@@ -39,54 +40,54 @@ pub(super) fn with_allow_filtering(sql: &str) -> String {
     format!("{body} allow filtering{semi}")
 }
 
-/// What the run's error says, in Cassandra's words, with what to try
-pub(super) fn run_error(e: &CErr, conn: &Conn, ms: u64, before: &[Note], text: &str, one: bool) -> RunOutcome {
-    match e {
-        CErr::Lost(m) => RunOutcome::Error(RunError {
-            messages: before.to_vec(),
-            ..RunError::connection_lost(conn, m.clone(), "Cassandra stopped answering while the statement ran. A write may still have landed.".into(), ms)
-        }),
-        CErr::Other(m) => RunOutcome::Error(RunError { title: "The statement did not run".into(), message: m.clone(), ms, messages: before.to_vec(), ..Default::default() }),
-        CErr::Db { e: db, msg } => {
-            let mut messages = before.to_vec();
-            messages.push(Note::new(NoteKind::Err, says(db, msg)));
-            let mut recover = None;
-            let (title, hint) = match db {
-                DbError::Invalid if msg.contains("ALLOW FILTERING") => {
-                    // the fix is the person's to take: only when the run is that one statement
-                    if one {
-                        recover = Some(Recover::Fix { command: with_allow_filtering(text), label: "Add allow filtering and run".into() });
-                    }
-                    (
-                        "Cassandra won't filter this without allow filtering".to_string(),
-                        Some("The filter isn't on the partition key, so every node would read the whole table to answer it. Filter on the partition key, or add allow filtering if a full read is what you mean.".into()),
-                    )
-                }
-                DbError::Unavailable { consistency, required, alive } => (
-                    format!("Not enough replicas up for {}", cl_name(*consistency)),
-                    Some(format!("{} needs {required} replicas to answer and {alive} {} up. Nothing was read or written. Lower Consistency in this connection's Options, or bring the nodes back.", cl_name(*consistency), if *alive == 1 { "is" } else { "are" })),
-                ),
-                DbError::ReadTimeout { consistency, received, required, data_present } => (
-                    "The replicas didn't answer in time".to_string(),
-                    Some(format!(
-                        "{received} of the {required} replicas {} needs answered before Cassandra's read timeout{}. Often it's a read over many tombstones or a wide partition: narrow it.",
-                        cl_name(*consistency),
-                        if *data_present { "" } else { ", and the one asked for the data didn't" }
-                    )),
-                ),
-                DbError::WriteTimeout { consistency, received, required, .. } => (
-                    "The write timed out on the replicas".to_string(),
-                    Some(format!("{received} of the {required} replicas {} needs said yes in time. The write may still land on the others: run it again only if it's safe to apply twice.", cl_name(*consistency))),
-                ),
-                DbError::Unauthorized => ("Not allowed".to_string(), Some("This role lacks the permission. A superuser can GRANT it.".into())),
-                DbError::SyntaxError => ("Syntax error".to_string(), None),
-                DbError::Overloaded => ("Cassandra is overloaded".to_string(), Some("The coordinator refused the request. Try again in a moment.".into())),
-                DbError::AlreadyExists { .. } => ("Already exists".to_string(), Some("Add if not exists to make it a no-op when it's there.".into())),
-                _ => (capitalise(msg.trim_end_matches('.')), None),
-            };
-            RunOutcome::Error(RunError { title, says: Some(says(db, msg)), message: msg.clone(), hint, ms, messages, recover })
+/// Cassandra's error in its words, with what to try. `one`: the run is that one statement (`text`), so the fix
+/// can be offered.
+fn words(e: &CDb, text: &str, one: bool) -> RunError {
+    let CDb { e: db, msg } = e;
+    let mut recover = None;
+    let (title, hint) = match db {
+        DbError::Invalid if msg.contains("ALLOW FILTERING") => {
+            // the fix is the person's to take: only when the run is that one statement
+            if one {
+                recover = Some(Recover::Fix { command: with_allow_filtering(text), label: "Add allow filtering and run".into() });
+            }
+            (
+                "Cassandra won't filter this without allow filtering".to_string(),
+                Some("The filter isn't on the partition key, so every node would read the whole table to answer it. Filter on the partition key, or add allow filtering if a full read is what you mean.".into()),
+            )
         }
-    }
+        DbError::Unavailable { consistency, required, alive } => (
+            format!("Not enough replicas up for {}", cl_name(*consistency)),
+            Some(format!("{} needs {required} replicas to answer and {alive} {} up. Nothing was read or written. Lower Consistency in this connection's Options, or bring the nodes back.", cl_name(*consistency), if *alive == 1 { "is" } else { "are" })),
+        ),
+        DbError::ReadTimeout { consistency, received, required, data_present } => (
+            "The replicas didn't answer in time".to_string(),
+            Some(format!(
+                "{received} of the {required} replicas {} needs answered before Cassandra's read timeout{}. Often it's a read over many tombstones or a wide partition: narrow it.",
+                cl_name(*consistency),
+                if *data_present { "" } else { ", and the one asked for the data didn't" }
+            )),
+        ),
+        DbError::WriteTimeout { consistency, received, required, .. } => (
+            "The write timed out on the replicas".to_string(),
+            Some(format!("{received} of the {required} replicas {} needs said yes in time. The write may still land on the others: run it again only if it's safe to apply twice.", cl_name(*consistency))),
+        ),
+        DbError::Unauthorized => ("Not allowed".to_string(), Some("This role lacks the permission. A superuser can GRANT it.".into())),
+        DbError::SyntaxError => ("Syntax error".to_string(), None),
+        DbError::Overloaded => ("Cassandra is overloaded".to_string(), Some("The coordinator refused the request. Try again in a moment.".into())),
+        DbError::AlreadyExists { .. } => ("Already exists".to_string(), Some("Add if not exists to make it a no-op when it's there.".into())),
+        _ => (capitalise(msg.trim_end_matches('.')), None),
+    };
+    RunError { title, says: Some(says(db, msg)), message: msg.clone(), hint, recover, ..Default::default() }
+}
+
+/// What the run's error says, in Cassandra's words, with what to try
+#[cfg(test)]
+pub(super) fn run_error(e: &CErr, conn: &Conn, ms: u64, before: &[Note], text: &str, one: bool) -> RunOutcome {
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| match e {
+        CErr::Server(d) => words(d, text, one),
+        _ => RunError::default(),
+    }))
 }
 
 /// One statement's page: `size` rows at most, from `state`
@@ -110,24 +111,22 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     if let Some(ask) = run.ask(paged).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let (token, running) = run.start();
-    let mut g = Gathered::new(notes);
-    let open = cx.db.cassandra(&conn).await;
-    let ran = match &open {
-        Ok(o) => run_on(o, &run, &stmts, paged, token, &mut g).await.map_err(Failed::Run),
-        Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),
-    };
-    drop(running);
     let (text, one) = (run.text.clone(), stmts.len() == 1);
+    let row_limit = run.row_limit;
+    let open = cx.db.open::<COpen>(&conn, "");
+    let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, paged, token, g).await;
     // a next page only while Cassandra gave back a paging state for one
-    let more = paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated));
-    let f = Finish { limit: paged.then_some(run.row_limit), more, server: open.ok().map(|o| o.server.clone()), ..Default::default() };
-    Ok(run.finish(None, ran, g, f, CErr::text, |e, ms, before| run_error(e, &conn, ms, before, &text, one)).await)
+    let then = |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit: paged.then_some(row_limit), more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
+    let word = |e: &CErr, _: &()| match e {
+        CErr::Server(d) => words(d, &text, one),
+        _ => RunError::default(),
+    };
+    Ok(run.execute(None, Gathered::new(notes), open, run_on, then, word).await)
 }
 
 /// The statements in turn. The paged one (the run's only statement, a SELECT without a LIMIT) reads the page at the
 /// run's offset; the rest read up to HARD_CAP rows.
-async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<CErr> {
+async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<CErr>> {
     let mut ks = run.database.clone();
     g.col.mark = console::start();
     for sql in stmts {

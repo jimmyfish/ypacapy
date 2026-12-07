@@ -7,6 +7,7 @@ import { family } from "../lib/engines";
 import { COPY, isMac } from "../lib/platform";
 import { Caps, Err, PassField } from "./AuthDialog";
 import { ConnTile } from "./ConnTile";
+import { Dialog } from "./Dialog";
 import {
   Bookmark,
   CircleAlert,
@@ -75,21 +76,9 @@ const Ico = ({ name }: { name?: AskIcon }) => {
 
 const CANT_UNDO = "It can't be undone.";
 
-export function Shell({ title, sub, tone, badge, onClose, children }: { title: string; sub?: string; tone?: AskTone; badge: ReactNode; onClose: () => void; children: ReactNode }) {
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog auth ask" role="dialog" aria-modal="true" aria-labelledby="ask-t" aria-describedby={sub ? "ask-d" : undefined}>
-        <div className="auth-head">
-          <span className={`auth-badge${tone ? ` auth-badge--${tone}` : ""}`}>{badge}</span>
-          <div className="auth-head-text">
-            <h2 id="ask-t">{title}</h2>
-            {sub && <p id="ask-d">{sub}</p>}
-          </div>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+/** An ask: the asks' dialog (.dialog.auth.ask) with its badge, title and why */
+export function Shell(p: { title: string; sub?: string; tone?: AskTone; badge: ReactNode; onClose: () => void; children: ReactNode }) {
+  return <Dialog className="auth ask" {...p} />;
 }
 
 function Subject({ s }: { s: AskSubject }) {
@@ -284,7 +273,7 @@ function warnText(w: Warning): ReactNode {
  * of run it is; the statements (or commands) and, for a write Capy built, the exact command share one card; warnings
  * are amber rows. Strict adds the passphrase well and Touch ID, as Lower from Strict does.
  */
-/** Run approves it through the store (approveGuard); any other way out is onClose, and openModal cancels it */
+/** Run approves it through the store (approveGuard); any other way out is onClose, and closeModal cancels it */
 export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>; onClose: () => void }) {
   const [pass, setPass] = useState("");
   const [caps, setCaps] = useState(false);

@@ -10,21 +10,20 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
 use super::tokens::{line_starts, locator};
-use super::{classify_one, keywords, scan_keyword, Classified, Kind};
-use crate::conns::Engine;
+use super::{classify_one, keywords, scan_keyword, Classified, EngineGuard, Kind};
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
 /// The row limit can go only into a run of one batch.
-pub(super) fn classify(sql: &str) -> Classified {
+pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
     let batches = go_batches(sql);
     if let [b] = batches.as_slice() {
-        let mut c = one_batch(b);
+        let mut c = one_batch(b, g);
         c.end += b.start;
         return c;
     }
     let mut c = Classified { end: sql.trim_end().len(), ..Default::default() };
     for b in &batches {
-        let one = one_batch(b);
+        let one = one_batch(b, g);
         c.kinds.extend(one.kinds);
         c.count += one.count;
         c.unreadable |= one.unreadable;
@@ -37,8 +36,8 @@ pub(super) fn classify(sql: &str) -> Classified {
 }
 
 /// One GO batch, and the procedure it calls when it opens with a bare name
-fn one_batch(b: &Batch) -> Classified {
-    let mut c = classify_one(&b.text, Engine::Mssql);
+fn one_batch(b: &Batch, g: &EngineGuard) -> Classified {
+    let mut c = classify_one(&b.text, g);
     if b.calls_procedure {
         c.kinds.insert(Kind::Exec);
     }
@@ -282,6 +281,7 @@ pub fn top_at(sql: &str) -> Option<usize> {
 mod tests {
     use super::super::classify;
     use super::*;
+    use crate::conns::Engine;
 
     fn kinds(sql: &str, e: Engine) -> Vec<&'static str> {
         classify(sql, e).names()

@@ -19,30 +19,33 @@ pub fn conn_account(id: &str) -> String {
     format!("connection:{id}")
 }
 
-/// Windows: an account's Credential Manager target
-fn target_name(account: &str) -> String {
-    format!("{SERVICE}:{account}")
+// Forgot passphrase: why it can't be reset in the app here, and where to remove the passphrase item by hand in the
+// system's own keyring tool instead (SERVICE, so a dev build names ypacapy_dev); then Set passphrase works again.
+// None on macOS, where the Mac's owner approves a reset in the app. Each keyring's own (imp).
+pub use imp::removal_hint;
+
+// Runs a keychain call (and the passphrase's PBKDF2) off the async runtime's threads, and waits for it there: a
+// keychain call can wait on an unlock prompt. Where it runs is each keyring's own (imp::run_off_runtime).
+use imp::run_off_runtime;
+
+// Runs a keychain call for code that can't await, waiting on the calling thread; where it runs is each keyring's own.
+use imp::run_blocking;
+
+/// Elsewhere than Linux: tokio's blocking pool (run_off_runtime)
+#[cfg(not(target_os = "linux"))]
+async fn on_blocking_pool<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
 }
 
-/// Linux: an account's Secret Service item label
-fn item_label(account: &str) -> String {
-    format!("{SERVICE}: {account}")
-}
-
-/// Where to remove the passphrase item by hand in the system's own keyring tool (SERVICE, so a dev build names
-/// ypacapy_dev). None on macOS and elsewhere.
-pub fn passphrase_removal_hint() -> Option<String> {
-    if cfg!(windows) {
-        Some(format!("Open Credential Manager › Windows Credentials and remove {}, then set a new one.", target_name(PASSPHRASE)))
-    } else if cfg!(target_os = "linux") {
-        Some(format!("Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {SERVICE} username {PASSPHRASE}`), then set a new one.", item_label(PASSPHRASE)))
-    } else {
-        None
-    }
+/// Elsewhere than Linux: right here (run_blocking)
+#[cfg(not(target_os = "linux"))]
+fn on_this_thread<T>(f: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    f()
 }
 
 #[cfg(target_os = "macos")]
 mod imp {
+    pub(super) use super::{on_blocking_pool as run_off_runtime, on_this_thread as run_blocking};
     use security_framework::passwords::{delete_generic_password_options, generic_password, set_generic_password_options, PasswordOptions};
 
     /// errSecItemNotFound
@@ -74,11 +77,17 @@ mod imp {
             Err(e) => Err(format!("Keychain: {e}")),
         }
     }
+
+    /// The Mac's owner resets a forgotten passphrase in the app (auth::reset_passphrase)
+    pub fn removal_hint() -> Option<String> {
+        None
+    }
 }
 
 /// Credential Manager through advapi32's Cred* calls. The blob is our raw bytes (UTF-8 for strings).
 #[cfg(windows)]
 mod imp {
+    pub(super) use super::{on_blocking_pool as run_off_runtime, on_this_thread as run_blocking};
     use std::ptr;
     use windows_sys::Win32::Foundation::{GetLastError, ERROR_NOT_FOUND};
     use windows_sys::Win32::Security::Credentials::{
@@ -90,8 +99,17 @@ mod imp {
         s.encode_utf16().chain(std::iter::once(0)).collect()
     }
 
+    /// An account's Credential Manager target
+    fn target_name(account: &str) -> String {
+        format!("{}:{account}", super::SERVICE)
+    }
+
     fn target(account: &str) -> Vec<u16> {
-        wide(&super::target_name(account))
+        wide(&target_name(account))
+    }
+
+    pub fn removal_hint() -> Option<String> {
+        Some(format!("Open Credential Manager › Windows Credentials and remove {}, then set a new one.", target_name(super::PASSPHRASE)))
     }
 
     fn failed(what: &str, code: u32) -> String {
@@ -201,6 +219,37 @@ mod imp {
         SecretService::connect(EncryptionType::Dh).map_err(err)
     }
 
+    /// An account's Secret Service item label
+    fn item_label(account: &str) -> String {
+        format!("{}: {account}", super::SERVICE)
+    }
+
+    pub fn removal_hint() -> Option<String> {
+        let (service, pass) = (super::SERVICE, super::PASSPHRASE);
+        Some(format!("Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {service} username {pass}`), then set a new one.", item_label(pass)))
+    }
+
+    const FAILED: &str = "Keyring: the Secret Service call failed unexpectedly";
+
+    /// On its own plain thread: zbus's blocking API may block_on a runtime of its own, which would panic on a thread
+    /// already inside tokio (tokio's blocking pool included). The calls are few (save, connect, unlock), so a thread
+    /// each costs nothing.
+    pub(super) async fn run_off_runtime<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new()
+            .name("keyring".into())
+            .spawn(move || {
+                let _ = tx.send(f());
+            })
+            .map_err(|e| format!("Keyring: {e}"))?;
+        rx.await.map_err(|_| FAILED.to_string())?
+    }
+
+    /// On a thread of its own too, for code that can't await, as run_off_runtime says why
+    pub(super) fn run_blocking<T: Send>(f: impl FnOnce() -> Result<T, String> + Send) -> Result<T, String> {
+        std::thread::scope(|s| s.spawn(f).join()).map_err(|_| FAILED.to_string())?
+    }
+
     fn attrs(account: &str) -> HashMap<&str, &str> {
         HashMap::from([("service", super::SERVICE), ("username", account)])
     }
@@ -215,7 +264,7 @@ mod imp {
         if col.is_locked().map_err(err)? {
             col.unlock().map_err(err)?;
         }
-        let label = super::item_label(account);
+        let label = item_label(account);
         // replace: an item with the same attributes is overwritten, not duplicated
         col.create_item(&label, attrs(account), secret, true, "text/plain").map_err(err)?;
         Ok(())
@@ -251,6 +300,11 @@ mod imp {
 
 #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 mod imp {
+    pub(super) use super::{on_blocking_pool as run_off_runtime, on_this_thread as run_blocking};
+
+    pub fn removal_hint() -> Option<String> {
+        Some("Resetting a forgotten passphrase is only available on macOS.".into())
+    }
     pub fn set(_: &str, _: &[u8]) -> Result<(), String> {
         Err("the keychain is only available on macOS, Windows and Linux".into())
     }
@@ -262,40 +316,19 @@ mod imp {
     }
 }
 
-/// Runs a keychain call (and the passphrase's PBKDF2) off the async runtime's threads, and waits for it there: a
-/// keychain call can wait on an unlock prompt.
-/// - Linux: on its own plain thread. zbus's blocking API may block_on a runtime of its own, which would panic on a
-///   thread already inside tokio (tokio's blocking pool included). The calls are few (save, connect, unlock), so a
-///   thread each costs nothing.
-/// - Elsewhere: tokio's blocking pool.
-async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    if cfg!(target_os = "linux") {
-        let (tx, rx) = tokio::sync::oneshot::channel();
-        std::thread::Builder::new()
-            .name("keyring".into())
-            .spawn(move || {
-                let _ = tx.send(f());
-            })
-            .map_err(|e| format!("Keyring: {e}"))?;
-        rx.await.map_err(|_| "Keyring: the Secret Service call failed unexpectedly".to_string())?
-    } else {
-        tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
-    }
-}
-
 pub async fn set(account: &str, secret: &[u8]) -> Result<(), String> {
     let (account, secret) = (account.to_owned(), secret.to_vec());
-    off_runtime(move || imp::set(&account, &secret)).await
+    run_off_runtime(move || imp::set(&account, &secret)).await
 }
 
 pub async fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
     let account = account.to_owned();
-    off_runtime(move || imp::get(&account)).await
+    run_off_runtime(move || imp::get(&account)).await
 }
 
 pub async fn delete(account: &str) -> Result<(), String> {
     let account = account.to_owned();
-    off_runtime(move || imp::delete(&account)).await
+    run_off_runtime(move || imp::delete(&account)).await
 }
 
 pub async fn get_string(account: &str) -> Result<Option<String>, String> {
@@ -318,20 +351,15 @@ pub async fn has_passphrase() -> Result<bool, String> {
     Ok(get(PASSPHRASE).await?.is_some())
 }
 
-/// has_passphrase for code that can't await (conns::load turning old files into security levels): waits on the
-/// calling thread. Linux: on a thread of its own, as off_runtime says why.
+/// has_passphrase for code that can't await (conns turning old files into security levels): waits on the
+/// calling thread (run_blocking).
 pub fn has_passphrase_blocking() -> Result<bool, String> {
-    let get = || -> Result<bool, String> { Ok(imp::get(PASSPHRASE)?.is_some()) };
-    if cfg!(target_os = "linux") {
-        std::thread::scope(|s| s.spawn(get).join()).map_err(|_| "Keyring: the Secret Service call failed unexpectedly".to_string())?
-    } else {
-        get()
-    }
+    run_blocking(|| Ok(imp::get(PASSPHRASE)?.is_some()))
 }
 
 pub async fn set_passphrase(pass: &str) -> Result<(), String> {
     let pass = pass.to_owned();
-    off_runtime(move || {
+    run_off_runtime(move || {
         let mut salt = [0u8; 16];
         getrandom::fill(&mut salt).map_err(|e| format!("no random source: {e}"))?;
         let record = format!("pbkdf2-sha256${ITERATIONS}${}${}", hex(&salt), hex(&derive(&pass, &salt, ITERATIONS)));
@@ -347,7 +375,7 @@ pub async fn clear_passphrase() -> Result<(), String> {
 /// Whether `pass` is the passphrase. Err when none is set or the stored record is unreadable.
 pub async fn check_passphrase(pass: &str) -> Result<bool, String> {
     let pass = pass.to_owned();
-    off_runtime(move || {
+    run_off_runtime(move || {
         let rec = imp::get(PASSPHRASE)?.ok_or("No passphrase is set. Use Set passphrase.")?;
         let rec = String::from_utf8_lossy(&rec);
         let parts: Vec<&str> = rec.split('$').collect();

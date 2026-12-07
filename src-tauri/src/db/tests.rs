@@ -107,8 +107,8 @@ fn live_conn_reads_host_and_port() {
 async fn open(engine: Engine) -> Open {
     let c = conn(engine);
     let pool = connect(&c, "", None, false, 2).await.expect("connect");
-    let server = server_version(&pool).await.unwrap();
-    Open { pool, server, heartbeat: None }
+    let (server, mariadb) = server_version(&pool).await.unwrap();
+    Open { pool, server, mariadb, heartbeat: None }
 }
 
 pub(super) fn done(e: Exec) -> Collected {
@@ -156,7 +156,7 @@ async fn postgres_runs() {
     // the database's own error, with psql's caret
     let sql = "select totl from pg_class";
     let e = execute(&o, None, sql, 10, CancellationToken::new(), 10).await.err().unwrap();
-    let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, Engine::Postgres, sql, &conn(Engine::Postgres), 1) else { panic!() };
+    let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, sql, &conn(Engine::Postgres), 1) else { panic!() };
     assert_eq!(recover, None);
     assert!(title.starts_with("Column \"totl\" does not exist"), "{title}");
     assert!(says.unwrap().contains("LINE 1: select totl from pg_class\n               ^"));
@@ -201,9 +201,9 @@ async fn postgres_catalog() {
     assert!(info.columns[0].primary);
     assert_eq!(info.columns[1].references.as_deref(), Some("cust.id"));
     assert_eq!(info.columns[2].default.as_deref(), Some("'pending'::text"));
-    assert_eq!(info.indexes.iter().map(|i| (i.name.as_str(), i.columns.as_str())).collect::<Vec<_>>(), [("ord_pkey", "id"), ("ord_status_at", "status, at desc")]);
+    assert_eq!(info.indexes.iter().map(|i| (i.name.as_str(), i.columns.join(", "))).collect::<Vec<_>>(), [("ord_pkey", "id".into()), ("ord_status_at", "status, at desc".into())]);
     assert_eq!(info.foreign_keys[0].on_delete, "restrict");
-    assert_eq!(info.foreign_keys[0].column, "customer_id");
+    assert_eq!(info.foreign_keys[0].column, ["customer_id"]);
 }
 
 /// The ER diagram's catalog reads against session temp tables: a composite key, a one-to-one key, a view left out, a pick.
@@ -262,7 +262,7 @@ async fn sqlite_runs() {
     let mut c = conn(Engine::Sqlite);
     c.file = Some(file.to_string_lossy().into_owned());
     let pool = connect(&c, "", None, false, 1).await.unwrap();
-    let o = Open { pool, server: String::new(), heartbeat: None };
+    let o = Open { pool, server: String::new(), mariadb: false, heartbeat: None };
     let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
     let s = &r.sets[0];
     assert_eq!(s.rows.len(), 2);
@@ -288,7 +288,7 @@ async fn sqlite_runs() {
     assert!(info.columns[0].primary);
     assert_eq!(info.columns[1].references.as_deref(), Some("c.id"));
     assert_eq!(info.foreign_keys[0].on_delete, "cascade");
-    assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == "s"));
+    assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == ["s"]));
     // the column editor: DDL changes no rows; one that fails rolls the ones before it back
     let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
     assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
@@ -321,7 +321,8 @@ async fn mariadb_runs() {
     fetch_raw(&setup, "create database if not exists ypacapy_test").await.unwrap();
     c.database = Some("ypacapy_test".into());
     let pool = connect(&c, "", pw(), false, 3).await.expect("connect");
-    let o = Open { server: server_version(&pool).await.unwrap(), pool, heartbeat: None };
+    let (server, mariadb) = server_version(&pool).await.unwrap();
+    let o = Open { server, mariadb, pool, heartbeat: None };
     assert!(o.server.starts_with("MariaDB 11."), "{}", o.server);
 
     // a database is the schema, and a connection limited to one reads no other
@@ -362,7 +363,7 @@ async fn mariadb_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // read only: a write fails at the server
-    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), heartbeat: None };
+    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), mariadb: o.mariadb, heartbeat: None };
     assert!(execute(&ro, None, "insert into capy_orders (note) values ('c')", 10, CancellationToken::new(), 10).await.is_err());
 
     done(execute(&o, None, "drop table capy_items, capy_orders", 10, CancellationToken::new(), 30).await.unwrap());
@@ -433,8 +434,10 @@ fn file_based_engines_are_sqlite_and_duckdb() {
     }
 }
 
+/// The engines that run SQL (CQL too), which the write guard classifies by statement: their Vocab is SQL_VOCAB
 #[test]
 fn sql_engines() {
+    let is_sql = |e: Engine| std::ptr::eq(e.vocab(), &guard::SQL_VOCAB);
     let sql = [
         Engine::Postgres,
         Engine::Mysql,
@@ -447,10 +450,10 @@ fn sql_engines() {
         Engine::Duckdb,
     ];
     for e in ENGINES {
-        assert_eq!(e.is_sql(), sql.contains(&e), "{}", e.label());
+        assert_eq!(is_sql(e), sql.contains(&e), "{}", e.label());
     }
     for e in [Engine::Mongo, Engine::Redis, Engine::Elasticsearch, Engine::Opensearch, Engine::Qdrant] {
-        assert!(!e.is_sql(), "{}", e.label());
+        assert!(!is_sql(e), "{}", e.label());
     }
 }
 
@@ -481,11 +484,8 @@ fn col_row(name: &str) -> ColRow {
 #[test]
 fn table_info_marks_every_column_of_a_composite_key() {
     let cols = vec![col_row("a"), col_row("b"), col_row("c"), col_row("d")];
-    let idx: Vec<IdxRow> = vec![("t_pkey".into(), "a, b".into(), "btree".into(), true, true), ("t_d".into(), "d".into(), "btree".into(), false, false)];
-    let fks: Vec<KeyRow> = vec![
-        ("fk".into(), "a, b".into(), "other(x, y)".into(), "NO ACTION".into()),
-        ("fk_c".into(), "c".into(), "users(id)".into(), "CASCADE".into()),
-    ];
+    let idx = vec![TableIndex::new("t_pkey", names(&["a", "b"]), "btree", true, true), TableIndex::new("t_d", names(&["d"]), "btree", false, false)];
+    let fks = vec![TableKey::new("fk", names(&["a", "b"]), "other(x, y)", "NO ACTION"), TableKey::new("fk_c", names(&["c"]), "users(id)", "CASCADE")];
     let info = build_info(cols, idx, fks);
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
     assert_eq!(col("a").references.as_deref(), Some("other(x, y)"));
@@ -499,15 +499,23 @@ fn table_info_marks_every_column_of_a_composite_key() {
     // the columns keep their order; the indexes and keys stay as read, one row each
     assert_eq!(info.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
     assert_eq!(info.indexes.len(), 2);
-    assert_eq!(info.foreign_keys.iter().map(|k| (k.column.as_str(), k.references.as_str())).collect::<Vec<_>>(), [("a, b", "other(x, y)"), ("c", "users(id)")]);
+    assert_eq!(info.foreign_keys.iter().map(|k| (k.column.join(", "), k.references.as_str())).collect::<Vec<_>>(), [("a, b".into(), "other(x, y)"), ("c".into(), "users(id)")]);
+    // the app reads an index's or key's columns as one string
+    let json = serde_json::to_value(&info).unwrap();
+    assert_eq!(json["indexes"][0]["columns"], "a, b");
+    assert_eq!(json["foreignKeys"][0]["column"], "a, b");
+}
+
+fn names(n: &[&str]) -> Vec<String> {
+    n.iter().map(|s| s.to_string()).collect()
 }
 
 #[test]
 fn table_info_single_column_key() {
     let info = build_info(
         vec![col_row("id"), col_row("user_id")],
-        vec![("pk".into(), "id".into(), "btree".into(), true, true)],
-        vec![("fk_user".into(), "user_id".into(), "users(id)".into(), "NO ACTION".into())],
+        vec![TableIndex::new("pk", names(&["id"]), "btree", true, true)],
+        vec![TableKey::new("fk_user", names(&["user_id"]), "users(id)", "NO ACTION")],
     );
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
     assert!(col("id").primary);

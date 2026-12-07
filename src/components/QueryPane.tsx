@@ -1,5 +1,5 @@
 import "./QueryPane.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
 import { caps, ENGINE_LABEL, ENGINE_NAME, isFile } from "../lib/caps";
@@ -9,7 +9,9 @@ import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { ChevronDown, CircleCheck, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
-import { isMod, keyLabel } from "../lib/platform";
+import { keyLabel } from "../lib/platform";
+import { dragResize } from "../lib/dragResize";
+import { useRunKey } from "../lib/useRunKey";
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -104,15 +106,15 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       return;
     }
     if (next === tab.sql) return;
-    if (el) applyEdit(el, { from: 0, to: el.value.length, text: next, sel: [next.length, next.length] }, (sql) => st.updateTab(tab.id, { sql }));
-    else st.updateTab(tab.id, { sql: next });
+    if (el) applyEdit(el, { from: 0, to: el.value.length, text: next, sel: [next.length, next.length] }, (sql) => st.updateTab(tab.id, "query", { sql }));
+    else st.updateTab(tab.id, "query", { sql: next });
   };
   const [ratio, setRatio] = useState(1);
   const st = useStore.getState();
   const busy = tab.run.status === "running";
   // Fold: one pane at a time, so folding the second opens the first; the drag ratio stays and comes back with it
   const fold = tab.fold;
-  const toggleFold = (which: Fold) => st.updateTab(tab.id, { fold: fold === which ? undefined : which });
+  const toggleFold = (which: Fold) => st.updateTab(tab.id, "query", { fold: fold === which ? undefined : which });
   // a run never answers into a folded pane: the store opens the results when one starts (patchTab)
 
   const selection = () => {
@@ -128,25 +130,12 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   };
 
   // ⌘↵ runs the selection or the statement at the cursor, ⇧⌘↵ everything, wherever the focus is in this tab
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e) || e.key !== "Enter" || useStore.getState().modal) return;
-      e.preventDefault();
-      if (e.shiftKey) runAll();
-      else runSel();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useRunKey((e) => (e.shiftKey ? runAll() : runSel()));
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = e.currentTarget;
-    // no text selection: left to the browser, a press here starts one that the drag stretches across the editor
-    e.preventDefault();
-    d.setPointerCapture(e.pointerId);
     const wb = d.parentElement!;
     const body = wb.getBoundingClientRect();
-    document.body.classList.add("row-resizing");
     // Snap: dragged to within SNAP px of the editor's top (under Run and the title line) or of the results' strip, the
     // pane dims; let go there and it folds. The ratio goes back to where the drag began, so it opens at its old size.
     // From a folded pane, dragging out of its snap zone opens it; a nudge that stays in the zone leaves it folded.
@@ -162,7 +151,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
       if (folded && snap === folded) return;
       if (folded) {
-        st.updateTab(tab.id, { fold: undefined });
+        st.updateTab(tab.id, "query", { fold: undefined });
         folded = null;
       }
       if (snap) wb.dataset.snap = snap;
@@ -170,19 +159,13 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       setRatio(Math.max(0.3, Math.min(3, (y / Math.max(1, body.height - y)) * 1.1)));
     };
     const up = (ev: PointerEvent) => {
-      d.removeEventListener("pointermove", move);
-      d.removeEventListener("pointerup", up);
-      d.removeEventListener("pointercancel", up);
-      document.body.classList.remove("row-resizing");
       delete wb.dataset.snap;
       if (snap && snap !== folded && ev.type === "pointerup") {
         setRatio(start);
-        st.updateTab(tab.id, { fold: snap });
+        st.updateTab(tab.id, "query", { fold: snap });
       }
     };
-    d.addEventListener("pointermove", move);
-    d.addEventListener("pointerup", up);
-    d.addEventListener("pointercancel", up);
+    dragResize(e, move, up);
   };
 
   const rename = () =>
@@ -195,7 +178,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       confirmLabel: "Rename",
       initial: tab.title,
       onSubmit: (title) => {
-        st.updateTab(tab.id, { title });
+        st.updateTab(tab.id, "query", { title });
         if (tab.savedId) void st.saveTab(tab.id, title);
       },
     });
@@ -240,7 +223,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           <CodeEditor
             ref={editor}
             value={tab.sql}
-            onChange={(sql) => st.updateTab(tab.id, { sql })}
+            onChange={(sql) => st.updateTab(tab.id, "query", { sql })}
             label={`${fam.editor} editor, ${tab.title}`}
             complete={complete}
             highlight={fam.syntax.highlight}
@@ -273,14 +256,14 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
         onKeyDown={(e) => {
           if (e.key === "ArrowUp" || e.key === "ArrowDown") {
             e.preventDefault();
-            if (fold) st.updateTab(tab.id, { fold: undefined });
+            if (fold) st.updateTab(tab.id, "query", { fold: undefined });
             else setRatio((r) => (e.key === "ArrowUp" ? Math.max(0.3, r * 0.9) : Math.min(3, r * 1.1)));
           }
           // Home folds the editor, End the results (a splitter's min and max)
           const which = e.key === "Home" ? "editor" : e.key === "End" ? "results" : null;
           if (!which) return;
           e.preventDefault();
-          st.updateTab(tab.id, { fold: which });
+          st.updateTab(tab.id, "query", { fold: which });
         }}
       />
       <QueryResults tab={tab} onFold={toggleFold} />

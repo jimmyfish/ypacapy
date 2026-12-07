@@ -1,6 +1,6 @@
 /* DiagramDialogs.tsx: the ER diagram's dialogs (table picker, Export image, Mermaid or DBML), moved out of DiagramPane.css in their original order. */
 /* the diagram's table picker: a dialog before drawing, reopened by Tables. In the asks' family (.dialog.auth.ask);
- * AuthDialog.css and Ask.css may load after this file, so rules that meet theirs start at .dialog.auth.ep-dlg. */
+ * AuthDialog.css and Ask.css may load after this file (the kit itself is in styles.css), so rules that meet theirs start at .dialog.auth.ep-dlg. */
 .dialog.auth.ep-dlg { width: 480px; }
 .dialog.auth.ep-dlg .auth-head p strong { color: var(--color-ink-2); font-weight: 600; }
 .dialog.auth .ep-filter { margin-bottom: var(--space-xs); }

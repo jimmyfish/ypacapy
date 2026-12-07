@@ -1,174 +1,65 @@
 import "./CollectionPane.css";
-import { useMemo, useRef, useState } from "react";
-import { uid, useStore } from "../store";
+import { useMemo, useState } from "react";
+import { useStore } from "../store";
 import { api } from "../lib/api";
-import { estimate } from "../lib/cells";
-import { MONGO_DOCS, docsToSet, fieldsOf } from "../lib/bson";
-import { duration } from "../lib/time";
-import { lostRun, type ColMeta, type TableTab } from "../types";
-import { RowPick, useTablePage } from "./TablePane";
-import { Pager } from "./ResultTools";
-import { DocCards } from "./DocCards";
+import { docsToSet, fieldsOf } from "../lib/bson";
+import { MONGO_TAB } from "../lib/docTab";
 import { mongoColl } from "../lib/mongosh";
-import { Box, DocResults, FieldPath, FindBar, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
-import { Braces, Funnel, Key, KeyRound, Link, Plus, SearchX, ico, icoC } from "./Icon";
-import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
+import { runIdOf } from "../lib/runState";
+import { lostRun, type TableTab } from "../types";
+import { DocCards } from "./DocCards";
+import { FieldPath } from "./DocPaneKit";
+import { DocTabPane, useDocTab } from "./DocTabPane";
+import { Braces, Key, KeyRound, Link, Plus, ico } from "./Icon";
+import { EmptyRow, InfoState } from "./EmptyState";
 
 /**
  * A MongoDB collection: its documents under the query bar (find(filter, project).sort().skip().limit(), no sort
  * it was not given), the fields seen on this page, and its indexes. Enter in a box adds a line; ⌘↵ runs.
  */
 export function CollectionPane({ tab }: { tab: TableTab }) {
-  const { conn, session, st, rowLimit, limit, busy, o, last: raw } = useTablePage(tab);
+  // Project, Sort, Skip and Limit start folded under Options; the count says how many are set while folded.
+  // ⌘↵ reads the documents again, from any box, at the skip the box says
+  const kit = useDocTab(tab, { toRows: false, keepOffset: true });
+  const { conn, session, st, o, last: raw, put, read } = kit;
   const set = useMemo(() => (raw?.docs ? docsToSet(raw.docs, raw.truncated) : undefined), [raw]);
   const fields = useMemo(() => (set?.docs ? fieldsOf(set.docs) : []), [set]);
-  // an empty page past the first: Table keeps the fields of the last page that had documents (an empty page has none)
-  const lastCols = useRef<{ id: string; cols: ColMeta[] }>(undefined);
-  if (set?.rows.length) lastCols.current = { id: tab.id, cols: set.columns };
   const est = session?.tree[tab.schema]?.data?.tables.find((t) => t.name === tab.table)?.estimate;
   // JSON first: a MongoDB collection holds documents
   const as = tab.as ?? "json";
-  // Add document: a key the JSON view takes to open an empty new document; drafting keeps the list up for it
-  const [addKey, setAddKey] = useState(0);
-  const [drafting, setDrafting] = useState(false);
-  // Project, Sort, Skip and Limit start folded under Options; the count says how many are set while folded.
-  // ⌘↵ reads the documents again, from any box, at the skip the box says
-  const { put, read, reset, optsOpen, setOptsOpen, ms } = useDocPage(tab, { toRows: false, keepOffset: true });
+  // Add document: the JSON view opens an empty new document at the top, for the read on screen (a new read closes it)
+  const [adding, setAdding] = useState<string | undefined>();
+  const runId = runIdOf(tab.run);
   // The pager, as Compass has it: "1 – 20 of N". No filter: N is the estimate from collection metadata (~), never
   // counted. A filter: N waits for "count", one countDocuments(filter) the user asks for, kept until the filter changes.
   const filterText = tab.where.trim();
-  const pagerCount = usePagerCount(tab.run.runId);
 
   if (!conn || !session) return null;
-  const countDocs = async () => {
-    const out = await api.runQuery({ runId: uid(), connId: conn.id, database: tab.schema, sql: `${mongoColl(tab.table)}.countDocuments(${filterText})`, history: false });
-    const v = out.kind === "done" ? (out.sets[out.sets.length - 1]?.docs?.[0] as { count?: unknown } | undefined)?.count : undefined;
-    const num = typeof v === "number" ? v : v && typeof v === "object" ? Number(Object.values(v)[0]) : NaN;
-    if (!Number.isFinite(num)) throw new Error(out.kind === "error" ? out.title : "The count did not come back");
-    return num;
-  };
   // which box Rust could not read, from its title ("The sort is not valid")
   const bad = o?.kind === "error" && !lostRun(o) ? /^The (filter|project|sort) is not valid/.exec(o.title)?.[1] : undefined;
-  // a box Rust could not read opens the options, so its red outline shows
-  const showOpts = optsOpen || bad === "project" || bad === "sort";
   const docs = set?.docs ?? [];
   const n = docs.length;
-  const from = tab.offset + 1;
-  const to = tab.offset + n;
   const emptyPage = o?.kind === "done" && tab.offset > 0 && n === 0;
-  const view = tab.view;
-  const setView = (v: TableTab["view"]) => put({ view: v });
+  const isAdding = !!runId && adding === runId;
 
   const console_ = () => {
     const parts = [`${mongoColl(tab.table)}.find(${tab.where.trim() || "{}"}${tab.project?.trim() ? `, ${tab.project.trim()}` : ""})`];
     if (tab.sort?.trim()) parts.push(`.sort(${tab.sort.trim()})`);
     if (tab.offset) parts.push(`.skip(${tab.offset})`);
-    parts.push(`.limit(${limit})`);
+    parts.push(`.limit(${kit.limit})`);
     const text = `${parts.join("")}\n`;
     if (tab.schema !== session.database) void st.setDatabase(tab.schema).then(() => useStore.getState().newQueryTab(text, tab.table));
     else st.newQueryTab(text, tab.table);
   };
 
-  const optsSet = [tab.project?.trim(), tab.sort?.trim(), tab.offset > 0, tab.limit && Number(tab.limit) !== rowLimit].filter(Boolean).length;
-  const seg = <ShowAs as={as} onAs={(a) => put({ as: a })} />;
-  const pager = (
-    <Pager
-      lead={<RowPick tab={tab} rowLimit={rowLimit} label="Documents" />}
-      range={
-        <>
-          {n ? `${from} – ${to}` : "No documents"}
-          {n > 0 && (
-            <PagerTotal
-              state={pagerCount}
-              text={filterText}
-              narrowed={!!filterText && !/^\{\s*\}$/.test(filterText)}
-              est={est}
-              estTitle="Estimated from collection metadata, not counted"
-              countTitle={`Count the documents this filter matches: one countDocuments on ${conn.name}`}
-              count={countDocs}
-            />
-          )}
-        </>
-      }
-      onPrev={tab.offset === 0 ? undefined : () => read(Math.max(0, tab.offset - limit))}
-      onNext={n === 0 ? undefined : () => read(tab.offset + limit)}
-    />
-  );
   const add = () => {
     if (as !== "json") put({ as: "json" });
-    setAddKey((k) => k + 1);
+    setAdding(runId);
   };
-  const addBtn = (
-    <button type="button" className="btn btn--quiet res-add" title="Add a document" aria-label="Add a document" onClick={add}>
-      <Plus {...ico} />
-      <span className="btn-label">Add document</span>
-    </button>
-  );
-
-  const docsBody = (
-    <DocResults
-      tab={tab}
-      conn={conn}
-      reading={`${tab.schema}.${tab.table}`}
-      // an empty page keeps the last page's columns, so the table keeps its head
-      set={set && (n > 0 ? set : { ...set, columns: lastCols.current?.id === tab.id ? lastCols.current.cols : [] })}
-      shown={n > 0 || drafting || addKey > 0 || emptyPage}
-      table={as === "table" && (n > 0 || emptyPage)}
-      lead={
-        <>
-          {seg}
-          {addBtn}
-        </>
-      }
-      pager={pager}
-      label={`Documents of ${tab.table}`}
-      formats={MONGO_DOCS}
-      cards={
-        <DocCards
-          docs={docs}
-          label={`Documents of ${tab.table}`}
-          edit={{ tabId: tab.id, collection: tab.table, projected: !!tab.project?.trim() }}
-          addKey={addKey}
-          onAdded={() => setAddKey(0)}
-          onDrafting={setDrafting}
-        />
-      }
-      empty={
-        tab.where.trim() && tab.where.trim() !== "{}" ? (
-          <EmptyState
-            tone="match"
-            icon={SearchX}
-            title={
-              <>
-                No document in <Obj>{tab.table}</Obj> matches this filter
-              </>
-            }
-            actions={<QueryChip q={tab.where.trim()} onClear={reset} />}
-          />
-        ) : (
-          <EmptyState
-            tone="empty"
-            icon={Braces}
-            title={
-              <>
-                <Obj>{tab.table}</Obj> has no documents
-              </>
-            }
-            actions={
-              <button type="button" className="btn" onClick={add}>
-                <Plus {...ico} />
-                Add a document
-              </button>
-            }
-          />
-        )
-      }
-    />
-  );
 
   const info = tab.info;
   const structure =
-    view === "columns" ? (
+    tab.view === "columns" ? (
       <div className="structure">
         <h3>Fields</h3>
         <p className="fields-note">
@@ -248,77 +139,61 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     );
 
   return (
-    <div className="work-body">
-      <FindBar
-        id={tab.id}
-        label={`Query for ${tab.table}`}
-        filter={<Box id={`mq-f-${tab.id}`} label="filter" icon={<Funnel {...icoC("mq-k-ico")} />} className="mq-filter" placeholder="{ field: value }" value={tab.where} invalid={bad === "filter"} onChange={(v) => put({ where: v })} />}
-        opts={
-          <>
-            <Box id={`mq-p-${tab.id}`} label="project" placeholder="{ field: 0 }" value={tab.project ?? ""} invalid={bad === "project"} onChange={(v) => put({ project: v })} />
-            <Box id={`mq-s-${tab.id}`} label="sort" placeholder="{ field: -1 }" value={tab.sort ?? ""} invalid={bad === "sort"} onChange={(v) => put({ sort: v })} />
-          </>
-        }
-        paging={
-          <>
-            <label className="mq-field mq-num">
-              <span className="mq-k">skip</span>
-              <input
-                className="mq-in"
-                inputMode="numeric"
-                placeholder="0"
-                spellCheck={false}
-                autoComplete="off"
-                value={tab.offset ? String(tab.offset) : ""}
-                onChange={(e) => put({ offset: Number(e.target.value.replace(/\D/g, "")) || 0 })}
-                onKeyDown={(e) => e.key === "Enter" && read()}
-              />
-            </label>
-            <SizeInput tab={tab} label="limit" rowLimit={rowLimit} onEnter={() => read(0)} />
-          </>
-        }
-        showOpts={showOpts}
-        optsSet={optsSet}
-        optsTitle="Project, sort, skip and limit"
-        onOpts={setOptsOpen}
-        resetTitle="Back to the empty filter"
-        onReset={reset}
-        openLabel="Open as a query"
-        openTitle={`Open this query as ${mongoColl(tab.table)}.find(…) in a new query tab`}
-        onOpen={console_}
-        busy={busy}
-        live={session.status === "open"}
-        onRefresh={() => read()}
-        onRun={() => read()}
-      />
-      <div className="req-title">
-        <span className="name name--static">{tab.table}</span>
-        <span className="path">
-          {conn.name} / {tab.schema}
-        </span>
-      </div>
-      <section className="response" aria-label={tab.table}>
-        <nav className="subtabs" aria-label="Collection">
-          <button type="button" className="subtab" aria-pressed={view === "rows"} onClick={() => setView("rows")}>
-            Documents
-            {est !== null && est !== undefined && (
-              <span className="n" title="Estimated from collection metadata">
-                {estimate(est)}
-              </span>
-            )}
-          </button>
-          <button type="button" className="subtab" aria-pressed={view === "columns"} onClick={() => setView("columns")}>
-            Fields{set && <span className="n" title="Seen on this page">{fields.length}</span>}
-          </button>
-          <button type="button" className="subtab" aria-pressed={view === "indexes"} onClick={() => setView("indexes")}>
-            Indexes{info && <span className="n">{info.indexes.length}</span>}
-          </button>
-          <span className="push meta">
-            <span className="dim">{busy ? "reading" : ms !== null ? duration(ms) : ""}</span>
-          </span>
-        </nav>
-        {view === "rows" ? docsBody : structure}
-      </section>
-    </div>
+    <DocTabPane
+      tab={tab}
+      spec={MONGO_TAB}
+      kit={kit}
+      // an empty page keeps the columns of the last page that had documents, so the table keeps its head
+      set={set && (n > 0 ? set : { ...set, columns: tab.pageCols ?? [] })}
+      n={n}
+      bad={bad}
+      est={est}
+      paging={
+        <label className="mq-field mq-num">
+          <span className="mq-k">skip</span>
+          <input
+            className="mq-in"
+            inputMode="numeric"
+            placeholder="0"
+            spellCheck={false}
+            autoComplete="off"
+            value={tab.offset ? String(tab.offset) : ""}
+            onChange={(e) => put({ offset: Number(e.target.value.replace(/\D/g, "")) || 0 })}
+            onKeyDown={(e) => e.key === "Enter" && read()}
+          />
+        </label>
+      }
+      optsSet={[tab.project?.trim(), tab.sort?.trim(), tab.offset > 0]}
+      onOpen={console_}
+      total={{ text: filterText, narrowed: !!filterText && !/^\{\s*\}$/.test(filterText), count: () => st.tabRead(conn.id, api.mongoCount(conn.id, tab.schema, tab.table, filterText)) }}
+      hasNext={n > 0}
+      shown={n > 0 || isAdding || emptyPage}
+      table={as === "table" && (n > 0 || emptyPage)}
+      lead={
+        <button type="button" className="btn btn--quiet res-add" title="Add a document" aria-label="Add a document" onClick={add}>
+          <Plus {...ico} />
+          <span className="btn-label">Add document</span>
+        </button>
+      }
+      cards={
+        <DocCards
+          key={runId}
+          docs={docs}
+          label={`Documents of ${tab.table}`}
+          edit={{ tabId: tab.id, collection: tab.table, projected: !!tab.project?.trim() }}
+          adding={isAdding}
+          onAdding={(on) => setAdding(on ? runId : undefined)}
+        />
+      }
+      narrowed={filterText && filterText !== "{}" ? "filter" : null}
+      emptyActions={
+        <button type="button" className="btn" onClick={add}>
+          <Plus {...ico} />
+          Add a document
+        </button>
+      }
+      badges={{ columns: set ? { n: fields.length, title: "Seen on this page" } : undefined, indexes: info ? { n: info.indexes.length } : undefined }}
+      info={structure}
+    />
   );
 }

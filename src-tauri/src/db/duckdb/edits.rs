@@ -5,7 +5,8 @@ use ::duckdb::Connection;
 
 use super::run::{run_error, DkErr};
 use super::*;
-use crate::db::edits::{save, statements, timed};
+use crate::db::edits::{save, timed, transaction, TX};
+use crate::db::sql_run::Failed;
 
 /// One statement on the save's connection, off the async threads: the rows it changed (0 for DDL)
 async fn exec(c: &Arc<StdMutex<Connection>>, sql: &str) -> Result<u64, DkErr> {
@@ -25,26 +26,14 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
     let approval = req.approval.take();
     let req = &req;
     let apply = |_database: String, timeout_s: u64| async move {
-        let open = cx.db.duckdb(conn).await.map_err(DkErr)?;
+        let open = cx.db.open::<DkOpen>(conn, "").await.map_err(Failed::Connect)?;
         let session = open.db.session().map_err(DkErr)?;
         let interrupt = session.interrupt_handle();
         let mut c = Arc::new(StdMutex::new(session));
-        let work = async {
-            console::sent("begin").run(exec(&c, "begin"), console::ok, DkErr::text).await?;
-            Ok::<_, DkErr>(match statements(&mut c, &req.statements, req.ddl, |c, s| Box::pin(exec(c, s)), DkErr::text).await {
-                Ok(n) => {
-                    console::sent("commit").run(exec(&c, "commit"), console::ok, DkErr::text).await?;
-                    Applied::Done(n)
-                }
-                Err(missed) => {
-                    let _ = console::sent("rollback").run(exec(&c, "rollback"), console::ok, DkErr::text).await;
-                    missed
-                }
-            })
-        };
+        let work = transaction(&mut c, &TX, &req.statements, req.ddl, |c, s| Box::pin(exec(c, s)), DkErr::text);
         // the statement stops between chunks; its connection, dropped when it does, rolls the rest back
         let out = timed(timeout_s, work, || interrupt.interrupt()).await;
-        out.map(|a| (a, open.server.clone()))
+        Ok::<_, Failed<DkErr>>(out.map(|a| (a, open.server.clone()))?)
     };
     save(req, approval, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }

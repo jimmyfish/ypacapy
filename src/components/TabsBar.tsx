@@ -7,10 +7,11 @@ import { LEVELS } from "../types";
 import { family, type Family } from "../lib/engines";
 import { keyLabel } from "../lib/platform";
 import { useDismiss } from "./useDismiss";
+import { usePopover } from "../lib/usePopover";
 import { LEVEL_ICON, LevelItems } from "./LevelPicker";
+import { useLowerLevel } from "./AuthDialog";
 import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
-/** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase (store.setLevel). */
 /** a table tab's icon, by what its engine's tables hold: documents, points, or rows */
 const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
 function TabIcon({ family }: { family: Family }) {
@@ -18,41 +19,47 @@ function TabIcon({ family }: { family: Family }) {
   return <I {...ico} />;
 }
 
+/** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase first (useLowerLevel). */
 function GuardPicker() {
   const { conn } = useCurrent();
   const passSet = useStore((s) => s.pass.set);
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = usePopover(btn);
+  const lower = useLowerLevel();
   if (!conn) return null;
   const level = conn.level;
   const [, label] = LEVELS.find(([l]) => l === level) ?? LEVELS[0];
   const Icon = LEVEL_ICON[level] ?? ShieldOff;
   return (
-    <div className="menu-anchor env-group guard" ref={ref}>
+    <div className="menu-anchor env-group guard" ref={pop.rootRef}>
       <button
+        ref={btn}
         type="button"
         className="env-picker"
         data-level={level}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={pop.open}
         aria-label={`Security level for ${conn.name}: ${label}`}
         title={`Security level for ${conn.name}`}
-        onClick={() => setOpen(!open)}
+        onClick={() => (pop.open ? pop.close(false) : pop.show())}
       >
         <Icon {...icoC("guard-ico")} />
         <span className="env-name">{label}</span>
         <ChevronDown {...ico} />
       </button>
-      {open && (
+      {pop.open && (
         <div className="menu guard-menu" role="menu" aria-label={`Security level for ${conn.name}`}>
           <p className="menu-note">Security level for {conn.name}</p>
           <LevelItems
             unit={family(conn.engine).unit}
             value={level}
-            off={(l) => l === "strict" && !passSet && level !== "strict" && "Set a passphrase in Settings first"}
             onPick={(l) => {
-              setOpen(false);
-              void useStore.getState().setLevel(l);
+              pop.close(false);
+              const setLevel = useStore.getState().setLevel;
+              if (l === level) return;
+              // leaving Strict needs the passphrase first, or Touch ID when the connection allows it
+              if (level === "strict" && passSet) lower({ to: l, connName: conn.name, engine: conn.engine, touchId: conn.touchId, submit: (a) => setLevel(l, a) });
+              else void setLevel(l);
             }}
           />
         </div>

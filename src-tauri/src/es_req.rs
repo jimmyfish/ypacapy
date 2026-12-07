@@ -6,6 +6,8 @@
 //! The write guard reads the method and the path against the kinds below. GET and HEAD read; so does a POST to a
 //! search endpoint. Any other POST, PUT or DELETE that is in none of the lists is "other", which asks too.
 
+use crate::guard::Vocab;
+
 /// One request of the console text
 #[derive(Debug, Clone, PartialEq)]
 pub struct Req {
@@ -248,10 +250,12 @@ pub fn ops_by(reqs: &[Req], kind: fn(&Req) -> Kind, label: impl Fn(&Req, &'stati
     ops
 }
 
-/// Whether the kinds asked about delete or overwrite
-pub fn is_final(asked: &[&'static str]) -> bool {
-    asked.iter().any(|k| matches!(*k, "update" | "delete" | "_bulk" | "_reindex" | "drop"))
-}
+/// Requests to ask about, for the guard: the kinds that delete or overwrite, and the ones after which the tree is stale
+pub static VOCAB: Vocab = Vocab {
+    kinds: &KINDS,
+    is_final: |asked, _| asked.iter().any(|k| matches!(*k, "update" | "delete" | "_bulk" | "_reindex" | "drop")),
+    ddl: &["drop", "create", "settings", "_reindex"],
+};
 
 #[cfg(test)]
 mod tests {
@@ -327,7 +331,7 @@ mod tests {
         let reqs = parse("POST orders/_delete_by_query\n{}\nDELETE customers\nPOST _transform/x/_reset").unwrap();
         let ops = kinds(&reqs);
         assert_eq!(ops, vec![("delete", "_delete_by_query".to_string()), ("drop", "DELETE customers".to_string()), ("other", "POST _transform/x/_reset".to_string())]);
-        assert!(is_final(&["delete"]));
-        assert!(!is_final(&["index", "other"]));
+        assert!((VOCAB.is_final)(&["delete"], &[]));
+        assert!(!(VOCAB.is_final)(&["index", "other"], &[]));
     }
 }

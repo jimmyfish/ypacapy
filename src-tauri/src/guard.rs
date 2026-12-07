@@ -10,10 +10,10 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 use sqlparser::ast::{Expr, LimitClause, Query, SetExpr, Statement, TopQuantity, Value, Visit, Visitor};
-use sqlparser::dialect::{ClickHouseDialect, Dialect, DuckDbDialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
+use sqlparser::dialect::{ClickHouseDialect, Dialect, DuckDbDialect, GenericDialect, MsSqlDialect, MySqlDialect, PostgreSqlDialect, SQLiteDialect};
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserOptions};
-use sqlparser::tokenizer::{Token, Tokenizer};
+use sqlparser::tokenizer::Token;
 
 use crate::auth::Verdict;
 use crate::conns::{Conn, Engine, SecurityLevel};
@@ -24,7 +24,7 @@ mod duckdb;
 mod mssql;
 mod tokens;
 pub use mssql::{go_batches, top_at, Batch};
-use tokens::{locator, pieces, statements, words};
+use tokens::{has_words, own_limit, pieces, words};
 
 /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
 /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
@@ -54,49 +54,52 @@ pub enum Kind {
     Revoke,
 }
 
+/// Every kind with what the ask shows and a connection's What to protect stores, in the enum's order (checked
+/// below). Kind::ALL, Kind::name and STATEMENTS all come from this one list.
+const NAMES: [(Kind, &str); 17] = [
+    (Kind::Insert, "INSERT"),
+    (Kind::Update, "UPDATE"),
+    (Kind::Delete, "DELETE"),
+    (Kind::Replace, "REPLACE"),
+    (Kind::Exec, "EXEC"),
+    (Kind::ClusterSetting, "SET CLUSTER SETTING"),
+    (Kind::Optimize, "OPTIMIZE"),
+    (Kind::System, "SYSTEM"),
+    (Kind::CopyTo, "COPY … TO"),
+    (Kind::Install, "INSTALL"),
+    (Kind::Load, "LOAD"),
+    (Kind::Alter, "ALTER"),
+    (Kind::Drop, "DROP"),
+    (Kind::Truncate, "TRUNCATE"),
+    (Kind::Create, "CREATE"),
+    (Kind::Grant, "GRANT"),
+    (Kind::Revoke, "REVOKE"),
+];
+
+// a kind's place in NAMES is its discriminant, so Kind::name can index it
+const _: () = {
+    let mut i = 0;
+    while i < NAMES.len() {
+        assert!(NAMES[i].0 as usize == i, "NAMES must list the kinds in the enum's order");
+        i += 1;
+    }
+};
+
 impl Kind {
     /// Every kind, in the order above
-    pub const ALL: [Kind; 17] = [
-        Kind::Insert,
-        Kind::Update,
-        Kind::Delete,
-        Kind::Replace,
-        Kind::Exec,
-        Kind::ClusterSetting,
-        Kind::Optimize,
-        Kind::System,
-        Kind::CopyTo,
-        Kind::Install,
-        Kind::Load,
-        Kind::Alter,
-        Kind::Drop,
-        Kind::Truncate,
-        Kind::Create,
-        Kind::Grant,
-        Kind::Revoke,
-    ];
+    pub const ALL: [Kind; 17] = {
+        let mut out = [Kind::Insert; 17];
+        let mut i = 0;
+        while i < out.len() {
+            out[i] = NAMES[i].0;
+            i += 1;
+        }
+        out
+    };
 
     /// What the ask shows and a connection's What to protect stores
     pub const fn name(self) -> &'static str {
-        match self {
-            Kind::Insert => "INSERT",
-            Kind::Update => "UPDATE",
-            Kind::Delete => "DELETE",
-            Kind::Replace => "REPLACE",
-            Kind::Exec => "EXEC",
-            Kind::ClusterSetting => "SET CLUSTER SETTING",
-            Kind::Optimize => "OPTIMIZE",
-            Kind::System => "SYSTEM",
-            Kind::CopyTo => "COPY … TO",
-            Kind::Install => "INSTALL",
-            Kind::Load => "LOAD",
-            Kind::Alter => "ALTER",
-            Kind::Drop => "DROP",
-            Kind::Truncate => "TRUNCATE",
-            Kind::Create => "CREATE",
-            Kind::Grant => "GRANT",
-            Kind::Revoke => "REVOKE",
-        }
+        NAMES[self as usize].1
     }
 
     /// It deletes or overwrites: the ask says it cannot be undone
@@ -110,7 +113,7 @@ pub const STATEMENTS: [&str; 17] = {
     let mut out = [""; 17];
     let mut i = 0;
     while i < out.len() {
-        out[i] = Kind::ALL[i].name();
+        out[i] = NAMES[i].1;
         i += 1;
     }
     out
@@ -118,6 +121,37 @@ pub const STATEMENTS: [&str; 17] = {
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
+
+/// One engine's kinds of write (Engine::vocab): what its What to protect lists, and how the guard reads them.
+pub struct Vocab {
+    /// Every kind, in What to protect's order
+    pub kinds: &'static [&'static str],
+    /// Whether the kinds asked about (`asked`) delete or overwrite: the ask says it cannot be undone. Redis decides by
+    /// command (`ops`), the others by kind. Text nobody can read says nothing either way.
+    pub is_final: fn(asked: &[&str], ops: &[String]) -> bool,
+    /// The kinds after which the schema tree is stale
+    pub ddl: &'static [&'static str],
+}
+
+impl Vocab {
+    pub fn is_ddl(&self, kind: &str) -> bool {
+        self.ddl.contains(&kind)
+    }
+}
+
+/// The SQL engines (CQL too): the statement kinds above
+pub static SQL_VOCAB: Vocab = Vocab {
+    kinds: &STATEMENTS,
+    is_final: |asked, _| Kind::ALL.iter().any(|k| k.is_final() && asked.contains(&k.name())),
+    ddl: &[Kind::Create.name(), Kind::Alter.name(), Kind::Drop.name()],
+};
+
+/// MongoDB's write methods. What a run drops or creates is told by what ran (db/mongo's ddl), not by kind.
+pub static MONGO_VOCAB: Vocab = Vocab {
+    kinds: &MONGO_KINDS,
+    is_final: |asked, _| asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
+    ddl: &[],
+};
 
 #[derive(Debug, Default)]
 pub struct Classified {
@@ -150,42 +184,84 @@ impl Classified {
     }
     /// CREATE, ALTER or DROP: the schema tree is stale afterwards.
     pub fn ddl(&self) -> bool {
-        [Kind::Create, Kind::Alter, Kind::Drop].iter().any(|k| self.kinds.contains(k))
+        self.kinds.iter().any(|k| SQL_VOCAB.is_ddl(k.name()))
     }
 }
 
-fn dialect(engine: Engine) -> Box<dyn Dialect> {
-    match engine {
-        // CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't
-        // parse goes to classify_tokens, which knows those
-        Engine::Postgres | Engine::Cockroach => Box::new(PostgreSqlDialect {}),
-        Engine::Mysql | Engine::Mariadb => Box::new(MySqlDialect {}),
-        Engine::Sqlite => Box::new(SQLiteDialect {}),
-        Engine::Mssql => Box::new(MsSqlDialect {}),
-        // ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE):
-        // guard/clickhouse.rs reads those by their words
-        Engine::Clickhouse => Box::new(ClickHouseDialect {}),
-        // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
-        Engine::Duckdb => Box::new(DuckDbDialect {}),
-        // MongoDB text never reaches sqlparser (mongo_shell parses it); a dialect only to keep the match whole
-        // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant | Engine::Cassandra => Box::new(sqlparser::dialect::GenericDialect {}),
+// ---------- each engine's reading ----------
+
+/// Whether a statement a lead rule knows answers with rows
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Rows {
+    Yes,
+    No,
+}
+
+/// What a statement's words alone can't say, for a lead rule (ClickHouse's ALTER … DELETE, DuckDB's COPY direction)
+type Then = fn(&[Token], &mut Classified);
+
+/// One of an engine's own statements, by the words it opens with (in capitals): the kinds it writes, whether it
+/// answers with rows, and code only for what the words can't say. The first rule that matches is the one.
+#[derive(Clone, Copy)]
+struct Lead {
+    words: &'static [&'static str],
+    kinds: &'static [Kind],
+    rows: Rows,
+    then: Option<Then>,
+}
+
+const fn lead(words: &'static [&'static str], kinds: &'static [Kind], rows: Rows) -> Lead {
+    Lead { words, kinds, rows, then: None }
+}
+
+impl Lead {
+    const fn then(self, f: Then) -> Lead {
+        Lead { then: Some(f), ..self }
     }
 }
 
-pub fn classify(sql: &str, engine: Engine) -> Classified {
-    match engine {
-        Engine::Mssql => mssql::classify(sql),
-        Engine::Clickhouse => clickhouse::classify(sql),
-        Engine::Cassandra => cassandra::classify(sql),
-        _ => classify_one(sql, engine),
+/// The first of `rules` whose words the statement's words (in capitals) open with
+fn lead_rule<'a>(rules: &'a [Lead], words: &[String]) -> Option<&'a Lead> {
+    rules.iter().find(|r| words.len() >= r.words.len() && r.words.iter().zip(words).all(|(a, b)| a == b))
+}
+
+/// lead_rule for a statement's tokens
+fn lead_of<'a>(rules: &'a [Lead], s: &[Token]) -> Option<&'a Lead> {
+    let longest = rules.iter().map(|r| r.words.len()).max()?;
+    lead_rule(rules, &words(s.iter()).take(longest).collect::<Vec<_>>())
+}
+
+/// A rule's reading of statement `s`: its kinds, its code, and, when `rows` (the statement whose rows count), whether
+/// it answers with rows
+fn apply(r: &Lead, s: &[Token], c: &mut Classified, rows: bool) {
+    c.kinds.extend(r.kinds);
+    if let Some(then) = r.then {
+        then(s, c);
+    }
+    if rows {
+        c.last_is_query = r.rows == Rows::Yes;
     }
 }
 
 /// An engine's own scan of a whole unparsed run (SqlGuard::scan_run)
 type ScanRun = fn(&[Vec<Token>], &mut Classified);
-/// An engine's own scan of one unparsed statement; true when its words decided it (SqlGuard::scan)
-type Scan = fn(&[Token], &[Keyword], &mut Classified) -> bool;
+/// The tokens around `LIMIT n` outside parentheses: true when that LIMIT caps rows per group, not the result (own_limit)
+type PerGroup = fn(Option<&Token>, Option<&Token>) -> bool;
+
+/// How the guard reads one engine's text: one per engine, found by guard_of.
+struct EngineGuard {
+    /// What sqlparser parses and tokenizes the text with
+    dialect: &'static (dyn Dialect + Sync),
+    /// The run read whole by the engine's own code (SQL Server's GO batches, CQL), in place of classify_one
+    classify: Option<fn(&str, &EngineGuard) -> Classified>,
+    /// The run cut into statements by the engine's own rule (Cassandra's batches), in place of split_plain
+    split: Option<fn(&str) -> Vec<String>>,
+    /// The engine's own statements by their leading words, over what sqlparser makes of them; in unparsed text a
+    /// rule decides its statement, in place of the shared scan
+    lead: &'static [Lead],
+    /// What the engine changes in the shared SQL reading
+    sql: SqlGuard,
+}
 
 /// What an engine changes in the shared SQL reading (classify_one and what it calls). PLAIN changes nothing.
 struct SqlGuard {
@@ -199,27 +275,77 @@ struct SqlGuard {
     own_kind: Option<fn(&Statement, &mut BTreeSet<Kind>) -> bool>,
     /// unparsed text: the whole run read by the engine's own scan, in place of the shared one
     scan_run: Option<ScanRun>,
-    /// unparsed text: each statement by the engine's own words first; true when they decided it
-    scan: Option<Scan>,
+    /// one plain query's own LIMIT read by its words, parsed or not, where the dialect misreads it: which LIMIT caps
+    /// rows per group and doesn't count (ClickHouse's LIMIT n BY)
+    limit_by_words: Option<PerGroup>,
 }
 
-fn sql_guard(engine: Engine) -> &'static SqlGuard {
-    const PLAIN: SqlGuard = SqlGuard { no_semicolons: false, top_into_select: false, returns_rows: None, own_kind: None, scan_run: None, scan: None };
-    // T-SQL rarely ends a statement with a semicolon
-    const MSSQL: SqlGuard = SqlGuard { no_semicolons: true, top_into_select: true, own_kind: Some(mssql::own_kind), scan_run: Some(mssql::scan), ..PLAIN };
-    const DUCKDB: SqlGuard = SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), scan: Some(duckdb::scan), ..PLAIN };
-    const COCKROACH: SqlGuard = SqlGuard { scan: Some(crdb_scan), ..PLAIN };
+const PLAIN: SqlGuard = SqlGuard { no_semicolons: false, top_into_select: false, returns_rows: None, own_kind: None, scan_run: None, limit_by_words: None };
+
+/// An engine read the shared way with `dialect`
+const fn plain(dialect: &'static (dyn Dialect + Sync)) -> EngineGuard {
+    EngineGuard { dialect, classify: None, split: None, lead: &[], sql: PLAIN }
+}
+
+static POSTGRES: EngineGuard = plain(&PostgreSqlDialect {});
+static MYSQL: EngineGuard = plain(&MySqlDialect {});
+static SQLITE: EngineGuard = plain(&SQLiteDialect {});
+// CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't parse goes to
+// classify_tokens, which knows those
+static COCKROACH: EngineGuard = EngineGuard { lead: CRDB_LEAD, ..plain(&PostgreSqlDialect {}) };
+// T-SQL rarely ends a statement with a semicolon
+static MSSQL: EngineGuard = EngineGuard {
+    classify: Some(mssql::classify),
+    sql: SqlGuard { no_semicolons: true, top_into_select: true, own_kind: Some(mssql::own_kind), scan_run: Some(mssql::scan), ..PLAIN },
+    ..plain(&MsSqlDialect {})
+};
+// ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE): guard/clickhouse.rs
+// reads those by their words
+static CLICKHOUSE: EngineGuard = EngineGuard { lead: clickhouse::LEAD, sql: SqlGuard { limit_by_words: Some(clickhouse::per_group), ..PLAIN }, ..plain(&ClickHouseDialect {}) };
+// DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
+static DUCKDB: EngineGuard = EngineGuard { lead: duckdb::LEAD, sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), ..PLAIN }, ..plain(&DuckDbDialect) };
+// Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
+static CASSANDRA: EngineGuard = EngineGuard { classify: Some(cassandra::classify), split: Some(cassandra::split), lead: cassandra::LEAD, ..plain(&GenericDialect) };
+// MongoDB text never reaches sqlparser (mongo_shell parses it), nor do Redis's commands or the HTTP engines' requests:
+// a guard only to keep the match whole
+static OTHER: EngineGuard = plain(&GenericDialect);
+
+fn guard_of(engine: Engine) -> &'static EngineGuard {
     match engine {
-        Engine::Mssql => &MSSQL,
-        Engine::Duckdb => &DUCKDB,
+        Engine::Postgres => &POSTGRES,
         Engine::Cockroach => &COCKROACH,
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Clickhouse | Engine::Cassandra | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => &PLAIN,
+        Engine::Mysql | Engine::Mariadb => &MYSQL,
+        Engine::Sqlite => &SQLITE,
+        Engine::Mssql => &MSSQL,
+        Engine::Clickhouse => &CLICKHOUSE,
+        Engine::Duckdb => &DUCKDB,
+        Engine::Cassandra => &CASSANDRA,
+        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => &OTHER,
     }
 }
 
-fn parse(sql: &str, g: &SqlGuard, d: &dyn Dialect) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
-    let mut p = Parser::new(d);
-    if g.no_semicolons {
+/// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
+/// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. The rest reads as PostgreSQL.
+const CRDB_LEAD: &[Lead] = &[
+    lead(&["UPSERT"], &[Kind::Insert], Rows::No),
+    lead(&["IMPORT", "INTO"], &[Kind::Insert], Rows::No),
+    lead(&["SET", "CLUSTER", "SETTING"], &[Kind::ClusterSetting], Rows::No),
+    lead(&["RESET", "CLUSTER", "SETTING"], &[Kind::ClusterSetting], Rows::No),
+];
+
+// ---------- classifying ----------
+
+pub fn classify(sql: &str, engine: Engine) -> Classified {
+    let g = guard_of(engine);
+    match g.classify {
+        Some(own) => own(sql, g),
+        None => classify_one(sql, g),
+    }
+}
+
+fn parse(sql: &str, g: &EngineGuard) -> Result<Vec<Statement>, sqlparser::parser::ParserError> {
+    let mut p = Parser::new(g.dialect);
+    if g.sql.no_semicolons {
         let mut o = ParserOptions::new();
         o.require_semicolon_stmt_delimiter = false;
         p = p.with_options(o);
@@ -227,44 +353,82 @@ fn parse(sql: &str, g: &SqlGuard, d: &dyn Dialect) -> Result<Vec<Statement>, sql
     p.try_with_sql(sql)?.parse_statements()
 }
 
-fn classify_one(sql: &str, engine: Engine) -> Classified {
-    let d = dialect(engine);
-    let g = sql_guard(engine);
-    let mut c = Classified { end: statement_end(sql, &*d), ..Default::default() };
-    match parse(sql, g, &*d) {
-        Ok(stmts) => {
-            c.count = stmts.len();
-            for s in &stmts {
-                classify_stmt(s, g, &mut c.kinds, &mut c.update_all);
-                if let Statement::Query(q) = s {
-                    match limit_of(q) {
-                        Some(l) => c.limits.push(l),
-                        None => c.unlimited += 1,
-                    }
+fn classify_one(sql: &str, g: &EngineGuard) -> Classified {
+    // tokenized once: where the statement text ends, and the statements the words are read from
+    let run = tokens::run(sql, g.dialect);
+    let mut c = Classified { end: run.as_ref().map_or_else(|| sql.trim_end().len(), |r| r.end), ..Default::default() };
+    let stmts: Option<Vec<Vec<Token>>> = run.map(|r| r.pieces.into_iter().map(|p| p.tokens).collect());
+    match parse(sql, g) {
+        Ok(parsed) => {
+            classify_parsed(&parsed, &g.sql, &mut c);
+            // the engine's own statements by their words, over what the AST says (the words win)
+            let stmts = stmts.as_deref().unwrap_or_default();
+            for (i, s) in stmts.iter().enumerate() {
+                if let Some(r) = lead_of(g.lead, s) {
+                    apply(r, s, &mut c, i + 1 == stmts.len());
                 }
             }
-            if let Some(Statement::Query(q)) = stmts.last() {
-                c.last_is_query = true;
-                let plain_body = if g.top_into_select {
-                    // top goes into the select itself: a union's first part only would be wrong
-                    matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none() && s.top.is_none())
-                } else {
-                    matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none()) || matches!(q.body.as_ref(), SetExpr::SetOperation { .. } | SetExpr::Query(_))
-                };
-                c.limitable = stmts.len() == 1 && plain_body && q.limit_clause.is_none() && q.fetch.is_none() && q.locks.is_empty() && q.for_clause.is_none();
-                c.ordered = q.order_by.is_some();
-            }
-            // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …)
-            if stmts.last().is_some_and(is_show) {
-                c.last_is_query = true;
-            }
-            if stmts.last().is_some_and(|s| g.returns_rows.is_some_and(|rows| rows(s))) {
-                c.last_is_query = true;
-            }
         }
-        Err(_) => classify_tokens(sql, engine, g, &mut c),
+        Err(_) => classify_tokens(stmts.as_deref(), g, &mut c),
+    }
+    if let (Some(per_group), Some([s])) = (g.sql.limit_by_words, stmts.as_deref()) {
+        let first = s.iter().find_map(|t| if let Token::Word(w) = t { Some(w.keyword) } else { None });
+        if c.kinds.is_empty() && matches!(first, Some(Keyword::SELECT | Keyword::WITH)) {
+            limit_by_words(s, per_group, &mut c);
+        }
     }
     c
+}
+
+/// What the AST says: each statement's kinds, the queries' limits, and whether the last one answers with rows
+fn classify_parsed(stmts: &[Statement], g: &SqlGuard, c: &mut Classified) {
+    c.count = stmts.len();
+    for s in stmts {
+        classify_stmt(s, g, &mut c.kinds, &mut c.update_all);
+        if let Statement::Query(q) = s {
+            match limit_of(q) {
+                Some(l) => c.limits.push(l),
+                None => c.unlimited += 1,
+            }
+        }
+    }
+    if let Some(Statement::Query(q)) = stmts.last() {
+        c.last_is_query = true;
+        let plain_body = if g.top_into_select {
+            // top goes into the select itself: a union's first part only would be wrong
+            matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none() && s.top.is_none())
+        } else {
+            matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none()) || matches!(q.body.as_ref(), SetExpr::SetOperation { .. } | SetExpr::Query(_))
+        };
+        c.limitable = stmts.len() == 1 && plain_body && q.limit_clause.is_none() && q.fetch.is_none() && q.locks.is_empty() && q.for_clause.is_none();
+        c.ordered = q.order_by.is_some();
+    }
+    // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …)
+    if stmts.last().is_some_and(is_show) {
+        c.last_is_query = true;
+    }
+    if stmts.last().is_some_and(|s| g.returns_rows.is_some_and(|rows| rows(s))) {
+        c.last_is_query = true;
+    }
+}
+
+/// One plain query's row limit by its words, parsed or not, for an engine whose dialect misreads it: `per_group` says
+/// which LIMIT caps rows per group and doesn't count
+fn limit_by_words(s: &[Token], per_group: PerGroup, c: &mut Classified) {
+    c.last_is_query = true;
+    c.limits.clear();
+    match own_limit(s, per_group) {
+        Some(n) => {
+            c.limits.push(n);
+            c.unlimited = 0;
+            c.limitable = false;
+        }
+        None => {
+            c.unlimited = 1;
+            // INTO OUTFILE (ClickHouse) writes a file on the server's side: no result to limit
+            c.limitable = !has_words(s, &["INTO", "OUTFILE"]);
+        }
+    }
 }
 
 /// The statements sqlparser reads as a SHOW: each returns rows
@@ -387,40 +551,102 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {
         Statement::RenameTable { .. } => {
             out.insert(Kind::Alter);
         }
-        // a query writes nothing of its own (what it nests is visited too), and it's the commonest: no Debug text for it
-        Statement::Query(_) => {}
-        _ => {
-            // the Create*, Alter* and Drop* families have dozens of AST variants: go by the variant's name
-            let dbg = format!("{s:?}");
-            let name: String = dbg.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
-            if name.starts_with("Create") {
-                out.insert(Kind::Create);
-            } else if name.starts_with("Alter") {
-                out.insert(Kind::Alter);
-            } else if name.starts_with("Drop") {
-                out.insert(Kind::Drop);
-            }
+        // the Create*, Alter* and Drop* families: every such variant sqlparser 0.64 has (check again on an upgrade)
+        Statement::CreateAggregate { .. }
+        | Statement::CreateCollation { .. }
+        | Statement::CreateConnector { .. }
+        | Statement::CreateDatabase { .. }
+        | Statement::CreateDomain { .. }
+        | Statement::CreateExtension { .. }
+        | Statement::CreateFileFormat { .. }
+        | Statement::CreateForeignDataWrapper { .. }
+        | Statement::CreateForeignTable { .. }
+        | Statement::CreateFunction { .. }
+        | Statement::CreateIndex { .. }
+        | Statement::CreateMacro { .. }
+        | Statement::CreateOperator { .. }
+        | Statement::CreateOperatorClass { .. }
+        | Statement::CreateOperatorFamily { .. }
+        | Statement::CreatePolicy { .. }
+        | Statement::CreateProcedure { .. }
+        | Statement::CreateRole { .. }
+        | Statement::CreateRule { .. }
+        | Statement::CreateSchema { .. }
+        | Statement::CreateSecret { .. }
+        | Statement::CreateSequence { .. }
+        | Statement::CreateServer { .. }
+        | Statement::CreateStage { .. }
+        | Statement::CreateTable { .. }
+        | Statement::CreateTextSearch { .. }
+        | Statement::CreateTrigger { .. }
+        | Statement::CreateType { .. }
+        | Statement::CreateUser { .. }
+        | Statement::CreateUserMapping { .. }
+        | Statement::CreateView { .. }
+        | Statement::CreateVirtualTable { .. }
+        | Statement::CreateWarehouse { .. } => {
+            out.insert(Kind::Create);
         }
+        Statement::AlterCollation { .. }
+        | Statement::AlterConnector { .. }
+        | Statement::AlterDefaultPrivileges { .. }
+        | Statement::AlterFunction { .. }
+        | Statement::AlterIndex { .. }
+        | Statement::AlterOperator { .. }
+        | Statement::AlterOperatorClass { .. }
+        | Statement::AlterOperatorFamily { .. }
+        | Statement::AlterPolicy { .. }
+        | Statement::AlterRole { .. }
+        | Statement::AlterSchema { .. }
+        | Statement::AlterSession { .. }
+        | Statement::AlterTable { .. }
+        | Statement::AlterTextSearch { .. }
+        | Statement::AlterTrigger { .. }
+        | Statement::AlterType { .. }
+        | Statement::AlterUser { .. }
+        | Statement::AlterView { .. } => {
+            out.insert(Kind::Alter);
+        }
+        Statement::Drop { .. }
+        | Statement::DropConnector { .. }
+        | Statement::DropDomain { .. }
+        | Statement::DropExtension { .. }
+        | Statement::DropFunction { .. }
+        | Statement::DropOperator { .. }
+        | Statement::DropOperatorClass { .. }
+        | Statement::DropOperatorFamily { .. }
+        | Statement::DropPolicy { .. }
+        | Statement::DropProcedure { .. }
+        | Statement::DropRule { .. }
+        | Statement::DropSecret { .. }
+        | Statement::DropTrigger { .. } => {
+            out.insert(Kind::Drop);
+        }
+        // a query writes nothing of its own (what it nests is visited too), and the rest asks about nothing
+        _ => {}
     }
 }
 
-/// The dialect could not parse the text: split it with the tokenizer and read the leading keywords.
-fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) {
-    let Some(stmts) = statements(sql, engine) else {
+/// The dialect could not parse the text: read the statements (`stmts`, split at top-level semicolons by the
+/// tokenizer; None when it couldn't) by their leading keywords.
+fn classify_tokens(stmts: Option<&[Vec<Token>]>, g: &EngineGuard, c: &mut Classified) {
+    let Some(stmts) = stmts else {
         c.unreadable = true;
         c.count = 1;
         return;
     };
     c.count = stmts.len();
-    if let Some(scan_run) = g.scan_run {
-        scan_run(&stmts, c);
+    if let Some(scan_run) = g.sql.scan_run {
+        scan_run(stmts, c);
         return;
     }
-    for s in &stmts {
-        let (words, first) = keywords(s);
-        if g.scan.is_some_and(|scan| scan(s, &words, c)) {
+    for s in stmts {
+        // the engine's own words first: a rule that matches decides the statement
+        if let Some(r) = lead_of(g.lead, s) {
+            apply(r, s, c, true);
             continue;
         }
+        let (words, first) = keywords(s);
         match first {
             Keyword::INSERT | Keyword::COPY | Keyword::LOAD => {
                 c.kinds.insert(Kind::Insert);
@@ -466,8 +692,8 @@ fn scan_query(words: &[Keyword], c: &mut Classified) {
     }
 }
 
-/// The kinds a keyword writes in every keyword scan: the shared one and Cassandra's read a statement's first keyword,
-/// SQL Server's every keyword. Each adds its own words besides (COPY, REPLACE …; EXEC, DENY).
+/// The kinds a keyword writes in every keyword scan: the shared one reads a statement's first keyword, SQL Server's
+/// every keyword. Each adds its own words besides (COPY, REPLACE …; EXEC, DENY).
 fn keyword_kinds(k: Keyword) -> &'static [Kind] {
     match k {
         Keyword::INSERT => &[Kind::Insert],
@@ -500,45 +726,14 @@ fn keywords(s: &[Token]) -> (Vec<Keyword>, Keyword) {
     (words, first)
 }
 
-/// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
-/// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. False: read it as PostgreSQL.
-fn crdb_scan(s: &[Token], _: &[Keyword], c: &mut Classified) -> bool {
-    let mut w = words(s.iter());
-    let (a, b, d) = (w.next().unwrap_or_default(), w.next().unwrap_or_default(), w.next().unwrap_or_default());
-    let k = if a == "UPSERT" || (a == "IMPORT" && b == "INTO") {
-        Kind::Insert
-    } else if (a == "SET" || a == "RESET") && b == "CLUSTER" && d == "SETTING" {
-        Kind::ClusterSetting
-    } else {
-        return false;
-    };
-    c.kinds.insert(k);
-    c.last_is_query = false;
-    true
-}
-
-/// Where the statement text ends: before a trailing semicolon and anything after it that is only
-/// whitespace or comments. Used to add the row limit after the query, not after a comment.
-fn statement_end(sql: &str, d: &dyn Dialect) -> usize {
-    let Ok(tokens) = Tokenizer::new(d, sql).tokenize_with_location() else { return sql.trim_end().len() };
-    let offset = locator(sql);
-    let significant = |t: &Token| !matches!(t, Token::Whitespace(_) | Token::SemiColon | Token::EOF);
-    let Some(last) = tokens.iter().rposition(|t| significant(&t.token)) else { return 0 };
-    // tokens are contiguous (whitespace and comments are tokens too): the last one ends where the next starts
-    match tokens.get(last + 1) {
-        Some(next) if next.token != Token::EOF => offset(next.span.start.line, next.span.start.column),
-        _ => sql.len(),
-    }
-}
-
 // ---------- console history ----------
 
 /// The statements of a run as the person wrote them, trimmed, empty ones dropped. A Cassandra batch
 /// (BEGIN … APPLY BATCH) is one statement, semicolons and all; every other engine's run is cut by `split_plain`.
 pub fn split(sql: &str, engine: Engine) -> Vec<String> {
-    match engine {
-        Engine::Cassandra => cassandra::split(sql),
-        _ => split_plain(sql, engine),
+    match guard_of(engine).split {
+        Some(own) => own(sql),
+        None => split_plain(sql, engine),
     }
 }
 
@@ -567,17 +762,29 @@ struct Inner {
     /// Per connection id: after its passphrase or Touch ID, its protected statements run without
     /// asking until then. Unlocking one connection never unlocks another.
     unlocked_until: HashMap<String, Instant>,
-    /// What to protect and passphrase protection, opened for changes until Settings or the
-    /// connection dialog closes.
-    protect_unlocked: bool,
+    /// The connection whose What to protect and passphrase protection are opened for changes, until
+    /// its dialog closes (lock_protect). Opening one connection never opens another.
+    protect_open: Option<String>,
 }
 
 #[derive(Default)]
 pub struct GuardState(Mutex<Inner>);
 
 impl GuardState {
-    pub fn protect_unlocked(&self) -> bool {
-        self.0.lock().map(|g| g.protect_unlocked).unwrap_or(false)
+    /// Whether this connection was opened for lowering changes (unlock_protect) and not locked since
+    pub fn protect_unlocked_for(&self, conn_id: &str) -> bool {
+        self.0.lock().is_ok_and(|g| g.protect_open.as_deref() == Some(conn_id))
+    }
+    /// Opens this connection, and only it, for lowering changes
+    pub fn unlock_protect_for(&self, conn_id: &str) {
+        if let Ok(mut g) = self.0.lock() {
+            g.protect_open = Some(conn_id.to_string());
+        }
+    }
+    pub fn lock_protect(&self) {
+        if let Ok(mut g) = self.0.lock() {
+            g.protect_open = None;
+        }
     }
     fn unlocked(&self, conn_id: &str) -> bool {
         self.0.lock().ok().and_then(|g| g.unlocked_until.get(conn_id).copied()).is_some_and(|t| Instant::now() < t)
@@ -594,11 +801,6 @@ impl GuardState {
     pub fn reset(&self) {
         if let Ok(mut g) = self.0.lock() {
             *g = Inner::default();
-        }
-    }
-    pub fn set_protect_unlocked(&self, on: bool) {
-        if let Ok(mut g) = self.0.lock() {
-            g.protect_unlocked = on;
         }
     }
 }
@@ -632,6 +834,13 @@ pub struct Ask {
     /// connection's own switches turn them off.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<Warning>,
+}
+
+impl Ask {
+    /// The ask to confirm (Low); Strict asks the same with the passphrase or Touch ID
+    fn confirm(kinds: Vec<&'static str>, ops: Option<Vec<String>>, unreadable: bool, final_: bool) -> Ask {
+        Ask { kinds, ops, level: SecurityLevel::Low, touch_id: false, unreadable, error: None, final_, warnings: vec![] }
+    }
 }
 
 /// A run that may do more than was meant. SQL engines only (each run that goes through `check_sql`).
@@ -682,28 +891,7 @@ pub async fn check_sql(c: &Classified, conn: &Conn, settings: &crate::settings::
     }
     // no kinds: nothing the security level asks about; the warnings say what this ask is for
     let update_all = warns.contains(&Warning::UpdateAll);
-    Ok(Some(Ask {
-        kinds: vec![],
-        ops: None,
-        level: SecurityLevel::Low,
-        touch_id: false,
-        unreadable: false,
-        error: None,
-        final_: update_all,
-        warnings: warns,
-    }))
-}
-
-/// Whether the kinds asked about delete or overwrite. Redis decides by command (ops), the others by kind.
-/// Text nobody can read says nothing either way.
-fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -> bool {
-    match engine {
-        Engine::Redis => ops.is_some_and(|o| crate::redis_cli::is_final(o)),
-        Engine::Elasticsearch | Engine::Opensearch => crate::es_req::is_final(asked),
-        Engine::Qdrant => crate::qd_req::is_final(asked),
-        Engine::Mongo => asked.iter().any(|k| matches!(*k, "update" | "delete" | "findAndModify" | "bulkWrite" | "$out/$merge" | "drop")),
-        _ => engine.is_sql() && Kind::ALL.iter().any(|k| k.is_final() && asked.contains(&k.name())),
-    }
+    Ok(Some(Ask { warnings: warns, ..Ask::confirm(vec![], None, false, update_all) }))
 }
 
 /// Whether a run may go ahead. Ok(None): run. Ok(Some(ask)): ask first, then call again with an approval.
@@ -712,12 +900,12 @@ fn is_final(engine: Engine, asked: &[&'static str], ops: Option<&Vec<String>>) -
 /// None runs; Low asks to confirm; Strict asks for the passphrase, or Touch ID when the connection allows
 /// it, and the connection then stays unlocked for its own window. Other statements run.
 pub async fn check(c: &Classified, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
-    check_kinds(c.names(), c.unreadable, None, conn, approval, guard).await
+    ask_about(c.names(), c.unreadable, None, conn, approval, guard).await
 }
 
 /// The kinds a run's ops (kind, what asks) write, each once, in `kinds`' order; a kind not in `kinds` goes last, in the
-/// order it first appears. What check_kinds takes as `writes`.
-pub fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&'static str> {
+/// order it first appears. What check_ops asks about.
+fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = vec![];
     for (k, _) in ops {
         if !out.contains(k) {
@@ -729,9 +917,16 @@ pub fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&'static
     out
 }
 
-/// check() for any engine: `writes` are kinds (STATEMENTS, or MONGO_KINDS for MongoDB); `ops` the MongoDB
-/// methods behind them, as (kind, method), shown in the ask for the kinds it asks about.
-pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<(&'static str, String)>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+/// check() for a run read as ops, (kind, what asks), each kind one of the connection's engine's Vocab: MongoDB's
+/// methods, Redis's commands, the HTTP engines' requests. The ask shows the ops behind the kinds it asks about.
+pub async fn check_ops(ops: Vec<(&'static str, String)>, unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+    let writes = writes_in(&ops, conn.engine.vocab().kinds);
+    ask_about(writes, unreadable, Some(ops), conn, approval, guard).await
+}
+
+/// check() for any engine: `writes` are kinds of the engine's Vocab; `ops` what's behind them, as (kind, what asks),
+/// shown in the ask for the kinds it asks about.
+async fn ask_about(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<(&'static str, String)>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
     if conn.level == SecurityLevel::None || (writes.is_empty() && !unreadable) {
         return Ok(None);
     }
@@ -740,32 +935,32 @@ pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Optio
     if asked.is_empty() && !unreadable {
         return Ok(None);
     }
+    // Strict and still unlocked runs; checked before the keychain, which is slower to ask
+    if conn.level == SecurityLevel::Strict && guard.unlocked(&conn.id) {
+        return Ok(None);
+    }
     let ops = ops.map(|o| o.into_iter().filter(|(k, _)| asked.contains(k)).map(|(_, m)| m).collect::<Vec<_>>());
-    let final_ = is_final(conn.engine, &asked, ops.as_ref());
-    let c = Classified { unreadable, ..Default::default() };
+    let final_ = (conn.engine.vocab().is_final)(&asked, ops.as_deref().unwrap_or_default());
+    let mut ask = Ask::confirm(asked, ops, unreadable, final_);
     // Strict without a passphrase (it was disabled meanwhile) asks as Low does
     let strict = conn.level == SecurityLevel::Strict && crate::keychain::has_passphrase().await?;
     if !strict {
-        return Ok(match approval {
-            Some(_) => None,
-            None => Some(Ask { kinds: asked, ops, level: SecurityLevel::Low, touch_id: false, unreadable: c.unreadable, error: None, final_, warnings: vec![] }),
-        });
+        return Ok(approval.is_none().then_some(ask));
     }
-    let touch = conn.touch_id;
-    let window = conn.unlock_window.unwrap_or(0);
-    let ask = |error: Option<String>| Ask { kinds: asked.clone(), ops: ops.clone(), level: SecurityLevel::Strict, touch_id: touch, unreadable: c.unreadable, error, final_, warnings: vec![] };
-    if guard.unlocked(&conn.id) {
-        return Ok(None);
-    }
-    match crate::auth::verify(approval, touch.then_some("run a write")).await? {
+    ask.level = SecurityLevel::Strict;
+    ask.touch_id = conn.touch_id;
+    match crate::auth::verify(approval, conn.touch_id.then_some("run a write")).await? {
         Verdict::Approved => {
-            guard.note_unlock(&conn.id, window);
+            guard.note_unlock(&conn.id, conn.unlock_window.unwrap_or(0));
             Ok(None)
         }
-        Verdict::Refused(why) => Ok(Some(ask(Some(why)))),
-        Verdict::Missing => Ok(Some(ask(None))),
+        Verdict::Refused(why) => Ok(Some(Ask { error: Some(why), ..ask })),
+        Verdict::Missing => Ok(Some(ask)),
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod protect_tests;

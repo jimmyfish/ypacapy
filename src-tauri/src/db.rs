@@ -50,12 +50,20 @@ mod driver;
 pub mod erd;
 mod crdb;
 mod history;
+/// What a driver keeps open per connection: one open per key, closing, the heartbeat
+mod kept;
 mod outcome;
 mod pg_types;
 mod run_log;
 mod sql_run;
+/// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
+mod step_run;
+/// The TLS files a connection names, read for the engines that build their own TLS
+mod tls;
 
 use history::{remember, sql_rows};
+use kept::kept;
+use kept::{Kept, Life, OpenErr};
 pub use outcome::{Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome};
 use outcome::{infos, Step};
 use run_log::{Collected, End, Outcome};
@@ -107,6 +115,8 @@ pub struct Open {
     pool: Pool,
     /// "PostgreSQL 16.4"
     server: String,
+    /// a MySQL connection's server is MariaDB (its version says so): its catalog writes defaults its own way
+    mariadb: bool,
     /// the connection's own heartbeat choice; None follows Settings
     heartbeat: Option<bool>,
 }
@@ -123,8 +133,8 @@ pub struct Ctx<'a> {
 
 #[derive(Default)]
 pub struct DbState {
-    /// (connection id, database; "" for the connection's own)
-    open: tokio::sync::Mutex<HashMap<(String, String), Arc<Open>>>,
+    /// sqlx pools: (connection id, database; "" for the connection's own)
+    pools: tokio::sync::Mutex<HashMap<(String, String), Arc<Open>>>,
     /// MongoDB: one client per connection, for every database on it
     mongo: tokio::sync::Mutex<HashMap<String, Arc<mongo::MOpen>>>,
     /// Redis: one entry per connection, on its own database
@@ -215,20 +225,6 @@ async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
     crate::keychain::get_string(&crate::keychain::conn_account(&conn.id)).await
 }
 
-/// A client kept per key (a connection, or a connection and database), opened on first use. `open` runs only when
-/// none is kept yet; two calls at once may both open, and the first one in is kept.
-async fn kept<K: Eq + std::hash::Hash, T, E>(
-    map: &tokio::sync::Mutex<HashMap<K, Arc<T>>>,
-    key: K,
-    open: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<Arc<T>, E> {
-    if let Some(o) = map.lock().await.get(&key) {
-        return Ok(o.clone());
-    }
-    let open = Arc::new(open.await?);
-    Ok(map.lock().await.entry(key).or_insert(open).clone())
-}
-
 fn host_of(conn: &Conn) -> String {
     conn.host.clone().filter(|h| !h.trim().is_empty()).unwrap_or_else(|| "localhost".into())
 }
@@ -289,28 +285,10 @@ fn pool_db<'a>(conn: &'a Conn, database: &'a str) -> Result<&'a str, String> {
     }
 }
 
-/// Pools kept per (connection, database): a connection's pools, taken off the map
-fn take_pools<V>(map: &mut HashMap<(String, String), V>, id: &str) -> Vec<V> {
-    let keys: Vec<_> = map.keys().filter(|(c, _)| c == id).cloned().collect();
-    keys.into_iter().filter_map(|k| map.remove(&k)).collect()
-}
-
-/// Pools kept per (connection, database) that `beats`, grouped by connection for the heartbeat
-fn beating<V>(map: &HashMap<(String, String), Arc<V>>, beats: impl Fn(&V) -> bool) -> Vec<(String, Vec<Arc<V>>)> {
-    let mut by_conn: Vec<(String, Vec<Arc<V>>)> = vec![];
-    for ((id, _), o) in map.iter().filter(|(_, o)| beats(o)) {
-        match by_conn.iter_mut().find(|(x, _)| x == id) {
-            Some((_, v)) => v.push(o.clone()),
-            None => by_conn.push((id.clone(), vec![o.clone()])),
-        }
-    }
-    by_conn
-}
-
 /// MySQL and MariaDB: a schema is a database, so a connection limited to one database reads only that schema.
 fn check_schema(conn: &Conn, schema: &str) -> Result<(), String> {
-    match (conn.engine, pinned(conn)) {
-        (e, Some(db)) if e.my() && schema != db => Err(outside(db)),
+    match pinned(conn) {
+        Some(db) if conn.engine.my() && schema != db => Err(outside(db)),
         _ => Ok(()),
     }
 }
@@ -331,7 +309,8 @@ impl Drop for Running<'_> {
 
 /// A run's work against Cancel and the statement timeout: Ok(what the work gave), Err(false) when Cancel stopped
 /// it, Err(true) when `timeout_s` passed first (0: as long as it takes). Dropping the work ends it here; what the
-/// server does with the statement is the engine's to settle.
+/// server does with the statement is the engine's to settle. The console history's entries the work left waiting
+/// are told as cancelled or timed out (console::stopped, harmless when the caller tells them again).
 async fn race<F: std::future::Future>(work: F, token: &CancellationToken, timeout_s: u64) -> Result<F::Output, bool> {
     let sleep = async {
         if timeout_s > 0 {
@@ -340,11 +319,15 @@ async fn race<F: std::future::Future>(work: F, token: &CancellationToken, timeou
             std::future::pending::<()>().await
         }
     };
-    tokio::select! {
+    let out = tokio::select! {
         r = work => Ok(r),
         _ = token.cancelled() => Err(false),
         _ = sleep => Err(true),
+    };
+    if let Err(timeout) = out {
+        console::stopped(timeout);
     }
+    out
 }
 
 impl DbState {
@@ -357,17 +340,9 @@ impl DbState {
         (token, Running { state: self, id: id.to_string() })
     }
 
-    async fn get(&self, conn: &Conn, database: &str) -> Result<Arc<Open>, sqlx::Error> {
-        // a connection with a Database field opens that database only
-        let database = pool_db(conn, database).map_err(|e| sqlx::Error::Configuration(e.into()))?;
-        kept(&self.open, (conn.id.clone(), database.to_string()), async {
-            let password = password_for(conn).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
-            let pool = connect(conn, database, password, false, 4).await?;
-            // whatever asked for the pool, its version query is part of connecting
-            let server = console::again("Connect", server_version(&pool)).await.unwrap_or_else(|_| conn.engine.label().to_string());
-            Ok(Open { pool, server, heartbeat: conn.heartbeat })
-        })
-        .await
+    /// The connection's open `K` for `database` ("": the connection's own), opened on first use
+    pub(in crate::db) async fn open<K: Kept>(&self, conn: &Conn, database: &str) -> Result<Arc<K>, OpenErr> {
+        kept::open::<K>(self, conn, database).await
     }
 
     /// A run lost the connection: drop what was open and leave it to the heartbeat to open again
@@ -379,7 +354,7 @@ impl DbState {
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {
-        driver(conn.engine).reopen(self, conn).await
+        driver(conn.engine).kept().reopen(self, conn).await
     }
     /// Drop everything the connection has open, on every engine (only its own has anything)
     async fn drop_conn(&self, id: &str) {
@@ -387,20 +362,7 @@ impl DbState {
             l.remove(id);
         }
         for d in driver::ALL {
-            d.close(self, id).await;
-        }
-    }
-    /// The sqlx pools of a connection, one per database
-    pub(super) async fn drop_pools(&self, id: &str) {
-        let gone = take_pools(&mut *self.open.lock().await, id);
-        // close() waits for every checked-out connection (a query still running) to come back:
-        // the closing tab doesn't wait for that. Off the map already, so reopening gets a fresh pool.
-        if !gone.is_empty() {
-            tauri::async_runtime::spawn(async move {
-                for o in gone {
-                    on_pool!(&o.pool, p => p.close().await);
-                }
-            });
+            d.kept().close(self, id).await;
         }
     }
 }
@@ -558,23 +520,33 @@ pub struct MysqlCol {
     collation: Option<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TableIndex {
     name: String,
-    columns: String,
+    /// in key order; the Indexes tab shows them as one text, "a, b desc"
+    #[serde(serialize_with = "joined")]
+    columns: Vec<String>,
     method: String,
     unique: bool,
     primary: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct TableKey {
     name: String,
-    column: String,
+    /// the referencing columns, in key order; shown as one text, "a, b"
+    #[serde(serialize_with = "joined")]
+    column: Vec<String>,
+    /// "other.x, y", as the tab shows it
     references: String,
     on_delete: String,
+}
+
+/// A list as the app shows it: "a, b"
+fn joined<S: serde::Serializer>(v: &[String], s: S) -> Result<S::Ok, S::Error> {
+    s.serialize_str(&v.join(", "))
 }
 
 #[derive(Serialize)]
@@ -633,32 +605,50 @@ pub async fn table_info(
 }
 
 type ColRow = (String, String, bool, Option<String>, Option<MysqlCol>);
-type IdxRow = (String, String, String, bool, bool);
-type KeyRow = (String, String, String, String);
 
-/// Columns (name, type, nullable, default, MySQL's extras), indexes (name, columns, method, unique, primary) and
-/// foreign keys (name, columns, references, on delete) as one TableInfo: a column's primary and references come
-/// from the indexes and keys.
-fn build_info(cols: Vec<ColRow>, idx: Vec<IdxRow>, fks: Vec<KeyRow>) -> TableInfo {
-    let pk_cols: Vec<String> = idx.iter().filter(|i| i.4).flat_map(|i| i.1.split(", ").map(str::to_string).collect::<Vec<_>>()).collect();
+impl TableIndex {
+    fn new(name: impl Into<String>, columns: Vec<String>, method: impl Into<String>, unique: bool, primary: bool) -> Self {
+        TableIndex { name: name.into(), columns, method: method.into(), unique, primary }
+    }
+}
+
+impl TableKey {
+    fn new(name: impl Into<String>, column: Vec<String>, references: impl Into<String>, on_delete: impl Into<String>) -> Self {
+        TableKey { name: name.into(), column, references: references.into(), on_delete: on_delete.into() }
+    }
+}
+
+/// Columns (name, type, nullable, default, MySQL's extras), indexes and foreign keys as one TableInfo: a column's
+/// primary and references come from the indexes and keys.
+fn build_info(cols: Vec<ColRow>, indexes: Vec<TableIndex>, foreign_keys: Vec<TableKey>) -> TableInfo {
     let columns = cols
         .into_iter()
         .map(|(name, ty, nullable, default, mysql)| TableColumn {
             mysql,
-            primary: pk_cols.contains(&name),
-            // a key's columns are one text, "a, b": a column in a composite key references it too
-            references: fks.iter().find(|f| f.1.split(", ").any(|c| c == name)).map(|f| f.2.clone()),
+            primary: indexes.iter().any(|i| i.primary && i.columns.contains(&name)),
+            // a column in a composite key references it too
+            references: foreign_keys.iter().find(|f| f.column.contains(&name)).map(|f| f.references.clone()),
             name,
             ty,
             nullable,
             default,
         })
         .collect();
-    TableInfo {
-        columns,
-        indexes: idx.into_iter().map(|(name, columns, method, unique, primary)| TableIndex { name, columns, method, unique, primary }).collect(),
-        foreign_keys: fks.into_iter().map(|(name, column, references, on_delete)| TableKey { name, column, references, on_delete }).collect(),
+    TableInfo { columns, indexes, foreign_keys }
+}
+
+/// Catalog rows that list one column each, grouped: consecutive rows with the same first `head` cells are one entry,
+/// its columns the cell at `at` of each, in row order
+fn grouped(rows: &[Vec<Option<String>>], head: usize, at: usize) -> Vec<(&[Option<String>], Vec<String>)> {
+    let mut out: Vec<(&[Option<String>], Vec<String>)> = vec![];
+    for r in rows {
+        let h = &r[..head.min(r.len())];
+        match out.last_mut() {
+            Some((k, cols)) if *k == h => cols.push(col(r, at)),
+            _ => out.push((h, vec![col(r, at)])),
+        }
     }
+    out
 }
 
 // ---------- commands: running SQL ----------
@@ -829,9 +819,9 @@ pub fn start_heartbeat(app: AppHandle) {
     tauri::async_runtime::spawn(async move {
         let mut down = HashSet::new();
         loop {
-            let every = app.state::<SettingsState>().u64("heartbeatEvery", 30).max(5);
+            let every = app.state::<SettingsState>().enforced().heartbeat_every.max(5);
             tokio::time::sleep(Duration::from_secs(every)).await;
-            let global = app.state::<SettingsState>().bool("heartbeat", true);
+            let global = app.state::<SettingsState>().enforced().heartbeat;
             let state = app.state::<DbState>();
             let mut beat = Beat { app: &app, down: &mut down };
             // the ones a run lost: down by definition, so this check is a reconnect
@@ -849,7 +839,7 @@ pub fn start_heartbeat(app: AppHandle) {
                 beat.done(&c.id, Some(up));
             }
             for d in driver::ALL {
-                d.heartbeat(&state, global, &mut beat).await;
+                d.kept().heartbeat(&state, global, &mut beat).await;
             }
         }
     });

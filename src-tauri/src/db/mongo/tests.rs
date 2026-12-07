@@ -10,7 +10,7 @@ fn conn() -> Conn {
 }
 
 async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, ExecErr> {
-    let open = state.mongo(c).await.unwrap();
+    let open = state.open::<MOpen>(c, "").await.unwrap();
     let cmd = mongo_shell::parse_command(src).unwrap();
     exec(&open.client.database("ypacapy_test"), &open.client, &cmd, limit, 0, Duration::from_secs(10)).await
 }
@@ -19,7 +19,7 @@ async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, 
 #[ignore]
 async fn console_against_a_server() {
     let (state, c) = (DbState::default(), conn());
-    let open = state.mongo(&c).await.expect("a MongoDB at YPACAPY_TEST_MONGO");
+    let open = state.open::<MOpen>(&c, "").await.expect("a MongoDB at YPACAPY_TEST_MONGO");
     assert!(open.server.starts_with("MongoDB "));
     open.client.database("ypacapy_test").drop().await.unwrap();
 

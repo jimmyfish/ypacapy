@@ -2,7 +2,9 @@
 //! where none was given, the driver's call.
 
 use mongodb::options::{Hint, IndexOptions, ReturnDocument, UpdateModifications};
+use mongodb::Collection;
 
+use super::find::Find;
 use super::*;
 use crate::mongo_shell::{self, Command, Target};
 
@@ -135,6 +137,33 @@ impl From<MError> for ExecErr {
     }
 }
 
+/// One statement on one collection: where it runs, how it was written, and the run's limits
+struct On<'a> {
+    db: &'a Database,
+    client: &'a Client,
+    cmd: &'a Command,
+    a: Args<'a>,
+    /// the collection's name, and the collection
+    name: &'a str,
+    coll: Collection<Document>,
+    row_limit: usize,
+    offset: u64,
+    max_time: Duration,
+}
+
+impl On<'_> {
+    /// Only these may follow the call: Capy doesn't run the rest
+    fn chain_only(&self, allowed: &[&str]) -> Result<(), String> {
+        match self.cmd.chain.iter().find(|c| !allowed.contains(&c.name.as_str())) {
+            Some(c) => Err(format!("Capy doesn't run .{}() after {}()", c.name, self.a.method)),
+            None => Ok(()),
+        }
+    }
+    fn unknown(&self) -> ExecErr {
+        ExecErr::Usage(format!("Capy doesn't know db.{}.{}()", self.name, self.a.method))
+    }
+}
+
 /// One statement, on one database. `row_limit` is added to a find or aggregate without a limit of its own;
 /// `offset` (the console's Next) skips that many more documents first, only where the row limit was added.
 pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limit: usize, offset: u64, max_time: Duration) -> Result<Out, ExecErr> {
@@ -142,79 +171,116 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
     let Target::Coll(name) = &cmd.target else {
         return exec_db(db, client, cmd, &a).await;
     };
-    let coll = db.collection::<Document>(name);
-    let chain_only = |allowed: &[&str]| -> Result<(), String> {
-        match cmd.chain.iter().find(|c| !allowed.contains(&c.name.as_str())) {
-            Some(c) => Err(format!("Capy doesn't run .{}() after {}()", c.name, a.method)),
-            None => Ok(()),
+    let on = On { db, client, cmd, a, name, coll: db.collection::<Document>(name), row_limit, offset, max_time };
+    match on.a.method {
+        "find" => find(&on).await,
+        "aggregate" => aggregate(&on).await,
+        "findOne" | "countDocuments" | "estimatedDocumentCount" | "distinct" | "getIndexes" | "stats" => read(&on).await,
+        "insertOne" | "insertMany" | "updateOne" | "updateMany" | "replaceOne" | "deleteOne" | "deleteMany" => write(&on).await,
+        "findOneAndUpdate" | "findOneAndReplace" | "findOneAndDelete" => find_and_modify(&on).await,
+        "drop" | "createIndex" | "dropIndex" | "renameCollection" => ddl(&on).await,
+        "bulkWrite" => Err(ExecErr::Usage("Capy can't run bulkWrite() yet. Run each write on its own.".into())),
+        _ => Err(on.unknown()),
+    }
+}
+
+/// find(), with its chain: the row limit added when it has none; .count() and .explain() in its place
+async fn find(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, cmd) = (&on.a, on.cmd);
+    let mut f = Find { filter: a.doc(0, "the filter")?, projection: a.opt_doc(1, "the projection")?, ..Default::default() };
+    on.chain_only(&["sort", "limit", "skip", "project", "projection", "hint", "maxTimeMS", "toArray", "pretty", "count", "explain"])?;
+    for c in &cmd.chain {
+        let ca = Args { method: &c.name, args: &c.args };
+        match c.name.as_str() {
+            "sort" => f.sort = Some(ca.need_doc(0, "the sort")?),
+            "limit" => f.limit = Some(ca.int(0)?),
+            "skip" => f.skip = Some(ca.int(0)?.max(0) as u64),
+            "project" | "projection" => f.projection = Some(ca.need_doc(0, "the projection")?),
+            "hint" => f.hint = match c.args.first() {
+                Some(Bson::String(s)) => Some(Hint::Name(s.clone())),
+                Some(Bson::Document(d)) => Some(Hint::Keys(d.clone())),
+                _ => return Err(ExecErr::Usage("hint() takes an index name or its keys".into())),
+            },
+            _ => {}
         }
+    }
+    if cmd.chain.iter().any(|c| c.name == "count") {
+        let n = on.coll.count_documents(f.filter).max_time(on.max_time).await?;
+        return Ok(Out::docs(vec![doc! { "count": n as i64 }], false, vec![format!("{} match", plural_docs(n))]));
+    }
+    if let Some(c) = cmd.chain.iter().find(|c| c.name == "explain") {
+        return explain(on.db, f.command(on.name), c).await;
+    }
+    let row_limit = on.row_limit;
+    let added = f.limit.is_none_or(|l| l == 0) && row_limit > 0;
+    if added {
+        f.limit = Some(row_limit as i64);
+        // a page past the first: the find's own skip, then the pages before this one
+        if on.offset > 0 {
+            f.skip = Some(f.skip.unwrap_or(0) + on.offset);
+        }
+    }
+    let cap = f.limit.map(|l| l.unsigned_abs() as usize).unwrap_or(HARD_CAP);
+    let (docs, cut) = collect(f.on(&on.coll, on.max_time).await?, cap).await?;
+    let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
+    if added {
+        msgs.push(format!("The find had no limit, so Capy tacked on .limit({row_limit})."));
+    }
+    Ok(Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) })
+}
+
+/// aggregate(): the row limit added as a last $limit when it has none and doesn't write ($out, $merge)
+async fn aggregate(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, name, row_limit) = (&on.a, on.name, on.row_limit);
+    let mut stages: Vec<Document> = match a.args.first() {
+        Some(Bson::Array(p)) => match p.iter().map(|s| s.as_document().cloned()).collect::<Option<Vec<_>>>() {
+            Some(s) => s,
+            None => return Err(ExecErr::Usage("A pipeline holds stages, { $match: … }".into())),
+        },
+        None => vec![],
+        Some(_) => return Err(ExecErr::Usage("aggregate() takes the pipeline, [ { $match: … }, … ]".into())),
     };
-    Ok(match a.method {
-        "find" => {
-            let filter = a.doc(0, "the filter")?;
-            let mut projection = a.opt_doc(1, "the projection")?;
-            chain_only(&["sort", "limit", "skip", "project", "projection", "hint", "maxTimeMS", "toArray", "pretty", "count", "explain"])?;
-            let (mut sort, mut limit, mut skip, mut hint) = (None, None, None, None);
-            for c in &cmd.chain {
-                let ca = Args { method: &c.name, args: &c.args };
-                match c.name.as_str() {
-                    "sort" => sort = Some(ca.need_doc(0, "the sort")?),
-                    "limit" => limit = Some(ca.int(0)?),
-                    "skip" => skip = Some(ca.int(0)?.max(0) as u64),
-                    "project" | "projection" => projection = Some(ca.need_doc(0, "the projection")?),
-                    "hint" => hint = match c.args.first() {
-                        Some(Bson::String(s)) => Some(Hint::Name(s.clone())),
-                        Some(Bson::Document(d)) => Some(Hint::Keys(d.clone())),
-                        _ => return Err(ExecErr::Usage("hint() takes an index name or its keys".into())),
-                    },
-                    _ => {}
-                }
-            }
-            if cmd.chain.iter().any(|c| c.name == "count") {
-                let n = coll.count_documents(filter).max_time(max_time).await?;
-                return Ok(Out::docs(vec![doc! { "count": n as i64 }], false, vec![format!("{} match", plural_docs(n))]));
-            }
-            if let Some(c) = cmd.chain.iter().find(|c| c.name == "explain") {
-                let mut find = doc! { "find": name, "filter": filter };
-                if let Some(p) = projection {
-                    find.insert("projection", p);
-                }
-                if let Some(s) = sort {
-                    find.insert("sort", s);
-                }
-                if let Some(l) = limit {
-                    find.insert("limit", l);
-                }
-                return explain(db, find, c).await;
-            }
-            let added = limit.is_none_or(|l| l == 0) && row_limit > 0;
-            let lim = if added { Some(row_limit as i64) } else { limit };
-            let mut f = coll.find(filter).max_time(max_time);
-            if let Some(s) = sort {
-                f = f.sort(s);
-            }
-            if let Some(p) = projection {
-                f = f.projection(p);
-            }
-            // a page past the first: the find's own skip, then the pages before this one
-            let skip = if added && offset > 0 { Some(skip.unwrap_or(0) + offset) } else { skip };
-            if let Some(s) = skip {
-                f = f.skip(s);
-            }
-            if let Some(l) = lim {
-                f = f.limit(l.abs());
-            }
-            if let Some(h) = hint {
-                f = f.hint(h);
-            }
-            let cap = lim.map(|l| l.unsigned_abs() as usize).unwrap_or(HARD_CAP);
-            let (docs, cut) = collect(f.await?, cap).await?;
-            let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
-            if added {
-                msgs.push(format!("The find had no limit, so Capy tacked on .limit({row_limit})."));
-            }
-            Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) }
+    on.chain_only(&["toArray", "pretty", "explain"])?;
+    let opts = a.opt_doc(1, "its options").and_then(|o| take_opts(&o, &["allowDiskUse", "maxTimeMS", "comment", "hint"], "aggregate"))?;
+    if let Some(c) = on.cmd.chain.iter().find(|c| c.name == "explain") {
+        return explain(on.db, doc! { "aggregate": name, "pipeline": stages.clone(), "cursor": {} }, c).await;
+    }
+    let pipeline: Vec<Bson> = stages.iter().cloned().map(Bson::Document).collect();
+    let writes = mongo_shell::writes_out(&pipeline);
+    let added = !writes && row_limit > 0 && !stages.iter().any(|s| s.contains_key("$limit"));
+    if added {
+        if on.offset > 0 {
+            stages.push(doc! { "$skip": on.offset as i64 });
         }
+        stages.push(doc! { "$limit": row_limit as i64 });
+    }
+    let mut ag = on.coll.aggregate(stages).max_time(on.max_time);
+    if is_true(&opts, "allowDiskUse") {
+        ag = ag.allow_disk_use(true);
+    }
+    let (docs, cut) = collect(ag.await?, if added { row_limit } else { HARD_CAP }).await?;
+    if writes {
+        let target = pipeline.iter().filter_map(Bson::as_document).find_map(|d| d.get("$out").or_else(|| d.get("$merge")).cloned()).map(|t| match t {
+            Bson::String(s) => s,
+            Bson::Document(d) => d.get("into").or_else(|| d.get("coll")).map(|x| match x {
+                Bson::String(s) => s.clone(),
+                other => shell(other),
+            }).unwrap_or_default(),
+            other => shell(&other),
+        });
+        return Ok(Out { docs: None, messages: vec![format!("The pipeline wrote to {}", target.unwrap_or_default())], affected: None, limit: None, ddl: true });
+    }
+    let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
+    if added {
+        msgs.push(format!("The pipeline had no $limit, so Capy tacked {{ $limit: {row_limit} }} onto its end."));
+    }
+    Ok(Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) })
+}
+
+/// The other reads: findOne, the counts, distinct, getIndexes, stats
+async fn read(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, coll, max_time) = (&on.a, &on.coll, on.max_time);
+    Ok(match a.method {
         "findOne" => {
             let (filter, projection) = (a.doc(0, "the filter")?, a.opt_doc(1, "the projection")?);
             let mut f = coll.find_one(filter).max_time(max_time);
@@ -224,51 +290,6 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
             let d = f.await?;
             let n = d.is_some() as u64;
             Out::docs(d.into_iter().collect(), false, vec![format!("{} returned", plural_docs(n))])
-        }
-        "aggregate" => {
-            let mut stages: Vec<Document> = match a.args.first() {
-                Some(Bson::Array(p)) => match p.iter().map(|s| s.as_document().cloned()).collect::<Option<Vec<_>>>() {
-                    Some(s) => s,
-                    None => return Err(ExecErr::Usage("A pipeline holds stages, { $match: … }".into())),
-                },
-                None => vec![],
-                Some(_) => return Err(ExecErr::Usage("aggregate() takes the pipeline, [ { $match: … }, … ]".into())),
-            };
-            chain_only(&["toArray", "pretty", "explain"])?;
-            let opts = a.opt_doc(1, "its options").and_then(|o| take_opts(&o, &["allowDiskUse", "maxTimeMS", "comment", "hint"], "aggregate"))?;
-            if let Some(c) = cmd.chain.iter().find(|c| c.name == "explain") {
-                return explain(db, doc! { "aggregate": name, "pipeline": stages.clone(), "cursor": {} }, c).await;
-            }
-            let pipeline: Vec<Bson> = stages.iter().cloned().map(Bson::Document).collect();
-            let writes = mongo_shell::writes_out(&pipeline);
-            let added = !writes && row_limit > 0 && !stages.iter().any(|s| s.contains_key("$limit"));
-            if added {
-                if offset > 0 {
-                    stages.push(doc! { "$skip": offset as i64 });
-                }
-                stages.push(doc! { "$limit": row_limit as i64 });
-            }
-            let mut ag = coll.aggregate(stages).max_time(max_time);
-            if is_true(&opts, "allowDiskUse") {
-                ag = ag.allow_disk_use(true);
-            }
-            let (docs, cut) = collect(ag.await?, if added { row_limit } else { HARD_CAP }).await?;
-            if writes {
-                let target = pipeline.iter().filter_map(Bson::as_document).find_map(|d| d.get("$out").or_else(|| d.get("$merge")).cloned()).map(|t| match t {
-                    Bson::String(s) => s,
-                    Bson::Document(d) => d.get("into").or_else(|| d.get("coll")).map(|x| match x {
-                        Bson::String(s) => s.clone(),
-                        other => shell(other),
-                    }).unwrap_or_default(),
-                    other => shell(&other),
-                });
-                return Ok(Out { docs: None, messages: vec![format!("The pipeline wrote to {}", target.unwrap_or_default())], affected: None, limit: None, ddl: true });
-            }
-            let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
-            if added {
-                msgs.push(format!("The pipeline had no $limit, so Capy tacked {{ $limit: {row_limit} }} onto its end."));
-            }
-            Out { limit: added.then_some(row_limit), ..Out::docs(docs, cut, msgs) }
         }
         "countDocuments" => {
             let filter = a.doc(0, "the filter")?;
@@ -298,6 +319,18 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
             let n = docs.len();
             Out::docs(docs, false, vec![format!("{n} index{}", if n == 1 { "" } else { "es" })])
         }
+        "stats" => {
+            let r = on.db.run_command(doc! { "collStats": on.name }).await?;
+            Out::docs(vec![r], false, vec![])
+        }
+        _ => return Err(on.unknown()),
+    })
+}
+
+/// The writes: inserts, updates, replaceOne, deletes
+async fn write(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, coll, name) = (&on.a, &on.coll, on.name);
+    Ok(match a.method {
         "insertOne" => {
             let d = a.need_doc(0, "the document")?;
             let r = coll.insert_one(d).await?;
@@ -325,7 +358,7 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
                 let repl = a.need_doc(1, "the new document")?;
                 coll.replace_one(filter, repl).upsert(upsert).await?
             } else {
-                let m = modifications(&a, 1)?;
+                let m = modifications(a, 1)?;
                 let mut u = if a.method == "updateOne" { coll.update_one(filter, m) } else { coll.update_many(filter, m) };
                 u = u.upsert(upsert);
                 if let Some(f) = filters {
@@ -346,55 +379,62 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
             let r = if a.method == "deleteOne" { coll.delete_one(filter).await? } else { coll.delete_many(filter).await? };
             Out::write(format!("Deleted {} from {name}", plural_docs(r.deleted_count)), r.deleted_count, doc! { "acknowledged": true, "deletedCount": r.deleted_count as i64 })
         }
-        "findOneAndUpdate" | "findOneAndReplace" | "findOneAndDelete" => {
-            let filter = a.need_doc(0, "the filter")?;
-            let at = if a.method == "findOneAndDelete" { 1 } else { 2 };
-            let opts = a.opt_doc(at, "its options").and_then(|o| take_opts(&o, &["upsert", "sort", "projection", "returnDocument", "returnNewDocument"], a.method))?;
-            let after = opts.get_str("returnDocument").is_ok_and(|v| v == "after") || is_true(&opts, "returnNewDocument");
-            let ret = if after { ReturnDocument::After } else { ReturnDocument::Before };
-            let (sort, projection) = (opts.get_document("sort").ok().cloned(), opts.get_document("projection").ok().cloned());
-            let got = match a.method {
-                "findOneAndDelete" => {
-                    let mut f = coll.find_one_and_delete(filter).max_time(max_time);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-                "findOneAndReplace" => {
-                    let repl = a.need_doc(1, "the new document")?;
-                    let mut f = coll.find_one_and_replace(filter, repl).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-                _ => {
-                    let m = modifications(&a, 1)?;
-                    let mut f = coll.find_one_and_update(filter, m).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
-                    if let Some(s) = sort {
-                        f = f.sort(s);
-                    }
-                    if let Some(p) = projection {
-                        f = f.projection(p);
-                    }
-                    f.await?
-                }
-            };
-            let n = got.is_some() as u64;
-            let verb = match a.method {
-                "findOneAndDelete" => "Deleted",
-                "findOneAndReplace" => "Replaced",
-                _ => "Updated",
-            };
-            Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("{verb} {} in {name}", plural_docs(n))], affected: Some(n), limit: None, ddl: false }
+        _ => return Err(on.unknown()),
+    })
+}
+
+/// findOneAndUpdate, findOneAndReplace, findOneAndDelete: the document before (or after) it changed
+async fn find_and_modify(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, coll, max_time) = (&on.a, &on.coll, on.max_time);
+    let filter = a.need_doc(0, "the filter")?;
+    let at = if a.method == "findOneAndDelete" { 1 } else { 2 };
+    let opts = a.opt_doc(at, "its options").and_then(|o| take_opts(&o, &["upsert", "sort", "projection", "returnDocument", "returnNewDocument"], a.method))?;
+    let after = opts.get_str("returnDocument").is_ok_and(|v| v == "after") || is_true(&opts, "returnNewDocument");
+    let ret = if after { ReturnDocument::After } else { ReturnDocument::Before };
+    let (sort, projection) = (opts.get_document("sort").ok().cloned(), opts.get_document("projection").ok().cloned());
+    let (got, verb) = match a.method {
+        "findOneAndDelete" => {
+            let mut f = coll.find_one_and_delete(filter).max_time(max_time);
+            if let Some(s) = sort {
+                f = f.sort(s);
+            }
+            if let Some(p) = projection {
+                f = f.projection(p);
+            }
+            (f.await?, "Deleted")
         }
+        "findOneAndReplace" => {
+            let repl = a.need_doc(1, "the new document")?;
+            let mut f = coll.find_one_and_replace(filter, repl).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
+            if let Some(s) = sort {
+                f = f.sort(s);
+            }
+            if let Some(p) = projection {
+                f = f.projection(p);
+            }
+            (f.await?, "Replaced")
+        }
+        "findOneAndUpdate" => {
+            let m = modifications(a, 1)?;
+            let mut f = coll.find_one_and_update(filter, m).max_time(max_time).upsert(is_true(&opts, "upsert")).return_document(ret);
+            if let Some(s) = sort {
+                f = f.sort(s);
+            }
+            if let Some(p) = projection {
+                f = f.projection(p);
+            }
+            (f.await?, "Updated")
+        }
+        _ => return Err(on.unknown()),
+    };
+    let n = got.is_some() as u64;
+    Ok(Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("{verb} {} in {}", plural_docs(n), on.name)], affected: Some(n), limit: None, ddl: false })
+}
+
+/// What changes the tree: drop, createIndex, dropIndex, renameCollection
+async fn ddl(on: &On<'_>) -> Result<Out, ExecErr> {
+    let (a, coll, name) = (&on.a, &on.coll, on.name);
+    Ok(match a.method {
         "drop" => {
             a.none_after(0)?;
             coll.drop().await?;
@@ -406,14 +446,14 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
                 Some(o) => Some(mongodb::bson::from_document(o).map_err(|e| format!("createIndex() options: {e}"))?),
                 None => None,
             };
-            let r = coll.create_index(IndexModel::builder().keys(keys).options(opts).build()).max_time(max_time).await?;
+            let r = coll.create_index(IndexModel::builder().keys(keys).options(opts).build()).max_time(on.max_time).await?;
             Out::ddl(format!("Created the index {} on {name}", r.index_name), doc! { "ok": 1, "name": r.index_name })
         }
         "dropIndex" => {
             match a.args.first() {
                 Some(Bson::String(s)) => coll.drop_index(s).await?,
                 Some(Bson::Document(keys)) => {
-                    db.run_command(doc! { "dropIndexes": name, "index": keys.clone() }).await?;
+                    on.db.run_command(doc! { "dropIndexes": name, "index": keys.clone() }).await?;
                 }
                 _ => return Err(ExecErr::Usage("dropIndex() takes the index name in quotes, or its keys".into())),
             }
@@ -422,16 +462,11 @@ pub(super) async fn exec(db: &Database, client: &Client, cmd: &Command, row_limi
         "renameCollection" => {
             let to = a.string(0, "the new name")?;
             let drop_target = matches!(a.args.get(1), Some(Bson::Boolean(true)));
-            let dbn = db.name();
-            client.database("admin").run_command(doc! { "renameCollection": format!("{dbn}.{name}"), "to": format!("{dbn}.{to}"), "dropTarget": drop_target }).await?;
+            let dbn = on.db.name();
+            on.client.database("admin").run_command(doc! { "renameCollection": format!("{dbn}.{name}"), "to": format!("{dbn}.{to}"), "dropTarget": drop_target }).await?;
             Out::ddl(format!("Renamed {name} to {to}"), doc! { "ok": 1 })
         }
-        "stats" => {
-            let r = db.run_command(doc! { "collStats": name }).await?;
-            Out::docs(vec![r], false, vec![])
-        }
-        "bulkWrite" => return Err(ExecErr::Usage("Capy can't run bulkWrite() yet. Run each write on its own.".into())),
-        m => return Err(ExecErr::Usage(format!("Capy doesn't know db.{name}.{m}()"))),
+        _ => return Err(on.unknown()),
     })
 }
 

@@ -1,17 +1,19 @@
 import "./ResultGrid.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { save } from "@tauri-apps/plugin-dialog";
 import { kindOf, type Kind } from "../lib/cells";
 import { api, errText } from "../lib/api";
+import { copyText } from "../lib/copyText";
+import { useModKey } from "../lib/useRunKey";
 import { NO_EDITS, applied, editCount, editPlan, type CellDone, type EditTarget, type Edits } from "../lib/edit";
-import { useStore } from "../store";
+import { editsAt, useStore } from "../store";
 import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet, RunOutcome } from "../types";
 import { CellEditor, GridRow } from "./ResultCells";
-import { CellMenu, MenuButton, TABLE_DOCS, renderFormat, type MenuItem } from "./ResultExport";
+import { DocsActions, MenuButton, TABLE_DOCS, renderFormat } from "./ResultExport";
+import { PointerMenu, SEP, type MenuItem } from "./PointerMenu";
 import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
-import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, CircleAlert, CircleDot, Columns3, Copy, Download, Hash, IdCard, KeyRound, Link, ToggleLeft, Type, icoC, ico } from "./Icon";
+import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, CircleAlert, CircleDot, Columns3, Copy, Hash, IdCard, KeyRound, Link, ToggleLeft, Type, icoC, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
 
 export interface ColKey {
@@ -33,8 +35,9 @@ export interface GridEdit {
   connId: string;
   connName: string;
   database: string;
-  /** the store key the unsaved edits are kept under */
-  key: string;
+  /** where the store keeps the unsaved edits: the tab and its result set (editsAt) */
+  tabId: string;
+  setIdx: number;
   /** the rows as they are after a save */
   onSaved: (set: ResultSet) => void;
   /**
@@ -90,7 +93,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const showToast = useStore((s) => s.showToast);
 
   // ---- editing ----
-  const edits = useStore((s) => (edit ? s.edits[edit.key] : undefined)) ?? NO_EDITS;
+  const edits = useStore((s) => (edit ? editsAt(s, edit.tabId, edit.setIdx) : undefined)) ?? NO_EDITS;
   const pending = editCount(edits);
   /** r: index into set.rows */
   const [editing, setEditing] = useState<{ r: number; c: number; draft: string; orig: string | null } | null>(null);
@@ -159,17 +162,12 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const value = sel ? cur(order[sel.r], sel.c) : undefined;
   const missingAt = (r: number, c: number) => !!set.missing?.[r]?.[c];
   const selMissing = sel ? missingAt(order[sel.r], sel.c) : false;
-  const formats = (own ?? TABLE_DOCS).list;
+  const formats = own ?? TABLE_DOCS;
   /** rows (indexes into set.rows) in a copy or export format; an engine's own come from the documents */
   const renderAny = (f: DocFormat, idx: number[]) => renderFormat(f, set, idx);
-  const copyText = (text: string, what: string) =>
-    navigator.clipboard?.writeText(text).then(
-      () => showToast(`Copied ${what}`),
-      (e) => showToast(errText(e)),
-    );
 
-  const putEdits = (e: Edits) => edit && useStore.getState().setEdits(edit.key, e);
-  const latest = () => (edit ? useStore.getState().edits[edit.key] : undefined) ?? NO_EDITS;
+  const putEdits = (e: Edits) => edit && useStore.getState().setEdits(edit.tabId, edit.setIdx, e);
+  const latest = () => (edit ? editsAt(useStore.getState(), edit.tabId, edit.setIdx) : undefined) ?? NO_EDITS;
   /** why a cell cannot be edited, or null */
   const lockedWhy = (r: number, c: number): string | null => {
     if (!edit) return "These rows cannot be edited.";
@@ -235,7 +233,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     editingRef.current = null;
     setEditing(null);
     setSaveErr(null);
-    if (edit) useStore.getState().setEdits(edit.key, null);
+    if (edit) useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
     wrap.current?.focus();
   };
 
@@ -256,7 +254,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
         return;
       }
       const n = editCount(e);
-      useStore.getState().setEdits(edit.key, null);
+      useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
       edit.onSaved(applied(base, e));
       showToast(`Saved ${n} change${n === 1 ? "" : "s"}`);
       wrap.current?.focus();
@@ -276,7 +274,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     }
     if (out.kind === "done") {
       const n = editCount(e);
-      useStore.getState().setEdits(edit.key, null);
+      useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
       edit.onSaved(applied(base, e));
       showToast(`Saved ${n} change${n === 1 ? "" : "s"}`);
       wrap.current?.focus();
@@ -286,20 +284,15 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   };
 
   // ⌘S submits the changes; in a query tab the SQL editor keeps ⌘S for saving the query
-  useEffect(() => {
-    if (!edit) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (!isMod(ev) || ev.key !== "s" || useStore.getState().modal) return;
-      if (!editingRef.current && !editCount(latest())) return;
+  useModKey(
+    (ev) => {
+      if (ev.key !== "s" || !edit || (!editingRef.current && !editCount(latest()))) return false;
       const a = document.activeElement;
-      if (a instanceof HTMLTextAreaElement && !wrap.current?.contains(a)) return;
-      ev.preventDefault();
-      ev.stopPropagation();
-      void submit();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  });
+      return !(a instanceof HTMLTextAreaElement && !wrap.current?.contains(a));
+    },
+    () => void submit(),
+    true,
+  );
 
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "c" && sel && value !== undefined && window.getSelection()?.isCollapsed !== false) {
@@ -369,17 +362,6 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       return s.dir === 1 ? { col: i, dir: -1 } : null;
     });
 
-  const exportAs = async (f: DocFormat) => {
-    const path = await save({ defaultPath: `${exportName}.${f.ext}`, title: `Export rows as ${f.name}` }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, renderAny(f, order));
-      showToast(`Exported ${set.rows.length} rows`);
-    } catch (e) {
-      showToast(errText(e));
-    }
-  };
-
   const col = sel ? set.columns[sel.c] : undefined;
   // The frozen columns get at most half the visible width between them: in a narrow window a wide key is cut
   // short (… and the full value in the inspector) rather than unfrozen. Only when each would get less than
@@ -444,22 +426,35 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const failName = failRow === null ? "" : target?.pk.map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
   const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} />;
 
-  /** the right-click menu's edit items for display row dr, column c */
-  const editItems = (dr: number, c: number): MenuItem[] => {
-    if (!edit) return [];
+  /**
+   * A cell's right-click menu, for display row dr, column c: its edits (when the rows can be edited), Copy value,
+   * then its row in the Copy button's formats. The menu closes first; the grid takes the focus back.
+   */
+  const cellItems = (dr: number, c: number): MenuItem[] => {
     const r = order[dr];
-    const locked = !!lockedWhy(r, c);
-    const changed = !!edits.cells[r] && c in edits.cells[r];
-    const close = (f: () => void) => () => {
-      setCtx(null);
+    const back = (f: () => void) => () => {
       wrap.current?.focus();
       f();
     };
+    const edits_: MenuItem[] = [];
+    if (edit) {
+      const locked = !!lockedWhy(r, c);
+      const changed = !!edits.cells[r] && c in edits.cells[r];
+      edits_.push(
+        { label: "Edit value", kbd: "↵", disabled: locked, run: back(() => startEdit(dr, c)) },
+        ...(edit.noNull ? [] : [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: back(() => setCell(r, c, null)) }]),
+        ...(changed ? [{ label: "Revert value", run: back(() => setCell(r, c, set.rows[r][c])) }] : []),
+        { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${edit.rowWord ?? "row"}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: back(() => toggleDelete(r)) },
+        SEP,
+      );
+    }
+    const v = cur(r, c);
     return [
-      { label: "Edit value", kbd: "↵", disabled: locked, run: close(() => startEdit(dr, c)) },
-      ...(edit.noNull ? [] : [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: close(() => setCell(r, c, null)) }]),
-      ...(changed ? [{ label: "Revert value", run: close(() => setCell(r, c, set.rows[r][c])) }] : []),
-      { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${edit.rowWord ?? "row"}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: close(() => toggleDelete(r)) },
+      ...edits_,
+      { label: "Copy value", kbd: keyLabel("⌘C"), disabled: v === null || missingAt(r, c), run: back(() => v !== null && v !== undefined && void copyText(v, "the value")) },
+      SEP,
+      { note: "Copy row as" },
+      ...formats.list.map((f) => ({ label: f.name, run: back(() => set.rows[r] && void copyText(renderAny(f, [r]), `the row as ${f.name}`)) })),
     ];
   };
 
@@ -495,7 +490,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
         </div>
       )}
       {pager}
-      <div className="res-actions">
+      <DocsActions set={set} order={order} exportName={exportName} formats={formats}>
         <MenuButton label="Go to a column" title="Columns" icon={<Columns3 {...ico} />}>
           {(close) => (
             <div className="menu cols-menu" role="menu" aria-label="Go to a column">
@@ -519,30 +514,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
             </div>
           )}
         </MenuButton>
-        {(["Copy", "Export"] as const).map((what) => (
-          <MenuButton key={what} label={`${what} rows`} title={what} icon={what === "Copy" ? <Copy {...ico} /> : <Download {...ico} />}>
-            {(close) => (
-              <div className="menu" role="menu" aria-label={`${what} as`}>
-                <p className="menu-note">{what} as</p>
-                {formats.map((f) => (
-                  <button
-                    key={f.name}
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      close();
-                      if (what === "Copy") void copyText(renderAny(f, order), `${set.rows.length} rows as ${f.name}`);
-                      else void exportAs(f);
-                    }}
-                  >
-                    {f.name}
-                  </button>
-                ))}
-              </div>
-            )}
-          </MenuButton>
-        ))}
-      </div>
+      </DocsActions>
       {trail}
     </>
   );
@@ -623,28 +595,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       ) : (
         failBlock && <div className="inspector">{failBlock}</div>
       )}
-      {ctx && (
-        <CellMenu
-          x={ctx.x}
-          y={ctx.y}
-          isNull={cur(order[ctx.r], ctx.c) === null || missingAt(order[ctx.r], ctx.c)}
-          formats={formats}
-          items={editItems(ctx.r, ctx.c)}
-          onClose={closeCtx}
-          onValue={() => {
-            const v = cur(order[ctx.r], ctx.c);
-            setCtx(null);
-            wrap.current?.focus();
-            if (v !== null && v !== undefined) void copyText(v, "the value");
-          }}
-          onRow={(f) => {
-            const ri = order[ctx.r];
-            setCtx(null);
-            wrap.current?.focus();
-            if (set.rows[ri]) void copyText(renderAny(f, [ri]), `the row as ${f.name}`);
-          }}
-        />
-      )}
+      {ctx && <PointerMenu x={ctx.x} y={ctx.y} label="Cell" items={cellItems(ctx.r, ctx.c)} onClose={closeCtx} />}
       {foot}
     </>
   );

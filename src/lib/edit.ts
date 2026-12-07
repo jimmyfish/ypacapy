@@ -5,8 +5,9 @@
  */
 import type { Conn, Engine, ResultSet, TableColumn } from "../types";
 import { kindOf } from "./cells";
-import { myWire, pgWire, qualified, quoteIdent } from "./sql";
+import { qualified, quoteIdent } from "./sql";
 import { editLock } from "./caps";
+import { alterDialect } from "./alter";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -75,7 +76,7 @@ function ident(t: Tok, engine: Engine): string {
     const close = q === "[" ? "]" : q;
     return t.v.slice(1, t.v.endsWith(close) ? -1 : undefined).replaceAll(close + close, close);
   }
-  return pgWire(engine) ? t.v.toLowerCase() : t.v;
+  return alterDialect(engine).foldsLower ? t.v.toLowerCase() : t.v;
 }
 
 const isName = (t: Tok | undefined) => t?.t === "id" || t?.t === "qid";
@@ -112,7 +113,7 @@ export function sourceOf(s: Tok[], engine: Engine): Source | string {
   let i = 1;
   if (kw(s[i], "all")) i++;
   if (kw(s[i], "distinct")) return "A select distinct has no row to change.";
-  if (engine === "mssql") i = afterTop(s, i);
+  if (alterDialect(engine).top) i = afterTop(s, i);
   // the select list, to the top-level from
   const items: Tok[][] = [[]];
   let depth = 0;
@@ -208,14 +209,8 @@ export function targetOf(conn: Conn, schema: string, table: string, items: Sourc
 
 // ---------- writing the changes ----------
 
-export function literal(engine: Engine, v: string | null): string {
-  if (v === null) return "null";
-  let s = v.replace(/'/g, "''");
-  // MySQL reads backslash escapes in strings unless NO_BACKSLASH_ESCAPES is set
-  if (myWire(engine)) s = s.replace(/\\/g, "\\\\");
-  // SQL Server: N'…' keeps text outside the database's code page
-  return engine === "mssql" ? `N'${s}'` : `'${s}'`;
-}
+/** a value as its dialect writes a string (alterDialect's str: MySQL's backslashes, SQL Server's N'…') */
+export const literal = (engine: Engine, v: string | null): string => (v === null ? "null" : alterDialect(engine).str(v));
 
 /** One UPDATE or DELETE per changed row, keyed by the row's primary key values as read, each with the row it
  * changes (an index into set.rows), in the order they run. A failed save names its statement; this names the row. */

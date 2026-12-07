@@ -2,6 +2,7 @@ import "./RunKit.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { shortCount } from "../lib/cells";
 import { duration } from "../lib/time";
+import { outcomeOf, runMs } from "../lib/runState";
 import { lostRun, type RunOutcome, type RunState } from "../types";
 import { useDismiss } from "./useDismiss";
 import { ChevronDown, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
@@ -75,7 +76,7 @@ export function Elapsed({ since }: { since?: number }) {
 
 /** The OK / Error / Running chip and the timing in the results bar. */
 export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
-  const o = run.outcome;
+  const o = outcomeOf(run);
   if (run.status === "running")
     return (
       <span className="push meta">
@@ -84,11 +85,12 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
       </span>
     );
   if (!o) return <span className="push meta">{extra}</span>;
+  const ms = runMs(o);
   const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
   return (
     <span className="push meta">
       <span className={cls}>{text}</span>
-      {"ms" in o && <span className="dim">{duration(o.ms)}</span>}
+      {ms !== null && <span className="dim">{duration(ms)}</span>}
       {o.kind === "done" && o.limit !== null && <span className="dim">limit {o.limit}</span>}
       {o.kind === "done" && o.read && <span className="dim">read {shortCount(o.read.rows)} rows</span>}
       {extra}

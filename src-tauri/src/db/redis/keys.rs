@@ -1,12 +1,13 @@
 //! The tree's SCAN, a key tab's page and its Info: each read on the browse connection, in the console history as
 //! sent.
 
+use super::types::RedisType;
 use super::values::{cell, col, entries, pairs};
 use super::*;
 
 pub(super) async fn redis_scan_in(id: &str, cursor: String, pattern: Option<String>, state: &DbState) -> Result<ScanPage, String> {
     let conn = conns::find(id)?;
-    let open = state.redis(&conn).await?;
+    let open = state.open::<ROpen>(&conn, "").await?;
     let mut c = open.browse();
     let count = conn.scan_count.filter(|n| *n > 0).unwrap_or(1000);
     let mut q = ::redis::cmd("SCAN");
@@ -68,23 +69,16 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
     let k = arg_text(key);
     let (kind, ttl) = console::sent(format!("TYPE {k}; PTTL {k} (pipeline)")).run(::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async::<(String, i64)>(c), |(t, _)| t.clone(), err_text).await?;
     let mut p = KeyPage { kind: kind.clone(), ttl_ms: ttl, ..Default::default() };
-    let len_cmd = match kind.as_str() {
-        "string" => "STRLEN",
-        "hash" => "HLEN",
-        "list" => "LLEN",
-        "set" => "SCARD",
-        "zset" => "ZCARD",
-        "stream" => "XLEN",
-        _ => return Ok(p),
-    };
+    let Some(ty) = RedisType::of(&kind) else { return Ok(p) };
+    let len_cmd = ty.len_cmd();
     let len = console::sent(format!("{len_cmd} {k}")).run(::redis::cmd(len_cmd).arg(key).query_async::<i64>(c), |n| format!("(integer) {n}"), err_text).await;
     p.len = len.ok();
     let pattern = r.pattern.as_deref().map(str::trim).filter(|x| !x.is_empty() && *x != "*");
     let cursor = r.cursor.as_deref().and_then(|x| x.parse::<u64>().ok()).unwrap_or(0);
     let offset = r.offset.unwrap_or(0).max(0);
     let next_offset = |n: usize| if (n as i64) < page { None } else { Some((offset + page).to_string()) };
-    match kind.as_str() {
-        "string" => {
+    match ty {
+        RedisType::String => {
             let v = console::sent(format!("GETRANGE {k} 0 {}", STRING_CAP - 1))
                 .run(::redis::cmd("GETRANGE").arg(key).arg(0).arg(STRING_CAP - 1).query_async::<Vec<u8>>(c), |v| console::count(v.len(), "byte"), err_text)
                 .await?;
@@ -92,8 +86,9 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.cut = p.len.is_some_and(|l| l > STRING_CAP);
             p.value = Some(text(&v));
         }
-        "hash" | "set" => {
-            let name = if kind == "hash" { "HSCAN" } else { "SSCAN" };
+        RedisType::Hash | RedisType::Set => {
+            let hash = ty == RedisType::Hash;
+            let name = if hash { "HSCAN" } else { "SSCAN" };
             let mut q = ::redis::cmd(name);
             q.arg(key).arg(cursor);
             let mut line = format!("{name} {k} {cursor}");
@@ -103,13 +98,13 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             }
             q.arg("COUNT").arg(page);
             line += &format!(" COUNT {page}");
-            let what = if kind == "hash" { "field" } else { "member" };
-            let (next, list) = console::sent(line).run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if kind == "hash" { l.len() / 2 } else { l.len() }, what), err_text).await?;
-            let (cols, rows) = if kind == "hash" { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
+            let what = if hash { "field" } else { "member" };
+            let (next, list) = console::sent(line).run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if hash { l.len() / 2 } else { l.len() }, what), err_text).await?;
+            let (cols, rows) = if hash { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
             (p.columns, p.rows) = (cols, rows);
             p.next = Some(next).filter(|n| n != "0");
         }
-        "list" => {
+        RedisType::List => {
             let list = console::sent(format!("LRANGE {k} {offset} {}", offset + page - 1))
                 .run(::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async::<Vec<Value>>(c), |l| console::count(l.len(), "element"), err_text)
                 .await?;
@@ -117,7 +112,7 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.rows = list.iter().enumerate().map(|(i, x)| vec![Some((offset + i as i64).to_string()), cell(x)]).collect();
             p.next = next_offset(list.len());
         }
-        "zset" => {
+        RedisType::Zset => {
             let mut q = ::redis::cmd("ZRANGE");
             q.arg(key).arg(offset).arg(offset + page - 1);
             if !r.ascending {
@@ -130,7 +125,7 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.rows = list.chunks(2).enumerate().map(|(i, x)| vec![Some((offset + i as i64 + 1).to_string()), cell(&x[0]), x.get(1).and_then(cell)]).collect();
             p.next = next_offset(list.len() / 2);
         }
-        "stream" => {
+        RedisType::Stream => {
             let start = r.after.as_deref().map(|id| format!("({id}")).unwrap_or_else(|| "+".into());
             let line = format!("XREVRANGE {k} {} - COUNT {page}", arg_text(start.as_bytes()));
             let list = console::sent(line)
@@ -140,7 +135,6 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
             (p.columns, p.rows) = (cols, rows);
         }
-        _ => {}
     }
     Ok(p)
 }
@@ -148,7 +142,7 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
 pub(super) async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, String> {
     let conn = conns::find(&req.conn_id)?;
     let t = Instant::now();
-    let open = state.redis(&conn).await?;
+    let open = state.open::<ROpen>(&conn, "").await?;
     let page = (conn.row_limit(&settings) as i64).clamp(1, 10_000);
     let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
@@ -171,20 +165,12 @@ pub(super) async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, set
 
 pub(super) async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> Result<KeyInfo, String> {
     let conn = conns::find(id)?;
-    let open = state.redis(&conn).await?;
+    let open = state.open::<ROpen>(&conn, "").await?;
     let mut c = open.browse();
     let k = key.as_bytes();
     let kt = arg_text(k);
     let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(|e| err_text(&e))?;
-    let len_cmd = match kind.as_str() {
-        "string" => Some("STRLEN"),
-        "hash" => Some("HLEN"),
-        "list" => Some("LLEN"),
-        "set" => Some("SCARD"),
-        "zset" => Some("ZCARD"),
-        "stream" => Some("XLEN"),
-        _ => None,
-    };
+    let len_cmd = RedisType::of(&kind).map(RedisType::len_cmd);
     let mut p = ::redis::pipe();
     p.ignore_errors();
     p.cmd("OBJECT").arg("ENCODING").arg(k).cmd("PTTL").arg(k).cmd("MEMORY").arg("USAGE").arg(k).arg("SAMPLES").arg(5).cmd("OBJECT").arg("IDLETIME").arg(k);

@@ -2,6 +2,7 @@
 //! statement timeout, the outcome and History, around each driver's own `apply` (sqlx here, SQL Server in
 //! mssql/edits.rs, DuckDB in duckdb/edits.rs).
 
+use super::sql_run::Failed;
 use super::*;
 
 /// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
@@ -26,33 +27,55 @@ pub struct EditRequest {
 pub(super) async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Result<Applied<sqlx::Error>, sqlx::Error> {
     let work = async {
         on_pool!(&open.pool, p => {
-            let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
-            match statements(&mut *tx, stmts, ddl, |c, s| c.changed(s), err_text).await {
-                Ok(n) => {
-                    console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
-                    Ok::<_, sqlx::Error>(Applied::Done(n))
-                }
-                Err(missed) => {
-                    // nothing is kept: roll back now (dropping the transaction would too, a moment later)
-                    let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
-                    Ok(missed)
-                }
-            }
+            let mut c = Settled { c: p.acquire().await?, settled: false };
+            let out = transaction(&mut c, &TX, stmts, ddl, |c, s| c.c.changed(s), err_text).await;
+            // a commit or a rollback that ran leaves the connection clean; anything else (an error on begin or
+            // commit, the timeout dropping this) closes it, which ends the transaction on the server
+            c.settled = out.is_ok();
+            out
         })
     };
     timed(timeout_s, work, || {}).await
 }
 
-/// A save's statements in the transaction open on `c`, each through `exec`. Console history: each statement (flag
-/// write; a count other than one, flag err). Ok: how many ran, all applied, for the commit; Err: the miss or the
-/// failure that rolls the save back.
-pub(in crate::db) async fn statements<C, E>(
+/// A pooled connection a save's transaction runs on: closed instead of going back to the pool unless the
+/// transaction settled
+struct Settled<DB: sqlx::Database> {
+    c: sqlx::pool::PoolConnection<DB>,
+    settled: bool,
+}
+
+impl<DB: sqlx::Database> Drop for Settled<DB> {
+    fn drop(&mut self) {
+        if !self.settled {
+            self.c.close_on_drop();
+        }
+    }
+}
+
+/// The words a save's transaction goes by on an engine: what opens it, keeps it and drops it
+pub(in crate::db) struct TxWords {
+    pub begin: &'static str,
+    pub commit: &'static str,
+    pub rollback: &'static str,
+}
+
+/// begin, commit, rollback: PostgreSQL's, MySQL's, SQLite's and DuckDB's
+pub(in crate::db) const TX: TxWords = TxWords { begin: "begin", commit: "commit", rollback: "rollback" };
+
+/// A save's statements in one transaction on `c`, each through `exec` (which also sends the transaction's own
+/// words). Console history: the begin, each statement (flag write; a count other than one, flag err), then the
+/// commit, or the rollback after the one that missed. Ok: Done when all applied, else the miss or the failure that
+/// rolled it back; Err: the begin or the commit failed.
+pub(in crate::db) async fn transaction<C, E>(
     c: &mut C,
+    words: &TxWords,
     stmts: &[String],
     ddl: bool,
     mut exec: impl for<'a> FnMut(&'a mut C, &'a str) -> BoxFuture<'a, Result<u64, E>>,
     err_text: impl Fn(&E) -> String,
-) -> Result<u64, Applied<E>> {
+) -> Result<Applied<E>, E> {
+    console::sent(words.begin).run(exec(c, words.begin), console::ok, &err_text).await?;
     for (index, s) in stmts.iter().enumerate() {
         let r = console::sent(s.as_str())
             .run_with(exec(c, s), |l, r| match r {
@@ -61,29 +84,27 @@ pub(in crate::db) async fn statements<C, E>(
                 Err(e) => l.err(err_text(e)),
             })
             .await;
-        match r {
-            Ok(n) => {
-                if let Some(m) = missed(index, ddl, n) {
-                    return Err(m);
-                }
-            }
-            Err(err) => return Err(Applied::Failed { index, err }),
+        let missed = match r {
+            Ok(n) => missed(index, ddl, n),
+            Err(err) => Some(Applied::Failed { index, err }),
+        };
+        if let Some(m) = missed {
+            // nothing is kept: roll back now
+            let _ = console::sent(words.rollback).run(exec(c, words.rollback), console::ok, &err_text).await;
+            return Ok(m);
         }
     }
-    Ok(stmts.len() as u64)
+    console::sent(words.commit).run(exec(c, words.commit), console::ok, &err_text).await?;
+    Ok(Applied::Done(stmts.len() as u64))
 }
 
-/// A save's work under the statement timeout (0: none). When the timeout ends it, `stop` runs, then the calls
-/// still waiting are told as timed out.
+/// A save's work under the statement timeout (0: none). When the timeout ends it, `stop` runs (race has told the
+/// calls still waiting as timed out).
 pub(in crate::db) async fn timed<E>(timeout_s: u64, work: impl std::future::Future<Output = Result<Applied<E>, E>>, stop: impl FnOnce()) -> Result<Applied<E>, E> {
-    if timeout_s == 0 {
-        return work.await;
-    }
-    match tokio::time::timeout(Duration::from_secs(timeout_s), work).await {
+    match race(work, &CancellationToken::new(), timeout_s).await {
         Ok(r) => r,
         Err(_) => {
             stop();
-            console::stopped(true);
             Ok(Applied::TimedOut)
         }
     }
@@ -121,10 +142,10 @@ pub(in crate::db) async fn sqlx_apply_edits(mut req: EditRequest, conn: &Conn, c
     let approval = req.approval.take();
     let (st, req): (&DbState, &EditRequest) = (cx.db, &req);
     let apply = |database: String, timeout_s: u64| async move {
-        let open = st.get(conn, &database).await?;
-        apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))
+        let open = st.open::<Open>(conn, &database).await.map_err(Failed::Connect)?;
+        Ok::<_, Failed<sqlx::Error>>(apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))?)
     };
-    save(req, approval, conn, cx, apply, |e, stmt, ms| run_error(e, conn.engine, stmt, conn, ms)).await
+    save(req, approval, conn, cx, apply, |e, stmt, ms| run_error(e, stmt, conn, ms)).await
 }
 
 /// What the write guard would ask before this SQL runs, without running it or touching the database: None when
@@ -157,8 +178,8 @@ pub(in crate::db) fn missed<E>(index: usize, ddl: bool, n: u64) -> Option<Applie
 }
 
 /// A save on any SQL engine around its driver's `apply`: the write guard, the statement timeout, the outcome
-/// (the row a miss or an error stopped on), a lost connection marked, and the history entry. `failed` words the
-/// driver's error for the statement it stopped on (or the whole save's text).
+/// (the row a miss or an error stopped on), a failed connect, a lost connection marked, and the history entry.
+/// `failed` words the driver's error for the statement it stopped on (or the whole save's text).
 pub(in crate::db) async fn save<E, Fut>(
     req: &EditRequest,
     approval: Option<Approval>,
@@ -168,7 +189,7 @@ pub(in crate::db) async fn save<E, Fut>(
     failed: impl Fn(&E, &str, u64) -> RunOutcome,
 ) -> Result<EditOutcome, String>
 where
-    Fut: std::future::Future<Output = Result<(Applied<E>, String), E>>,
+    Fut: std::future::Future<Output = Result<(Applied<E>, String), Failed<E>>>,
 {
     let Ctx { db: state, settings, guard: guard_state, store } = cx;
     let sql = req.statements.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
@@ -217,7 +238,8 @@ where
             out
         }
         Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
-        Err(e) => failed(&e, &sql, ms),
+        Err(Failed::Connect(e)) => RunOutcome::Error(RunError::couldnt_connect(conn, e.message, ms, e.lost)),
+        Err(Failed::Run(e)) => failed(&e, &sql, ms),
     };
     if outcome.lost() {
         state.lose(conn).await;

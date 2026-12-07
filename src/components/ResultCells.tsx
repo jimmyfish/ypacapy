@@ -4,6 +4,7 @@ import { boolOf, tsParts, type Kind } from "../lib/cells";
 import { shellTokens } from "../lib/bson";
 import type { CellDone } from "../lib/edit";
 import { isMod } from "../lib/platform";
+import { jsonTokens, type JsonKind } from "../lib/jsonTokens";
 
 /**
  * The result grid's cells (ResultGrid.tsx): a value drawn by its column's kind, a row of them, and the textbox over a
@@ -19,36 +20,26 @@ export function ShellText({ s }: { s: string }) {
   );
 }
 
+/** JSON on one line: `{ "k": v, … }`, `[a, b]`, `{}` */
+const oneLine = (v: unknown): string => {
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(oneLine).join(", ")}]`;
+  const entries = Object.entries(v);
+  return entries.length ? `{ ${entries.map(([k, x]) => `${JSON.stringify(k)}: ${oneLine(x)}`).join(", ")} }` : "{}";
+};
+
+const JSON_CLS: Partial<Record<JsonKind, string>> = { key: "jk", str: "js", num: "jn", lit: "jn" };
+
 /** JSON on one line, keys, strings and literals coloured (the cell); the inspector shows the text as is. */
 function jsonHtml(v: unknown): ReactNode {
-  if (v === null) return <span className="jn">null</span>;
-  if (typeof v === "string") return <span className="js">{JSON.stringify(v)}</span>;
-  if (typeof v !== "object") return <span className="jn">{String(v)}</span>;
-  if (Array.isArray(v))
-    return (
-      <>
-        [
-        {v.map((x, i) => (
-          <span key={i}>
-            {i > 0 && ", "}
-            {jsonHtml(x)}
-          </span>
-        ))}
-        ]
-      </>
-    );
-  const entries = Object.entries(v as Record<string, unknown>);
-  return (
-    <>
-      {"{ "}
-      {entries.map(([k, x], i) => (
-        <span key={k}>
-          {i > 0 && ", "}
-          <span className="jk">{JSON.stringify(k)}</span>: {jsonHtml(x)}
-        </span>
-      ))}
-      {entries.length ? " }" : "}"}
-    </>
+  return jsonTokens(oneLine(v)).map(({ t, k }, i) =>
+    k && JSON_CLS[k] ? (
+      <span key={i} className={JSON_CLS[k]}>
+        {t}
+      </span>
+    ) : (
+      t
+    ),
   );
 }
 

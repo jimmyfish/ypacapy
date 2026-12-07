@@ -9,9 +9,6 @@
  */
 import "./DiagramPane.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { save as saveDialog } from "@tauri-apps/plugin-dialog";
-import { api, errText } from "../lib/api";
 import { kindOf, type Kind } from "../lib/cells";
 import { qualified as qualifiedIn } from "../lib/sql";
 import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
@@ -19,8 +16,10 @@ import { toDrawio } from "../lib/diagramExport";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, savedAtLabel } from "../lib/diagramTab";
 import { basename, keyLabel } from "../lib/platform";
 import { useCurrent, useStore } from "../store";
-import type { DiagramPoint, DiagramTab } from "../types";
+import { runError, type DiagramPoint, type DiagramTab } from "../types";
 import { useDismiss } from "./useDismiss";
+import { PointerMenu, SEP } from "./PointerMenu";
+import { saveText } from "../lib/saveText";
 import {
   Braces,
   Brackets,
@@ -136,7 +135,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     return () => {
       diagramViews.delete(tab.id);
       // the tab keeps its zoom and pan while it is away
-      if (view.current) useStore.getState().updateTab(tab.id, { view: view.current });
+      if (view.current) useStore.getState().updateTab(tab.id, "diagram", { view: view.current });
     };
   }, [tab.id]);
   const place = useCallback(() => {
@@ -170,21 +169,21 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     },
     [place],
   );
-  const ready = !!layout && !!model?.tables.length && !tab.error;
+  const ready = !!layout && !!model?.tables.length && !runError(tab.run);
   // a new drawing with no view (first draw, new picks, Reset layout) fits the window; otherwise the kept view
   // (fitted once the tables just picked are read, so the fit takes them in)
   useLayoutEffect(() => {
     if (!ready) return;
     if (!tab.view) {
-      if (tab.loading) return;
+      if (tab.run.status === "running") return;
       fit();
-      if (view.current) useStore.getState().updateTab(tab.id, { view: view.current });
+      if (view.current) useStore.getState().updateTab(tab.id, "diagram", { view: view.current });
     } else {
       // the pane's own view is newer than the tab's (which is written when the pane goes away)
       if (!view.current) view.current = tab.view;
       place();
     }
-  }, [ready, tab.view, tab.loading, tab.id, fit, place]);
+  }, [ready, tab.view, tab.run.status, tab.id, fit, place]);
   // wheel: pan, or zoom with ⌘/Ctrl (a trackpad pinch arrives as Ctrl + wheel); not passive, to keep the page still
   useEffect(() => {
     const el = host.current;
@@ -252,7 +251,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     if (!d) return;
     if (d.moved && d.table !== null) {
       const p = d.last;
-      if (p) st.updateTab(tab.id, { moves: { ...tab.moves, [d.table]: { x: Math.max(0, p.x), y: Math.max(0, p.y) } } });
+      if (p) st.updateTab(tab.id, "diagram", { moves: { ...tab.moves, [d.table]: { x: Math.max(0, p.x), y: Math.max(0, p.y) } } });
       setLive(new Map());
       return;
     }
@@ -296,14 +295,8 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   const saveDrawio = async () => {
     setExportOpen(false);
     if (!model || !layout) return;
-    const path = await saveDialog({ defaultPath: `${title}.drawio`, title: "Export diagram for diagrams.net", filters: [{ name: "diagrams.net", extensions: ["drawio"] }] }).catch(() => null);
-    if (!path) return;
-    try {
-      await api.writeTextFile(path, toDrawio(model, layout, tab.detail, title));
-      st.showToast(`Saved ${basename(path)}. Open it in diagrams.net with File › Open from › Device.`);
-    } catch (e) {
-      st.showToast(errText(e));
-    }
+    const path = await saveText(title, "drawio", "Export diagram for diagrams.net", toDrawio(model, layout, tab.detail, title), "diagrams.net");
+    if (path) st.showToast(`Saved ${basename(path)}. Open it in diagrams.net with File › Open from › Device.`);
   };
 
   const qualified = (t: DiagramTable) => qualifiedIn(conn!.engine, t.schema, t.name);
@@ -320,7 +313,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     });
   };
 
-  const body = tab.error ? (
+  const body = runError(tab.run) ? (
     <EmptyState
       tone="error"
       icon={TriangleAlert}
@@ -329,7 +322,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           Could not read the catalog of <Obj>{tab.schema}</Obj>
         </>
       }
-      extra={<pre className="db-says es-says erd-err">{tab.error}</pre>}
+      extra={<pre className="db-says es-says erd-err">{runError(tab.run)}</pre>}
       actions={
         <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
           <RotateCcw {...ico} />
@@ -348,14 +341,14 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       }
       actions={
         !tab.picking && (
-          <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, { picking: true })}>
+          <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
             <ListChecks {...ico} />
             Pick tables
           </button>
         )
       }
     />
-  ) : !model || (tab.loading && !layout) ? (
+  ) : !model || (tab.run.status === "running" && !layout) ? (
     <div className="empty">
       <span className="spinner" />
       <strong>Reading the catalog of {tab.schema}</strong>
@@ -372,7 +365,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       }
       line="They were dropped or renamed. Pick the tables to draw again."
       actions={
-        <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, { picking: true })}>
+        <button type="button" className="btn btn--primary" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
           <ListChecks {...ico} />
           Pick tables
         </button>
@@ -453,7 +446,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
         </span>
       </div>
       <div className="erd-tools" role="toolbar" aria-label="Diagram">
-        <button type="button" className="btn btn--quiet erd-pick-btn" title="Choose the tables to draw" onClick={() => st.updateTab(tab.id, { picking: true })}>
+        <button type="button" className="btn btn--quiet erd-pick-btn" title="Choose the tables to draw" onClick={() => st.updateTab(tab.id, "diagram", { picking: true })}>
           <ListChecks {...ico} />
           Tables
           {tab.tables.length > 0 && (
@@ -494,8 +487,8 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
           <Save {...ico} />
           <span>{ready && !canSave && saved ? "Saved" : "Save"}</span>
         </button>
-        <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh from the catalog" disabled={!tab.tables.length || tab.loading} onClick={() => void st.readDiagram(tab.id, { reload: true })}>
-          {tab.loading ? <LoaderCircle {...icoC("spin")} /> : <RefreshCw {...ico} />}
+        <button type="button" className="icon-btn" aria-label="Refresh" title="Refresh from the catalog" disabled={!tab.tables.length || tab.run.status === "running"} onClick={() => void st.readDiagram(tab.id, { reload: true })}>
+          {tab.run.status === "running" ? <LoaderCircle {...icoC("spin")} /> : <RefreshCw {...ico} />}
         </button>
         <span className="sep" aria-hidden />
         <button type="button" className="icon-btn" aria-label="Zoom out" title="Zoom out  −" disabled={!ready} onClick={() => zoomBy(0.8)}>
@@ -510,12 +503,12 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
         <button type="button" className="icon-btn" aria-label="Fit the diagram" title="Fit the diagram" disabled={!ready} onClick={fit}>
           <Maximize {...ico} />
         </button>
-        <button type="button" className="icon-btn" aria-label="Reset layout" title="Arrange every table again. Save to keep the new layout." disabled={!ready || !canReset} onClick={() => st.updateTab(tab.id, { moves: {}, auto: true, view: undefined })}>
+        <button type="button" className="icon-btn" aria-label="Reset layout" title="Arrange every table again. Save to keep the new layout." disabled={!ready || !canReset} onClick={() => st.updateTab(tab.id, "diagram", { moves: {}, auto: true, view: undefined })}>
           <Undo2 {...ico} />
         </button>
         <span className="sep" aria-hidden />
         <span className="ctx-select">
-          <select aria-label="Columns shown" disabled={!ready} value={tab.detail} onChange={(e) => st.updateTab(tab.id, { detail: e.target.value as DiagramDetail })}>
+          <select aria-label="Columns shown" disabled={!ready} value={tab.detail} onChange={(e) => st.updateTab(tab.id, "diagram", { detail: e.target.value as DiagramDetail })}>
             {DETAILS.map((d) => (
               <option key={d.value} value={d.value}>
                 {d.label}
@@ -532,14 +525,15 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
 
       {tab.picking && <DiagramPicker tab={tab} connId={connId!} allTables={allTables} loadingTree={session?.tree[tab.schema]?.state} />}
       {boxMenu && menuTable && (
-        <BoxMenu
+        <PointerMenu
           x={boxMenu.x}
           y={boxMenu.y}
-          onDismiss={() => setBoxMenu(null)}
+          label="Table"
+          onClose={() => setBoxMenu(null)}
           items={[
             { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(menuTable.schema, menuTable.name) },
             { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(menuTable)}\n`) },
-            "sep",
+            SEP,
             { label: "Show diagram of this table", icon: <Network {...ico} />, disabled: menuTable.schema === tab.schema && menuTable.name === tab.origin, run: () => st.openDiagram(menuTable.schema, menuTable.name) },
             { label: "Select in Schema tree", icon: <Locate {...ico} />, run: () => reveal(menuTable) },
             {
@@ -549,7 +543,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
               title: menuTable.schema !== tab.schema ? "Shown because a picked table links to it; hide that table instead" : undefined,
               run: () => {
                 setSelected(null);
-                st.updateTab(tab.id, { tables: tab.tables.filter((n) => n !== menuTable.name) });
+                st.updateTab(tab.id, "diagram", { tables: tab.tables.filter((n) => n !== menuTable.name) });
               },
             },
           ]}
@@ -561,32 +555,3 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   );
 }
 
-type BoxItem = { label: string; icon: React.ReactNode; run: () => void; disabled?: boolean; title?: string } | "sep";
-
-/** A table box's right-click menu, at the pointer */
-function BoxMenu({ x, y, items, onDismiss }: { x: number; y: number; items: BoxItem[]; onDismiss: () => void }) {
-  const ref = useDismiss(true, onDismiss);
-  const [pos, setPos] = useState({ left: x, top: y });
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const r = m.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y });
-    m.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y, ref]);
-  return createPortal(
-    <div className="menu ctx-menu" role="menu" aria-label="Table" ref={ref} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((it, i) =>
-        it === "sep" ? (
-          <hr key={i} />
-        ) : (
-          <button key={it.label} type="button" role="menuitem" disabled={it.disabled} title={it.title} onClick={() => { onDismiss(); it.run(); }}>
-            {it.icon}
-            {it.label}
-          </button>
-        ),
-      )}
-    </div>,
-    document.body,
-  );
-}

@@ -7,7 +7,7 @@
  */
 
 import { errText } from "./api";
-import { lostRun, type Conn, type PageErr, type ResultSet, type RunOutcome, type Session, type TableTab, type TlsMode } from "../types";
+import { lostRun, type Approval, type Conn, type PageErr, type ResultSet, type RunOutcome, type Session, type TableOrder, type TableTab, type TlsMode } from "../types";
 
 export type Err = Extract<RunOutcome, { kind: "error" }>;
 
@@ -16,8 +16,29 @@ export type Err = Extract<RunOutcome, { kind: "error" }>;
 export type TabUpdate = (t: TableTab) => Partial<TableTab>;
 
 /** where the page starts (a Qdrant Browse page not reached from the one before starts over at 0), what the tab
- *  says it sends (POST orders/_search), and either the read or why it's refused before anything is sent */
-export type PageRead = { offset: number; text: string } & ({ early: Err } | { read: () => Promise<{ outcome: RunOutcome; update?: TabUpdate }> });
+ *  says it sends (POST orders/_search, the select), and either the read or why it's refused before anything is
+ *  sent. sql: what the run keeps once done, when not the text (MongoDB's find(…) without db.collection). toRows:
+ *  the tab goes back to its rows (SQL's Columns and Indexes, MongoDB's Fields). A read that runs through the guard
+ *  takes its runId (Cancel) and the approval of an ask before it. */
+export type PageRead = { offset: number; text: string; sql?: string; toRows?: boolean } & (
+  | { early: Err }
+  | { read: (runId: string, approval?: Approval) => Promise<{ outcome: RunOutcome; update?: TabUpdate }> }
+);
+
+/** What a family's pager reads one page of a table tab with. order: a column head clicked (null: back to the
+ *  table's own order; undefined: the order the tab has) */
+export interface PageArgs {
+  tabId: string;
+  conn: Conn;
+  s: Session;
+  tab: TableTab;
+  limit: number;
+  offset: number;
+  order?: TableOrder | null;
+}
+
+/** One page of a table tab, as its family reads it; null: this read stops (another one started meanwhile) */
+export type Pager = (a: PageArgs) => Promise<PageRead | null>;
 
 type TreeSlot<T> = { state: "loading" | "loaded" | "error"; data?: T; error?: string };
 

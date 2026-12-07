@@ -2,9 +2,10 @@ import "./RestSide.css";
 import { useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
+import { copyText } from "../lib/copyText";
 import { qdRowWaits } from "../lib/qdTab";
 import type { EsIndex, QdCollection, Session } from "../types";
-import { Row, type MenuItem } from "./SideRow";
+import { Row, SEP, type MenuItem } from "./SideRow";
 import { Activity, Braces, Camera, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, RefreshCw, Search, SearchX, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
 import { EmptyState, QueryChip } from "./EmptyState";
 
@@ -25,12 +26,12 @@ function flatTree(id: string, session: Session, q: string, words: { count: strin
   const current = (name: string) => activeTab?.kind === "table" && activeTab.table === name;
   return {
     hits: (name: string) => !q || name.toLowerCase().includes(q),
-    copy: (text: string) => void navigator.clipboard?.writeText(text).then(() => st.showToast(`Copied ${text}`)),
+    copy: (text: string) => void copyText(text, text),
     /** the name's tab, on Info or its second view */
     openView: (name: string, view: "columns" | "indexes") => {
       st.openTable("", name);
       const t = useStore.getState().sessions[id]?.tabs.find((x) => x.kind === "table" && x.table === name);
-      if (t) st.updateTab(t.id, { view });
+      if (t) st.updateTab(t.id, "table", { view });
     },
     leaf: ({ key, name, icon, indent, menu, extra, count, dim, onSeen }: Leaf) => (
       <Row key={key} indent={indent} current={current(name)} name={name} items={menu} className={dim ? "el-dim" : undefined} onSeen={onSeen}>
@@ -191,7 +192,7 @@ export function EsSide() {
     ...(kind === "alias"
       ? []
       : [
-          { label: "sep", sep: true, run: () => {} },
+          SEP,
           { label: kind === "stream" ? "Delete data stream…" : "Delete index…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE ${kind === "stream" ? "_data_stream/" : ""}${name}\n`, `Delete ${name}`) },
         ]),
   ];
@@ -303,7 +304,7 @@ export function QdSide() {
     ...(alias
       ? []
       : [
-          { label: "sep", sep: true, run: () => {} },
+          SEP,
           { label: "Create snapshot…", icon: <Camera {...ico} />, run: () => st.newQueryTab(`POST collections/${name}/snapshots?wait=true\n`, `Snapshot ${name}`) },
           { label: "Delete collection…", icon: <Shredder {...ico} />, danger: true, run: () => st.newQueryTab(`DELETE collections/${name}\n`, `Delete ${name}`) },
         ]),

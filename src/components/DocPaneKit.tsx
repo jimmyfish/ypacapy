@@ -1,20 +1,17 @@
 import "./DocPaneKit.css";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useRef, useState, type ReactNode } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
-import { family } from "../lib/engines";
-import type { Conn, DocFormats, ResultSet, RunOutcome, TableTab } from "../types";
-import { ErrorState, RefreshBtn, RunGroup } from "./RunKit";
-import { ResultGrid } from "./ResultGrid";
-import { DocsActions } from "./ResultExport";
-import { Braces, ChevronRight, CircleStop, RotateCcw, SlidersHorizontal, SquareCode, Table2, TimerOff, ico, icoC } from "./Icon";
-import { EmptyState, ReadingState } from "./EmptyState";
-import { isMod, keyLabel } from "../lib/platform";
+import { useRunKey } from "../lib/useRunKey";
+import type { TableTab } from "../types";
+import { RefreshBtn, RunGroup } from "./RunKit";
+import { Braces, ChevronRight, FileCode, RotateCcw, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
+import { keyLabel } from "../lib/platform";
 
 /**
- * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection): the find bar
- * and its boxes, ⌘↵ from any box, the JSON or Table switch, the page's states, the pager's total and its count, and the
- * Info views' tables and states.
+ * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection; DocTabPane.tsx
+ * puts them together): the find bar and its boxes, ⌘↵ from any box, the JSON or Table switch, the pager's total and
+ * its count, and the Info views' tables.
  */
 
 /** A find bar's box that grows with its text, one line to eight, then scrolls. icon: stands in for the label when
@@ -139,141 +136,30 @@ export function FindBar({
   );
 }
 
-type Err = Extract<RunOutcome, { kind: "error" }>;
-
-/**
- * A document tab's page, in the order its states win: reading, an error, cancelled, the results (cards or the
- * table), and nothing found. Each tab brings its words and its cards; the frame is the same.
- */
-export function DocResults({
-  tab,
-  conn,
-  reading,
-  set,
-  shown,
-  table,
-  lead,
-  pager,
-  label,
-  formats,
-  cards,
-  empty,
-  error,
-}: {
-  tab: TableTab;
-  conn: Conn;
-  /** what the read sends, under Reading: "GET orders/_search, size 20" */
-  reading: string;
-  set: ResultSet | undefined;
-  /** the results show: a page with rows. MongoDB's also while a document is drafted or added */
-  shown: boolean;
-  /** as the table, not the cards. MongoDB's also on an empty page past the first (its set keeps the last page's
-   *  columns) */
-  table: boolean;
-  /** before the pager: the JSON or Table switch, and any of the tab's own buttons */
-  lead: ReactNode;
-  pager: ReactNode;
-  /** "Documents of orders" */
-  label: string;
-  /** how the documents copy and export, from the cards and the grid alike (MongoDB's grid also reads its cells) */
-  formats: DocFormats;
-  cards: ReactNode;
-  /** a read that found nothing */
-  empty: ReactNode;
-  /** an error in the tab's way: shown(actions) is ErrorState, with the tab's buttons under it (Qdrant: Create an
-   *  index); a tab can show its own instead (Elasticsearch's page past max_result_window). Without it, ErrorState. */
-  error?: (o: Err, shown: (actions?: ReactNode) => ReactNode) => ReactNode;
-}) {
-  const st = useStore.getState();
-  const o = tab.run.outcome;
-  if (tab.run.status === "running")
-    return (
-      <ReadingState title={`Reading ${tab.table}`}>
-        <span>
-          {conn.name}, {reading}
-        </span>
-      </ReadingState>
-    );
-  if (o?.kind === "error") {
-    const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void st.reconnect(conn.id).then(() => st.readTable(tab.id))} actions={actions} />;
-    return error ? error(o, shown) : shown();
-  }
-  if (o?.kind === "cancelled")
-    return (
-      <div className="state">
-        <EmptyState
-          tone="stop"
-          icon={o.timeout ? TimerOff : CircleStop}
-          title={o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
-          actions={
-            <button type="button" className="btn" onClick={() => void st.readTable(tab.id)}>
-              <RotateCcw {...ico} />
-              Read again
-            </button>
-          }
-        />
-      </div>
-    );
-  if (set && shown)
-    return table ? (
-      <div className="state">
-        <ResultGrid set={set} formats={formats} label={label} exportName={tab.table} lead={lead} pager={pager} />
-      </div>
-    ) : (
-      <div className="state">
-        <div className="res-tools">
-          {lead}
-          {pager}
-          <DocsActions set={set} exportName={tab.table} formats={formats} />
-        </div>
-        {cards}
-      </div>
-    );
-  if (o?.kind === "done") return <div className="state">{empty}</div>;
-  return null;
-}
-
-/** ⌘↵ from any box of the tab, while no dialog is open */
-export function useRunKey(run: () => void) {
-  // the latest run, so the listener is added once and still reads this render's boxes
-  const latest = useRef(run);
-  latest.current = run;
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e) || e.key !== "Enter" || useStore.getState().modal) return;
-      e.preventDefault();
-      latest.current();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
-}
-
-/** A run's time, for the strip's meta; none while nothing ran (or the guard asks) */
-export const runMs = (o: RunOutcome | undefined): number | null => (o && "ms" in o ? o.ms : null);
-
 /**
  * What a document tab's pane does with its boxes: put (a change to the tab), read (a page, at the tab's offset unless
- * given), reset (the boxes emptied, the first page read), Options folded or open, ⌘↵ from any box, and the last
- * run's time. toRows: a read from the Info subtabs shows the documents. keepOffset: ⌘↵ reads the page the boxes say
- * (MongoDB's skip is a box), not the first. resetTo: what else Reset puts back (Qdrant's find mode).
+ * given), run (Run and ⌘↵ from any box), reset (the boxes emptied, the first page read), and Options folded or open.
+ * toRows: a read from the Info subtabs shows the documents. keepOffset: Run reads the page the boxes say (MongoDB's
+ * skip is a box), not the first. resetTo: what else Reset puts back (Qdrant's find mode).
  */
 export function useDocPage(tab: TableTab, { toRows = true, keepOffset = false, resetTo }: { toRows?: boolean; keepOffset?: boolean; resetTo?: Partial<TableTab> } = {}) {
   const st = useStore.getState();
   // the options start folded under Options; the count says how many are set while folded
   const [optsOpen, setOptsOpen] = useState(false);
-  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
+  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, "table", patch);
   const read = (offset = tab.offset) => {
-    if (toRows && tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
+    if (toRows && tab.view !== "rows") st.updateTab(tab.id, "table", { view: "rows" });
     void st.readTable(tab.id, { offset });
   };
-  useRunKey(() => (keepOffset ? read() : read(0)));
+  // Run and ⌘↵
+  const run = () => (keepOffset ? read() : read(0));
+  useRunKey(run);
   // updateTab is synchronous: the read that follows sees the cleared boxes
   const reset = () => {
     put({ where: "", project: "", sort: "", limit: "", ...resetTo });
     void st.readTable(tab.id, { offset: 0 });
   };
-  return { put, read, reset, optsOpen, setOptsOpen, ms: runMs(tab.run.outcome) };
+  return { put, read, run, reset, optsOpen, setOptsOpen };
 }
 
 /** The page size box under Options (size, limit): digits only; Enter reads the first page */
@@ -288,39 +174,52 @@ export function SizeInput({ tab, label, rowLimit, onEnter }: { tab: TableTab; la
         spellCheck={false}
         autoComplete="off"
         value={tab.limit ?? ""}
-        onChange={(e) => useStore.getState().updateTab(tab.id, { limit: e.target.value.replace(/\D/g, "") })}
+        onChange={(e) => useStore.getState().updateTab(tab.id, "table", { limit: e.target.value.replace(/\D/g, "") })}
         onKeyDown={(e) => e.key === "Enter" && onEnter()}
       />
     </label>
   );
 }
 
-/** The cards (JSON, or Points) or the table */
-export function ShowAs({ as, onAs, noun = "documents", cards = "JSON" }: { as: "json" | "table"; onAs: (as: "json" | "table") => void; noun?: string; cards?: string }) {
+/** A result's views as a seg: by default a document tab's cards (JSON, or Points) or the table */
+export type ShowView<A extends string> = { as: A; label: string; icon?: "braces" | "table" | "file" };
+const VIEW_ICON = { braces: Braces, table: Table2, file: FileCode };
+
+/** The view picker: what each view is called and its icon, in order; lead: the seg on the left of its toolbar */
+export function ShowAs<A extends string = "json" | "table">({ as, onAs, label = "Show documents as", lead = true, views }: { as: A; onAs: (as: A) => void; label?: string; lead?: boolean; views: ShowView<A>[] }) {
   return (
-    <span className="seg seg--lead" role="group" aria-label={`Show ${noun} as`}>
-      <button type="button" aria-pressed={as === "json"} onClick={() => onAs("json")}>
-        <Braces {...ico} />
-        {cards}
-      </button>
-      <button type="button" aria-pressed={as === "table"} onClick={() => onAs("table")}>
-        <Table2 {...ico} />
-        Table
-      </button>
+    <span className={lead ? "seg seg--lead" : "seg"} role="group" aria-label={label}>
+      {views.map((v) => {
+        const I = v.icon && VIEW_ICON[v.icon];
+        return (
+          <button key={v.as} type="button" aria-pressed={as === v.as} onClick={() => onAs(v.as)}>
+            {I && <I {...ico} />}
+            {v.label}
+          </button>
+        );
+      })}
     </span>
   );
 }
 
+/** A document tab's views: its cards (JSON, Points) or the table */
+export const docViews = (cards = "JSON"): ShowView<"json" | "table">[] => [
+  { as: "json", label: cards, icon: "braces" },
+  { as: "table", label: "Table", icon: "table" },
+];
+
 /** The pager's count, once asked for: the text it counted, and N, or that it's counting or failed */
 export type PagerCount = { text: string; n?: number; busy?: boolean; err?: string } | null;
 
-/** The pager's count, kept by the tab's pane, so it outlives a switch between the cards and the table. A new read
- *  may follow changed data: the count is asked for again (one still counting stays). */
-export function usePagerCount(runId: string | undefined) {
-  const state = useState<PagerCount>(null);
-  const [, setC] = state;
-  useEffect(() => setC((x) => (x?.busy ? x : null)), [runId, setC]);
-  return state;
+/** The pager's count, kept by the tab's pane, so it outlives a switch between the cards and the table. It belongs
+ *  to the read it landed on: a new read may follow changed data, so the count is asked for again (one still
+ *  counting stays, and lands on the read that's there then). */
+export function usePagerCount(runId: string | undefined): [PagerCount, (c: PagerCount) => void] {
+  const [c, setC] = useState<{ run: string | undefined; c: PagerCount }>({ run: runId, c: null });
+  const latest = useRef(runId);
+  latest.current = runId;
+  const set = useCallback((x: PagerCount) => setC({ run: latest.current, c: x }), []);
+  return [c.c?.busy || c.run === runId ? c.c : null, set];
 }
 
 /**

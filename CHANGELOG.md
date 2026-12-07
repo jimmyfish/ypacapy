@@ -37,11 +37,25 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 - **Quotes wrap a selection.** In a console (SQL, MongoDB or Redis) and the Redis value editor, typing `'`, `"` or `` ` `` with text selected puts the quote on both sides instead of replacing the text. The text inside stays selected, and one `⌘Z` undoes it.
 
+- **The column editor's Review SQL asks like every other write.** It opens the write guard's own ask, with the `ALTER` statements, what they'll change and Open in a console instead. A failed apply says why in a toast and keeps your changes.
+
+- **Closing a connection asks first when it would lose work.** Unsaved grid edits, column changes or a diagram's layout get one ask for every tab they're in, whether you close one connection or all of them from Home. Cancel keeps the connection open.
+
+- **Connecting fails the same way on every engine.** PostgreSQL, MySQL and SQLite now say "Couldn't connect to …" when a connection can't open, with Reconnect when it was lost, like the others.
+
+- **Settings › Queries follows the connection dialog.** Row limit and timeout, heartbeat, consistency, then keep history, in both places.
+
 ### Fixed
 
 - **A save's `BEGIN` or `COMMIT` stopped by the timeout now reads timed out.** In the console history it gets the same timed-out result as any other statement the statement timeout stops.
 - **Tab and Shift+Tab on a selection wiped it.** In a console (SQL, MongoDB or Redis) and the Redis value editor they replaced the selected text with two spaces. Now `Tab` indents every selected line by two spaces and `Shift+Tab` outdents them, with the selection kept so you can press it again. `Shift+Tab` with nothing selected outdents the caret's line. One `⌘Z` undoes it.
 - **`⌘/` in a MongoDB or Redis console wrote SQL comments.** It put `-- ` in front of the lines, which mongosh and redis-cli don't read as a comment. Now it's `//` in MongoDB and `#` in Redis. In the Redis value editor `⌘/` no longer touches the value.
+- **Unlocking one Strict connection unlocked them all.** The passphrase or Touch ID typed in one connection's dialog let any Strict connection be lowered until that dialog closed. Now it opens only the connection it was typed for.
+- **Two changes to connections at once could lose one.** Pinning, saving, setting a level and turning the passphrase off could each overwrite the other's change to `connections.toml`. Every change now waits its turn, and old files are brought up to date once, at startup. A new connection that fails to save no longer leaves its password in the keychain.
+- **Unsaved edits came back after a reconnect.** Closing a connection kept its tabs' grid and column edits in memory, so opening it again asked to discard them before the first tab loaded. They now go with the connection.
+- **A dropped connection didn't show on SQL and MongoDB table tabs.** Rows, columns, the schema tree and Redis keys now mark the connection Disconnected when it's gone, as Elasticsearch and Qdrant tabs already did, so Reconnect shows up without waiting for the heartbeat.
+- **Cancel left console history lines waiting.** Statements a cancelled or timed-out read had sent (opening a Redis key, a MongoDB collection page) never got their result in the log. They now read cancelled or timed out.
+- **Two tabs opening one connection at once connected twice.** The second waits for the first now.
 
 ## [0.1.4] - 2026-11-30
 

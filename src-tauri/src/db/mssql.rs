@@ -118,16 +118,16 @@ fn config(conn: &Conn, database: &str, password: Option<String>) -> Config {
         c.database(d);
     }
     c.application_name(trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()));
-    match conn.tls {
-        Some(TlsMode::Off) => {
+    match conn.tls_mode() {
+        TlsMode::Off => {
             c.encryption(EncryptionLevel::Off);
             c.trust_cert();
         }
-        Some(TlsMode::Insecure) => {
+        TlsMode::Insecure => {
             c.encryption(EncryptionLevel::Required);
             c.trust_cert();
         }
-        _ => {
+        TlsMode::On => {
             c.encryption(EncryptionLevel::Required);
             if let Some(ca) = trimmed(&conn.ssl_ca) {
                 c.trust_cert_ca(crate::paths::expand_tilde(&ca).to_string_lossy());
@@ -189,45 +189,65 @@ async fn version(c: &mut MsClient) -> Result<(String, String), TError> {
     Ok((format!("{name} ({v})"), edition))
 }
 
-impl DbState {
-    /// The pool for a connection and database, opened on first use with one client (its version query).
-    pub(super) async fn mssql(&self, conn: &Conn, database: &str) -> Result<Arc<SOpen>, TError> {
-        // the Database field is where a SQL Server connection starts, not a limit (see `pinned`): any database asked
-        // for opens
-        kept(&self.mssql, (conn.id.clone(), database.to_string()), async {
-            let password = password_for(conn).await.map_err(|e| TError::Conversion(e.into()))?;
-            let cfg = config(conn, database, password);
-            let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
-            let wait = conn.connect_wait();
-            // whatever asked for the pool, signing in and its version query are part of connecting
-            let (client, server) = console::again("Connect", async {
-                let mut c = dial(&cfg, named, wait).await?;
-                let v = version(&mut c).await.map(|v| v.0).unwrap_or_else(|_| "SQL Server".into());
-                Ok::<_, TError>((c, v))
-            })
-            .await?;
-            Ok(SOpen {
-                cfg,
-                named,
-                wait,
-                idle: std::sync::Mutex::new(vec![(client, Instant::now())]),
-                slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)),
-                server,
-                heartbeat: conn.heartbeat,
-            })
-        })
-        .await
+/// A connection's pool for one database, opened on first use with one client (its version query). The Database
+/// field is where a SQL Server connection starts, not a limit (see `pinned`): any database asked for opens.
+impl Kept for SOpen {
+    type Key = (String, String);
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<Self::Key, Arc<Self>>> {
+        &state.mssql
     }
-
-    pub(super) async fn drop_mssql(&self, id: &str) {
-        let gone = take_pools(&mut *self.mssql.lock().await, id);
-        // a run still holding a client keeps it until it ends; the idle ones close now
+    fn key(conn: &Conn, database: &str) -> Result<Self::Key, String> {
+        Ok((conn.id.clone(), database.to_string()))
+    }
+    fn conn_id(key: &Self::Key) -> &str {
+        &key.0
+    }
+    async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
+        let cfg = config(conn, &key.1, secret);
+        let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
+        let wait = conn.connect_wait();
+        let mut client = dial(&cfg, named, wait).await.map_err(|e| open_err(&e))?;
+        let server = version(&mut client).await.map_err(|e| open_err(&e))?.0;
+        Ok(SOpen { cfg, named, wait, idle: std::sync::Mutex::new(vec![(client, Instant::now())]), slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)), server, heartbeat: conn.heartbeat })
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// `select 1` on one idle client. One that doesn't answer is dropped and a fresh one tried, to tell a stale
+    /// session from a server that's gone. A pool with every client busy says nothing.
+    async fn beat(&self) -> Option<bool> {
+        let slot = self.slots.clone().try_acquire_owned().ok()?;
+        let idle = self.idle.lock().ok().and_then(|mut i| i.pop());
+        let mut lease = Lease { open: self, client: idle.map(|(c, _)| c), _slot: slot, keep: true };
+        if lease.client.is_some() {
+            let ok = console::ping("select 1", BEAT_WAIT, async { if ping(lease.client(), BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
+            if ok {
+                return Some(true);
+            }
+            lease.client = None;
+        }
+        let fresh = async {
+            let mut c = dial(&self.cfg, self.named, BEAT_WAIT).await?;
+            let s = c.simple_query("select 1").await?;
+            s.into_results().await?;
+            Ok::<_, TError>(c)
+        };
+        Some(console::ping("select 1", BEAT_WAIT, fresh, |_| "1 row".into(), ms_err).await)
+    }
+    /// a run still holding a client keeps it until it ends; the idle ones close now
+    fn closed(gone: Vec<Arc<Self>>) {
         for o in gone {
             o.slots.close();
             if let Ok(mut idle) = o.idle.lock() {
                 idle.clear();
             }
         }
+    }
+}
+
+impl sql_run::Served for SOpen {
+    fn server(&self) -> &str {
+        &self.server
     }
 }
 
@@ -245,7 +265,7 @@ pub(super) fn ms_err(e: &TError) -> String {
 }
 
 /// Signing in or testing: SQL Server's errors as its clients print them, plus what to try for a certificate
-fn connect_err(e: &TError) -> String {
+pub(super) fn connect_err(e: &TError) -> String {
     match e {
         TError::Server(t) => format!("Msg {}, Level {}, State {}: {}", t.code(), t.class(), t.state(), t.message()),
         TError::Tls(_) => format!("{} If the server uses a self-signed certificate, set Encrypt to on, don't check the certificate.", ms_err(e)),
@@ -260,6 +280,11 @@ fn is_lost(e: &TError) -> bool {
         TError::Server(t) => t.class() >= 20,
         _ => false,
     }
+}
+
+/// Signing in or leasing a client failed: in connect_err's words, lost when the server is gone
+pub(super) fn open_err(e: &TError) -> OpenErr {
+    OpenErr::new(connect_err(e), is_lost(e))
 }
 
 /// SQL Server's header line for an error, as SSMS prints it
@@ -283,7 +308,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 }
 
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let open = state.mssql(conn, database).await.map_err(|e| connect_err(&e))?;
+    let open = state.open::<SOpen>(conn, database).await?;
     let first_col = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect::<Vec<_>>();
     // the person's databases first, then master, model, msdb and tempdb
     let databases = first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?);
@@ -300,53 +325,6 @@ fn r_or(s: String, or: &str) -> String {
         or.into()
     } else {
         s
-    }
-}
-
-// ---------- heartbeat ----------
-
-/// The optional heartbeat: `select 1` on one idle client of each open SQL Server pool that has it on. One that
-/// doesn't answer is dropped and a fresh one tried, to tell a stale session from a server that's gone. A pool
-/// with every client busy says nothing.
-pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let by_conn = beating(&*state.mssql.lock().await, |o| o.heartbeat.unwrap_or(global));
-    for (id, opens) in by_conn {
-        beat.start(&id);
-        let mut up = None;
-        for o in opens {
-            let r = console::scope(&id, Who::App, "Heartbeat", async {
-                let slot = o.slots.clone().try_acquire_owned().ok()?;
-                let idle = o.idle.lock().ok().and_then(|mut i| i.pop());
-                let mut lease = Lease { open: &o, client: idle.map(|(c, _)| c), _slot: slot, keep: true };
-                if lease.client.is_some() {
-                    let ok = console::ping("select 1", super::BEAT_WAIT, async { if ping(lease.client(), super::BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
-                    if ok {
-                        return Some(true);
-                    }
-                    lease.client = None;
-                }
-                let fresh = async {
-                    let mut c = dial(&o.cfg, o.named, super::BEAT_WAIT).await?;
-                    let s = c.simple_query("select 1").await?;
-                    s.into_results().await?;
-                    Ok::<_, TError>(c)
-                };
-                match console::ping("select 1", super::BEAT_WAIT, fresh, |_| "1 row".into(), ms_err).await {
-                    true => Some(true),
-                    false => Some(false),
-                }
-            })
-            .await;
-            match r {
-                Some(false) => {
-                    up = Some(false);
-                    break;
-                }
-                Some(true) => up = Some(true),
-                None => {}
-            }
-        }
-        beat.done(&id, up);
     }
 }
 

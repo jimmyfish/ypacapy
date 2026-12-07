@@ -1,9 +1,9 @@
-// Tests for the connection rules shared by the form and the import (src/lib/connRules.ts), written against its
+// Tests for the connection rules shared by the form and the import (src/lib/connSpec.ts), written against its
 // contract: the TLS a connection starts with, and when an address has no port.
 // Outside src/ on purpose so tsc (include: ["src"]) doesn't see bun:test. Run: bun test tests/
 
 import { describe, expect, test } from "bun:test";
-import { portless, tlsDefault } from "../src/lib/connRules";
+import { portless, tlsDefault } from "../src/lib/connSpec";
 import type { Engine } from "../src/types";
 
 const BOTH = [false, true];

@@ -642,16 +642,22 @@ export interface Saved {
   updatedAt: number;
 }
 
-export interface RunState {
-  status: "idle" | "running" | "done";
-  /** while running: what was sent (the SQL, the command, the key), for the Task manager */
-  text?: string;
-  runId?: string;
-  startedAt?: number;
-  outcome?: RunOutcome;
-  /** the SQL that gave the outcome (the selection, when only that ran) */
-  sql?: string;
-}
+/** Fields another state has, read as undefined on this one */
+type Absent<K extends string> = { [P in K]?: undefined };
+
+/**
+ * A tab's run or read. running: its runId (Cancel, Close and the Task manager stop it by that), and what was sent
+ * (the SQL, the command, the key), for the Task manager. done: what came back, and the SQL that gave it (the
+ * selection, when only that ran). A state's fields read as undefined on the others, so a pane reads run.outcome
+ * without asking the status first; an answer for an older runId is dropped.
+ */
+export type RunState =
+  | ({ status: "idle" } & Absent<"runId" | "startedAt" | "text" | "outcome" | "sql">)
+  | ({ status: "running"; runId: string; startedAt: number; text?: string } & Absent<"outcome" | "sql">)
+  | ({ status: "done"; runId: string; outcome: RunOutcome; sql?: string } & Absent<"startedAt" | "text">);
+
+/** What a read that failed says (a key's page, a diagram's catalog read); undefined: it didn't fail */
+export const runError = (r: RunState): string | undefined => (r.outcome?.kind === "error" ? r.outcome.message : undefined);
 
 export interface QueryTab {
   id: string;
@@ -699,6 +705,8 @@ export interface TableTab {
   /** kept with the connection (a restart, a reconnect), first in the row, and not closed until unpinned */
   pinned?: boolean;
   run: RunState;
+  /** the columns of the last page that had rows, so an empty page still shows its header */
+  pageCols?: ColMeta[];
   info?: TableInfo;
   infoError?: string;
   /** Elasticsearch's index tab: the mapping (columns) and settings (indexes), as the server sent them */
@@ -747,10 +755,10 @@ export interface KeyTab {
   starts: string[];
   page: number;
   pinned?: boolean;
-  /** the page's read: status and runId as a query's (Close and Cancel stop it); no outcome */
+  /** the page's read: status and runId as a query's (Close and Cancel stop it); its outcome says how it went (the
+   *  page itself is data), an error's message in place of the page */
   run: RunState;
   data?: KeyPage;
-  error?: string;
 }
 /** Where a diagram's box is, in diagram units */
 export interface DiagramPoint {
@@ -797,14 +805,17 @@ export interface DiagramTab {
   preset?: string[];
   /** the catalog read of the picked tables (merged as more are picked) */
   data?: SchemaDiagram;
-  loading?: boolean;
-  error?: string;
   /** diagrams are never pinned; here for the tab bar's sake */
   pinned?: undefined;
+  /** the catalog read: running while it reads (the Task manager shows it, Close stops it), an error's message when
+   *  it failed */
   run: RunState;
 }
 
 export type Tab = QueryTab | TableTab | KeyTab | DiagramTab;
+export type TabKind = Tab["kind"];
+/** The tab of one kind */
+export type TabOf<K extends TabKind> = Extract<Tab, { kind: K }>;
 
 export interface SchemaNode {
   state: "loading" | "loaded" | "error";

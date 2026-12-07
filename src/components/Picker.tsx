@@ -1,14 +1,7 @@
 import "./Picker.css";
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type CSSProperties,
-  type KeyboardEvent,
-  type ReactNode,
-} from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { usePopover, type Place } from "../lib/usePopover";
 import type { Engine } from "../types";
 import { CONN_COLORS, connColor } from "../lib/connColors";
 import { ConnTile } from "./ConnTile";
@@ -22,6 +15,25 @@ export interface PickerOption<T> {
   /** shown before the label, in the field and in the list */
   icon: ReactNode;
 }
+
+/** the list under its field, or above it when there is no room below */
+const placeUnder: Place = (r, menu) => {
+  const h = menu?.offsetHeight ?? 0;
+  const gap = 4;
+  const below = window.innerHeight - r.bottom - gap;
+  const up = below < h + 8 && r.top > below;
+  return { left: r.left, width: r.width, ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }) };
+};
+
+/** the engine list: as placeUnder, kept within the window by its height, at most 420px */
+const placeEngines: Place = (r, menu) => {
+  const gap = 6;
+  const below = window.innerHeight - r.bottom - gap - 12;
+  const above = r.top - gap - 12;
+  const h = menu?.scrollHeight ?? 0;
+  const up = below < Math.min(h, 280) && above > below;
+  return { left: r.left, width: r.width, maxHeight: Math.min(420, up ? above : below), ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }) };
+};
 
 /**
  * A select drawn by hand, so every option can carry an icon: a field-styled button showing the current option,
@@ -46,13 +58,10 @@ export function Picker<T extends string | number>({
   className?: string;
   onChange: (value: T) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const optRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const ref = useRef<HTMLSpanElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const { open, show: pop, close, pos, menuRef, rootRef } = usePopover<HTMLSpanElement>(triggerRef, placeUnder);
   const curIdx = Math.max(
     0,
     options.findIndex((o) => o.value === value),
@@ -67,57 +76,14 @@ export function Picker<T extends string | number>({
   };
   const show = () => {
     setActive(curIdx);
-    setOpen(true);
+    pop();
     // the list renders on this update; focus its current option once it is in the DOM
     requestAnimationFrame(() => optRefs.current[curIdx]?.focus());
-  };
-  const close = (refocus = true) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus();
   };
   const pick = (v: T) => {
     if (v !== value) onChange(v);
     close();
   };
-
-  // place the list against the field; follow it when anything scrolls or the window resizes
-  useLayoutEffect(() => {
-    if (!open) return setPos(null);
-    const place = () => {
-      const r = triggerRef.current?.getBoundingClientRect();
-      if (!r) return;
-      const h = menuRef.current?.offsetHeight ?? 0;
-      const gap = 4;
-      const below = window.innerHeight - r.bottom - gap;
-      const up = below < h + 8 && r.top > below;
-      setPos({
-        left: r.left,
-        width: r.width,
-        ...(up
-          ? { bottom: window.innerHeight - r.top + gap }
-          : { top: r.bottom + gap }),
-      });
-    };
-    place();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-  }, [open]);
-
-  // a press outside both the field and the list closes it; the list is portalled, so it is checked on its own
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!ref.current?.contains(t) && !menuRef.current?.contains(t))
-        setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
 
   const onTriggerKey = (e: KeyboardEvent) => {
     if (open) return;
@@ -127,16 +93,13 @@ export function Picker<T extends string | number>({
     }
   };
   const onListKey = (e: KeyboardEvent) => {
+    // Escape and Tab close it (usePopover)
     const keys: Record<string, () => void> = {
       ArrowDown: () => focusAt(active + 1),
       ArrowUp: () => focusAt(active - 1),
       Home: () => focusAt(0),
       End: () => focusAt(options.length - 1),
-      // preventDefault keeps the dialog's own Escape handler from closing the whole dialog
-      Escape: () => close(),
     };
-    // back on the field before the browser moves focus, so Tab goes to the field after it, not the end of <body>
-    if (e.key === "Tab") return close();
     const run = keys[e.key];
     if (!run) return;
     e.preventDefault();
@@ -145,7 +108,7 @@ export function Picker<T extends string | number>({
   };
 
   return (
-    <span ref={ref} className={`picker${className ? ` ${className}` : ""}`}>
+    <span ref={rootRef} className={`picker${className ? ` ${className}` : ""}`}>
       <button
         ref={triggerRef}
         type="button"
@@ -252,14 +215,11 @@ export function EnginePicker({
   value: Engine;
   onChange: (e: Engine) => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
-  const ref = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const findRef = useRef<HTMLInputElement>(null);
   const optRefs = useRef(new Map<Engine, HTMLButtonElement>());
-  const [pos, setPos] = useState<CSSProperties | null>(null);
+  const { open, show: pop, close, pos, menuRef, rootRef } = usePopover<HTMLSpanElement>(triggerRef, placeEngines);
   const listId = `${id}-list`;
 
   const query = q.trim().toLowerCase();
@@ -274,16 +234,12 @@ export function EnginePicker({
 
   const show = () => {
     setQ("");
-    setOpen(true);
+    pop();
     // the list renders on this update; scroll to the current engine and focus the filter once it is in the DOM
     requestAnimationFrame(() => {
       optRefs.current.get(value)?.scrollIntoView({ block: "nearest" });
       findRef.current?.focus();
     });
-  };
-  const close = (refocus = true) => {
-    setOpen(false);
-    if (refocus) triggerRef.current?.focus();
   };
   const pick = (e: Engine) => {
     if (e !== value) onChange(e);
@@ -294,44 +250,6 @@ export function EnginePicker({
     optRefs.current.get(shown[Math.min(i, shown.length - 1)])?.focus();
   };
 
-  // place the list against the field; follow it when anything scrolls or the window resizes
-  useLayoutEffect(() => {
-    if (!open) return setPos(null);
-    const place = () => {
-      const r = triggerRef.current?.getBoundingClientRect();
-      if (!r) return;
-      const gap = 6;
-      const below = window.innerHeight - r.bottom - gap - 12;
-      const above = r.top - gap - 12;
-      const h = menuRef.current?.scrollHeight ?? 0;
-      const up = below < Math.min(h, 280) && above > below;
-      setPos({
-        left: r.left,
-        width: r.width,
-        maxHeight: Math.min(420, up ? above : below),
-        ...(up ? { bottom: window.innerHeight - r.top + gap } : { top: r.bottom + gap }),
-      });
-    };
-    place();
-    window.addEventListener("scroll", place, true);
-    window.addEventListener("resize", place);
-    return () => {
-      window.removeEventListener("scroll", place, true);
-      window.removeEventListener("resize", place);
-    };
-  }, [open]);
-
-  // a press outside both the field and the list closes it; the list is portalled, so it is checked on its own
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!ref.current?.contains(t) && !menuRef.current?.contains(t)) setOpen(false);
-    };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
   const onTriggerKey = (e: KeyboardEvent) => {
     if (open) return;
     if (["ArrowDown", "Enter", " "].includes(e.key)) {
@@ -339,9 +257,8 @@ export function EnginePicker({
       show();
     }
   };
+  // Escape and Tab close it (usePopover)
   const onMenuKey = (e: KeyboardEvent) => {
-    // back on the field before the browser moves focus, so Tab goes to the field after it, not the end of <body>
-    if (e.key === "Tab") return close();
     const inFind = e.target === findRef.current;
     const at = inFind ? -1 : shown.indexOf((e.target as HTMLElement).dataset.engine as Engine);
     const keys: Record<string, () => void> = {
@@ -352,8 +269,6 @@ export function EnginePicker({
       Home: () => !inFind && focusOpt(0),
       End: () => !inFind && focusOpt(shown.length - 1),
       Enter: () => inFind && shown.length > 0 && pick(shown[0]),
-      // stopPropagation keeps the dialog's own Escape handler from closing the whole dialog
-      Escape: () => close(),
     };
     const run = keys[e.key];
     if (!run) return;
@@ -367,7 +282,7 @@ export function EnginePicker({
   };
 
   return (
-    <span ref={ref} className="picker picker--engine">
+    <span ref={rootRef} className="picker picker--engine">
       <button
         ref={triggerRef}
         type="button"

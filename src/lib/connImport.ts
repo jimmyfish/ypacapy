@@ -250,9 +250,9 @@ export function dupeOf(c: ImportCandidate, conns: Conn[]): Conn | undefined {
 export function toConn(c: ImportCandidate, color: number, level: SecurityLevel): Conn {
   const engine = c.engine;
   if (!engine) throw new Error("toConn: the candidate has no engine yet");
-  const d = newDraft({ ...c.conn, name: c.name, engine }, { color, imported: true, missing: c.missing });
+  const d = newDraft({ ...c.conn, name: c.name, engine }, { color, imported: true, missing: c.missing, level });
   // drop the fields left undefined, so the saved object stays small
-  return dropUndefined(buildConn(d, { id: "", level, tls: draftTls(d, false), cloud: !!d.cloudId }));
+  return dropUndefined(buildConn(d, { id: "", tls: draftTls(d, false), cloud: !!d.cloudId }));
 }
 
 /** o without its fields that are undefined */

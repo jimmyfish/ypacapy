@@ -14,10 +14,11 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use reqwest::Method;
 use serde_json::Value;
 
 use super::rest::{cell, num, Http, RestClient, Sign};
-use super::sql_run::{self, Failed, Ran};
+use super::sql_run::{self, EngineErr, Failed, Fault, Ran, RunErr};
 use super::*;
 use crate::guard::Classified;
 
@@ -46,27 +47,50 @@ pub(super) struct Answer {
     pub(super) own_format: Option<String>,
 }
 
-/// What went wrong: ClickHouse's own words ("Code: 60. DB::Exception: …"), or the transport's
+/// ClickHouse's own words for an error: "Code: 60. DB::Exception: …", and its code
 #[derive(Debug)]
-pub(super) enum ChErr {
-    Server { code: u32, text: String },
-    /// the request didn't get an answer: the server is gone
-    Lost(String),
-    Other(String),
+pub(super) struct ChServer {
+    pub(super) code: u32,
+    pub(super) text: String,
+}
+
+/// What went wrong: ClickHouse's own words, or the transport's
+pub(super) type ChErr = EngineErr<ChServer>;
+
+impl RunErr for ChServer {
+    fn text(&self) -> String {
+        self.text.clone()
+    }
+    fn fault(&self) -> Fault {
+        Fault::Server
+    }
+    fn lost_hint(_: &Conn) -> String {
+        "The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into()
+    }
+    fn said(&self) -> Vec<String> {
+        vec![self.text.clone()]
+    }
 }
 
 impl ChErr {
-    pub(super) fn text(&self) -> String {
-        match self {
-            ChErr::Server { text, .. } | ChErr::Lost(text) | ChErr::Other(text) => text.clone(),
-        }
-    }
     fn from_http(e: &reqwest::Error) -> ChErr {
         if rest::lost(e) {
             ChErr::Lost(rest::err_text(e))
         } else {
             ChErr::Other(rest::err_text(e))
         }
+    }
+    fn server(code: u32, text: String) -> ChErr {
+        ChErr::Server(ChServer { code, text })
+    }
+}
+
+/// A catalog read on a table or column older servers don't have (UNKNOWN_IDENTIFIER, UNKNOWN_TABLE): none. Any other
+/// error is the read's.
+fn unless_missing(r: Result<Rows, ChErr>) -> Result<Rows, String> {
+    match r {
+        Err(ChErr::Server(ChServer { code: 47 | 60, .. })) => Ok(vec![]),
+        r => r.map_err(|e| e.text()),
     }
 }
 
@@ -77,7 +101,7 @@ fn server_err(body: &str) -> ChErr {
         return ChErr::Other(NATIVE_PORT.into());
     }
     let text = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("exception").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| text.to_string());
-    ChErr::Server { code: code_of(&text).unwrap_or(0), text }
+    ChErr::server(code_of(&text).unwrap_or(0), text)
 }
 
 pub(super) const NATIVE_PORT: &str = "Port 9000 is ClickHouse's native protocol. ypacapy talks HTTP: 8123, or 8443 with TLS.";
@@ -171,7 +195,7 @@ impl CHOpen {
         // the settings as a query string, encoded as a URL's would be
         let mut url = reqwest::Url::parse("http://settings/").expect("a fixed URL parses");
         url.query_pairs_mut().extend_pairs(&q);
-        self.http.request("POST", &format!("?{}", url.query().unwrap_or_default())).body(sql.to_string())
+        self.http.call(Method::POST, &format!("?{}", url.query().unwrap_or_default())).body(sql.to_string())
     }
 
     /// One statement, read to its end or to `cap` rows. `progress` hears each progress line: rows read, of the
@@ -294,7 +318,7 @@ fn take_line(line: &[u8], a: &mut Answer, set: &mut Option<ResultSet>, cap: usiz
         }
         s.rows.push(r.iter().map(cell).collect());
     } else if let Some(e) = v.get("exception").and_then(Value::as_str) {
-        return Err(ChErr::Server { code: code_of(e).unwrap_or(0), text: e.to_string() });
+        return Err(ChErr::server(code_of(e).unwrap_or(0), e.to_string()));
     }
     // totals, extremes, rows_before_limit_at_least: not shown
     Ok(false)
@@ -309,8 +333,8 @@ async fn version(o: &CHOpen) -> Result<String, ChErr> {
 /// Signing in or testing: what to try for the port and the certificate
 fn connect_err(e: &ChErr) -> String {
     match e {
-        ChErr::Server { code: 516, text } => format!("{} Check the user and password.", bare(text)),
-        ChErr::Server { text, .. } => bare(text),
+        ChErr::Server(ChServer { code: 516, text }) => format!("{} Check the user and password.", bare(text)),
+        ChErr::Server(ChServer { text, .. }) => bare(text),
         ChErr::Lost(t) | ChErr::Other(t) => t.clone(),
     }
 }
@@ -322,7 +346,7 @@ impl RestClient for CHOpen {
     }
     /// The client, signed in with HTTP basic auth, and the server's version: reading it is the sign-in check
     async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, String> {
-        let tls = conn.tls.unwrap_or(crate::conns::TlsMode::Off) != crate::conns::TlsMode::Off;
+        let tls = conn.tls_mode() != crate::conns::TlsMode::Off;
         let user = trimmed(&conn.user).unwrap_or_else(|| "default".into());
         let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }), Sign::Basic(user, secret.filter(|p| !p.is_empty())))?;
         let mut open = CHOpen { http, database: trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
@@ -332,7 +356,7 @@ impl RestClient for CHOpen {
     fn http(&self) -> &Http<Self> {
         &self.http
     }
-    const PING: (&'static str, &'static str) = ("GET", "ping");
+    const PING: (Method, &'static str) = (Method::GET, "ping");
     /// The version connect read
     async fn tested(&self) -> Result<(String, Option<String>), String> {
         Ok((self.server.clone(), None))
@@ -341,7 +365,7 @@ impl RestClient for CHOpen {
 
 /// The databases, as the tree's schemas: the person's first, then system and the information schemas
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
-    let o = rest::open::<CHOpen>(state, conn).await?;
+    let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name from system.databases order by name in ('system', 'INFORMATION_SCHEMA', 'information_schema'), name", &[])
         .await
@@ -360,7 +384,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
 /// One database of the tree: tables and views with total_rows (the rows in the table's parts), and the
 /// person's own SQL functions
 pub async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<SchemaObjects, String> {
-    let o = rest::open::<CHOpen>(state, conn).await?;
+    let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name, engine, toString(total_rows) from system.tables where database = {db:String} and not is_temporary order by name", &[("db", db)])
         .await
@@ -377,12 +401,13 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<Sc
             TreeTable { name: col(&r, 0), kind: kind.into(), estimate: if kind == "table" { r.get(2).cloned().flatten().and_then(|v| v.parse().ok()) } else { None } }
         })
         .collect();
-    let functions = o.rows("select name from system.functions where origin = 'SQLUserDefined' order by name", &[]).await.map(|r| r.into_iter().filter_map(|x| x.into_iter().next().flatten()).collect()).unwrap_or_default();
+    // origin came in ClickHouse 22.x: before it, no UDFs to list
+    let functions = unless_missing(o.rows("select name from system.functions where origin = 'SQLUserDefined' order by name", &[]).await)?.into_iter().filter_map(|x| x.into_iter().next().flatten()).collect();
     Ok(SchemaObjects { tables, functions, procedures: None })
 }
 
 pub async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
-    let o = rest::open::<CHOpen>(state, conn).await?;
+    let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name, type, toString(is_in_primary_key) from system.columns where database = {db:String} and table = {t:String} order by position", &[("db", db), ("t", table)])
         .await
@@ -390,10 +415,33 @@ pub async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) 
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
 }
 
+/// A sorting or primary key's expressions, as system.tables writes them ("kind, id"): split at the top level only,
+/// so a call's own commas stay in it
+fn key_exprs(key: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth) = (vec![], String::new(), 0i32);
+    for ch in key.chars() {
+        match ch {
+            '(' | '[' => depth += 1,
+            ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(cur.trim().to_string());
+                cur.clear();
+                continue;
+            }
+            _ => {}
+        }
+        cur.push(ch);
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    out
+}
+
 /// A table's columns (the primary key from its ORDER BY), its sorting key and data skipping indexes. ClickHouse
 /// has no foreign keys.
 pub async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<TableInfo, String> {
-    let o = rest::open::<CHOpen>(state, conn).await?;
+    let o = state.open::<CHOpen>(conn, "").await?;
     let p = [("db", db), ("t", table)];
     let cols = o
         .rows(
@@ -419,14 +467,15 @@ pub async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &str) -> 
     let keys = o.rows("select engine, sorting_key, primary_key from system.tables where database = {db:String} and name = {t:String}", &p).await.map_err(|e| e.text())?;
     if let Some(k) = keys.first() {
         if !col(k, 2).is_empty() {
-            indexes.push(TableIndex { name: "PRIMARY KEY".into(), columns: col(k, 2), method: col(k, 0), unique: false, primary: true });
+            indexes.push(TableIndex::new("PRIMARY KEY", key_exprs(&col(k, 2)), col(k, 0), false, true));
         }
         if !col(k, 1).is_empty() && col(k, 1) != col(k, 2) {
-            indexes.push(TableIndex { name: "ORDER BY".into(), columns: col(k, 1), method: col(k, 0), unique: false, primary: false });
+            indexes.push(TableIndex::new("ORDER BY", key_exprs(&col(k, 1)), col(k, 0), false, false));
         }
     }
-    let skips = o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await.unwrap_or_default();
-    indexes.extend(skips.iter().map(|r| TableIndex { name: col(r, 0), columns: col(r, 1), method: col(r, 2), unique: false, primary: false }));
+    // system.data_skipping_indices came in ClickHouse 21.x: before it, none to list
+    let skips = unless_missing(o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await)?;
+    indexes.extend(skips.iter().map(|r| TableIndex::new(col(r, 0), vec![col(r, 1)], col(r, 2), false, false)));
     Ok(TableInfo { columns, indexes, foreign_keys: vec![] })
 }
 
@@ -468,46 +517,36 @@ pub(super) fn size(b: u64) -> String {
 
 /// What the row limit does to a run: the `limit` setting on the one query without a limit of its own
 pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit: usize) -> (Option<(usize, u64)>, Vec<Note>) {
-    let mut notes = vec![];
-    if sql_run::adds_limit(add_limit, c, row_limit) {
-        let text = if offset == 0 {
-            format!("No limit of its own, so ypacapy asked ClickHouse for {row_limit} rows (the limit setting).")
-        } else {
-            sql_run::page_note(offset as usize, row_limit, &format!("offset {offset}, limit {row_limit}"))
-        };
-        notes.push(Note::new(NoteKind::Note, text));
-        return (Some((row_limit, offset)), notes);
-    }
-    notes.extend(sql_run::as_written(add_limit, c, "limit"));
-    (None, notes)
+    let first = format!("No limit of its own, so ypacapy asked ClickHouse for {row_limit} rows (the limit setting).");
+    let (adds, notes) = sql_run::plan_limit(c, add_limit, offset, row_limit, "limit", Some(first));
+    (adds.then_some((row_limit, offset)), notes)
+}
+
+/// The server's error in ClickHouse's words, with what to try
+fn words(e: &ChServer, timeout_s: u64) -> RunError {
+    let ChServer { code, text } = e;
+    let (title, hint) = match code {
+        159 => (
+            format!("Stopped at the {timeout_s} s statement timeout"),
+            Some("ypacapy sends the timeout as max_execution_time, so ClickHouse stops the query itself. Raise it in this connection's Options, or read less.".into()),
+        ),
+        241 => (
+            "Not enough memory for this query".into(),
+            Some("ClickHouse stopped it at this user's memory cap. Narrow the date range, or let the group by spill to disk: end the query with settings max_bytes_before_external_group_by = '4G'.".into()),
+        ),
+        164 => (title_of(text), Some("This user is read only, so ClickHouse refuses writes and setting changes.".into())),
+        _ => (title_of(text), None),
+    };
+    RunError { title, says: Some(text.clone()), message: bare(text), hint, ..Default::default() }
 }
 
 /// The run's error, in ClickHouse's words. Messages keeps the lines the run gave before it.
+#[cfg(test)]
 pub(super) fn run_error(e: &ChErr, conn: &Conn, ms: u64, before: &[Note], timeout_s: u64) -> RunOutcome {
-    match e {
-        ChErr::Lost(m) => RunOutcome::Error(RunError {
-            messages: before.to_vec(),
-            ..RunError::connection_lost(conn, m.clone(), "The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into(), ms)
-        }),
-        ChErr::Other(m) => RunOutcome::Error(RunError { title: "The query did not run".into(), message: m.clone(), ms, messages: before.to_vec(), ..Default::default() }),
-        ChErr::Server { code, text } => {
-            let mut messages = before.to_vec();
-            messages.push(Note::new(NoteKind::Err, text.clone()));
-            let (title, hint) = match code {
-                159 => (
-                    format!("Stopped at the {timeout_s} s statement timeout"),
-                    Some("ypacapy sends the timeout as max_execution_time, so ClickHouse stops the query itself. Raise it in this connection's Options, or read less.".into()),
-                ),
-                241 => (
-                    "Not enough memory for this query".into(),
-                    Some("ClickHouse stopped it at this user's memory cap. Narrow the date range, or let the group by spill to disk: end the query with settings max_bytes_before_external_group_by = '4G'.".into()),
-                ),
-                164 => (title_of(text), Some("This user is read only, so ClickHouse refuses writes and setting changes.".into())),
-                _ => (title_of(text), None),
-            };
-            RunOutcome::Error(RunError { title, says: Some(text.clone()), message: bare(text), hint, ms, messages, ..Default::default() })
-        }
-    }
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| match e {
+        ChErr::Server(s) => words(s, timeout_s),
+        _ => RunError::default(),
+    }))
 }
 
 /// What a run gathered; its own part is the rows and bytes the statements read, summed
@@ -522,22 +561,26 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     if let Some(ask) = run.ask(limit.is_some()).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let (token, running) = run.start();
-    let mut g = Gathered::new(notes);
-    let open = rest::open::<CHOpen>(cx.db, &conn).await;
-    let ran = match &open {
-        Ok(o) => run_on(o, &run, &stmts, limit, token, &mut g).await.map_err(Failed::Run),
-        Err(m) => Err(Failed::Connect { message: m.clone(), lost: false }),
-    };
-    drop(running);
     let timeout_s = run.timeout_s;
-    let f = Finish { limit: limit.map(|l| l.0), read: g.own.take(), server: open.ok().map(|o| o.server.clone()), ..Default::default() };
-    Ok(run.finish(None, ran, g, f, ChErr::text, |e, ms, before| run_error(e, &conn, ms, before, timeout_s)).await)
+    let open = async { cx.db.open::<CHOpen>(&conn, "").await };
+    let run_on = async |o: &CHOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, limit, token, g).await;
+    let then = |_: &Ran<Failed<ChErr>>, g: &mut Gathered| Finish { limit: limit.map(|l| l.0), read: g.own.take(), ..Default::default() };
+    let word = |e: &ChErr, _: &Option<ReadStats>| match e {
+        ChErr::Server(s) => words(s, timeout_s),
+        _ => RunError::default(),
+    };
+    Ok(run.execute(None, Gathered::new(notes), open, run_on, then, word).await)
+}
+
+impl sql_run::Served for CHOpen {
+    fn server(&self) -> &str {
+        &self.server
+    }
 }
 
 /// The statements in turn, in one session, each with its own query id: progress to the window, what each read to
 /// Messages, KILL QUERY when Cancel or the timeout stops one
-async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(usize, u64)>, token: CancellationToken, g: &mut Gathered) -> Ran<ChErr> {
+async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(usize, u64)>, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<ChErr>> {
     let session = fresh_id();
     let last = stmts.len().saturating_sub(1);
     let cap = limit.map(|l| l.0).unwrap_or(HARD_CAP);

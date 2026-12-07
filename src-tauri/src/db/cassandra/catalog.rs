@@ -4,6 +4,9 @@
 use scylla::client::session::Session;
 use serde_json::Value;
 
+use scylla::errors::DbError;
+
+use super::errors::CDb;
 use super::values::{rows_of, Rows};
 use super::*;
 
@@ -50,7 +53,7 @@ fn schema_of(ks: &str) -> &'static str {
 /// The keyspaces, as the tree's schemas, by name (the tree puts Cassandra's own last). The query line starts in the
 /// one asked for, else the connection's own, else the first that isn't Cassandra's.
 pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<OpenInfo, String> {
-    let o = state.cassandra(conn).await?;
+    let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await.map_err(|e| e.text())?;
     let mut all: Vec<String> = query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await.map_err(|e| e.text())?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
     // Cassandra 4 and up: system_views and system_virtual_schema live in the virtual schema
@@ -71,7 +74,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<O
 /// One keyspace of the tree: its tables, then its materialized views, and its functions and aggregates. No
 /// row counts: Cassandra has none to read without scanning.
 pub async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Result<SchemaObjects, String> {
-    let o = state.cassandra(conn).await?;
+    let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await.map_err(|e| e.text())?;
     let schema = schema_of(ks);
     let names = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect::<Vec<_>>();
@@ -121,7 +124,7 @@ async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, Str
 }
 
 pub async fn table_columns(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
-    let o = state.cassandra(conn).await?;
+    let o = state.open::<COpen>(conn, "").await?;
     Ok(columns_of(&o, ks, table).await?.into_iter().map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty }).collect())
 }
 
@@ -140,7 +143,7 @@ fn primary_key(cols: &[CqlCol]) -> String {
 /// A table's columns (the partition key and clustering columns marked, static ones named), its primary key and
 /// secondary indexes. Cassandra has no foreign keys.
 pub async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<TableInfo, String> {
-    let o = state.cassandra(conn).await?;
+    let o = state.open::<COpen>(conn, "").await?;
     let cols = columns_of(&o, ks, table).await?;
     let columns = cols
         .iter()
@@ -152,16 +155,20 @@ pub async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> 
         .collect();
     let mut indexes = vec![];
     if !cols.is_empty() {
-        indexes.push(TableIndex { name: "PRIMARY KEY".into(), columns: primary_key(&cols), method: "partition, clustering".into(), unique: true, primary: true });
+        indexes.push(TableIndex::new("PRIMARY KEY", vec![primary_key(&cols)], "partition, clustering", true, true));
     }
     let s = o.any().await.map_err(|e| e.text())?;
     // options is a map<text, text>: its target is the column, or keys(col), values(col) …
-    let rows = query_rows(&s, "select index_name, kind, options from system_schema.indexes where keyspace_name = ? and table_name = ?", &[ks, table]).await.unwrap_or_default();
+    // the virtual keyspaces have no system_schema.indexes rows; a cluster without the table says Invalid: none
+    let rows = match query_rows(&s, "select index_name, kind, options from system_schema.indexes where keyspace_name = ? and table_name = ?", &[ks, table]).await {
+        Err(CErr::Server(CDb { e: DbError::Invalid, .. })) => vec![],
+        r => r.map_err(|e| e.text())?,
+    };
     for r in rows {
         let opts: Value = serde_json::from_str(&col(&r, 2)).unwrap_or(Value::Null);
         let target = opts.get("target").and_then(Value::as_str).unwrap_or("").to_string();
         let class = opts.get("class_name").and_then(Value::as_str).map(|c| c.rsplit('.').next().unwrap_or(c).to_string());
-        indexes.push(TableIndex { name: col(&r, 0), columns: target, method: class.unwrap_or_else(|| col(&r, 1).to_lowercase()), unique: false, primary: false });
+        indexes.push(TableIndex::new(col(&r, 0), vec![target], class.unwrap_or_else(|| col(&r, 1).to_lowercase()), false, false));
     }
     Ok(TableInfo { columns, indexes, foreign_keys: vec![] })
 }

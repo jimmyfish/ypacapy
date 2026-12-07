@@ -1,72 +1,67 @@
 import "./SettingsModal.css";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { createPortal } from "react-dom";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
-import { DEFAULT_ROW_LIMIT, useStore, type SettingsSection } from "../store";
+import { useStore, type SettingsSection } from "../store";
+import { DEFAULT_ROW_LIMIT } from "../lib/connDefaults";
 import { api, errText } from "../lib/api";
 import { highlightInline } from "../lib/sql";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
-import { DEFAULT_LEVEL, type Conn, type SecurityLevel, type Settings } from "../types";
-import { isFile } from "../lib/caps";
+import { DEFAULT_LEVEL, type Conn, type Settings } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
-import { family, queryWords } from "../lib/engines";
 import { ago, when } from "../lib/time";
 import { useUpdates } from "../updates";
 import { RELEASES_URL, mb, releaseDate } from "../lib/updater";
 import { DEV_BUILD } from "../build";
-import { AuthDialog, PassphraseDialog, type PassKind } from "./AuthDialog";
+import { useLowerLevel, type PassKind } from "./AuthDialog";
+import { Dialog } from "./Dialog";
+import { NumField, digits, inRange, useNumDraft } from "./NumField";
+import { Onsen } from "./Onsen";
 import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, type Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, ConsistencyItem, protectionOf, warnOf, useProtectLock } from "./ConnFields";
-import { optNum, numText } from "../lib/connDraft";
-
-function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {
-  return (
-    <div className="backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`dialog${wide ? " wide" : ""}`} role="dialog" aria-modal="true" aria-label={title} style={style}>
-        <h2>{title}</h2>
-        {children}
-      </div>
-    </div>
-  );
-}
+import { SetItem, WARNINGS, useProtectLock } from "./ConnFields";
+import { ConnOptions } from "./ConnOptions";
+import { optionsOf, savedOptions, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
 
 // ---------- Settings ----------
 
 const UI_FONTS = ["SF Pro", "Helvetica Neue", "Avenir Next", "Inter", "Georgia"];
 const MONO_FONTS = ["SF Mono", "Menlo", "Monaco", "Courier New", "JetBrains Mono"];
 
+/** A section of Settings: its nav row and its pane; conn: the open connection's own, shown only from its tab */
+type Pane = { key: SettingsSection; label: string; icon: typeof Type } & ({ conn: true; Pane: (p: { conn: Conn }) => ReactNode } | { conn?: false; Pane: () => ReactNode });
+
+const PANES: Pane[] = [
+  { key: "conn-security", label: "Security", icon: ShieldCheck, conn: true, Pane: ConnSecurityPane },
+  { key: "conn-queries", label: "Queries", icon: Terminal, conn: true, Pane: ConnQueriesPane },
+  { key: "appearance", label: "Appearance", icon: Type, Pane: AppearancePane },
+  { key: "queries", label: "Queries", icon: Terminal, Pane: QueriesPane },
+  { key: "console", label: "Console history", icon: SquareTerminal, Pane: ConsolePane },
+  { key: "security", label: "Security", icon: ShieldCheck, Pane: SecurityPane },
+  { key: "data", label: COPY.dataNav, icon: Lock, Pane: DataPane },
+  { key: "updates", label: "Updates", icon: CircleArrowDown, Pane: UpdatesPane },
+];
+
 // Opened from a connection tab, Settings starts with that connection's own settings, in a group above the app-wide
 // ones (Global). Opened from Home there is no connection: only Global shows, without its heading.
 export function SettingsModal({ section: initial, onClose }: { section?: SettingsSection; onClose: () => void }) {
   const conn = useStore((s) => (s.view === "conn" && s.currentId ? s.conns.find((c) => c.id === s.currentId) : undefined));
   const [section, setSection] = useState<SettingsSection>(initial ?? (conn ? "conn-security" : "appearance"));
-  const connItems: [SettingsSection, string, ReactNode][] = [
-    ["conn-security", "Security", <ShieldCheck {...ico} key="cs" />],
-    ["conn-queries", "Queries", <Terminal {...ico} key="cq" />],
-  ];
-  const items: [SettingsSection, string, ReactNode][] = [
-    ["appearance", "Appearance", <Type {...ico} key="a" />],
-    ["queries", "Queries", <Terminal {...ico} key="q" />],
-    ["console", "Console history", <SquareTerminal {...ico} key="ch" />],
-    ["security", "Security", <ShieldCheck {...ico} key="s" />],
-    ["data", COPY.dataNav, <Lock {...ico} key="d" />],
-    ["updates", "Updates", <CircleArrowDown {...ico} key="u" />],
-  ];
-  const navItem = ([k, label, icon]: [SettingsSection, string, ReactNode]) => (
-    <li key={k}>
-      <button type="button" aria-current={section === k} onClick={() => setSection(k)}>
-        {icon}
-        {label}
+  const navItem = (p: Pane) => (
+    <li key={p.key}>
+      <button type="button" aria-current={section === p.key} onClick={() => setSection(p.key)}>
+        <p.icon {...ico} />
+        {p.label}
       </button>
     </li>
   );
+  // a connection's section with no connection open (Settings opened from Home) falls back to Appearance
+  const pane = PANES.find((p) => p.key === section && (!p.conn || conn)) ?? PANES.find((p) => p.key === "appearance")!;
   return (
-    <Shell title="Settings" onClose={onClose} wide>
+    <Dialog className="wide" label="Settings" head={<h2>Settings</h2>} onClose={onClose}>
       <div className="vars settings">
         <ul>
           {conn && (
@@ -75,29 +70,13 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
               <span className="cx-h-note">{conn.name}</span>
             </li>
           )}
-          {conn && connItems.map(navItem)}
+          {conn && PANES.filter((p) => p.conn).map(navItem)}
           {conn && <li className="group">Global</li>}
-          {items.map(navItem)}
+          {PANES.filter((p) => !p.conn).map(navItem)}
         </ul>
-        {section === "conn-security" && conn ? (
-          <ConnSecurityPane key={conn.id} conn={conn} />
-        ) : section === "conn-queries" && conn ? (
-          <ConnQueriesPane key={conn.id} conn={conn} />
-        ) : section === "queries" ? (
-          <QueriesPane />
-        ) : section === "console" ? (
-          <ConsolePane />
-        ) : section === "security" ? (
-          <SecurityPane />
-        ) : section === "updates" ? (
-          <UpdatesPane />
-        ) : section === "data" ? (
-          <DataPane />
-        ) : (
-          <AppearancePane />
-        )}
+        {pane.conn ? conn && <pane.Pane key={conn.id} conn={conn} /> : <pane.Pane />}
       </div>
-    </Shell>
+    </Dialog>
   );
 }
 
@@ -124,52 +103,74 @@ function useConnSave(id: string) {
   return [save, err] as const;
 }
 
-/** Settings › Connection › Security: the level, what it asks about, and the warnings (SQL). */
-function ConnSecurityPane({ conn }: { conn: Conn }) {
-  const passSet = useStore((st) => st.pass.set);
+/** Settings › Connection: the Options rows of the open connection, saved as they change. A number saves once typing
+ *  pauses (and when the pane closes); a save that fails (Strict still locked) puts back what is saved. */
+function useConnOptions(conn: Conn) {
   const [save, err] = useConnSave(conn.id);
-  // SQL only: the warnings
-  const sql = family(conn.engine).family === "sql";
-  const [level, setLevel] = useState(conn.level);
-  const [protection, setProtection] = useState(protectionOf(conn, conn.engine));
-  const [warn, setWarn] = useState(warnOf(conn));
-  // a Strict connection stays open for lowering only while this pane is open
-  useProtectLock();
-  // a save that failed (Strict still locked) puts back what is saved
+  const [opts, setOpts] = useState(() => optionsOf(conn, conn.engine, conn.level));
+  const now = useRef(opts);
+  // what was sent last: a save sends what changed since
+  const sent = useRef(opts);
+  const send = useRef(() => {});
+  send.current = () => {
+    const next = now.current;
+    const was = savedOptions(sent.current, conn.engine);
+    const is = savedOptions(next, conn.engine);
+    const patch = Object.fromEntries(Object.entries(is).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(was[k as keyof Conn]))) as Partial<Conn>;
+    if (!Object.keys(patch).length) return;
+    sent.current = next;
+    // the heartbeat and the consistency are read when the connection opens: a live one reconnects to pick them up
+    save(patch, { reconnect: "heartbeat" in patch || "consistency" in patch, failed: revert });
+  };
   const revert = () => {
     const c = useStore.getState().conns.find((x) => x.id === conn.id);
     if (!c) return;
-    setLevel(c.level);
-    setProtection(protectionOf(c, c.engine));
-    setWarn(warnOf(c));
+    const o = optionsOf(c, c.engine, c.level);
+    now.current = sent.current = o;
+    setOpts(o);
   };
+  const typing = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(typing.current);
+      send.current();
+    },
+    [],
+  );
+  const onChange = (patch: Partial<ConnOptionsT>) => {
+    now.current = { ...now.current, ...patch };
+    setOpts(now.current);
+    clearTimeout(typing.current);
+    if ("rowLimit" in patch || "statementTimeout" in patch) typing.current = setTimeout(() => send.current(), 500);
+    else send.current();
+  };
+  return { opts, onChange, err };
+}
+
+/** Settings › Connection › Security (the level, what it asks about, the SQL warnings) or Queries (the values that
+ *  follow Global › Queries while empty). */
+function ConnPane({ conn, part }: { conn: Conn; part: "security" | "queries" }) {
+  const { opts, onChange, err } = useConnOptions(conn);
   return (
     <div className="set-pane conn-pane">
-      <SecuritySection
-        title={
-          <>
-            Security <span className="cx-h-note">{conn.name} only</span>
-          </>
-        }
-        connId={conn.id}
-        level={level}
-        onLevel={(l) => {
-          setLevel(l);
-          save({ level: l, ...strictOnly(l, protection) }, { failed: revert });
-        }}
-        value={protection}
-        onChange={(p) => {
-          setProtection(p);
-          save({ protect: storedList(p.list, conn.engine), ...strictOnly(level, p) }, { failed: revert });
-        }}
-        lockable={conn.level === "strict" && passSet}
+      <ConnOptions
+        id="cn"
         engine={conn.engine}
-        follow="Global"
-        warn={sql ? warn : undefined}
-        onWarn={(w) => {
-          setWarn(w);
-          save({ warnBigLimit: fromTri(w.limit), warnUpdateAll: fromTri(w.update) }, { failed: revert });
-        }}
+        conn={conn}
+        value={opts}
+        onChange={onChange}
+        part={part}
+        title={
+          part === "security" ? (
+            <>
+              Security <span className="cx-h-note">{conn.name} only</span>
+            </>
+          ) : (
+            <>
+              Queries <span className="cx-h-note">{conn.name} only · empty uses Global</span>
+            </>
+          )
+        }
       />
       {err && (
         <p className="help err" role="alert">
@@ -180,84 +181,15 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
   );
 }
 
-/** Settings › Connection › Queries: the values that follow Global › Queries while empty. */
+/** Settings › Connection › Security; a Strict connection stays open for lowering only while this pane is open */
+function ConnSecurityPane({ conn }: { conn: Conn }) {
+  useProtectLock();
+  return <ConnPane conn={conn} part="security" />;
+}
+
+/** Settings › Connection › Queries */
 function ConnQueriesPane({ conn }: { conn: Conn }) {
-  const settings = useStore((s) => s.settings);
-  const [save, err] = useConnSave(conn.id);
-  const lite = isFile(conn.engine);
-  const qBeat = queryWords(conn.engine)[4];
-  const [rowLimit, setRowLimit] = useState(numText(conn.rowLimit));
-  const [stmtTimeout, setStmtTimeout] = useState(numText(conn.statementTimeout));
-  const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn.keepHistory));
-  const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn.heartbeat));
-  const [consistency, setConsistency] = useState(conn.consistency ?? "LOCAL_ONE");
-  // the two numbers save once typing pauses, and when the pane closes
-  const nums = useRef({ rowLimit, stmtTimeout });
-  nums.current = { rowLimit, stmtTimeout };
-  const savedNums = useRef(nums.current);
-  const flush = useRef(() => {});
-  flush.current = () => {
-    const n = nums.current;
-    if (n.rowLimit === savedNums.current.rowLimit && n.stmtTimeout === savedNums.current.stmtTimeout) return;
-    savedNums.current = n;
-    save({ rowLimit: optNum(n.rowLimit), statementTimeout: optNum(n.stmtTimeout) });
-  };
-  useEffect(() => {
-    const t = setTimeout(() => flush.current(), 500);
-    return () => clearTimeout(t);
-  }, [rowLimit, stmtTimeout]);
-  useEffect(() => () => flush.current(), []);
-  return (
-    <div className="set-pane conn-pane">
-      <h3>
-        Queries <span className="cx-h-note">{conn.name} only · empty uses Global</span>
-      </h3>
-      <div className="set-list">
-        <QueryLimits id="cn" engine={conn.engine} rowLimit={rowLimit} onRowLimit={setRowLimit} stmtTimeout={stmtTimeout} onStmtTimeout={setStmtTimeout} />
-        <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor="cn-hist">
-          <TriSelect
-            id="cn-hist"
-            value={keepHistory}
-            on={settings.keepHistory !== false}
-            onChange={(v) => {
-              setKeepHistory(v);
-              save({ keepHistory: fromTri(v) }, { failed: () => setKeepHistory(tri(conn.keepHistory)) });
-            }}
-          />
-        </SetItem>
-        {!lite && (
-          <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="cn-beat">
-            <TriSelect
-              id="cn-beat"
-              value={heartbeat}
-              on={heartbeatOn(settings)}
-              onChange={(v) => {
-                setHeartbeat(v);
-                // the heartbeat is read when the connection opens: a live one reconnects to pick it up
-                save({ heartbeat: fromTri(v) }, { reconnect: true, failed: () => setHeartbeat(tri(conn.heartbeat)) });
-              }}
-            />
-          </SetItem>
-        )}
-        {conn.engine === "cassandra" && (
-          <ConsistencyItem
-            id="cn-cl"
-            value={consistency}
-            onChange={(v) => {
-              setConsistency(v);
-              // the session takes its consistency when it opens: a live one reconnects to pick it up
-              save({ consistency: v === "LOCAL_ONE" ? undefined : v }, { reconnect: true, failed: () => setConsistency(conn.consistency ?? "LOCAL_ONE") });
-            }}
-          />
-        )}
-      </div>
-      {err && (
-        <p className="help err" role="alert">
-          {err}
-        </p>
-      )}
-    </div>
-  );
+  return <ConnPane conn={conn} part="queries" />;
 }
 
 function SchemeRow(p: { id: string; label: string; value: string; onChange: (id: string) => void }) {
@@ -387,30 +319,6 @@ function AppearancePane() {
   );
 }
 
-/** A number field with its unit; written to settings when it holds a whole number in range. */
-function UnitField({ id, value, unit, min, max, onChange }: { id: string; value: number; unit: string; min: number; max: number; onChange: (n: number) => void }) {
-  const [v, setV] = useState(String(value));
-  useEffect(() => setV(String(value)), [value]);
-  return (
-    <span className="unit-field">
-      <input
-        id={id}
-        className="field"
-        inputMode="numeric"
-        value={v}
-        onChange={(e) => {
-          const t = e.target.value.replace(/\D/g, "");
-          setV(t);
-          const n = Number(t);
-          if (t && n >= min && n <= max) onChange(n);
-        }}
-        onBlur={() => setV(String(value))}
-      />
-      <span className="unit">{unit}</span>
-    </span>
-  );
-}
-
 function QueriesPane() {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
@@ -419,10 +327,10 @@ function QueriesPane() {
       <h3>Queries</h3>
       <div className="set-list">
         <SetItem label="Row limit" desc="Added to a select that has no limit of its own" htmlFor="set-limit">
-          <UnitField id="set-limit" value={s.rowLimit ?? DEFAULT_ROW_LIMIT} unit="rows" min={1} max={100000} onChange={(n) => void set({ rowLimit: n === DEFAULT_ROW_LIMIT ? undefined : n })} />
+          <NumField id="set-limit" value={s.rowLimit ?? DEFAULT_ROW_LIMIT} unit="rows" clean={digits} accept={inRange(1, 100000)} onCommit={(n) => void set({ rowLimit: n === DEFAULT_ROW_LIMIT ? undefined : n })} />
         </SetItem>
         <SetItem label="Statement timeout" htmlFor="set-timeout" desc="0 lets a statement run as long as it takes">
-          <UnitField id="set-timeout" value={s.statementTimeout ?? 30} unit="s" min={0} max={86400} onChange={(n) => void set({ statementTimeout: n === 30 ? undefined : n })} />
+          <NumField id="set-timeout" value={s.statementTimeout ?? 30} unit="s" clean={digits} accept={inRange(0, 86400)} onCommit={(n) => void set({ statementTimeout: n === 30 ? undefined : n })} />
         </SetItem>
         <SetItem label="Keep query history" htmlFor="set-hist">
           <input id="set-hist" className="switch" type="checkbox" role="switch" checked={s.keepHistory !== false} onChange={(e) => void set({ keepHistory: e.target.checked ? undefined : false })} />
@@ -432,7 +340,7 @@ function QueriesPane() {
         </SetItem>
         {heartbeatOn(s) && (
           <SetItem label="Every" desc="Below the server idle timeout" htmlFor="set-beat-every" sub>
-            <UnitField id="set-beat-every" value={s.heartbeatEvery ?? 30} unit="s" min={5} max={3600} onChange={(n) => void set({ heartbeatEvery: n === 30 ? undefined : n })} />
+            <NumField id="set-beat-every" value={s.heartbeatEvery ?? 30} unit="s" clean={digits} accept={inRange(5, 3600)} onCommit={(n) => void set({ heartbeatEvery: n === 30 ? undefined : n })} />
           </SetItem>
         )}
       </div>
@@ -447,9 +355,8 @@ function ConsolePane() {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
   const saved = s.consoleKeep !== undefined && validKeep(s.consoleKeep) ? s.consoleKeep : CONSOLE_KEEP;
-  const [v, setV] = useState(String(saved));
-  useEffect(() => setV(String(saved)), [saved]);
-  const t = v.trim();
+  const keep = useNumDraft(saved);
+  const t = keep.text.trim();
   const ok = KEEP_RE.test(t);
   const one = s.consoleOpenRows === "one";
   const keepDesc = !ok
@@ -464,19 +371,15 @@ function ConsolePane() {
       <h3>Console history</h3>
       <div className="set-list">
         <SetItem label="Statements to keep" desc={keepDesc} htmlFor="set-ch-keep">
-          <input
+          {/* a value that is not -1, 0 or above 0 is refused: the field turns red and the last good number stays */}
+          <NumField
             id="set-ch-keep"
             className="field set-num"
-            inputMode="numeric"
-            value={v}
-            aria-invalid={!ok}
-            onChange={(e) => {
-              setV(e.target.value);
-              const n = e.target.value.trim();
-              // a value that is not -1, 0 or above 0 is refused: the field turns red and the last good number stays
-              if (KEEP_RE.test(n)) void set({ consoleKeep: Number(n) === CONSOLE_KEEP ? undefined : Number(n) });
-            }}
-            onBlur={() => setV(String(saved))}
+            value={saved}
+            draft={keep}
+            accept={(x) => KEEP_RE.test(x.trim())}
+            invalid
+            onCommit={(n) => void set({ consoleKeep: n === CONSOLE_KEEP ? undefined : n })}
           />
         </SetItem>
         <SetItem label="Open rows" desc={one ? "Opening a row closes the one that's open" : "Open as many as you like; Collapse all closes them"}>
@@ -498,15 +401,13 @@ function ConsolePane() {
   );
 }
 
-type SubKind = PassKind;
-
 function SecurityPane() {
   const s = useStore((st) => st.settings);
   const set = useStore((st) => st.setSettings);
   const passSet = useStore((st) => st.pass.set);
   const level = s.defaultLevel ?? DEFAULT_LEVEL;
   // lowering the default from Strict asks for the passphrase, as lowering a connection does
-  const [lowering, setLowering] = useState<SecurityLevel | null>(null);
+  const lower = useLowerLevel();
 
   return (
     <div className="set-pane">
@@ -520,16 +421,11 @@ function SecurityPane() {
           <LevelSelect
             id="sec-level"
             value={level}
-            off={(v) => v === "strict" && !passSet && level !== "strict" && "Set a passphrase below first"}
-            onChange={(v) => (level === "strict" && v !== "strict" && passSet ? setLowering(v) : void set({ defaultLevel: v }))}
+            passHint="Set a passphrase below first"
+            onChange={(v) => (level === "strict" && v !== "strict" && passSet ? lower({ defaults: true, to: v, submit: (a) => set({ defaultLevel: v }, a) }) : void set({ defaultLevel: v }))}
           />
         </SetItem>
       </div>
-      {lowering &&
-        createPortal(
-          <AuthDialog kind="lower" defaults to={lowering} touch={false} submit={(a) => set({ defaultLevel: lowering }, a)} onClose={() => setLowering(null)} />,
-          document.body,
-        )}
       <PassphraseManager />
       <h3 className="cx-h">
         Warnings <span className="cx-h-note">For every connection that does not set its own</span>
@@ -550,7 +446,21 @@ function PassphraseManager() {
   const s = useStore((st) => st.settings);
   const pass = useStore((st) => st.pass);
   const set = useStore((st) => st.setSettings);
-  const [sub, setSub] = useState<SubKind | null>(null);
+  // each opens over Settings; once it worked, the store and the passphrase's state are read again
+  const openPass = (kind: PassKind) =>
+    useStore.getState().pushModal({
+      kind: "passphrase",
+      pass: kind,
+      onDone: async (k) => {
+        if (k === "reset") await set({ passphraseResetAt: Date.now() });
+        if (k === "disable") {
+          // the backend turned every connection's protection off
+          await set({ passphraseResetAt: undefined });
+          await useStore.getState().refreshConns();
+        }
+        await refreshPass();
+      },
+    });
   const refreshPass = async () => useStore.setState({ pass: await api.passphraseStatus() });
   // only macOS can reset a forgotten passphrase in the app; elsewhere the row says where to remove it instead
   const canReset = pass.resetAvailable || !COPY.forgotNote;
@@ -568,7 +478,7 @@ function PassphraseManager() {
             </span>
             {pass.set &&
               (canReset ? (
-                <button type="button" className="pass-forgot" onClick={() => setSub("reset")}>
+                <button type="button" className="pass-forgot" onClick={() => openPass("reset")}>
                   Forgot passphrase?
                 </button>
               ) : (
@@ -579,40 +489,22 @@ function PassphraseManager() {
           </div>
           {pass.set ? (
             <div className="set-ctl" data-pass="set">
-              <button type="button" className="btn" onClick={() => setSub("change")}>
+              <button type="button" className="btn" onClick={() => openPass("change")}>
                 Change passphrase
               </button>
-              <button type="button" className="btn btn--danger" onClick={() => setSub("disable")}>
+              <button type="button" className="btn btn--danger" onClick={() => openPass("disable")}>
                 Disable passphrase
               </button>
             </div>
           ) : (
             <div className="set-ctl" data-pass="none">
-              <button type="button" className="btn" onClick={() => setSub("new")}>
+              <button type="button" className="btn" onClick={() => openPass("new")}>
                 Set passphrase
               </button>
             </div>
           )}
         </div>
       </div>
-      {sub &&
-        createPortal(
-          <PassphraseDialog
-            kind={sub}
-            onClose={() => setSub(null)}
-            onDone={async (k) => {
-              setSub(null);
-              if (k === "reset") await set({ passphraseResetAt: Date.now() });
-              if (k === "disable") {
-                // the backend turned every connection's protection off
-                await set({ passphraseResetAt: undefined });
-                await useStore.getState().refreshConns();
-              }
-              await refreshPass();
-            }}
-          />,
-          document.body,
-        )}
     </>
   );
 }
@@ -634,17 +526,6 @@ function UpdatesPane() {
   const setSettings = useStore((s) => s.setSettings);
   const u = useUpdates();
   const st = u.state;
-  const onsen = useRef<HTMLDivElement>(null);
-
-  // a click on the capy drops it back into the water, as in About
-  const ping = () => {
-    const el = onsen.current;
-    if (!el) return;
-    el.classList.remove("ping");
-    void el.offsetWidth;
-    el.classList.add("ping");
-  };
-
   const checkAgain = (
     <button type="button" className="btn" disabled={st.kind === "checking"} onClick={() => void u.check()}>
       <RefreshCw {...ico} />
@@ -716,17 +597,8 @@ function UpdatesPane() {
     <div className="set-pane">
       <h3>Updates</h3>
       <div className="upd-hero" aria-live="polite">
-        <div className="about-onsen upd-onsen ping" ref={onsen} aria-hidden="true" onClick={ping}>
-          <span className="steam">
-            <b />
-            <b />
-            <b />
-          </span>
-          <i />
-          <i />
-          <i />
-          <img src="/app-icon.png" alt="" />
-        </div>
+        {/* a click on the capy drops it back into the water, as in About */}
+        <Onsen className="upd-onsen" />
         <div className="upd-hero-name">
           ypa<span>capy</span> <code>{DEV_BUILD?.describe || u.version}</code>
         </div>

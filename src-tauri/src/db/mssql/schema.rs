@@ -130,7 +130,7 @@ pub(in crate::db) fn is_pk(c: &str) -> String {
 }
 
 pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &str) -> Result<SchemaObjects, String> {
-    let open = state.mssql(conn, database).await.map_err(|e| connect_err(&e))?;
+    let open = state.open::<SOpen>(conn, database).await?;
     // sys.partitions' row count is metadata: an estimate, like the other engines', nothing is counted
     let tables = catalog(
         &open,
@@ -157,7 +157,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &st
 }
 
 pub async fn table_columns(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<Vec<ColumnBrief>, String> {
-    let open = state.mssql(conn, database).await.map_err(|e| connect_err(&e))?;
+    let open = state.open::<SOpen>(conn, database).await?;
     let rows = catalog(
         &open,
         &format!("select c.name, {TYPE_OF}, {} from sys.columns c join sys.types t on t.user_type_id = c.user_type_id where c.object_id = {OBJ} order by c.column_id", is_pk("c")),
@@ -176,13 +176,8 @@ pub(super) fn default_sql(d: Option<String>) -> Option<String> {
     })
 }
 
-/// `stuff((select ', ' + … for xml path('')…), 1, 2, '')`: a comma list that works back to SQL Server 2012
-fn list_of(select: &str) -> String {
-    format!("stuff(({select} for xml path(''), type).value('.', 'nvarchar(max)'), 1, 2, '')")
-}
-
 pub async fn table_info(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<TableInfo, String> {
-    let open = state.mssql(conn, database).await.map_err(|e| connect_err(&e))?;
+    let open = state.open::<SOpen>(conn, database).await?;
     let cols = catalog(
         &open,
         &format!(
@@ -194,43 +189,44 @@ pub async fn table_info(state: &DbState, conn: &Conn, database: &str, s: &str, t
         &[s, t],
     )
     .await?;
-    let idx_cols = list_of(
-        "select ', ' + c.name + case when ic.is_descending_key = 1 then ' desc' else '' end from sys.index_columns ic \
-         join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id \
-         where ic.object_id = i.object_id and ic.index_id = i.index_id and ic.is_included_column = 0 order by ic.key_ordinal",
-    );
+    // one row per key column, grouped below; an index with none (a columnstore's) still has its row
     let idx = catalog(
         &open,
         &format!(
-            "select i.name, {idx_cols}, lower(i.type_desc), case when i.is_unique = 1 then 'true' else 'false' end, \
-             case when i.is_primary_key = 1 then 'true' else 'false' end \
-             from sys.indexes i where i.object_id = {OBJ} and i.type > 0 order by i.is_primary_key desc, i.name"
+            "select i.name, lower(i.type_desc), case when i.is_unique = 1 then 'true' else 'false' end, \
+             case when i.is_primary_key = 1 then 'true' else 'false' end, c.name + case when ic.is_descending_key = 1 then ' desc' else '' end \
+             from sys.indexes i left join (sys.index_columns ic join sys.columns c on c.object_id = ic.object_id and c.column_id = ic.column_id) \
+             on ic.object_id = i.object_id and ic.index_id = i.index_id and ic.is_included_column = 0 \
+             where i.object_id = {OBJ} and i.type > 0 order by i.is_primary_key desc, i.name, ic.key_ordinal"
         ),
         &[s, t],
     )
     .await?;
-    let from_cols = list_of(
-        "select ', ' + c.name from sys.foreign_key_columns fc join sys.columns c on c.object_id = fc.parent_object_id and c.column_id = fc.parent_column_id \
-         where fc.constraint_object_id = fk.object_id order by fc.constraint_column_id",
-    );
-    let to_cols = list_of(
-        "select ', ' + c.name from sys.foreign_key_columns fc join sys.columns c on c.object_id = fc.referenced_object_id and c.column_id = fc.referenced_column_id \
-         where fc.constraint_object_id = fk.object_id order by fc.constraint_column_id",
-    );
+    // one row per column pair, in key order
     let fks = catalog(
         &open,
         &format!(
-            "select fk.name, {from_cols}, \
-             case when r.schema_id = schema_id(@P1) then '' else schema_name(r.schema_id) + '.' end + r.name + '.' + {to_cols}, \
-             lower(replace(fk.delete_referential_action_desc, '_', ' ')) \
-             from sys.foreign_keys fk join sys.objects r on r.object_id = fk.referenced_object_id where fk.parent_object_id = {OBJ} order by fk.name"
+            "select fk.name, case when r.schema_id = schema_id(@P1) then '' else schema_name(r.schema_id) + '.' end + r.name, \
+             lower(replace(fk.delete_referential_action_desc, '_', ' ')), pc.name, rc.name \
+             from sys.foreign_keys fk join sys.objects r on r.object_id = fk.referenced_object_id \
+             join sys.foreign_key_columns fc on fc.constraint_object_id = fk.object_id \
+             join sys.columns pc on pc.object_id = fc.parent_object_id and pc.column_id = fc.parent_column_id \
+             join sys.columns rc on rc.object_id = fc.referenced_object_id and rc.column_id = fc.referenced_column_id \
+             where fk.parent_object_id = {OBJ} order by fk.name, fc.constraint_column_id"
         ),
         &[s, t],
     )
     .await?;
-    Ok(build_info(
-        cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(),
-        idx.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),
-        fks.iter().map(|r| (col(r, 0), col(r, 1), col(r, 2), col(r, 3))).collect(),
-    ))
+    let indexes = grouped(&idx, 4, 4)
+        .into_iter()
+        .map(|(h, c)| TableIndex::new(col(h, 0), c.into_iter().filter(|c| !c.is_empty()).collect(), col(h, 1), truthy(&col(h, 2)), truthy(&col(h, 3))))
+        .collect();
+    let keys = grouped(&fks, 3, 3)
+        .into_iter()
+        .map(|(h, c)| {
+            let to: Vec<String> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
+            TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2))
+        })
+        .collect();
+    Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys))
 }

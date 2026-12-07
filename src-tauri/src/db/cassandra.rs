@@ -50,6 +50,7 @@ pub use run::run;
 
 use catalog::query_rows;
 use errors::{connect_err, CErr};
+use super::sql_run::RunErr;
 
 /// Paging states kept per connection; past this the oldest go
 const KEPT_PAGES: usize = 400;
@@ -243,19 +244,36 @@ impl COpen {
     }
 }
 
-impl DbState {
-    /// The connection's sessions, opened on first use with its own keyspace's
-    pub(super) async fn cassandra(&self, conn: &Conn) -> Result<Arc<COpen>, String> {
-        kept(&self.cassandra, conn.id.clone(), async {
-            let password = password_for(conn).await?;
-            let (open, _) = console::again("Connect", connect(conn, password)).await?;
-            Ok::<_, String>(open)
-        })
-        .await
+/// A connection's sessions, opened on first use with its own keyspace's
+impl Kept for COpen {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        &state.cassandra
     }
-    pub(super) async fn drop_cassandra(&self, id: &str) {
-        // a run still holding a session keeps it until it ends
-        self.cassandra.lock().await.remove(id);
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
+        Ok(connect(conn, secret).await?.0)
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.heartbeat
+    }
+    /// `select release_version from system.local` through the session its catalog reads use (the connection's own
+    /// keyspace's, open since connecting)
+    async fn beat(&self) -> Option<bool> {
+        let s = self.sessions.lock().await.get(&self.home).cloned()?;
+        let sql = "select release_version from system.local";
+        Some(console::ping(sql, BEAT_WAIT, async { s.query_unpaged(sql, ()).await.map_err(CErr::from) }, |_| "1 row".into(), CErr::text).await)
+    }
+}
+
+impl sql_run::Served for COpen {
+    fn server(&self) -> &str {
+        &self.server
     }
 }
 
@@ -268,20 +286,4 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let ms = t.elapsed().as_millis() as u64;
     let note = format!("cluster {}, datacenter {} ({})", open.cluster, open.dc, console::count(n, "node"));
     Ok(TestResult { server: open.server.clone(), ms, note: Some(note), mismatch: None })
-}
-
-/// The optional heartbeat: `select release_version from system.local` on each open Cassandra connection that has
-/// it on, through the session its catalog reads use (the connection's own keyspace's, open since connecting)
-pub(super) async fn heartbeat(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let opens: Vec<(String, Arc<COpen>)> = state.cassandra.lock().await.iter().filter(|(_, o)| o.heartbeat.unwrap_or(global)).map(|(k, o)| (k.clone(), o.clone())).collect();
-    for (id, o) in opens {
-        beat.start(&id);
-        let up = console::scope(&id, Who::App, "Heartbeat", async {
-            let s = o.sessions.lock().await.get(&o.home).cloned()?;
-            let sql = "select release_version from system.local";
-            Some(console::ping(sql, super::BEAT_WAIT, async { s.query_unpaged(sql, ()).await.map_err(CErr::from) }, |_| "1 row".into(), CErr::text).await)
-        })
-        .await;
-        beat.done(&id, up);
-    }
 }

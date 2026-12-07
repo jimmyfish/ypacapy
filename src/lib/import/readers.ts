@@ -3,7 +3,7 @@
 
 import type { Engine } from "../../types";
 import { ADO_SERVER, GEN_URL, MSSQL_JDBC, normUrl, parseUrl, portWritten, type UrlParts } from "../connUrl";
-import { PORTS } from "../caps";
+import { PORTS, SCHEME_ENGINE } from "../caps";
 import { family } from "../engines";
 
 /** one key and its value as the text holds it */
@@ -256,7 +256,6 @@ interface UrlRead {
   http: boolean;
 }
 
-const DB_SCHEMES = /^(postgres(ql)?|postgis|pgsql|cockroachdb|crdb|mysql|mariadb|mongodb(\+srv)?|rediss?|valkeys?|clickhouses?|ch|sqlserver|mssql|cassandra|scylla|sqlite|duckdb)$/i;
 
 /** a value that reads as a connection URL (or SQL Server's connection string) */
 export function urlish(v: string): boolean {
@@ -268,7 +267,7 @@ export function urlish(v: string): boolean {
 export function dbUrl(v: string): boolean {
   const t = v.trim().replace(/^jdbc:/i, "");
   const s = /^([a-z][a-z0-9.-]*)(\+[a-z0-9.-]+)?:/i.exec(t);
-  return (!!s && DB_SCHEMES.test(s[1] + (/^\+srv$/i.test(s[2] ?? "") ? "+srv" : ""))) || (t.includes(";") && ADO_SERVER.test(t));
+  return (!!s && SCHEME_ENGINE.has((s[1] + (/^\+srv$/i.test(s[2] ?? "") ? "+srv" : "")).toLowerCase())) || (t.includes(";") && ADO_SERVER.test(t));
 }
 
 export function readUrl(raw: string, hint: Engine | null): UrlRead | null {

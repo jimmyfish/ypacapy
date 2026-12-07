@@ -1,5 +1,5 @@
 import "./SaveFailure.css";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { RunOutcome } from "../types";
 import { CircleAlert, icoC } from "./Icon";
 
@@ -10,9 +10,9 @@ export type SaveError = Extract<RunOutcome, { kind: "error" }>;
  * "Nothing was saved", the database's words, and its full text behind Details.
  */
 export function SaveFailure({ err, row }: { err: SaveError; row: { name: string; deleted: boolean } | null }) {
-  const [open, setOpen] = useState(false);
-  // a new failure starts with its details closed
-  useEffect(() => setOpen(false), [err]);
+  // the failure whose details are open: a new failure starts with its details closed
+  const [openFor, setOpenFor] = useState<SaveError | null>(null);
+  const open = openFor === err;
   return (
     <div className="ins-fail" role="alert">
       <p className="ins-fail-head">
@@ -22,7 +22,7 @@ export function SaveFailure({ err, row }: { err: SaveError; row: { name: string;
         {err.says && (
           <>
             {" "}
-            <button type="button" className="ins-fail-more" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+            <button type="button" className="ins-fail-more" aria-expanded={open} onClick={() => setOpenFor(open ? null : err)}>
               {open ? "Hide details" : "Details"}
             </button>
           </>

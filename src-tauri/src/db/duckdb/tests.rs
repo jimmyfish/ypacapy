@@ -163,13 +163,13 @@ async fn duckdb_runs() {
     assert_eq!(ti.columns.len(), 12);
     assert!(ti.columns[0].primary && !ti.columns[0].nullable);
     assert_eq!(ti.foreign_keys.len(), 1, "{:?}", ti.foreign_keys.iter().map(|k| (&k.column, &k.references)).collect::<Vec<_>>());
-    assert_eq!((ti.foreign_keys[0].column.as_str(), ti.foreign_keys[0].references.as_str()), ("country", "countries(code)"));
+    assert_eq!((ti.foreign_keys[0].column.join(", "), ti.foreign_keys[0].references.as_str()), ("country".into(), "countries(code)"));
     let cols = table_columns(&state, &c, "main", "t").await.unwrap();
     assert_eq!((cols[0].name.as_str(), cols[0].primary, cols[1].primary), ("id", true, false));
 
     // one file can't be open both ways in this process; once the read-write one closes, read only opens it
-    assert!(state.duckdb(&ro).await.err().unwrap().contains("already open read-write"));
-    state.drop_duckdb(&c.id).await;
+    assert!(state.open::<DkOpen>(&ro, "").await.err().unwrap().message.contains("already open read-write"));
+    crate::db::kept::close::<DkOpen>(&state, &c.id).await;
     let t = test(&ro).await.unwrap();
     assert_eq!(t.note.as_deref(), Some("2 tables and 1 view in main"));
     ro.statement_timeout = Some(5);
@@ -177,14 +177,14 @@ async fn duckdb_runs() {
     assert_eq!(e.title, "This connection opens the file read only");
     let RunOutcome::Done(d) = go(req("select count(*) from t", console), ro.clone()).await else { panic!() };
     assert_eq!(d.sets[0].rows[0][0].as_deref(), Some("2"));
-    state.drop_duckdb(&ro.id).await;
+    crate::db::kept::close::<DkOpen>(&state, &ro.id).await;
 
     // an SQLite file says so
     let lite = dir.0.join("chinook.db");
     std::fs::write(&lite, b"SQLite format 3\0and the rest").unwrap();
     let t = test(&dk_conn("dk-lite", &lite, false)).await.unwrap();
     assert_eq!((t.note.as_deref(), t.mismatch), (Some(SQLITE_FILE), Some(Mismatch::Engine { engine: Engine::Sqlite })));
-    assert_eq!(state.duckdb(&dk_conn("dk-lite", &lite, false)).await.err().as_deref(), Some(SQLITE_FILE));
+    assert_eq!(state.open::<DkOpen>(&dk_conn("dk-lite", &lite, false), "").await.err().map(|e| e.message).as_deref(), Some(SQLITE_FILE));
     drop(state);
     drop(dir);
 }
@@ -263,7 +263,7 @@ async fn duckdb_edits_and_diagram() {
         let state = &state;
         let c = c.clone();
         let sql = sql.to_string();
-        async move { state.duckdb(&c).await.unwrap().rows(&sql, &[]).await.unwrap() }
+        async move { state.open::<DkOpen>(&c, "").await.unwrap().rows(&sql, &[]).await.unwrap() }
     };
 
     // the grid's save, as editPlan writes it: string literals for every value, keyed by the primary key
@@ -343,7 +343,7 @@ async fn duckdb_edits_and_diagram() {
     assert!(matches!(out.outcome, RunOutcome::Done(_)), "{:?}", serde_json::to_value(&out.outcome).unwrap());
 
     // the ER diagram: every table, the key with its columns pairwise, the unique constraint; links for the picker
-    let open = state.duckdb(&c).await.unwrap();
+    let open = state.open::<DkOpen>(&c, "").await.unwrap();
     let d = serde_json::to_value(crate::db::erd::duckdb::diagram(&open, "main", None).await.unwrap()).unwrap();
     let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["capys", "habitats", "indexed", "plain"]);
@@ -357,6 +357,6 @@ async fn duckdb_edits_and_diagram() {
     assert_eq!(picked["tables"].as_array().unwrap().len(), 1);
     assert_eq!(crate::db::erd::duckdb::links(&open, "main").await.unwrap(), [["capys".to_string(), "habitats".to_string()]]);
     drop(open);
-    state.drop_duckdb(&c.id).await;
+    crate::db::kept::close::<DkOpen>(&state, &c.id).await;
     drop(dir);
 }

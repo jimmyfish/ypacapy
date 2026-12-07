@@ -74,7 +74,7 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropEdits }: Ctx):
     }
     dropEdits(tabId);
     get().setColEdits(tabId, null);
-    if (tab.run.status === "running" && tab.run.runId) void api.cancelQuery(tab.run.runId);
+    if (tab.run.status === "running") void api.cancelQuery(tab.run.runId);
     forgetPages([tabId]);
     patchSession(id, (s) => {
       const i = s.tabs.findIndex((t) => t.id === tabId);
@@ -124,10 +124,11 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropEdits }: Ctx):
     if (!hit) return;
     patchSession(hit[0], (s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
-      if (!tab) return {};
+      // a diagram is never pinned: once saved, Show diagram reopens it as saved
+      if (!tab || tab.kind === "diagram") return {};
       const rest = s.tabs.filter((t) => t.id !== tabId);
       const at = rest.filter((t) => t.pinned).length;
-      const moved = { ...tab, pinned: on || undefined } as Tab;
+      const moved: Tab = { ...tab, pinned: on || undefined };
       return { tabs: [...rest.slice(0, at), moved, ...rest.slice(at)] };
     });
   },

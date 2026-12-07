@@ -6,18 +6,20 @@ import type { Edits } from "../lib/edit";
 import type { KeyTab, ResultSet } from "../types";
 import { RunGroup } from "./RunKit";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
-import { READ_WHOLE, redisArg } from "../lib/rediscli";
+import { readWhole, redisArg, redisType } from "../lib/rediscli";
 import { RedisType } from "./RedisType";
 import { Select } from "./Select";
 import { useDismiss } from "./useDismiss";
 import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/sql";
 import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
-import { EmptyState, Obj, QueryChip, ReadingState } from "./EmptyState";
+import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { RunBody } from "./RunBody";
 import { isMod, keyLabel } from "../lib/platform";
-
-/** what a key's value is made of, by type */
-const PARTS: Record<string, [string, string]> = { string: ["Value", "bytes"], hash: ["Fields", "fields"], list: ["Items", "items"], set: ["Members", "members"], zset: ["Members", "members"], stream: ["Entries", "entries"] };
+import { copyText } from "../lib/copyText";
+import { outcomeOf } from "../lib/runState";
+import { useModKey } from "../lib/useRunKey";
+import { jsonHtml, jsonTokens } from "../lib/jsonTokens";
 
 /**
  * JSON text, pretty (two spaces); null when the text is not JSON. Reindented token by token, never parsed and
@@ -83,34 +85,18 @@ const isJson = (t: string) => {
   }
 };
 
+/** the JSON view's and the editor's colours, by token */
+const JSON_CLS = { key: "j-key", str: "j-str", num: "j-num", lit: "j-num", punct: "j-p" } as const;
+
 /**
  * The string editor's colouring: JSON keys, strings, numbers and punctuation in the JSON view's colours, one
  * <span class="l"> per line (the caret's line marked). Text that isn't JSON is coloured as far as it reads.
  */
 function highlightJson(src: string, cur?: number): string {
-  const TOKEN = /("(?:[^"\\\n]|\\.)*"?)(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b)|([{}[\],:])/g;
-  const lines: string[] = [""];
-  const put = (cls: string, text: string) =>
-    text.split("\n").forEach((part, k) => {
-      if (k > 0) lines.push("");
-      if (part) lines[lines.length - 1] += cls ? `<span class="${cls}">${esc(part)}</span>` : esc(part);
-    });
-  let at = 0;
-  for (const m of src.matchAll(TOKEN)) {
-    put("", src.slice(at, m.index));
-    if (m[1] !== undefined) {
-      // a string followed by a colon is a key
-      put(m[2] !== undefined ? "j-key" : "j-str", m[1]);
-      if (m[2] !== undefined) {
-        put("", m[2].slice(0, -1));
-        put("j-p", ":");
-      }
-    } else if (m[3] !== undefined) put("j-num", m[3]);
-    else put("j-p", m[4]);
-    at = m.index + m[0].length;
-  }
-  put("", src.slice(at));
-  return lines.map((html, i) => `<span class="l${i === cur ? " cur" : ""}">${html}</span>`).join("");
+  return src
+    .split("\n")
+    .map((l, i) => `<span class="l${i === cur ? " cur" : ""}">${jsonHtml(l, JSON_CLS)}</span>`)
+    .join("");
 }
 
 /** plain text, line by line, for a string that isn't JSON */
@@ -240,21 +226,17 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
 }
 
 function JsonLine({ line }: { line: string }) {
-  const m = /^(\s*)(?:("(?:[^"\\]|\\.)*")(: ))?(.*?)(,?)$/.exec(line);
-  if (!m) return <>{line}</>;
-  const [, ind, key, colon, val, comma] = m;
-  const cls = /^"/.test(val) ? "j-str" : /^(true|false|null|-?\d)/.test(val) ? "j-num" : "j-p";
   return (
     <>
-      {ind}
-      {key && (
-        <>
-          <span className="j-key">{key}</span>
-          <span className="j-p">{colon}</span>
-        </>
+      {jsonTokens(line).map(({ t, k }, i) =>
+        k ? (
+          <span key={i} className={JSON_CLS[k]}>
+            {t}
+          </span>
+        ) : (
+          t
+        ),
       )}
-      <span className={cls}>{val}</span>
-      {comma && <span className="j-p">{comma}</span>}
     </>
   );
 }
@@ -283,22 +265,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
     editor.current?.focus();
     editor.current?.setSelectionRange(0, 0);
   }, [editing]);
-  // another key, or the key read again by someone else's hand: the edit starts over
-  useEffect(() => {
-    setDraft(null);
-    setSaveErr(null);
-  }, [tab.key]);
-
   // ⌘R reads the page again
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!isMod(e) || e.key !== "r" || useStore.getState().modal) return;
-      e.preventDefault();
-      void st.readKey(tab.id, { page: tab.page });
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
+  useModKey("r", () => void st.readKey(tab.id, { page: tab.page }));
 
   if (!conn || !session) return null;
   const open = session.status === "open";
@@ -310,7 +278,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           connId: conn.id,
           connName: conn.name,
           database: session.database,
-          key: `${tab.id}:0`,
+          tabId: tab.id,
+          setIdx: 0,
           saveTitle: `Write the changes with HSET and HDEL  ${keyLabel("⌘S")}`,
           rowWord: "field",
           noNull: true,
@@ -354,27 +323,29 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
       st.showToast(`Saved ${tab.key}`);
     } else if (err) setSaveErr(err);
   };
-  const put = (patch: Partial<KeyTab>) => st.updateTab(tab.id, patch);
+  const put = (patch: Partial<KeyTab>) => st.updateTab(tab.id, "key", patch);
   // a new pattern or order starts at the first page
   const restart = (patch: Partial<KeyTab>) => {
     put({ ...patch, starts: [""], page: 0 });
     setTimeout(() => void useStore.getState().readKey(tab.id), 0);
   };
   const db = `db${session.database || "0"}`;
-  const [part, unit] = PARTS[type] ?? ["Value", ""];
+  const t = redisType(type);
+  const part = t?.part ?? "Value";
+  const unit = t?.unit ?? "";
   const len = d?.len ?? null;
   const ttl = d ? d.ttlMs : -1;
-  const canMatch = type === "hash" || type === "set";
+  const scan = t?.scan ?? null;
   const console_ = () => {
-    const make = READ_WHOLE[type];
-    st.newQueryTab(make ? `${make(redisArg(tab.key))}\n` : `TYPE ${redisArg(tab.key)}\n`, tab.key);
+    st.newQueryTab(`${readWhole(type, redisArg(tab.key))}\n`, tab.key);
   };
-  const copy = () => void navigator.clipboard?.writeText(tab.key).then(() => st.showToast(`Copied ${tab.key}`));
+  const copy = () => void copyText(tab.key, tab.key);
 
   const n = d?.rows.length ?? 0;
   // where this page sits: an index for lists and sorted sets; HSCAN, SSCAN and streams have no position
-  const offset = type === "list" || type === "zset" ? Number(tab.starts[tab.page] || 0) : null;
-  const span = offset !== null ? (type === "list" ? `${offset} to ${offset + n - 1}` : `${offset + 1} to ${offset + n}`) : `Page ${tab.page + 1}`;
+  const from = t?.from ?? null;
+  const offset = from !== null ? Number(tab.starts[tab.page] || 0) : null;
+  const span = offset !== null ? `${offset + from!} to ${offset + from! + n - 1}` : `Page ${tab.page + 1}`;
   const hasNext = tab.starts.length > tab.page + 1;
   const foot = (
     <div className="grid-foot">
@@ -382,58 +353,29 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
         {span}
         {len !== null && offset !== null ? ` of ${len.toLocaleString()}` : ""}
       </span>
-      <button type="button" className="icon-btn" aria-label={type === "stream" ? "Newer" : "Previous page"} disabled={tab.page === 0 || busy} onClick={() => void st.readKey(tab.id, { page: tab.page - 1 })}>
+      <button type="button" className="icon-btn" aria-label={t?.prev ?? "Previous page"} disabled={tab.page === 0 || busy} onClick={() => void st.readKey(tab.id, { page: tab.page - 1 })}>
         <ChevronLeft {...ico} />
       </button>
-      <button type="button" className="icon-btn" aria-label={type === "stream" ? "Older" : "Next page"} disabled={!hasNext || busy} onClick={() => void st.readKey(tab.id, { page: tab.page + 1 })}>
+      <button type="button" className="icon-btn" aria-label={t?.next ?? "Next page"} disabled={!hasNext || busy} onClick={() => void st.readKey(tab.id, { page: tab.page + 1 })}>
         <ChevronRight {...ico} />
       </button>
     </div>
   );
-  const lead =
-    type === "hash" ? (
-      <span className="muted">Fields in HSCAN order. Double-click a value to change it, {keyLabel("⌘⌫")} deletes a field.</span>
-    ) : type === "set" ? (
-      <span className="muted">Members in SSCAN order. A set has no order of its own.</span>
-    ) : type === "list" ? (
-      <span className="muted">Items from the head</span>
-    ) : type === "stream" ? (
-      <span className="muted">Newest first, read with XREVRANGE</span>
-    ) : type === "zset" ? (
-      <span className="seg" role="group" aria-label="Order">
-        <button type="button" aria-pressed={!tab.ascending} onClick={() => restart({ ascending: false })}>
-          Score high to low
-        </button>
-        <button type="button" aria-pressed={!!tab.ascending} onClick={() => restart({ ascending: true })}>
-          Low to high
-        </button>
-      </span>
-    ) : undefined;
+  const lead = t?.lead ? (
+    <span className="muted">{t.lead}</span>
+  ) : type === "zset" ? (
+    <span className="seg" role="group" aria-label="Order">
+      <button type="button" aria-pressed={!tab.ascending} onClick={() => restart({ ascending: false })}>
+        Score high to low
+      </button>
+      <button type="button" aria-pressed={!!tab.ascending} onClick={() => restart({ ascending: true })}>
+        Low to high
+      </button>
+    </span>
+  ) : undefined;
 
   let body: ReactNode;
-  if (busy && !d)
-    body = (
-      <ReadingState title={`Reading ${tab.key}`}>
-        <span>
-          {conn.name}, {db}
-        </span>
-      </ReadingState>
-    );
-  else if (tab.error)
-    body = (
-      <div className="state">
-        <div className="error-box">
-          <strong>Could not read {tab.key}</strong>
-          <span className="msg">{tab.error}</span>
-          <div className="actions">
-            <button type="button" className="btn" onClick={() => void st.reconnect(conn.id).then(() => useStore.getState().readKey(tab.id))}>
-              Reconnect
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  else if (d?.type === "none")
+  if (d?.type === "none")
     body = (
       <div className="state">
         <div className="error-box">
@@ -528,7 +470,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             </button>
           )}
           <span className="res-actions">
-            <button type="button" className="icon-btn" title="Copy the value" aria-label="Copy the value" onClick={() => void navigator.clipboard?.writeText(d.value ?? "").then(() => st.showToast("Copied the value"))}>
+            <button type="button" className="icon-btn" title="Copy the value" aria-label="Copy the value" onClick={() => void copyText(d.value ?? "", "the value")}>
               <Copy {...ico} />
             </button>
           </span>
@@ -554,19 +496,19 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
         <ResultGrid key={`${tab.page}:${tab.pattern}:${tab.ascending}`} set={set} label={`${part} of ${tab.key}`} exportName={tab.key.replace(/[^\w.-]+/g, "_")} lead={lead} foot={foot} edit={open ? hashEdit : undefined} />
       </div>
     );
-  else if (d && PARTS[type])
+  else if (d && t)
     body = (
       <div className="state">
-        {canMatch && tab.pattern ? (
+        {scan && tab.pattern ? (
           <EmptyState
             tone="match"
             icon={SearchX}
             title={
               <>
-                No {type === "hash" ? "field" : "member"} in <Obj>{tab.key}</Obj> matches <QueryChip q={tab.pattern} label="Clear the pattern" onClear={() => restart({ pattern: "" })} />
+                No {scan.item} in <Obj>{tab.key}</Obj> matches <QueryChip q={tab.pattern} label="Clear the pattern" onClear={() => restart({ pattern: "" })} />
               </>
             }
-            line={hasNext ? `${type === "hash" ? "HSCAN" : "SSCAN"} has more to read: the next page may hold some.` : undefined}
+            line={hasNext ? `${scan.cmd} has more to read: the next page may hold some.` : undefined}
           />
         ) : tab.page > 0 ? (
           <EmptyState
@@ -653,7 +595,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           {d && d.type !== "none" && <KeyTtl tab={tab} ttl={ttl} disabled={!open || busy} />}
           <span className="rk-db">{db}</span>
         </p>
-        {canMatch && (
+        {scan && (
           <>
             <div className="mq-row">
               <label className="mq-field">
@@ -672,7 +614,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
               <RunGroup busy={busy} disabled={session.status !== "open"} onRun={() => restart({})} kbd="↵" />
             </div>
             <p className="help rk-match-h" id={`rk-h-${tab.id}`}>
-              A pattern for {type === "hash" ? "HSCAN" : "SSCAN"}: * any text, ? one character. Enter reads again.
+              A pattern for {scan.cmd}: * any text, ? one character. Enter reads again.
             </p>
           </>
         )}
@@ -687,7 +629,22 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             <span className="dim">{busy ? "reading" : d ? duration(d.ms) : ""}</span>
           </span>
         </nav>
-        {body}
+        <RunBody
+          conn={conn}
+          busy={busy && !d}
+          o={outcomeOf(tab.run)}
+          reading={{
+            title: `Reading ${tab.key}`,
+            children: (
+              <span>
+                {conn.name}, {db}
+              </span>
+            ),
+          }}
+          reread={() => void useStore.getState().readKey(tab.id, { page: tab.page })}
+        >
+          {body}
+        </RunBody>
       </section>
     </div>
   );

@@ -1,7 +1,7 @@
 // Import from the clipboard, keys: which field a key fills and which group (connection) it belongs to
 
 import type { Engine } from "../../types";
-import { ENGINES, PORTS } from "../caps";
+import { ENGINES, PORTS, caps } from "../caps";
 import type { Entry } from "./readers";
 
 export type Field = "host" | "port" | "user" | "password" | "database" | "url" | "engine" | "file" | "tls";
@@ -30,13 +30,8 @@ const MULTI: [string[], Field][] = [
 /** fields that count only when the rest of the group agrees: resolved after the engine is known */
 export const IFFY = new Set(["SECRET", "NAME", "SCHEMA", "FILE", "PATH"]);
 
-/** a prefix word that names the engine */
-export const PREFIX_ENGINE: Record<string, Engine> = {
-  PG: "postgres", POSTGRES: "postgres", POSTGRESQL: "postgres", MYSQL: "mysql", MARIADB: "mariadb", MONGO: "mongo", MONGODB: "mongo",
-  REDIS: "redis", VALKEY: "redis", MSSQL: "mssql", SQLSERVER: "mssql", CLICKHOUSE: "clickhouse", CH: "clickhouse", CASSANDRA: "cassandra",
-  SCYLLA: "cassandra", CRDB: "cockroach", COCKROACH: "cockroach", COCKROACHDB: "cockroach", ELASTIC: "elasticsearch", ELASTICSEARCH: "elasticsearch",
-  ES: "elasticsearch", OPENSEARCH: "opensearch", QDRANT: "qdrant", DUCKDB: "duckdb", SQLITE: "sqlite",
-};
+/** a prefix word that names the engine: each engine's aliases (caps), in capitals */
+export const PREFIX_ENGINE: Record<string, Engine> = Object.fromEntries(ENGINES.flatMap((e) => caps(e).aliases.map((a) => [a.toUpperCase(), e])));
 /** the words a prefix can hold that say "a database": every engine word, and these */
 export const DB_WORDS = new Set([
   ...Object.keys(PREFIX_ENGINE),
@@ -53,8 +48,9 @@ for (const e of ENGINES) {
 }
 /** prefix words a name doesn't keep: SOURCE_DB_ is "source", SPRING_DATASOURCE_ is "spring", POSTGRES_ is nothing */
 export const GENERIC = new Set([...Object.keys(PREFIX_ENGINE), "DB", "DATABASE", "DATASOURCE", "DATASOURCES", "DATA", "SQL", "INITDB", "ROOT", "CONNECTION", "CONN", "CONFIG", "CFG"]);
-/** database words written glued to another: REPORTINGDATASOURCES, REDISCONFIG, MONGODBCONFIG. Longest first */
-const GLUE = "DATASOURCES DATASOURCE ELASTICSEARCH POSTGRESQL CLICKHOUSE COCKROACH OPENSEARCH SQLSERVER CASSANDRA POSTGRES DATABASE MONGODB MARIADB SCYLLA VALKEY QDRANT DUCKDB SQLITE ELASTIC MSSQL MYSQL MONGO REDIS".split(" ");
+/** database words written glued to another: REPORTINGDATASOURCES, REDISCONFIG, MONGODBCONFIG. An engine word glues
+ *  from five letters (PG, CH, ES and CRDB are too short to tell apart inside another word). Longest first */
+const GLUE = [...Object.keys(PREFIX_ENGINE).filter((w) => w.length >= 5), "DATASOURCES", "DATASOURCE", "DATABASE"].sort((a, b) => b.length - a.length);
 /** what may follow a glued word at the front: REDISCONFIG, not REDISTRIBUTION */
 export const GLUE_TAIL = new Set(["CONFIG", "CFG", "CONN", "CONNECTION", "CLIENT", "SETTINGS", "OPTIONS", "SERVER", "CLUSTER", "DB"]);
 /** a prefix word as its database word (REDISCONFIG is REDIS), and what's left of it ("CONFIG") */
@@ -71,27 +67,13 @@ export function glued(w: string): { word: string; rest: string } | null {
 const DOCKER = /^(POSTGRES_(USER|PASSWORD|DB)|(MYSQL|MARIADB)_(USER|PASSWORD|DATABASE|ROOT_PASSWORD)|MONGO_INITDB_(ROOT_USERNAME|ROOT_PASSWORD|DATABASE))$/;
 const SECRET_WORDS = new Set(["PASSWORD", "PASS", "PWD", "SECRET", "TOKEN", "KEY", "APIKEY", "PASSPHRASE"]);
 
-/** an engine key's value as an engine: pgsql, django.db.backends.postgresql, org.mariadb.jdbc.Driver, phpredis… */
+/** an engine key's value as an engine: pgsql, django.db.backends.postgresql, org.mariadb.jdbc.Driver, phpredis…
+ *  (each engine's drivers, caps). A value naming two is the one listed later: CockroachDB over PostgreSQL
+ *  (cockroachdb+psycopg2), MariaDB over MySQL, OpenSearch over Elasticsearch */
 export function engineOf(v: string): Engine | null {
   const s = v.trim().toLowerCase();
   if (!s || s.includes("://")) return null;
-  const rules: [RegExp, Engine][] = [
-    [/cockroach/, "cockroach"],
-    [/mariadb/, "mariadb"],
-    [/postgres|pgsql|psycopg|asyncpg|^pg$/, "postgres"],
-    [/mysql/, "mysql"],
-    [/sqlite/, "sqlite"],
-    [/sqlsrv|mssql|sqlserver|tedious/, "mssql"],
-    [/mongo/, "mongo"],
-    [/redis|valkey/, "redis"],
-    [/clickhouse/, "clickhouse"],
-    [/cassandra|scylla/, "cassandra"],
-    [/duckdb/, "duckdb"],
-    [/opensearch/, "opensearch"],
-    [/elasticsearch|^elastic$/, "elasticsearch"],
-    [/qdrant/, "qdrant"],
-  ];
-  return rules.find(([re]) => re.test(s))?.[1] ?? null;
+  return [...ENGINES].reverse().find((e) => caps(e).drivers.test(s)) ?? null;
 }
 
 export interface KeyInfo {

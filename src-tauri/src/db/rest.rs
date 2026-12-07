@@ -3,8 +3,8 @@
 //! the sign-in and the open/cache/heartbeat here, with a console run of its own (clickhouse.rs). This holds:
 //! - the HTTP client for a connection, one request recorded in the console history, and its answer (Resp)
 //! - a JSON answer as a table: objects flattened to dotted paths, columns in first-seen order
-//! - the console's run: parse, the write guard, each request in order under Cancel and the request timeout,
-//!   the outcome and its history row. Each engine says only what is its own, through Console.
+//! - the console's run (run.rs): each request in order through the shared runner (step_run). Each engine says
+//!   only what is its own, through Console.
 
 use std::future::Future;
 use std::marker::PhantomData;
@@ -15,6 +15,12 @@ use serde_json::Value;
 use super::*;
 use crate::conns::TlsMode;
 use crate::es_req::{self, Kind, Req};
+
+mod run;
+
+pub use run::{run, Console, Refused, Reply};
+#[cfg(test)]
+pub(in crate::db) use run::Call;
 
 // ---------- HTTP ----------
 
@@ -51,7 +57,7 @@ impl Resp {
 /// http(s)://host:port, from the connection's host, port (the engine's own without one) and TLS
 pub fn address(conn: &Conn, default_port: u16) -> String {
     let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
-    let scheme = if conn.tls.unwrap_or(TlsMode::Off) == TlsMode::Off { "http" } else { "https" };
+    let scheme = if conn.tls_mode() == TlsMode::Off { "http" } else { "https" };
     format!("{scheme}://{host}:{}", conn.port.unwrap_or(default_port))
 }
 
@@ -69,26 +75,21 @@ pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let wait = conn.connect_wait();
     let mut b = Client::builder().connect_timeout(wait).user_agent(format!("ypacapy/{}", env!("CARGO_PKG_VERSION")));
-    let tls = conn.tls.unwrap_or(TlsMode::Off);
+    let tls = conn.tls_mode();
     if tls == TlsMode::Insecure {
         b = b.tls_danger_accept_invalid_certs(true);
     }
     if tls != TlsMode::Off || trimmed(&conn.cloud_id).is_some() {
-        if let Some(ca) = read_pem(&conn.ssl_ca)? {
-            let certs = reqwest::Certificate::from_pem_bundle(&ca).map_err(|e| format!("The CA file isn't a PEM certificate: {e}"))?;
+        if let Some(ca) = tls::read_pem(&conn.ssl_ca)? {
+            let certs = reqwest::Certificate::from_pem_bundle(&ca).map_err(tls::ca_not_pem)?;
             b = b.tls_certs_merge(certs);
         }
-        if let Some(pem) = read_pem(&conn.tls_cert)? {
+        if let Some(pem) = tls::read_pem(&conn.tls_cert)? {
             // one PEM file holds the client certificate and its key
-            b = b.identity(reqwest::Identity::from_pem(&pem).map_err(|e| format!("The client certificate file needs the certificate and its key, in PEM: {e}"))?);
+            b = b.identity(reqwest::Identity::from_pem(&pem).map_err(|e| tls::needs_key(Some(&e)))?);
         }
     }
     b.build().map_err(|e| err_text(&e))
-}
-
-/// A PEM file the connection names (CA, client certificate), read whole; None when it names none
-pub(crate) fn read_pem(f: &Option<String>) -> Result<Option<Vec<u8>>, String> {
-    trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
 }
 
 /// A transport error in words, with what caused it (the driver's top line alone says "error sending request")
@@ -144,9 +145,8 @@ impl<C> Http<C> {
     }
 
     /// One request to base/path, signed in
-    pub fn request(&self, method: &str, path: &str) -> RequestBuilder {
-        let m = Method::from_bytes(method.as_bytes()).unwrap_or(Method::GET);
-        let rq = self.client.request(m, format!("{}/{}", self.base, path.trim_start_matches('/')));
+    pub fn call(&self, method: Method, path: &str) -> RequestBuilder {
+        let rq = self.client.request(method, format!("{}/{}", self.base, path.trim_start_matches('/')));
         match &self.sign {
             Sign::None => rq,
             Sign::Basic(u, p) => rq.basic_auth(u, p.as_deref()),
@@ -159,19 +159,20 @@ impl<C> Http<C> {
 impl<C: Console> Http<C> {
     /// Sends one request, its body as `content_type`, and records it in the console history. A 4xx or 5xx is an
     /// answer, not an error here.
-    pub async fn send(&self, method: &str, path: &str, body: Option<&str>, content_type: &str, write: bool) -> Result<Resp, reqwest::Error> {
-        let mut rq = self.request(method, path);
+    pub async fn send(&self, method: Method, path: &str, body: Option<&str>, content_type: &str, write: bool) -> Result<Resp, reqwest::Error> {
+        let text = request_text(&method, path, body);
+        let mut rq = self.call(method, path);
         if let Some(b) = body {
             rq = rq.header("Content-Type", content_type).body(b.to_string());
         }
-        send::<C>(rq, request_text(method, path, body), write).await
+        send::<C>(rq, text, write).await
     }
 
     /// A request ypacapy makes itself: its JSON as the engine reads it (C::result), or why not (the server's error
     /// in one line)
-    pub async fn read(&self, method: &str, path: &str, body: Option<Value>) -> Result<Value, PageErr> {
+    pub async fn read(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, PageErr> {
         let body = body.map(|b| serde_json::to_string_pretty(&b).unwrap_or_default());
-        let r = self.send(method, path, body.as_deref(), JSON, false).await.map_err(PageErr::sent)?;
+        let r = self.send(method.clone(), path, body.as_deref(), JSON, false).await.map_err(PageErr::sent)?;
         if !r.ok() {
             return Err(PageErr::server(C::says(&r).text));
         }
@@ -179,14 +180,51 @@ impl<C: Console> Http<C> {
     }
 }
 
-/// A connection's open client, opened on demand and kept for the session
-pub(super) async fn open<C: RestClient>(state: &DbState, conn: &Conn) -> Result<Arc<C>, String> {
-    kept(C::cache(state), conn.id.clone(), async {
-        let secret = password_for(conn).await?;
-        // whatever asked for it, opening is part of connecting
-        console::again("Connect", C::connect(conn, secret)).await
-    })
-    .await
+/// How a REST engine's client opens, is kept for the session and is read: what the tabs and the heartbeat need
+pub trait RestClient: Send + Sync + Sized + 'static {
+    /// the engines this client serves: a tab's read on any other connection is refused
+    const ENGINES: &'static [Engine];
+    /// the open clients, by connection id
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>>;
+    /// opens a client: what the server says it is, signed in with the keychain's secret
+    fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, String>> + Send;
+    fn http(&self) -> &Http<Self>;
+    /// the heartbeat's request: a method and a path
+    const PING: (Method, &'static str);
+    /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
+    fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send;
+    /// a read's JSON as callers take it: Elasticsearch's whole answer, Qdrant's result
+    fn result(v: Value) -> Value {
+        v
+    }
+}
+
+/// A REST client is kept like any driver's open one (kept::open, close, heartbeat): one per connection, opened on
+/// demand and kept for the session, C::PING its heartbeat
+impl<C: RestClient> Kept for C {
+    type Key = String;
+    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
+        <C as RestClient>::cache(state)
+    }
+    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
+        Ok(conn.id.clone())
+    }
+    fn conn_id(key: &String) -> &str {
+        key
+    }
+    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
+        Ok(<C as RestClient>::connect(conn, secret).await?)
+    }
+    fn heartbeat(&self) -> Option<bool> {
+        self.http().heartbeat
+    }
+    async fn beat(&self) -> Option<bool> {
+        let (method, path) = C::PING;
+        let line = format!("{method} /{path}");
+        let rq = self.http().call(method, path);
+        let call = async move { rq.send().await.and_then(|r| r.error_for_status()) };
+        Some(console::ping(&line, BEAT_WAIT, call, |r| r.status().as_u16().to_string(), err_text).await)
+    }
 }
 
 /// A connection's open client, for a tab's read. One that fails to open is lost: opening is part of connecting.
@@ -196,7 +234,7 @@ pub(super) async fn open_of<C: RestClient>(state: &DbState, id: &str) -> Result<
         let names: Vec<&str> = C::ENGINES.iter().map(|e| e.label()).collect();
         return Err(PageErr::server(format!("This connection isn't {}", names.join(" or "))));
     }
-    open::<C>(state, &conn).await.map_err(|message| PageErr::Lost { message })
+    state.open::<C>(&conn, "").await.map_err(|e| PageErr::Lost { message: e.into() })
 }
 
 /// One read a tab (or a tree row) makes, in the console history as "<name> · <what>": the name as a path segment
@@ -226,32 +264,11 @@ pub(super) async fn test<C: RestClient>(conn: &Conn, secret: Option<String>) -> 
 
 /// Opening the connection: the kept client, and what stands in for a database and a schema
 pub(super) async fn open_info<C: Console>(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
-    let open = open::<C>(state, conn).await?;
+    let open = state.open::<C>(conn, "").await?;
     let s = open.stand_in();
     Ok(OpenInfo { server: open.server(), databases: vec![s.clone()], database: s.clone(), schemas: vec![s.clone()], default_schema: s })
 }
 
-/// A connection's client, closed: the next read opens it again
-pub(super) async fn close<C: RestClient>(state: &DbState, id: &str) {
-    C::cache(state).lock().await.remove(id);
-}
-
-/// The optional heartbeat: C::PING on each open client that has it on
-pub(super) async fn heartbeat<C: RestClient>(state: &DbState, global: bool, beat: &mut super::Beat<'_>) {
-    let opens: Vec<(String, Arc<C>)> = C::cache(state).lock().await.iter().filter(|(_, o)| o.http().heartbeat.unwrap_or(global)).map(|(id, o)| (id.clone(), o.clone())).collect();
-    let (method, path) = C::PING;
-    let line = format!("{method} /{path}");
-    for (id, o) in opens {
-        beat.start(&id);
-        let up = console::scope(&id, Who::App, "Heartbeat", async {
-            let rq = o.http().request(method, path);
-            let call = async move { rq.send().await.and_then(|r| r.error_for_status()) };
-            console::ping(&line, super::BEAT_WAIT, call, |r| r.status().as_u16().to_string(), err_text).await
-        })
-        .await;
-        beat.done(&id, Some(up));
-    }
-}
 
 /// The server's error, as the history and the error box show it ("400 parsing_exception: unknown query [x]"), and
 /// its reason alone ("unknown query [x]"), which the engine reads for a title and a fix
@@ -288,7 +305,7 @@ async fn send<C: Console>(rq: RequestBuilder, text: String, write: bool) -> Resu
 }
 
 /// "POST orders/_search", then the body, as the console history shows a request
-fn request_text(method: &str, path: &str, body: Option<&str>) -> String {
+fn request_text(method: &Method, path: &str, body: Option<&str>) -> String {
     match body {
         Some(b) => format!("{method} {path}\n{}", b.trim_end()),
         None => format!("{method} {path}"),
@@ -346,6 +363,13 @@ impl From<PageErr> for String {
     }
 }
 
+/// A tab's read as the request it would send, for Open as a request: the path and the body. Nothing is sent.
+#[derive(Serialize)]
+pub struct Preview {
+    pub path: String,
+    pub body: Value,
+}
+
 /// One box of a tab as JSON, or why it isn't; empty is none
 pub fn json_box(field: &'static str, text: &Option<String>) -> Result<Option<Value>, PageErr> {
     match text.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
@@ -399,8 +423,11 @@ fn col_type(v: &Value) -> &'static str {
     }
 }
 
+/// A table: its columns, and its rows of cells
+pub type Table = (Vec<ColMeta>, Vec<Vec<Option<String>>>);
+
 /// Rows of flattened objects as one table: columns in first-seen order
-pub fn rows_of(items: &[Vec<(String, Value)>]) -> (Vec<ColMeta>, Vec<Vec<Option<String>>>) {
+pub fn rows_of(items: &[Vec<(String, Value)>]) -> Table {
     let mut cols: Vec<(String, &'static str)> = vec![];
     for it in items {
         for (k, v) in it {
@@ -415,182 +442,22 @@ pub fn rows_of(items: &[Vec<(String, Value)>]) -> (Vec<ColMeta>, Vec<Vec<Option<
     (cols.into_iter().map(|(c, t)| ColMeta::new(c, if t == "null" { "string" } else { t })).collect(), rows)
 }
 
-// ---------- the console ----------
-
-/// One reply, as the console shows it
-pub struct Reply {
-    pub set: ResultSet,
-    /// after the status in Messages: "8 hits in 3 ms (took)"
-    pub line: String,
-    /// more lines for Messages: the set's note, what a write did
-    pub notes: Vec<String>,
-    /// it changed the tree: a create, a drop, settings
-    pub ddl: bool,
+/// An answer that isn't hits or points, as rows: an array of objects is one row each, anything else one row. A
+/// value that isn't an object goes under the column `bare`. The items are what the rows were read from.
+pub fn rows_or_one(v: &Value, bare: &str) -> (Vec<Value>, Table) {
+    let items = match v {
+        Value::Array(a) if a.iter().all(Value::is_object) => a.clone(),
+        v => vec![v.clone()],
+    };
+    let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| flatten(if x.is_object() { "" } else { bare }, x)).collect();
+    let table = rows_of(&flat);
+    (items, table)
 }
 
-/// A request the server refused, in this engine's words. The run adds the hint that requests before it ran, or
-/// that it was a 404, when the engine has none of its own.
-pub struct Refused {
-    pub title: String,
-    pub hint: Option<String>,
-    /// the request with the server's suggestion in place, and the word it put in (the button: Use <word> and run)
-    pub fix: Option<(String, String)>,
-}
-
-/// How a REST engine's client opens, is kept for the session and is read: what the tabs and the heartbeat need
-pub trait RestClient: Send + Sync + Sized + 'static {
-    /// the engines this client serves: a tab's read on any other connection is refused
-    const ENGINES: &'static [Engine];
-    /// the open clients, by connection id
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>>;
-    /// opens a client: what the server says it is, signed in with the keychain's secret
-    fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, String>> + Send;
-    fn http(&self) -> &Http<Self>;
-    /// the heartbeat's request: a method and a path
-    const PING: (&'static str, &'static str);
-    /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
-    fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send;
-    /// a read's JSON as callers take it: Elasticsearch's whole answer, Qdrant's result
-    fn result(v: Value) -> Value {
-        v
-    }
-}
-
-/// What a REST engine brings to the shared console run: what its write guard asks about, and its words
-pub trait Console: RestClient {
-    /// what stands in for a database and a schema in the context bar: the server has none to pick
-    fn stand_in(&self) -> String;
-    /// the guard's kinds, in Requests to ask about's order
-    const KINDS: &'static [&'static str];
-    fn kind(r: &Req) -> Kind;
-    /// the run's kinds, each with the requests behind it as the ask shows them
-    fn ops(reqs: &[Req]) -> es_req::Ops;
-    /// a request's body type: JSON, unless the engine says otherwise (Elasticsearch's _bulk is NDJSON)
-    fn body_type(_r: &Req) -> &'static str {
-        JSON
-    }
-    /// sends one of the run's requests, as written
-    fn send_req(&self, r: &Req, write: bool) -> impl Future<Output = Result<Resp, reqwest::Error>> + Send {
-        self.http().send(&r.method, &r.path, r.body.as_deref(), Self::body_type(r), write)
-    }
-    /// the server's error: "400 parsing_exception: unknown query [x]", and its reason
-    fn says(r: &Resp) -> Said;
-    /// a reply in a few words for the console history: "8 hits", "completed"
-    fn short(r: &Resp) -> String;
-    /// the examples a parse error gives: Elasticsearch's, unless the engine has its own
-    const EXAMPLES: &'static es_req::Examples = &es_req::ES_EXAMPLES;
-    /// "Elasticsearch 8.15.1", "Qdrant 1.16.2"
-    fn server(&self) -> String;
-    /// "Elasticsearch", "OpenSearch", "Qdrant"
-    fn product(&self) -> &'static str;
-    /// "from orders (Elasticsearch 8.15.1, cluster c)"
-    fn from(&self, conn: &Conn) -> String;
-    /// what the history row names as the database
-    fn history_db(&self) -> String;
-    /// the server refused the request: reason is says' reason
-    fn refused(&self, src: &str, reason: &str) -> Refused;
-    fn reply(r: &Req, resp: &Resp, ms: u64) -> Reply;
-    /// how many documents the last request wrote, when the server says
-    fn affected(_resp: &Resp) -> Option<u64> {
-        None
-    }
-}
-
-/// A console run on a REST engine. The engine's client opens only once the guard let the run through.
-pub async fn run<C: Console>(
-    req: RunRequest,
-    conn: &Conn,
-    cx: Ctx<'_>,
-) -> Result<RunOutcome, String> {
-    let Ctx { db: state, settings, guard: guard_state, store } = cx;
-    let t = Instant::now();
-    let ms = |t: &Instant| t.elapsed().as_millis() as u64;
-    let reqs = match es_req::parse_with(&req.sql, C::EXAMPLES) {
-        Ok(r) => r,
-        Err(e) => {
-            let line = req.sql.lines().nth(e.line).unwrap_or("");
-            let message = e.message;
-            return Ok(RunOutcome::Error(RunError::unread(conn, "Capy couldn't make sense of the request", Some(format!("{message} at line {}\n{line}", e.line + 1)), message, ms(&t))));
-        }
-    };
-    let ops = C::ops(&reqs);
-    let writes = guard::writes_in(&ops, C::KINDS);
-    if let Some(ask) = guard::check_kinds(writes, false, Some(ops), conn, req.approval, guard_state).await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let timeout_s = conn.timeout_s(settings);
-    let (token, running) = state.track(&req.run_id);
-    let started_at = conns::now_ms();
-    let open = match open::<C>(state, conn).await {
-        Ok(o) => o,
-        Err(e) => {
-            return Ok(RunOutcome::Error(RunError::no_connect(conn, e, ms(&t))));
-        }
-    };
-    // Step::Failed holds the answer the server refused with, or the transport error
-    let work = async {
-        let mut done = vec![];
-        for (i, r) in reqs.iter().enumerate() {
-            let t1 = Instant::now();
-            let write = matches!(C::kind(r), Kind::Write(_));
-            match open.send_req(r, write).await {
-                Ok(resp) if resp.ok() => done.push((r.clone(), resp, t1.elapsed().as_millis() as u64)),
-                got => return Step::Failed(done, i, got),
-            }
-        }
-        Step::Done(done)
-    };
-    let step = race(work, &token, timeout_s).await.unwrap_or_else(Step::Cancelled);
-    drop(running);
-    let elapsed = ms(&t);
-    if let Step::Cancelled(timeout) = step {
-        console::stopped(timeout);
-    }
-    let outcome = match step {
-        Step::Cancelled(timeout) => RunOutcome::Cancelled { ms: elapsed, timeout },
-        Step::Failed(before, i, got) => {
-            let ran = match before.len() {
-                0 => None,
-                1 => Some("The request before it ran.".to_string()),
-                n => Some(format!("The {n} requests before it ran.")),
-            };
-            match got {
-                Err(e) if lost(&e) => {
-                    state.lose(conn).await;
-                    RunOutcome::Error(RunError::connection_lost(conn, err_text(&e), ran.unwrap_or_else(|| "A read is safe to send again; Capy never resends a write on its own.".into()), elapsed))
-                }
-                Err(e) => RunOutcome::Error(RunError { title: "The request didn't get an answer".into(), message: err_text(&e), hint: ran, ms: elapsed, ..Default::default() }),
-                Ok(resp) => {
-                    let said = C::says(&resp);
-                    let Refused { title, hint, fix } = open.refused(&req.sql, &said.reason);
-                    let hint = ran.or(hint).or_else(|| (resp.status == 404).then(|| format!("{} answered 404 to {}.", open.product(), reqs[i].head())));
-                    let recover = fix.map(|(command, word)| Recover::use_and_run(command, Some(&word)));
-                    RunOutcome::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, ms: elapsed, recover, ..Default::default() })
-                }
-            }
-        }
-        Step::Done(replies) => {
-            let from = open.from(conn);
-            let mut messages = vec![];
-            let mut sets = vec![];
-            let mut ddl = false;
-            for (r, resp, t1) in &replies {
-                let reply = C::reply(r, resp, *t1);
-                messages.push(format!("{}: {}, {}, {from}", r.head(), resp.line(), reply.line));
-                messages.extend(reply.notes);
-                ddl |= reply.ddl;
-                sets.push(reply.set);
-            }
-            let (last_r, last_resp, _) = replies.last().expect("at least one request");
-            let wrote = matches!(C::kind(last_r), Kind::Write(_));
-            let affected = if wrote { C::affected(last_resp) } else { None };
-            RunOutcome::Done(RunDone { affected, last_is_query: !wrote, sets, messages: infos(messages), ms: elapsed, limit: None, ddl, server: open.server(), ..Default::default() })
-        }
-    };
-    if req.history && conn.keeps_history(settings) {
-        remember(store, conn, open.history_db(), req.sql.clone(), started_at, elapsed, &outcome, |sets, affected| affected.map(|a| a as i64).or(sets.last().map(|s| s.docs.as_ref().map_or(s.rows.len(), Vec::len) as i64))).await;
-    }
-    Ok(outcome)
+/// A response as a test writes it: JSON when the body looks like JSON
+#[cfg(test)]
+pub(in crate::db) fn resp(status: u16, body: &str) -> Resp {
+    Resp::new(status, body.into(), body.trim_start().starts_with(['{', '[']))
 }
 
 #[cfg(test)]

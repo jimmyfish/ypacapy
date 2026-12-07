@@ -2,7 +2,11 @@
 
 use super::run::run_error;
 use super::*;
-use crate::db::edits::{save, statements, timed};
+use crate::db::edits::{save, timed, transaction, TxWords};
+use crate::db::sql_run::Failed;
+
+/// xact_abort on, so an error rolls everything back; the rollback only when a transaction is still open
+const TX: TxWords = TxWords { begin: "set xact_abort on; begin tran", commit: "commit", rollback: "if @@trancount > 0 rollback" };
 
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
@@ -11,22 +15,9 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
     let approval = req.approval.take();
     let req = &req;
     let apply = |database: String, timeout_s: u64| async move {
-        let open = cx.db.mssql(conn, &database).await?;
-        let mut lease = open.lease().await?;
-        let work = async {
-            let cl = lease.client();
-            console::sent("set xact_abort on; begin tran").run(run_count(cl, "set xact_abort on; begin tran"), console::ok, ms_err).await?;
-            Ok::<_, TError>(match statements(cl, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err).await {
-                Ok(n) => {
-                    console::sent("commit").run(run_count(cl, "commit"), console::ok, ms_err).await?;
-                    Applied::Done(n)
-                }
-                Err(missed) => {
-                    let _ = console::sent("if @@trancount > 0 rollback").run(run_count(cl, "if @@trancount > 0 rollback"), console::ok, ms_err).await;
-                    missed
-                }
-            })
-        };
+        let open = cx.db.open::<SOpen>(conn, &database).await.map_err(Failed::Connect)?;
+        let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
+        let work = transaction(lease.client(), &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
         let out = timed(timeout_s, work, || {}).await;
         match &out {
             // stopped mid-statement: closing the connection rolls the transaction back on the server
@@ -34,7 +25,7 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
             Err(e) if is_lost(e) => lease.keep = false,
             _ => {}
         }
-        out.map(|a| (a, open.server.clone()))
+        Ok::<_, Failed<TError>>(out.map(|a| (a, open.server.clone()))?)
     };
     save(req, approval, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
 }

@@ -1,4 +1,4 @@
-// Engine icons: Redesign or Current swaps every icon on the page; the pick rides in the URL as ?v=cur
+// Engine icons: Capy style or Previous swaps every icon on the page; the pick rides in the URL as ?v=cur
 {
   const set = (v) => {
     $$("[data-ver]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.ver === v)));

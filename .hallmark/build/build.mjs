@@ -521,11 +521,11 @@ pvStart();
 const js = (f) => fs.readFileSync(`${SP}${f}`, "utf8");
 const pages = {};
 
-// Engine glyphs, the same as src/components/EngineIcon.tsx (adopted from opengrip): a PostgreSQL elephant, a MySQL
-// dolphin, an SQLite feather, 16x16 in their brand colours. Each fill is a light-dark() pair, so it follows color-scheme.
+// Engine glyphs: the capy-style set from capy-glyphs.mjs (approved 2026-12-07), the same as src/components/EngineIcon.tsx.
+// PREV_ENGINE_GLYPH is the set before it, kept only so the Engine icons screen can show the two side by side.
 const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
-const ENGINE_GLYPH = {
+const PREV_ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
   mysql: `<path d="M1.5 12C3.1 8.3 6.3 5.7 10.2 5.2C11 4.1 12.1 3.3 13.6 3.1C13.2 4 13.1 4.9 13.4 5.7C14.2 6.6 14.6 7.9 14.4 9.3C13.8 8.5 12.8 8 11.7 8C8.7 8 5.4 9.6 1.5 12Z" style="fill:${ld("#00758f", "#2a9bb5")}"/><path d="M11.8 9.7C12.4 10.9 12.3 12.4 11.5 13.7C11.3 12.5 10.6 11.6 9.7 11.1" style="stroke:${ld("#f29111", "#f5a742")}" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`,
   sqlite: `<path d="M2 3.5C2 2.67 2.67 2 3.5 2H10.2L7.6 14H3.5C2.67 14 2 13.33 2 12.5V3.5Z" style="fill:${ld("#0f80cc", "#3d8fd1")}"/><path d="M14.2 1.4C11.3 2.4 9.3 5.4 8.6 9.3L8 14H8.9L9.5 9.7C12.6 8.6 14.5 5.4 14.2 1.4Z" style="fill:${ld("#0b4f82", "#9ccbf0")}"/><path d="M13.4 2.9C11.7 4.6 10.4 6.9 9.5 9.6" style="stroke:${ld("#bfe0f7", "#1e3a52")}" stroke-width="0.7" stroke-linecap="round"/>`,
@@ -554,7 +554,7 @@ const ENGINE_GLYPH = {
   qdrant: `<path d="M3.2 12.8L11.6 4.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 3.9H12.1V8.6" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="5" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.2" cy="12.4" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
-const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${ENGINE_GLYPH[engine]}</svg>`;
+const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${CAPY_GLYPH[engine]}</svg>`;
 // New connection's engine picker: grouped by family, with a filter. The data-example engines are
 // stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
 const ENGINE_FAMILIES = [
@@ -4592,13 +4592,13 @@ pages["cassandra.html"] = page({
   script: js("page-cassandra.js"),
 });
 
-// ---------- Engine icons in capy style (proposal, 2026-12-07) ----------
-// Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Redesign or Current swaps every icon
+// ---------- Engine icons in capy style (approved 2026-12-07) ----------
+// Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon
 // on the page; the bar's Light and Dark show both schemes. Each card: the icon large, then where it really sits: the
 // Home tile (22 in 40), the title strip tile (13 in 20, at rest and as the current tab), the engine picker (18).
 const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
 const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
-const glyphOf = (v, engine, size) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${(v === "new" ? CAPY_GLYPH : ENGINE_GLYPH)[engine]}</svg>`;
+const glyphOf = (v, engine, size) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${(v === "new" ? CAPY_GLYPH : PREV_ENGINE_GLYPH)[engine]}</svg>`;
 const icVer = (fn) => `<span class="ic-v" data-v="new">${fn("new")}</span><span class="ic-v" data-v="cur" hidden>${fn("cur")}</span>`;
 const icCard = (engine, i) => {
   const n = (i % 8) + 1;
@@ -4618,12 +4618,12 @@ const icCard = (engine, i) => {
 };
 pages["icons.html"] = page({
   title: "ypacapy preview, engine icons",
-  desc: "Design preview of ypacapy's engine icons redrawn in capy style: each engine as one small drawing in its own colours, beside the current icons.",
+  desc: "Design preview of ypacapy's engine icons redrawn in capy style: each engine as one small drawing in its own colours, beside the previous set.",
   barHtml: bar("icons"),
   body: `
 <div class="mg ic-page">
   <main class="mg-main">
-    <div class="eg-ver"><div class="seg" role="group" aria-label="Design"><button type="button" data-ver="new" aria-pressed="true">Redesign</button><button type="button" data-ver="cur" aria-pressed="false">Current</button></div><p>Each engine as one small drawing, an animal or object in its own colours.</p></div>
+    <div class="eg-ver"><div class="seg" role="group" aria-label="Design"><button type="button" data-ver="new" aria-pressed="true">Capy style</button><button type="button" data-ver="cur" aria-pressed="false">Previous</button></div><p>Each engine as one small drawing, an animal or object in its own colours.</p></div>
     <section class="mg-group" aria-labelledby="ic-row-h">
       <header class="mg-group-head"><h2 id="ic-row-h">In a row</h2><span class="mg-n">${ICON_ENGINES.length}</span><p>16px, as in the engine lists. A row of connections reads as one family.</p></header>
       <ul class="ic-row">${ICON_ENGINES.map((e) => `<li>${icVer((v) => glyphOf(v, e, 16))}${ENGINE_NAME[e]}</li>`).join("")}</ul>

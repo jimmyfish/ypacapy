@@ -1,4 +1,4 @@
-// Engine icons in capy style (proposal, 2026-12-07): each engine as one small flat drawing, an animal or object in the
+// Engine icons in capy style (approved 2026-12-07, ported to src/components/EngineIcon.tsx): each engine as one small flat drawing, an animal or object in the
 // engine's brand colours (an elephant, a dolphin, a duckling, a leaf). They first rode on a capybara's head; the owner
 // had the capybara taken off, so each drawing now fills the tile on its own. All ypacapy's own drawings, not the
 // vendors' logo files. 16x16, every colour a light-dark() pair.

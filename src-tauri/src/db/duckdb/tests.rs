@@ -277,6 +277,11 @@ async fn duckdb_edits_and_diagram() {
     let RunOutcome::Error(e) = out.outcome else { panic!() };
     assert_eq!((e.title.as_str(), out.statement), ("A row to change was not found", Some(1)));
     assert_eq!(one("select mood from capys where id = 1").await, [vec![Some("zoomy".into())]]);
+    // one that fails in the middle rolls back the one before it, and the one after never runs
+    let out = apply_edits(save(&["update capys set mood = 'sleepy' where id = '1'", "update capys set no_such_column = 1 where id = '20'", "update capys set mood = 'wet' where id = '20'"], false), &c, cx()).await.unwrap();
+    assert!(matches!(out.outcome, RunOutcome::Error(_)), "{:?}", serde_json::to_value(&out.outcome).unwrap());
+    assert_eq!(out.statement, Some(1));
+    assert_eq!(one("select id::varchar, mood from capys order by id").await, [vec![Some("1".into()), Some("zoomy".into())], vec![Some("20".into()), None]]);
     let out = apply_edits(save(&["delete from capys where id = '20'"], false), &c, cx()).await.unwrap();
     assert!(matches!(out.outcome, RunOutcome::Done(_)));
 

@@ -77,9 +77,11 @@ fn the_row_limit_pages_by_top_then_offset() {
 /// A SQL Server to run against: YPACAPY_TEST_MSSQL=localhost:1433, sa's password in YPACAPY_TEST_MSSQL_PW
 /// (dev/seed/README.md says how to start one). cargo test --lib mssql -- --ignored
 fn conn() -> Conn {
-    let host = std::env::var("YPACAPY_TEST_MSSQL").unwrap_or_else(|_| "localhost:1433".into());
-    let (h, p) = host.split_once(':').unwrap_or((&host, "1433"));
-    toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"mssql\"\nhost = \"{h}\"\nport = {p}\nuser = \"sa\"\ntls = \"insecure\"\nconnectTimeout = 5\n")).unwrap()
+    let mut c = super::super::tests::live_conn(Engine::Mssql, "YPACAPY_TEST_MSSQL", "localhost:1433", "sa");
+    c.tls = Some(crate::conns::TlsMode::Insecure);
+    c.connect_timeout = Some(5);
+    c.file = None;
+    c
 }
 
 fn pw() -> Option<String> {

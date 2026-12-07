@@ -10,7 +10,7 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
 use super::tokens::{own_limit, top_level};
-use super::{classify_one, statements, words, Classified, ALTER, CREATE, DELETE, DROP, OPTIMIZE, SYSTEM, UPDATE};
+use super::{classify_one, statements, words, Classified, Kind};
 use crate::conns::Engine;
 
 /// The shared reading (sqlparser, else the keyword scan), then what ClickHouse's own words change in it. The words
@@ -74,19 +74,19 @@ fn has_words(s: &[Token], words: &[&str]) -> bool {
 
 /// ClickHouse's own statements, by their leading words
 fn own_kinds(s: &[Token], c: &mut Classified) {
-    let kinds: &[usize] = match lead(s).as_str() {
-        "OPTIMIZE" => &[OPTIMIZE],
-        "SYSTEM" => &[SYSTEM],
-        "DETACH" => &[DROP],
-        "ATTACH" => &[CREATE],
-        "EXCHANGE" => &[ALTER],
+    let kinds: &[Kind] = match lead(s).as_str() {
+        "OPTIMIZE" => &[Kind::Optimize],
+        "SYSTEM" => &[Kind::System],
+        "DETACH" => &[Kind::Drop],
+        "ATTACH" => &[Kind::Create],
+        "EXCHANGE" => &[Kind::Alter],
         "ALTER" => {
             // ALTER TABLE t [ON CLUSTER c] DELETE WHERE … / UPDATE x = … WHERE …: a mutation
             let words = top_words(s);
             let delete = words.windows(2).any(|w| w[0] == "DELETE" && w[1] == "WHERE");
             let update = words.iter().any(|w| w == "UPDATE");
-            c.kinds.extend(delete.then_some(DELETE).into_iter().chain(update.then_some(UPDATE)));
-            &[ALTER]
+            c.kinds.extend(delete.then_some(Kind::Delete).into_iter().chain(update.then_some(Kind::Update)));
+            &[Kind::Alter]
         }
         _ => &[],
     };

@@ -4,7 +4,7 @@
 use super::*;
 
 /// Which tables of the schema reference which (referencing, referenced)
-pub(super) async fn links(open: &mssql::SOpen, s: &str) -> Result<Vec<[String; 2]>, String> {
+pub(in crate::db) async fn links(open: &mssql::SOpen, s: &str) -> Result<Vec<[String; 2]>, String> {
     let rows = mssql::catalog(
         open,
         "select distinct p.name, r.name from sys.foreign_keys fk join sys.objects p on p.object_id = fk.parent_object_id \

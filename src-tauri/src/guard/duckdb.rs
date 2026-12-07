@@ -13,21 +13,21 @@ use sqlparser::ast::Statement;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::{Classified, COPY_TO, CREATE, INSERT, INSTALL, LOAD, UPDATE};
+use super::{Classified, Kind};
 
 /// A parsed statement of DuckDB's own: true when it was one (its kind, if any, is in `out`)
-pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<usize>) -> bool {
+pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
     match s {
         Statement::Copy { to: true, .. } => {
-            out.insert(COPY_TO);
+            out.insert(Kind::CopyTo);
             true
         }
         Statement::Install { .. } => {
-            out.insert(INSTALL);
+            out.insert(Kind::Install);
             true
         }
         Statement::Load { .. } => {
-            out.insert(LOAD);
+            out.insert(Kind::Load);
             true
         }
         // ATTACH opens another database file (making it when it isn't there), DETACH closes it: neither writes rows
@@ -50,33 +50,33 @@ pub(super) fn scan(s: &[Token], words: &[Keyword], c: &mut Classified) -> bool {
     match first {
         "COPY" => {
             // COPY t TO 'f' / COPY (select …) TO 'f': the first TO outside parentheses; COPY t FROM 'f' loads rows
-            c.kinds.insert(if copies_out(s) { COPY_TO } else { INSERT });
+            c.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
             c.last_is_query = false;
         }
         "EXPORT" => {
-            c.kinds.insert(COPY_TO);
+            c.kinds.insert(Kind::CopyTo);
             c.last_is_query = false;
         }
         "IMPORT" => {
-            c.kinds.extend([CREATE, INSERT]);
+            c.kinds.extend([Kind::Create, Kind::Insert]);
             c.last_is_query = false;
         }
         "INSTALL" => {
-            c.kinds.insert(INSTALL);
+            c.kinds.insert(Kind::Install);
             c.last_is_query = false;
         }
         "FORCE" if second == "INSTALL" => {
-            c.kinds.insert(INSTALL);
+            c.kinds.insert(Kind::Install);
             c.last_is_query = false;
         }
         "LOAD" => {
-            c.kinds.insert(LOAD);
+            c.kinds.insert(Kind::Load);
             c.last_is_query = false;
         }
         // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
         "FROM" | "DESCRIBE" | "DESC" | "SUMMARIZE" | "PIVOT" | "UNPIVOT" | "SHOW" | "CALL" | "PRAGMA" => {
             if first == "FROM" && words.contains(&Keyword::UPDATE) {
-                c.kinds.insert(UPDATE);
+                c.kinds.insert(Kind::Update);
             }
             c.last_is_query = true;
         }

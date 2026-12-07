@@ -1,13 +1,12 @@
 import { api } from "../lib/api";
-import { changeCount } from "../lib/alter";
 import { forgetPages } from "../lib/tabPages";
-import { diagramChanged, diagramKey } from "../lib/diagramTab";
+import { diagramKey } from "../lib/diagramTab";
 import type { Tab } from "../types";
-import { isDirty, tabName, tabSubject, tabUnsaved } from "./kit";
+import { tabLoss, tabName, tabSubject, tabUnsaved } from "./kit";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The tabs bar's actions: focus, close (asking first when something would be lost), pin and move. */
-export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdits }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
+export const tabActions = ({ get, patchSession, sessionOfTab, dropEdits }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
   setActiveTab(tabId) {
     const hit = sessionOfTab(tabId);
     if (hit) patchSession(hit[0], () => ({ activeTabId: tabId }));
@@ -22,7 +21,8 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
       get().showToast("Unpin the tab to close it");
       return;
     }
-    if (!force && tab.kind === "query" && isDirty(tab)) {
+    const loss = force ? null : tabLoss(tab, { edits: get().edits, colEdits: get().colEdits, diagrams: get().sessions[id]?.diagrams });
+    if (loss?.kind === "query" && tab.kind === "query") {
       get().openModal({
         kind: "confirm",
         title: `Close ${tab.title}?`,
@@ -35,7 +35,7 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
       });
       return;
     }
-    if (!force && tab.kind === "diagram" && diagramChanged(tab, get().sessions[id]?.diagrams?.[diagramKey(tab)])) {
+    if (loss?.kind === "diagram" && tab.kind === "diagram") {
       const saved = get().sessions[id]?.diagrams?.[diagramKey(tab)];
       get().openModal({
         kind: "confirm",
@@ -57,10 +57,9 @@ export const tabActions = ({ get, patchSession, sessionOfTab, pendingIn, dropEdi
       });
       return;
     }
-    const rowsPending = pendingIn(tabId);
-    const colsPending = changeCount(get().colEdits[tabId] ?? []);
-    const pending = rowsPending + colsPending;
-    if (!force && pending) {
+    if (loss?.kind === "changes") {
+      const { rows: rowsPending, cols: colsPending } = loss;
+      const pending = rowsPending + colsPending;
       get().openModal({
         kind: "confirm",
         title: `Close ${tabName(tab)}?`,

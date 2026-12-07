@@ -14,7 +14,6 @@ use sqlparser::dialect::{ClickHouseDialect, Dialect, DuckDbDialect, MsSqlDialect
 use sqlparser::keywords::Keyword;
 use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::{Token, Tokenizer};
-use tauri::State;
 
 use crate::conns::{Conn, Engine, SecurityLevel};
 
@@ -33,32 +32,91 @@ use tokens::{locator, pieces, statements, words};
 /// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
 /// COPY … TO, INSTALL and LOAD are DuckDB's: COPY … TO (and EXPORT DATABASE) writes files on this Mac, INSTALL
 /// downloads an extension and LOAD runs one inside ypacapy.
-pub const STATEMENTS: [&str; 17] = ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "OPTIMIZE", "SYSTEM", "COPY … TO", "INSTALL", "LOAD", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"];
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Kind {
+    Insert,
+    Update,
+    Delete,
+    Replace,
+    Exec,
+    ClusterSetting,
+    Optimize,
+    System,
+    CopyTo,
+    Install,
+    Load,
+    Alter,
+    Drop,
+    Truncate,
+    Create,
+    Grant,
+    Revoke,
+}
+
+impl Kind {
+    /// Every kind, in the order above
+    pub const ALL: [Kind; 17] = [
+        Kind::Insert,
+        Kind::Update,
+        Kind::Delete,
+        Kind::Replace,
+        Kind::Exec,
+        Kind::ClusterSetting,
+        Kind::Optimize,
+        Kind::System,
+        Kind::CopyTo,
+        Kind::Install,
+        Kind::Load,
+        Kind::Alter,
+        Kind::Drop,
+        Kind::Truncate,
+        Kind::Create,
+        Kind::Grant,
+        Kind::Revoke,
+    ];
+
+    /// What the ask shows and a connection's What to protect stores
+    pub const fn name(self) -> &'static str {
+        match self {
+            Kind::Insert => "INSERT",
+            Kind::Update => "UPDATE",
+            Kind::Delete => "DELETE",
+            Kind::Replace => "REPLACE",
+            Kind::Exec => "EXEC",
+            Kind::ClusterSetting => "SET CLUSTER SETTING",
+            Kind::Optimize => "OPTIMIZE",
+            Kind::System => "SYSTEM",
+            Kind::CopyTo => "COPY … TO",
+            Kind::Install => "INSTALL",
+            Kind::Load => "LOAD",
+            Kind::Alter => "ALTER",
+            Kind::Drop => "DROP",
+            Kind::Truncate => "TRUNCATE",
+            Kind::Create => "CREATE",
+            Kind::Grant => "GRANT",
+            Kind::Revoke => "REVOKE",
+        }
+    }
+}
+
+/// Every kind's name, in What to protect's order
+pub const STATEMENTS: [&str; 17] = {
+    let mut out = [""; 17];
+    let mut i = 0;
+    while i < out.len() {
+        out[i] = Kind::ALL[i].name();
+        i += 1;
+    }
+    out
+};
 /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
 /// mongo_shell::kinds maps each method (and each runCommand) to one of these; reads never ask.
 pub const MONGO_KINDS: [&str; 10] = ["insert", "update", "delete", "findAndModify", "bulkWrite", "$out/$merge", "drop", "create", "rename", "users"];
-const INSERT: usize = 0;
-const UPDATE: usize = 1;
-const DELETE: usize = 2;
-const REPLACE: usize = 3;
-pub const EXEC: usize = 4;
-const CLUSTER_SETTING: usize = 5;
-const OPTIMIZE: usize = 6;
-const SYSTEM: usize = 7;
-pub const COPY_TO: usize = 8;
-const INSTALL: usize = 9;
-const LOAD: usize = 10;
-const ALTER: usize = 11;
-const DROP: usize = 12;
-const TRUNCATE: usize = 13;
-const CREATE: usize = 14;
-const GRANT: usize = 15;
-const REVOKE: usize = 16;
 
 #[derive(Debug, Default)]
 pub struct Classified {
-    /// Indexes into STATEMENTS, in that order.
-    pub kinds: BTreeSet<usize>,
+    /// In What to protect's order.
+    pub kinds: BTreeSet<Kind>,
     /// Statements in the run.
     pub count: usize,
     /// The text could not be tokenized: nobody can say what it does.
@@ -82,11 +140,11 @@ pub struct Classified {
 
 impl Classified {
     pub fn names(&self) -> Vec<&'static str> {
-        self.kinds.iter().map(|&k| STATEMENTS[k]).collect()
+        self.kinds.iter().map(|k| k.name()).collect()
     }
     /// CREATE, ALTER or DROP: the schema tree is stale afterwards.
     pub fn ddl(&self) -> bool {
-        [CREATE, ALTER, DROP].iter().any(|k| self.kinds.contains(k))
+        [Kind::Create, Kind::Alter, Kind::Drop].iter().any(|k| self.kinds.contains(k))
     }
 }
 
@@ -127,7 +185,7 @@ struct SqlGuard {
     /// parsed statements of its own that answer with rows, besides queries and SHOW
     returns_rows: Option<fn(&Statement) -> bool>,
     /// the visitor's reading of a statement before the kinds every engine shares; true: that was all of it
-    own_kind: Option<fn(&Statement, &mut BTreeSet<usize>) -> bool>,
+    own_kind: Option<fn(&Statement, &mut BTreeSet<Kind>) -> bool>,
     /// unparsed text: the whole run read by the engine's own scan, in place of the shared one
     scan_run: Option<fn(&[Vec<Token>], &mut Classified)>,
     /// unparsed text: each statement by the engine's own words first; true when they decided it
@@ -250,7 +308,7 @@ fn limit_of(q: &Query) -> Option<Option<u64>> {
     }
 }
 
-fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<usize>, update_all: &mut bool) {
+fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<Kind>, update_all: &mut bool) {
     // EXPLAIN without ANALYZE only plans: the statement under it does not run
     if matches!(s, Statement::Explain { analyze: false, .. } | Statement::ExplainTable { .. }) {
         return;
@@ -260,7 +318,7 @@ fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<usize>, update_
         kind_of(s, out);
         return;
     }
-    struct V<'a>(&'a mut BTreeSet<usize>, &'a mut bool, Option<fn(&Statement, &mut BTreeSet<usize>) -> bool>);
+    struct V<'a>(&'a mut BTreeSet<Kind>, &'a mut bool, Option<fn(&Statement, &mut BTreeSet<Kind>) -> bool>);
     impl Visitor for V<'_> {
         type Break = ();
         fn pre_visit_statement(&mut self, s: &Statement) -> ControlFlow<()> {
@@ -279,7 +337,7 @@ fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<usize>, update_
             // PostgreSQL's SELECT … INTO new_table creates a table
             if let SetExpr::Select(sel) = q.body.as_ref() {
                 if sel.into.is_some() {
-                    self.0.insert(CREATE);
+                    self.0.insert(Kind::Create);
                 }
             }
             ControlFlow::Continue(())
@@ -288,46 +346,46 @@ fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<usize>, update_
     let _ = s.visit(&mut V(out, update_all, g.own_kind));
 }
 
-fn kind_of(s: &Statement, out: &mut BTreeSet<usize>) {
+fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {
     match s {
         Statement::Insert(i) => {
-            out.insert(if i.replace_into { REPLACE } else { INSERT });
+            out.insert(if i.replace_into { Kind::Replace } else { Kind::Insert });
         }
         Statement::Update { .. } => {
-            out.insert(UPDATE);
+            out.insert(Kind::Update);
         }
         Statement::Delete { .. } => {
-            out.insert(DELETE);
+            out.insert(Kind::Delete);
         }
         Statement::Merge { .. } => {
-            out.extend([INSERT, UPDATE, DELETE]);
+            out.extend([Kind::Insert, Kind::Update, Kind::Delete]);
         }
         Statement::Truncate { .. } => {
-            out.insert(TRUNCATE);
+            out.insert(Kind::Truncate);
         }
         // SQL Server's DENY changes permissions as GRANT does
         Statement::Grant { .. } | Statement::GrantRole { .. } | Statement::Deny(_) => {
-            out.insert(GRANT);
+            out.insert(Kind::Grant);
         }
         Statement::Revoke { .. } | Statement::RevokeRole { .. } => {
-            out.insert(REVOKE);
+            out.insert(Kind::Revoke);
         }
         Statement::Copy { to: false, .. } | Statement::LoadData { .. } => {
-            out.insert(INSERT);
+            out.insert(Kind::Insert);
         }
         Statement::RenameTable { .. } => {
-            out.insert(ALTER);
+            out.insert(Kind::Alter);
         }
         _ => {
             // the Create*, Alter* and Drop* families have dozens of AST variants: go by the variant's name
             let dbg = format!("{s:?}");
             let name: String = dbg.chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
             if name.starts_with("Create") {
-                out.insert(CREATE);
+                out.insert(Kind::Create);
             } else if name.starts_with("Alter") {
-                out.insert(ALTER);
+                out.insert(Kind::Alter);
             } else if name.starts_with("Drop") {
-                out.insert(DROP);
+                out.insert(Kind::Drop);
             }
         }
     }
@@ -352,62 +410,24 @@ fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) 
         }
         match first {
             Keyword::INSERT | Keyword::COPY | Keyword::LOAD => {
-                c.kinds.insert(INSERT);
-            }
-            Keyword::UPDATE => {
-                c.kinds.insert(UPDATE);
-                // unparsed: no WHERE anywhere in the statement counts as every row
-                if !words.contains(&Keyword::WHERE) {
-                    c.update_all = true;
-                }
-            }
-            Keyword::DELETE => {
-                c.kinds.insert(DELETE);
+                c.kinds.insert(Kind::Insert);
             }
             Keyword::REPLACE => {
-                c.kinds.insert(REPLACE);
+                c.kinds.insert(Kind::Replace);
             }
-            Keyword::MERGE => {
-                c.kinds.extend([INSERT, UPDATE, DELETE]);
-            }
-            Keyword::ALTER | Keyword::RENAME => {
-                c.kinds.insert(ALTER);
-            }
-            Keyword::DROP => {
-                c.kinds.insert(DROP);
-            }
-            Keyword::TRUNCATE => {
-                c.kinds.insert(TRUNCATE);
-            }
-            Keyword::CREATE => {
-                c.kinds.insert(CREATE);
-            }
-            Keyword::GRANT => {
-                c.kinds.insert(GRANT);
-            }
-            Keyword::REVOKE => {
-                c.kinds.insert(REVOKE);
+            Keyword::RENAME => {
+                c.kinds.insert(Kind::Alter);
             }
             Keyword::WITH | Keyword::SELECT | Keyword::EXPLAIN | Keyword::VALUES | Keyword::TABLE => {
                 // a data-modifying CTE or EXPLAIN ANALYZE of a write still writes
                 let explain_only = first == Keyword::EXPLAIN && !words.contains(&Keyword::ANALYZE);
                 if !explain_only {
-                    for (i, k) in words.iter().enumerate() {
+                    for (i, &k) in words.iter().enumerate() {
                         let prev = if i > 0 { words[i - 1] } else { Keyword::NoKeyword };
                         match k {
-                            Keyword::INSERT => {
-                                c.kinds.insert(INSERT);
-                            }
-                            Keyword::DELETE => {
-                                c.kinds.insert(DELETE);
-                            }
+                            Keyword::INSERT | Keyword::DELETE => scan_keyword(k, &words[i..], c),
                             // FOR UPDATE / FOR NO KEY UPDATE lock rows, they do not change them
-                            Keyword::UPDATE if !matches!(prev, Keyword::FOR | Keyword::KEY) => {
-                                c.kinds.insert(UPDATE);
-                                if !words[i..].contains(&Keyword::WHERE) {
-                                    c.update_all = true;
-                                }
-                            }
+                            Keyword::UPDATE if !matches!(prev, Keyword::FOR | Keyword::KEY) => scan_keyword(k, &words[i..], c),
                             _ => {}
                         }
                     }
@@ -420,9 +440,37 @@ fn classify_tokens(sql: &str, engine: Engine, g: &SqlGuard, c: &mut Classified) 
                 c.last_is_query = true;
                 continue;
             }
-            _ => {}
+            // the rest by keyword_kinds; unparsed: an UPDATE with no WHERE anywhere in the statement counts as every row
+            k => scan_keyword(k, &words, c),
         }
         c.last_is_query = false;
+    }
+}
+
+/// The kinds a keyword writes in both keyword scans: the shared one reads a statement's first keyword, SQL Server's
+/// every keyword. Each adds its own words besides (COPY, REPLACE …; EXEC, DENY).
+fn keyword_kinds(k: Keyword) -> &'static [Kind] {
+    match k {
+        Keyword::INSERT => &[Kind::Insert],
+        Keyword::UPDATE => &[Kind::Update],
+        Keyword::DELETE => &[Kind::Delete],
+        Keyword::MERGE => &[Kind::Insert, Kind::Update, Kind::Delete],
+        Keyword::ALTER => &[Kind::Alter],
+        Keyword::DROP => &[Kind::Drop],
+        Keyword::TRUNCATE => &[Kind::Truncate],
+        Keyword::CREATE => &[Kind::Create],
+        Keyword::GRANT => &[Kind::Grant],
+        Keyword::REVOKE => &[Kind::Revoke],
+        _ => &[],
+    }
+}
+
+/// One keyword of unparsed text: its kinds (keyword_kinds), and an UPDATE with no WHERE anywhere in `rest` (the
+/// statement from that keyword on) changes every row
+fn scan_keyword(k: Keyword, rest: &[Keyword], c: &mut Classified) {
+    c.kinds.extend(keyword_kinds(k));
+    if k == Keyword::UPDATE && !rest.contains(&Keyword::WHERE) {
+        c.update_all = true;
     }
 }
 
@@ -439,9 +487,9 @@ fn crdb_scan(s: &[Token], _: &[Keyword], c: &mut Classified) -> bool {
     let mut w = words(s.iter());
     let (a, b, d) = (w.next().unwrap_or_default(), w.next().unwrap_or_default(), w.next().unwrap_or_default());
     let k = if a == "UPSERT" || (a == "IMPORT" && b == "INTO") {
-        INSERT
+        Kind::Insert
     } else if (a == "SET" || a == "RESET") && b == "CLUSTER" && d == "SETTING" {
-        CLUSTER_SETTING
+        Kind::ClusterSetting
     } else {
         return false;
     };
@@ -524,9 +572,14 @@ impl GuardState {
             }
         }
     }
-    fn reset(&self) {
+    pub fn reset(&self) {
         if let Ok(mut g) = self.0.lock() {
             *g = Inner::default();
+        }
+    }
+    pub fn set_protect_unlocked(&self, on: bool) {
+        if let Ok(mut g) = self.0.lock() {
+            g.protect_unlocked = on;
         }
     }
 }
@@ -643,6 +696,20 @@ pub async fn check(c: &Classified, conn: &Conn, approval: Option<Approval>, guar
     check_kinds(c.names(), c.unreadable, None, conn, approval, guard).await
 }
 
+/// The kinds a run's ops (kind, what asks) write, each once, in `kinds`' order; a kind not in `kinds` goes last, in the
+/// order it first appears. What check_kinds takes as `writes`.
+pub fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = vec![];
+    for (k, _) in ops {
+        if !out.contains(k) {
+            out.push(k);
+        }
+    }
+    // stable: kinds not in the list keep their order
+    out.sort_by_key(|k| kinds.iter().position(|x| x == k).unwrap_or(kinds.len()));
+    out
+}
+
 /// check() for any engine: `writes` are kinds (STATEMENTS, or MONGO_KINDS for MongoDB); `ops` the MongoDB
 /// methods behind them, as (kind, method), shown in the ask for the kinds it asks about.
 pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<(&'static str, String)>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
@@ -658,7 +725,7 @@ pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Optio
     let final_ = is_final(conn.engine, &asked, ops.as_ref());
     let c = Classified { unreadable, ..Default::default() };
     // Strict without a passphrase (it was disabled meanwhile) asks as Low does
-    let strict = conn.level == SecurityLevel::Strict && tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())??;
+    let strict = conn.level == SecurityLevel::Strict && crate::keychain::has_passphrase().await?;
     if !strict {
         return Ok(match approval {
             Some(_) => None,
@@ -673,14 +740,14 @@ pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Optio
     }
     match approval {
         Some(Approval::Passphrase { passphrase }) => {
-            if tokio::task::spawn_blocking(move || crate::keychain::check_passphrase(&passphrase)).await.map_err(|e| e.to_string())?? {
+            if crate::keychain::check_passphrase(&passphrase).await? {
                 guard.note_unlock(&conn.id, window);
                 Ok(None)
             } else {
                 Ok(Some(ask(Some("That passphrase is not right.".into()))))
             }
         }
-        Some(Approval::TouchId) if touch => match touchid::authenticate("run a write".into()).await {
+        Some(Approval::TouchId) if touch => match crate::auth::authenticate("run a write".into()).await {
             Ok(()) => {
                 guard.note_unlock(&conn.id, window);
                 Ok(None)
@@ -688,189 +755,6 @@ pub async fn check_kinds(writes: Vec<&'static str>, unreadable: bool, ops: Optio
             Err(e) => Ok(Some(ask(Some(e)))),
         },
         _ => Ok(Some(ask(None))),
-    }
-}
-
-/// Lowering a connection from Strict: the passphrase, or Touch ID when that connection allows it.
-pub async fn approve_lowering(conn: &Conn, approval: Option<Approval>) -> Result<(), String> {
-    match approval {
-        Some(Approval::TouchId) if conn.touch_id => touchid::authenticate("lower the security level".into()).await,
-        Some(Approval::Passphrase { passphrase }) => verify(passphrase).await,
-        _ => Err("Enter the passphrase to lower the security level.".into()),
-    }
-}
-
-/// Lowering the default level for new connections from Strict: the passphrase.
-pub async fn approve_default_lowering(approval: Option<Approval>) -> Result<(), String> {
-    match approval {
-        Some(Approval::Passphrase { passphrase }) => verify(passphrase).await,
-        _ => Err("Enter the passphrase to lower the default security level.".into()),
-    }
-}
-
-// ---------- commands ----------
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct PassStatus {
-    set: bool,
-    touch_id_available: bool,
-    /// Forgot passphrase can be reset in the app (macOS only: the Mac's owner approves it). Elsewhere the
-    /// passphrase item is removed in the system's own keyring tool instead.
-    reset_available: bool,
-}
-
-#[tauri::command]
-pub async fn passphrase_status() -> Result<PassStatus, String> {
-    let set = tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())??;
-    Ok(PassStatus { set, touch_id_available: touchid::available(), reset_available: cfg!(target_os = "macos") })
-}
-
-async fn verify(passphrase: String) -> Result<(), String> {
-    let ok = tokio::task::spawn_blocking(move || crate::keychain::check_passphrase(&passphrase)).await.map_err(|e| e.to_string())??;
-    if ok {
-        Ok(())
-    } else {
-        Err("That passphrase is not right.".into())
-    }
-}
-
-/// Set a passphrase, or change it (then `current` must match).
-#[tauri::command]
-pub async fn set_passphrase(new: String, current: Option<String>) -> Result<(), String> {
-    if new.is_empty() {
-        return Err("The passphrase cannot be empty.".into());
-    }
-    if tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())?? {
-        verify(current.ok_or("Enter the current passphrase.")?).await?;
-    }
-    tokio::task::spawn_blocking(move || crate::keychain::set_passphrase(&new)).await.map_err(|e| e.to_string())?
-}
-
-/// Disable the passphrase: Strict connections become Low.
-#[tauri::command]
-pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>) -> Result<(), String> {
-    verify(current).await?;
-    tokio::task::spawn_blocking(crate::keychain::clear_passphrase).await.map_err(|e| e.to_string())??;
-    guard.reset();
-    crate::conns::strict_to_low()
-}
-
-/// Forgot the passphrase: the Mac's owner (Touch ID or the login password) sets a new one. The old one
-/// cannot be shown: the keychain holds only its hash. Connections keep their protection; any unlock and
-/// open What to protect end, so the new passphrase is asked for from the next protected run.
-/// Off macOS there is no owner check to lean on, so there is no in-app reset: the error says where to
-/// remove the passphrase item by hand (then Set passphrase works again).
-#[tauri::command]
-pub async fn reset_passphrase(new: String, guard: State<'_, GuardState>) -> Result<(), String> {
-    if !cfg!(target_os = "macos") {
-        return Err(crate::keychain::passphrase_removal_hint().unwrap_or_else(|| "Resetting a forgotten passphrase is only available on macOS.".into()));
-    }
-    if new.is_empty() {
-        return Err("The passphrase cannot be empty.".into());
-    }
-    if !tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())?? {
-        return Err("No passphrase is set. Use Set passphrase.".into());
-    }
-    touchid::authenticate_owner("reset the passphrase".into()).await?;
-    tokio::task::spawn_blocking(move || crate::keychain::set_passphrase(&new)).await.map_err(|e| e.to_string())??;
-    guard.reset();
-    Ok(())
-}
-
-/// Opens a Strict connection for lowering changes until lock_protect (the connection dialog closes).
-/// Touch ID only when that connection, as saved, allows it.
-#[tauri::command]
-pub async fn unlock_protect(conn_id: String, passphrase: Option<String>, touch_id: bool, guard: State<'_, GuardState>) -> Result<(), String> {
-    let allows_touch = crate::conns::find(&conn_id).map(|c| c.touch_id).unwrap_or(false);
-    if touch_id && allows_touch {
-        touchid::authenticate("change a Strict connection's settings".into()).await?;
-    } else {
-        verify(passphrase.unwrap_or_default()).await?;
-    }
-    if let Ok(mut g) = guard.0.lock() {
-        g.protect_unlocked = true;
-    }
-    Ok(())
-}
-
-#[tauri::command]
-pub fn lock_protect(guard: State<'_, GuardState>) {
-    if let Ok(mut g) = guard.0.lock() {
-        g.protect_unlocked = false;
-    }
-}
-
-/// Touch ID through LocalAuthentication's LAContext (biometrics only; the passphrase is the fallback).
-mod touchid {
-    #[cfg(target_os = "macos")]
-    pub fn available() -> bool {
-        use objc2_local_authentication::{LAContext, LAPolicy};
-        let ctx = unsafe { LAContext::new() };
-        unsafe { ctx.canEvaluatePolicy_error(LAPolicy::DeviceOwnerAuthenticationWithBiometrics) }.is_ok()
-    }
-
-    /// Touch ID only: approving a protected run, opening What to protect.
-    #[cfg(target_os = "macos")]
-    pub async fn authenticate(reason: String) -> Result<(), String> {
-        evaluate(reason, false).await
-    }
-
-    /// The Mac's owner: Touch ID, or the login password when Touch ID is missing, off or locked out.
-    /// Resetting a forgotten passphrase. No weaker than the passphrase's own keychain item, which the
-    /// login password already controls.
-    #[cfg(target_os = "macos")]
-    pub async fn authenticate_owner(reason: String) -> Result<(), String> {
-        evaluate(reason, true).await
-    }
-
-    #[cfg(target_os = "macos")]
-    async fn evaluate(reason: String, owner: bool) -> Result<(), String> {
-        tokio::task::spawn_blocking(move || {
-            use block2::RcBlock;
-            use objc2::runtime::Bool;
-            use objc2_foundation::{NSError, NSString};
-            use objc2_local_authentication::{LAContext, LAPolicy};
-
-            let policy = if owner { LAPolicy::DeviceOwnerAuthentication } else { LAPolicy::DeviceOwnerAuthenticationWithBiometrics };
-            let what = if owner { "macOS authentication" } else { "Touch ID" };
-            let ctx = unsafe { LAContext::new() };
-            if let Err(e) = unsafe { ctx.canEvaluatePolicy_error(policy) } {
-                return Err(format!("{what} is not available: {}", e.localizedDescription()));
-            }
-            let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-            let reply = RcBlock::new(move |ok: Bool, err: *mut NSError| {
-                let res = if ok.as_bool() {
-                    Ok(())
-                } else {
-                    // SAFETY: LocalAuthentication passes a valid NSError or nil
-                    Err(unsafe { err.as_ref() }.map(|e| e.localizedDescription().to_string()).unwrap_or_else(|| format!("{what} did not succeed")))
-                };
-                let _ = tx.send(res);
-            });
-            unsafe { ctx.evaluatePolicy_localizedReason_reply(policy, &NSString::from_str(&reason), &reply) };
-            // the context must live until the reply arrives
-            let res = rx.recv().map_err(|_| format!("{what} was interrupted"))?;
-            drop(ctx);
-            res
-        })
-        .await
-        .map_err(|e| e.to_string())?
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub fn available() -> bool {
-        false
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub async fn authenticate(_: String) -> Result<(), String> {
-        Err("Touch ID is only on macOS".into())
-    }
-
-    #[cfg(not(target_os = "macos"))]
-    pub async fn authenticate_owner(_: String) -> Result<(), String> {
-        Err("Touch ID is only on macOS".into())
     }
 }
 

@@ -1,5 +1,5 @@
-//! What a SQL console run does the same way on each engine with a runner of its own (SQL Server, ClickHouse,
-//! Cassandra): the statement kinds, the row limit and timeout it goes by, the guard, a run id Cancel can find, what
+//! What a SQL console run does the same way on each engine (the sqlx pools, SQL Server, ClickHouse, Cassandra,
+//! DuckDB): the statement kinds, the row limit and timeout it goes by, the guard, a run id Cancel can find, what
 //! it gathered, a failed connect, the console history, the outcome and History. The engine brings how it splits the
 //! text, adds the row limit, sends the statements and words its errors.
 
@@ -43,6 +43,8 @@ pub(in crate::db) struct Finish {
     pub read: Option<ReadStats>,
     /// the server's version; None: the engine's name (it never connected)
     pub server: Option<String>,
+    /// whether the last statement is a query; None: the guard reads it as one, or it gave a result set
+    pub last_is_query: Option<bool>,
 }
 
 /// Whether ypacapy writes its row limit into the run: a console or page run (`adds`) of one query it can limit
@@ -55,6 +57,12 @@ pub(in crate::db) fn adds_limit(adds: bool, c: &Classified, row_limit: usize) ->
 pub(in crate::db) fn limited(sql: &str, c: &Classified, row_limit: usize, offset: u64) -> String {
     let tail = if offset > 0 { format!(" offset {offset}") } else { String::new() };
     format!("{}\nlimit {row_limit}{tail}", &sql[..c.end])
+}
+
+/// The note for a later page: "Page 3: ypacapy ran it again with …". `how`: what it ran it with, in the engine's
+/// words.
+pub fn page_note(offset: usize, row_limit: usize, how: &str) -> String {
+    format!("Page {}: ypacapy ran it again with {how}.", offset / row_limit + 1)
 }
 
 /// The note for a run that would take the row limit but limits itself: "It has a limit of its own, …". `word`: the
@@ -149,7 +157,7 @@ impl<'a> SqlRun<'a> {
             Ok(None) => RunOutcome::Done(RunDone {
                 messages: notes,
                 affected: col.affected(),
-                last_is_query: self.c.last_is_query || !col.sets.is_empty(),
+                last_is_query: f.last_is_query.unwrap_or(self.c.last_is_query || !col.sets.is_empty()),
                 sets: col.sets,
                 ms,
                 limit: f.limit,

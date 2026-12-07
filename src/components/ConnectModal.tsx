@@ -6,7 +6,7 @@ import { READ_PREFS, connUrl, parseUrl, serverOf } from "../lib/connUrl";
 import { tlsDefault, portless } from "../lib/connRules";
 import { caps, isFile, PORTS } from "../lib/caps";
 import { pgWire } from "../lib/sql";
-import { DEFAULT_LEVEL, type Consistency, type SearchAuth, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel, type SslMode } from "../types";
+import { DEFAULT_LEVEL, type Consistency, type Conn, type Engine, type TlsMode, type ReadPref, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { family, kindsOf, queryWords } from "../lib/engines";
 import { GroupSelect } from "./GroupPicker";
@@ -16,7 +16,7 @@ import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { heartbeatOn } from "../lib/heartbeat";
 import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
 import type { ImportSeed, MissingField } from "../lib/connImport";
-import { storedList, optNum, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, SecuritySection, strictOnly, QueryLimits } from "./ConnFields";
+import { storedList, optNum, numText, OptUnit, Tri, tri, fromTri, SetItem, TriSelect, Protection, SecuritySection, strictOnly, QueryLimits, protectionOf, warnOf, useProtectLock } from "./ConnFields";
 import { ConnImportNote } from "./ConnImportNote";
 import { ConnTestLine, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile, restForm } from "./ConnTls";
@@ -56,6 +56,14 @@ const seedKey = (s: ImportSeed) => {
 };
 
 type ConnectProps = { conn?: Conn; group?: string; imported?: ImportSeed; onClose: () => void };
+
+/** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
+ *  picked (tlsNow is what it will be). The guard's level, what it asks about, the warnings and the three-way switches
+ *  keep their own state, shaped as the Options rows take them */
+export type ConnDraft = Required<
+  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "consistency">
+> &
+  Record<"port" | "rowLimit" | "statementTimeout" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | "" };
 
 export function ConnectModal(props: ConnectProps) {
   // an import is always a new connection: with conn, it's an edit and the import is ignored
@@ -97,22 +105,62 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   const mark = (f: ImpField) => (!cand || edited.has(f) ? {} : impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {});
   // the note under the head: there until it's dismissed
   const [impNote, setImpNote] = useState(!!cand);
-  // Home groups it under this name; a group's menu or New connection card starts it there
-  const [group, setGroup] = useState(conn?.group ?? initialGroup ?? "");
   const groups = [...new Set(conns.map((c) => c.group).filter((g): g is string => !!g))].sort((a, b) => a.localeCompare(b));
   const settings = useStore((s) => s.settings);
   const [tab, setTab] = useState<ConnTab>("general");
-  const [engine, setEngine] = useState<Engine>(seedEngine);
-  const [name, setName] = useState(seed.name ?? "");
-  const [color, setColor] = useState(conn?.color ?? (conns.length % CONN_COLOR_COUNT) + 1);
+  const [draft, setDraft] = useState<ConnDraft>(() => ({
+    name: seed.name ?? "",
+    engine: seedEngine,
+    color: conn?.color ?? (conns.length % CONN_COLOR_COUNT) + 1,
+    // Home groups it under this name; a group's menu or New connection card starts it there
+    group: conn?.group ?? initialGroup ?? "",
+    file: seed.file ?? "",
+    // a Host or Port the clipboard didn't have starts empty, so its mark shows something's to fill in
+    host: seed.host ?? (impMiss.has("host") ? "" : "localhost"),
+    port: String(seed.port ?? (impMiss.has("port") ? "" : PORTS[seedEngine] ?? "")),
+    database: seed.database ?? "",
+    user: seed.user ?? "",
+    rowLimit: numText(conn?.rowLimit),
+    statementTimeout: numText(conn?.statementTimeout),
+    sslMode: seed.sslMode ?? "prefer",
+    sslCa: seed.sslCa ?? "",
+    appName: seed.appName ?? "",
+    connectTimeout: numText(seed.connectTimeout),
+    // MongoDB
+    srv: !!seed.srv,
+    authSource: seed.authSource ?? "",
+    tls: seed.tls ?? "",
+    tlsCert: seed.tlsCert ?? "",
+    // CockroachDB: the client certificate's key (the certificate is tlsCert)
+    tlsKey: seed.tlsKey ?? "",
+    replicaSet: seed.replicaSet ?? "",
+    readPref: seed.readPref ?? "primary",
+    direct: !!seed.direct,
+    serverCheck: numText(seed.serverCheck),
+    // Redis
+    keySep: seed.keySep ?? ":",
+    scanCount: numText(seed.scanCount),
+    // Elasticsearch and OpenSearch
+    cloudId: seed.cloudId ?? "",
+    auth:
+      // an imported Qdrant signs in with its API key: it has no password sign-in
+      seed.auth ?? (cand && restForm(seedEngine)?.password === false ? "key" : conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"),
+    pathPrefix: seed.pathPrefix ?? "",
+    // SQL Server
+    instance: seed.instance ?? "",
+    readIntent: !!seed.readIntent,
+    // DuckDB: the file read only, and extensions downloaded on their own
+    readOnly: !!seed.readOnly,
+    extensions: !!seed.extensions,
+    // Cassandra
+    datacenter: seed.datacenter ?? "",
+    consistency: seed.consistency ?? "LOCAL_ONE",
+  }));
+  // each change is a patch merged into the fields as they are by then, so several in one event all land
+  const set = (patch: Partial<ConnDraft>) => setDraft((d) => ({ ...d, ...patch }));
+  const { engine, name } = draft;
   const [touched, setTouched] = useState(false);
   const [urlOnly, setUrlOnly] = useState(false);
-  const [file, setFile] = useState(seed.file ?? "");
-  // a Host or Port the clipboard didn't have starts empty, so its mark shows something's to fill in
-  const [host, setHost] = useState(seed.host ?? (impMiss.has("host") ? "" : "localhost"));
-  const [port, setPort] = useState(String(seed.port ?? (impMiss.has("port") ? "" : PORTS[seedEngine] ?? "")));
-  const [database, setDatabase] = useState(seed.database ?? "");
-  const [user, setUser] = useState(seed.user ?? "");
   // an import writes its password in, so the eye is there to check it
   const [password, setPassword] = useState(cand?.password ?? "");
   // Password eye: there only while the field holds something typed (or moved over from a URL) in this dialog. An edit
@@ -132,54 +180,15 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     return d === "strict" && !passSet ? "low" : d;
   });
   // what Low and Strict ask about, and Strict's Touch ID and unlock window; a new one lists every statement
-  const [protection, setProtection] = useState<Protection>({
-    touchId: !!conn?.touchId,
-    window: conn?.unlockWindow ?? 0,
-    list: conn?.protect ?? kindsOf(seedEngine),
-  });
+  const [protection, setProtection] = useState<Protection>(protectionOf(conn, seedEngine));
   // a Strict connection stays open for lowering only while this dialog is open
-  useEffect(() => () => void api.lockProtect().catch(() => {}), []);
-  const [rowLimit, setRowLimit] = useState(conn?.rowLimit ? String(conn.rowLimit) : "");
-  const [stmtTimeout, setStmtTimeout] = useState(conn?.statementTimeout ? String(conn.statementTimeout) : "");
-  const [sslMode, setSslMode] = useState<SslMode>(seed.sslMode ?? "prefer");
-  const [sslCa, setSslCa] = useState(seed.sslCa ?? "");
-  const [appName, setAppName] = useState(seed.appName ?? "");
-  const [connectTimeout, setConnectTimeout] = useState(seed.connectTimeout ? String(seed.connectTimeout) : "");
+  useProtectLock();
   const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn?.heartbeat));
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn?.keepHistory));
   // SQL: the warnings that ask at any security level; a new connection follows Settings
-  const [warn, setWarn] = useState<Warn>({ limit: tri(conn?.warnBigLimit), update: tri(conn?.warnUpdateAll) });
-  // MongoDB
-  const [srv, setSrv] = useState(!!seed.srv);
-  const [authSource, setAuthSource] = useState(seed.authSource ?? "");
-  const [tls, setTls] = useState<TlsMode | "">(seed.tls ?? "");
-  const [tlsCert, setTlsCert] = useState(seed.tlsCert ?? "");
-  // CockroachDB: the client certificate's key (the certificate is tlsCert)
-  const [tlsKey, setTlsKey] = useState(seed.tlsKey ?? "");
-  const [replicaSet, setReplicaSet] = useState(seed.replicaSet ?? "");
-  const [readPref, setReadPref] = useState<ReadPref>(seed.readPref ?? "primary");
-  const [direct, setDirect] = useState(!!seed.direct);
-  const [serverCheck, setServerCheck] = useState(seed.serverCheck ? String(seed.serverCheck) : "");
-  // Redis
-  const [keySep, setKeySep] = useState(seed.keySep ?? ":");
-  const [scanCount, setScanCount] = useState(seed.scanCount ? String(seed.scanCount) : "");
-  // Elasticsearch and OpenSearch
+  const [warn, setWarn] = useState(warnOf(conn));
+  // Elastic Cloud: the Cloud ID in place of Host and Port (the Connection type's third choice)
   const [cloud, setCloud] = useState(!!seed.cloudId);
-  const [cloudId, setCloudId] = useState(seed.cloudId ?? "");
-  const [auth, setAuth] = useState<SearchAuth>(
-    // an imported Qdrant signs in with its API key: it has no password sign-in
-    seed.auth ?? (cand && restForm(seedEngine)?.password === false ? "key" : conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"),
-  );
-  const [pathPrefix, setPathPrefix] = useState(seed.pathPrefix ?? "");
-  // SQL Server
-  const [instance, setInstance] = useState(seed.instance ?? "");
-  const [readIntent, setReadIntent] = useState(!!seed.readIntent);
-  // DuckDB: the file read only, and extensions downloaded on their own
-  const [readOnly, setReadOnly] = useState(!!seed.readOnly);
-  const [extensions, setExtensions] = useState(!!seed.extensions);
-  // Cassandra
-  const [datacenter, setDatacenter] = useState(seed.datacenter ?? "");
-  const [consistency, setConsistency] = useState<Consistency>(seed.consistency ?? "LOCAL_ONE");
   const test = useConnTest();
   const { line, setLine } = test;
   // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
@@ -205,6 +214,8 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // ClickHouse: over its HTTP interface, http on 8123 or https on 8443
   const ch = engine === "clickhouse";
   const cass = engine === "cassandra";
+  // the engines that tell the server an application name (Advanced)
+  const appNamed = pgWire(engine) || mongo || redis || ms;
   const can = caps(engine);
   // the help under Host, Password and the database field, where the engine has some
   const { help } = can;
@@ -215,28 +226,42 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // TLS as it will be, when it wasn't set. SQL Server: Encrypt on, as its drivers do since ODBC 18. A REST engine:
   // its own for a new connection; a saved one without it is off. Redis and Cassandra: off until picked (redis://; a
   // CA file doesn't turn Cassandra's on). MongoDB and the rest: on with an SRV record or a certificate.
-  const tlsNow: TlsMode = tls || tlsDefault(engine, { port: Number(port) || undefined, srv, sslCa, tlsCert }, !!conn && !!restForm(conn.engine));
+  const tlsNow: TlsMode = draft.tls || tlsDefault(engine, { port: Number(draft.port) || undefined, srv: draft.srv, sslCa: draft.sslCa, tlsCert: draft.tlsCert }, !!conn && !!restForm(conn.engine));
   // only an engine with a URL shows one (caps `url`)
-  const url = !hasUrl ? "" : urlDraft ?? connUrl({ engine, host, port, user: rest && auth !== "basic" ? "" : user, database, file, sslMode, srv, authSource, replicaSet, readPref, tls: tlsNow !== "off", prefix: pathPrefix, instance, tlsMode: tlsNow, readIntent, readOnly: dk && readOnly });
+  const url = !hasUrl
+    ? ""
+    : urlDraft ??
+      connUrl({
+        engine,
+        host: draft.host,
+        port: draft.port,
+        user: rest && draft.auth !== "basic" ? "" : draft.user,
+        database: draft.database,
+        file: draft.file,
+        sslMode: draft.sslMode,
+        srv: draft.srv,
+        authSource: draft.authSource,
+        replicaSet: draft.replicaSet,
+        readPref: draft.readPref,
+        tls: tlsNow !== "off",
+        prefix: draft.pathPrefix,
+        instance: draft.instance,
+        tlsMode: tlsNow,
+        readIntent: draft.readIntent,
+        readOnly: dk && draft.readOnly,
+      });
   const qBeat = queryWords(engine)[4];
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
     if (family(e).family !== family(engine).family) setProtection((p) => ({ ...p, list: kindsOf(e) }));
-    setEngine(e);
+    set({ engine: e });
     edit("engine");
     if (!caps(e).url) setUrlOnly(false);
     // Qdrant signs in with an API key or nothing
-    if (restForm(e)?.password === false && auth === "basic") setAuth("key");
-    if (!isFile(e) && (!port || Object.values(PORTS).includes(Number(port)))) setPort(String(PORTS[e]));
+    if (restForm(e)?.password === false && draft.auth === "basic") set({ auth: "key" });
+    if (!isFile(e) && (!draft.port || Object.values(PORTS).includes(Number(draft.port)))) set({ port: String(PORTS[e]) });
     setLine(null);
-  };
-
-  // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
-  const chTls = (v: TlsMode) => {
-    setTls(v);
-    setUrlDraft(null);
-    if (!port || port === "8123" || port === "8443") setPort(v === "off" ? "8123" : "8443");
   };
 
   const typeUrl = (v: string) => {
@@ -246,33 +271,25 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     // the fields it fills are the URL's now, not the clipboard's
     edit("host", "port", "database", "user", "file", ...(p.password !== undefined ? (["password"] as const) : []));
     if (p.engine && p.engine !== engine) pickEngine(p.engine);
-    if (p.engine === "sqlite") return setFile(p.file ?? "");
-    if (p.engine === "duckdb") return (setFile(p.file ?? ""), setReadOnly(!!p.readOnly));
-    if (p.engine === "mongo") {
-      setSrv(!!p.srv);
-      setAuthSource(p.authSource ?? "");
-      setReplicaSet(p.replicaSet ?? "");
-      setReadPref(p.readPref ?? "primary");
-    }
-    if (p.engine === "mssql") {
-      setInstance(p.instance ?? "");
-      setTls(p.tlsMode ?? "on");
-      setReadIntent(!!p.readIntent);
-    }
+    if (p.engine === "sqlite") return set({ file: p.file ?? "" });
+    if (p.engine === "duckdb") return set({ file: p.file ?? "", readOnly: !!p.readOnly });
+    // the engine's own fields, then what every server URL has
+    const f: Partial<ConnDraft> =
+      p.engine === "mongo"
+        ? { srv: !!p.srv, authSource: p.authSource ?? "", replicaSet: p.replicaSet ?? "", readPref: p.readPref ?? "primary" }
+        : p.engine === "mssql"
+          ? { instance: p.instance ?? "", tls: p.tlsMode ?? "on", readIntent: !!p.readIntent }
+          : {};
     // http(s)://: Elasticsearch, OpenSearch or Qdrant's address with its path prefix; on another engine it is not one
     if (p.prefix !== undefined) {
-      if (!rest && !restForm(p.engine)) return;
-      setPathPrefix(p.prefix);
+      if (!rest && !restForm(p.engine)) return set(f);
+      f.pathPrefix = p.prefix;
       setCloud(false);
     }
     // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
     // scheme agrees
-    if (p.tls !== undefined && !p.tlsMode) setTls(p.tls ? (tls === "insecure" ? "insecure" : "on") : "off");
-    setUser(p.user ?? "");
-    setHost(p.host ?? "");
-    setPort(p.port ?? "");
-    setDatabase(p.database ?? "");
-    if (p.sslMode) setSslMode(p.sslMode);
+    if (p.tls !== undefined && !p.tlsMode) f.tls = p.tls ? (draft.tls === "insecure" ? "insecure" : "on") : "off";
+    set({ ...f, user: p.user ?? "", host: p.host ?? "", port: p.port ?? "", database: p.database ?? "", ...(p.sslMode ? { sslMode: p.sslMode } : {}) });
     // a password typed into the URL goes to the keychain field and out of the URL
     if (p.password !== undefined) {
       setPassword(p.password);
@@ -283,30 +300,30 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
   // what an engine keeps beside the fields every server connection has
   const ownFields: Partial<Record<Engine, () => Partial<Conn>>> = {
     mongo: () => ({
-      srv: srv || undefined,
-      authSource: optStr(authSource),
-      tls: tls || undefined,
-      tlsCert: optStr(tlsCert),
-      replicaSet: optStr(replicaSet),
-      readPref: readPref === "primary" ? undefined : readPref,
-      direct: direct || undefined,
-      serverCheck: optNum(serverCheck),
+      srv: draft.srv || undefined,
+      authSource: optStr(draft.authSource),
+      tls: draft.tls || undefined,
+      tlsCert: optStr(draft.tlsCert),
+      replicaSet: optStr(draft.replicaSet),
+      readPref: draft.readPref === "primary" ? undefined : draft.readPref,
+      direct: draft.direct || undefined,
+      serverCheck: optNum(draft.serverCheck),
     }),
     redis: () => ({
-      tls: tls && tls !== "off" ? tls : undefined,
-      tlsCert: optStr(tlsCert),
-      keySep: keySep === ":" ? undefined : keySep,
-      scanCount: optNum(scanCount),
+      tls: draft.tls && draft.tls !== "off" ? draft.tls : undefined,
+      tlsCert: optStr(draft.tlsCert),
+      keySep: draft.keySep === ":" ? undefined : draft.keySep,
+      scanCount: optNum(draft.scanCount),
     }),
     // TLS written even when on: the dialog reads a missing one as on
-    mssql: () => ({ instance: optStr(instance), tls: tlsNow, readIntent: readIntent || undefined }),
-    cockroach: () => ({ tlsCert: optStr(tlsCert), tlsKey: optStr(tlsKey) }),
+    mssql: () => ({ instance: optStr(draft.instance), tls: tlsNow, readIntent: draft.readIntent || undefined }),
+    cockroach: () => ({ tlsCert: optStr(draft.tlsCert), tlsKey: optStr(draft.tlsKey) }),
     clickhouse: () => ({ tls: tlsNow }),
     cassandra: () => ({
       tls: tlsNow === "off" ? undefined : tlsNow,
-      tlsCert: optStr(tlsCert),
-      datacenter: optStr(datacenter),
-      consistency: consistency === "LOCAL_ONE" ? undefined : consistency,
+      tlsCert: optStr(draft.tlsCert),
+      datacenter: optStr(draft.datacenter),
+      consistency: draft.consistency === "LOCAL_ONE" ? undefined : draft.consistency,
     }),
   };
 
@@ -314,52 +331,52 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     id: conn?.id ?? "",
     name: name.trim(),
     engine,
-    color,
-    group: group.trim() || undefined,
+    color: draft.color,
+    group: draft.group.trim() || undefined,
     level,
     protect: storedList(protection.list, engine),
     // Touch ID and the unlock window mean something only under Strict
     ...strictOnly(level, protection),
-    rowLimit: optNum(rowLimit),
-    statementTimeout: optNum(stmtTimeout),
+    rowLimit: optNum(draft.rowLimit),
+    statementTimeout: optNum(draft.statementTimeout),
     heartbeat: lite ? undefined : fromTri(heartbeat),
     keepHistory: fromTri(keepHistory),
     warnBigLimit: sql ? fromTri(warn.limit) : undefined,
     warnUpdateAll: sql ? fromTri(warn.update) : undefined,
     ...(lite
-      ? { file: file.trim(), ...(dk ? { readOnly: readOnly || undefined, extensions: extensions || undefined } : {}) }
+      ? { file: draft.file.trim(), ...(dk ? { readOnly: draft.readOnly || undefined, extensions: draft.extensions || undefined } : {}) }
       : rest
         ? {
-            host: host.trim() || "localhost",
-            port: Number(port) || PORTS[engine],
-            user: auth === "basic" ? user.trim() || undefined : undefined,
-            auth: auth === "basic" ? undefined : auth,
+            host: draft.host.trim() || "localhost",
+            port: Number(draft.port) || PORTS[engine],
+            user: draft.auth === "basic" ? draft.user.trim() || undefined : undefined,
+            auth: draft.auth === "basic" ? undefined : draft.auth,
             // the Cloud ID's address is https; a cluster's own is what TLS says (written even when off: missing reads as off)
             tls: tlsNow,
-            sslCa: optStr(sslCa),
-            tlsCert: optStr(tlsCert),
-            cloudId: cloudOn ? optStr(cloudId) : undefined,
-            pathPrefix: optStr(pathPrefix.replace(/^\/+|\/+$/g, "")),
-            connectTimeout: optNum(connectTimeout),
+            sslCa: optStr(draft.sslCa),
+            tlsCert: optStr(draft.tlsCert),
+            cloudId: cloudOn ? optStr(draft.cloudId) : undefined,
+            pathPrefix: optStr(draft.pathPrefix.replace(/^\/+|\/+$/g, "")),
+            connectTimeout: optNum(draft.connectTimeout),
           }
         : {
-          host: host.trim() || "localhost",
+          host: draft.host.trim() || "localhost",
           // SQL Server: a named instance without a port asks SQL Server Browser for it
-          port: portless(engine, { srv, instance, port }) ? undefined : Number(port) || PORTS[engine],
-          database: database.trim() || undefined,
-          user: user.trim() || undefined,
-          sslMode: mongo || sslMode === "prefer" ? undefined : sslMode,
-          sslCa: optStr(sslCa),
-          appName: pgWire(engine) || mongo || redis || ms ? optStr(appName) : undefined,
-          connectTimeout: optNum(connectTimeout),
+          port: portless(engine, { srv: draft.srv, instance: draft.instance, port: draft.port }) ? undefined : Number(draft.port) || PORTS[engine],
+          database: draft.database.trim() || undefined,
+          user: draft.user.trim() || undefined,
+          sslMode: mongo || draft.sslMode === "prefer" ? undefined : draft.sslMode,
+          sslCa: optStr(draft.sslCa),
+          appName: appNamed ? optStr(draft.appName) : undefined,
+          connectTimeout: optNum(draft.connectTimeout),
           ...ownFields[engine]?.(),
           }),
   });
 
   const chooseFile = async () => {
-    const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", setFile);
+    const f = await pickFile(dk ? "Choose a DuckDB database" : "Choose an SQLite database", (v) => set({ file: v }));
     if (f) edit("file");
-    if (f && !name.trim()) setName(basename(f));
+    if (f && !name.trim()) set({ name: basename(f) });
   };
 
   const submit = async (e: FormEvent<HTMLFormElement>) => {
@@ -376,7 +393,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
     const c = build();
     if (action === "test") {
       // a SQL Server named instance has no port: host\instance
-      return void test.run(c, password || null, lite ? `Opening ${file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
+      return void test.run(c, password || null, lite ? `Opening ${draft.file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
     }
     try {
       // a new connection without a password stores none; an edit keeps the keychain's when the field is empty
@@ -408,7 +425,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
       <div className="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
         {/* the badge is the connection as Home and the tab strip will show it: its engine, in its colour */}
         <div className="auth-head cxn-head">
-          <ConnTile conn={{ engine, color }} typed />
+          <ConnTile conn={{ engine, color: draft.color }} typed />
           <div className="auth-head-text">
             <h2 id="cx-title">{conn ? "Edit connection" : "New connection"}</h2>
             <p>Everything stays on {COPY.here}, in {COPY.dataDir}.</p>
@@ -443,7 +460,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               value={name}
               {...mark("name")}
               onBlur={() => name && setTouched(true)}
-              onChange={(e) => (setName(e.target.value), edit("name"))}
+              onChange={(e) => (set({ name: e.target.value }), edit("name"))}
             />
             {nameBad && (
               <span className="help err" id="c-name-h">
@@ -453,11 +470,11 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
             </div>
             <div className="cxn-f">
               <label htmlFor="c-color">Color</label>
-              <ColorPicker id="c-color" value={color} engine={engine} onChange={setColor} />
+              <ColorPicker id="c-color" value={draft.color} engine={engine} onChange={(c) => set({ color: c })} />
             </div>
             <div className="cxn-f cxn-group">
               <label htmlFor="c-group">Group</label>
-              <GroupSelect id="c-group" value={group} groups={groups} onChange={setGroup} />
+              <GroupSelect id="c-group" value={draft.group} groups={groups} onChange={(g) => set({ group: g })} />
             </div>
           </div>
 
@@ -494,7 +511,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 <>
                   <label htmlFor="c-file">File</label>
                   <span className="with-btn cx-full">
-                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={file} {...mark("file")} onChange={(e) => (setFile(e.target.value), setUrlDraft(null), edit("file"))} />
+                    <input className="field mono" id="c-file" placeholder={dk ? "~/data/funnels.duckdb" : "~/data/analytics.sqlite"} autoComplete="off" spellCheck={false} value={draft.file} {...mark("file")} onChange={(e) => (set({ file: e.target.value }), setUrlDraft(null), edit("file"))} />
                     <button type="button" className="btn" onClick={chooseFile}>
                       <FolderOpen {...ico} />
                       Choose
@@ -505,7 +522,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       <span className="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
                       <span className="cx-label">Read only</span>
                       <label className="check cx-full">
-                        <input type="checkbox" aria-describedby="c-dkro-h" checked={readOnly} onChange={(e) => (setReadOnly(e.target.checked), setUrlDraft(null), setLine(null))} />
+                        <input type="checkbox" aria-describedby="c-dkro-h" checked={draft.readOnly} onChange={(e) => (set({ readOnly: e.target.checked }), setUrlDraft(null), setLine(null))} />
                         Open the file read only
                       </label>
                       <span className="help cx-full cx-under" id="c-dkro-h">
@@ -541,7 +558,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {cloudOn && (
                     <>
                       <label htmlFor="c-cloud">Cloud ID</label>
-                      <input className="field mono cx-full" id="c-cloud" autoComplete="off" spellCheck={false} aria-describedby="c-cloud-h" value={cloudId} onChange={(e) => setCloudId(e.target.value)} />
+                      <input className="field mono cx-full" id="c-cloud" autoComplete="off" spellCheck={false} aria-describedby="c-cloud-h" value={draft.cloudId} onChange={(e) => set({ cloudId: e.target.value })} />
                       <span className="help cx-full cx-under" id="c-cloud-h">
                         Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.
                       </span>
@@ -555,14 +572,14 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       <span className="cx-full">
                         <span className="seg seg--lg" role="group" aria-labelledby="c-auth-l">
                           {rest.password && (
-                            <button type="button" aria-pressed={auth === "basic"} onClick={() => (setAuth("basic"), setUrlDraft(null))}>
+                            <button type="button" aria-pressed={draft.auth === "basic"} onClick={() => (set({ auth: "basic" }), setUrlDraft(null))}>
                               Password
                             </button>
                           )}
-                          <button type="button" aria-pressed={auth === "key"} onClick={() => (setAuth("key"), setUrlDraft(null))}>
+                          <button type="button" aria-pressed={draft.auth === "key"} onClick={() => (set({ auth: "key" }), setUrlDraft(null))}>
                             API key
                           </button>
-                          <button type="button" aria-pressed={auth === "none"} onClick={() => (setAuth("none"), setUrlDraft(null))}>
+                          <button type="button" aria-pressed={draft.auth === "none"} onClick={() => (set({ auth: "none" }), setUrlDraft(null))}>
                             Nothing
                           </button>
                         </span>
@@ -572,18 +589,18 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {!urlOnly && !cloudOn && (
                     <>
                       <label htmlFor="c-host">Host</label>
-                      <input className={`field mono${mongo && srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={host} {...mark("host")} onChange={(e) => (setHost(e.target.value), setUrlDraft(null), edit("host"))} />
-                      {!(mongo && srv) && (
+                      <input className={`field mono${mongo && draft.srv ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={draft.host} {...mark("host")} onChange={(e) => (set({ host: e.target.value }), setUrlDraft(null), edit("host"))} />
+                      {!(mongo && draft.srv) && (
                         <>
                           <label htmlFor="c-port">Port</label>
-                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={port} {...mark("port")} onChange={(e) => (setPort(e.target.value.replace(/\D/g, "")), setUrlDraft(null), edit("port"))} />
+                          <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={draft.port} {...mark("port")} onChange={(e) => (set({ port: e.target.value.replace(/\D/g, "") }), setUrlDraft(null), edit("port"))} />
                         </>
                       )}
                       {help.host && <span className="help cx-full cx-under">{help.host}</span>}
                       {ms && (
                         <>
                           <label htmlFor="c-inst">Instance</label>
-                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={instance} {...mark("instance")} onChange={(e) => (setInstance(e.target.value), setUrlDraft(null), edit("instance"))} />
+                          <input className="field mono cx-full" id="c-inst" placeholder="Default instance" autoComplete="off" spellCheck={false} aria-describedby="c-inst-h" value={draft.instance} {...mark("instance")} onChange={(e) => (set({ instance: e.target.value }), setUrlDraft(null), edit("instance"))} />
                           <span className="help cx-full cx-under" id="c-inst-h">
                             A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.
                           </span>
@@ -591,13 +608,13 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       )}
                     </>
                   )}
-                  {!urlOnly && (!rest || auth === "basic") && (
+                  {!urlOnly && (!rest || draft.auth === "basic") && (
                     <>
                       <label htmlFor="c-user">User</label>
-                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={user} {...mark("user")} onChange={(e) => (setUser(e.target.value), setUrlDraft(null), edit("user"))} />
+                      <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={ch ? "default" : undefined} value={draft.user} {...mark("user")} onChange={(e) => (set({ user: e.target.value }), setUrlDraft(null), edit("user"))} />
                     </>
                   )}
-                  {(!rest || auth === "basic") && (
+                  {(!rest || draft.auth === "basic") && (
                     <>
                       <label htmlFor="c-pass">Password</label>
                       <span className="cx-full cx-pw">
@@ -611,7 +628,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       {help.password && !urlOnly && <span className="help cx-full cx-under">{help.password}</span>}
                     </>
                   )}
-                  {rest && auth === "key" && (
+                  {rest && draft.auth === "key" && (
                     <>
                       <label htmlFor="c-apikey">API key</label>
                       <input className="field mono cx-full" id="c-apikey" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-apikey-h" placeholder={conn?.auth === "key" ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => (setPassword(e.target.value), edit("password"))} />
@@ -623,12 +640,12 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   {!urlOnly && !rest && (
                     <>
                       <label htmlFor="c-db">{can.db}</label>
-                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={database} {...mark("database")} onChange={(e) => (edit("database"), setDatabase(redis ? e.target.value.replace(/\D/g, "") : e.target.value), setUrlDraft(null))} />
+                      <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={redis ? "0" : ch ? "default" : undefined} inputMode={redis ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => (edit("database"), set({ database: redis ? e.target.value.replace(/\D/g, "") : e.target.value }), setUrlDraft(null))} />
                       {help.db && <span className="help cx-full cx-under">{help.db}</span>}
                       {cass && (
                         <>
                           <label htmlFor="c-dc">Datacenter</label>
-                          <input className="field mono cx-full" id="c-dc" autoComplete="off" spellCheck={false} aria-describedby="c-dc-h" value={datacenter} onChange={(e) => setDatacenter(e.target.value)} />
+                          <input className="field mono cx-full" id="c-dc" autoComplete="off" spellCheck={false} aria-describedby="c-dc-h" value={draft.datacenter} onChange={(e) => set({ datacenter: e.target.value })} />
                           <span className="help cx-full cx-under" id="c-dc-h">
                             Reads and writes go to this datacenter's nodes. Empty uses the one Host is in.
                           </span>
@@ -637,13 +654,13 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                       {mongo && (
                         <>
                           <label htmlFor="c-authdb">Auth database</label>
-                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={authSource} {...mark("authSource")} onChange={(e) => (setAuthSource(e.target.value), setUrlDraft(null), edit("authSource"))} />
+                          <input className="field mono cx-full" id="c-authdb" placeholder="admin" aria-describedby="c-authdb-h" autoComplete="off" spellCheck={false} value={draft.authSource} {...mark("authSource")} onChange={(e) => (set({ authSource: e.target.value }), setUrlDraft(null), edit("authSource"))} />
                           <span className="help cx-full cx-under" id="c-authdb-h">
                             The database the user is defined in. Empty uses admin.
                           </span>
                           <span className="cx-label">SRV record</span>
                           <label className="check cx-full">
-                            <input type="checkbox" checked={srv} onChange={(e) => (setSrv(e.target.checked), setUrlDraft(null))} />
+                            <input type="checkbox" checked={draft.srv} onChange={(e) => (set({ srv: e.target.checked }), setUrlDraft(null))} />
                             Host is a DNS seed list name (mongodb+srv), so there is no port
                           </label>
                         </>
@@ -652,10 +669,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                   )}
                 </>
               )}
-              {!lite && !(rest && auth === "none") && (
+              {!lite && !(rest && draft.auth === "none") && (
                 <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
                   <KeyRound {...ico} />
-                  {rest && auth === "key" ? `The API key stays in ${COPY.store} on ${COPY.here}` : `Passwords stay in ${COPY.store} on ${COPY.here}`}
+                  {rest && draft.auth === "key" ? `The API key stays in ${COPY.store} on ${COPY.here}` : `Passwords stay in ${COPY.store} on ${COPY.here}`}
                 </span>
               )}
             </div>
@@ -693,7 +710,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               Queries <span className="cx-h-note">Empty uses Global</span>
             </h3>
             <div className="set-list">
-              <QueryLimits id="c" engine={engine} rowLimit={rowLimit} onRowLimit={setRowLimit} stmtTimeout={stmtTimeout} onStmtTimeout={setStmtTimeout} />
+              <QueryLimits id="c" engine={engine} rowLimit={draft.rowLimit} onRowLimit={(v) => set({ rowLimit: v })} stmtTimeout={draft.statementTimeout} onStmtTimeout={(v) => set({ statementTimeout: v })} />
               {!lite && (
                 <SetItem label="Connection heartbeat" desc={qBeat} htmlFor="c-beat">
                   <TriSelect id="c-beat" value={heartbeat} onChange={setHeartbeat} on={heartbeatOn(settings)} />
@@ -701,7 +718,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               )}
               {cass && (
                 <SetItem label="Consistency" desc="For every read and write on this connection. Local quorum waits for most replicas in the datacenter" htmlFor="c-cl">
-                  <Select id="c-cl" className="field set-choice" value={consistency} onChange={(e) => setConsistency(e.target.value as Consistency)}>
+                  <Select id="c-cl" className="field set-choice" value={draft.consistency} onChange={(e) => set({ consistency: e.target.value as Consistency })}>
                     {CASS_CONSISTENCY.map(([v, t]) => (
                       <option key={v} value={v}>
                         {t}
@@ -717,22 +734,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-ssl" aria-labelledby="ct-ssl" hidden={tab !== "ssl"}>
-            <ConnTls
-              engine={engine}
-              tlsNow={tlsNow}
-              cloudOn={cloudOn}
-              setTls={setTls}
-              chTls={chTls}
-              dropUrl={() => setUrlDraft(null)}
-              sslMode={sslMode}
-              setSslMode={setSslMode}
-              sslCa={sslCa}
-              setSslCa={setSslCa}
-              tlsCert={tlsCert}
-              setTlsCert={setTlsCert}
-              tlsKey={tlsKey}
-              setTlsKey={setTlsKey}
-            />
+            <ConnTls draft={draft} set={set} tlsNow={tlsNow} cloudOn={cloudOn} dropUrl={() => setUrlDraft(null)} />
           </div>
 
           <div className="cx-panel" role="tabpanel" id="cp-advanced" aria-labelledby="ct-advanced" hidden={tab !== "advanced"}>
@@ -740,7 +742,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               <div className="cx-grid">
                 <span className="cx-label">Extensions</span>
                 <label className="check cx-full">
-                  <input type="checkbox" aria-describedby="c-dkext-h" checked={extensions} onChange={(e) => setExtensions(e.target.checked)} />
+                  <input type="checkbox" aria-describedby="c-dkext-h" checked={draft.extensions} onChange={(e) => set({ extensions: e.target.checked })} />
                   Install the ones a query needs, from extensions.duckdb.org
                 </label>
                 <span className="help cx-full cx-under" id="c-dkext-h">
@@ -751,21 +753,21 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
               none("Nothing to set for an SQLite file.")
             ) : (
               <div className="cx-grid">
-                {(pgWire(engine) || mongo || redis || ms) && (
+                {appNamed && (
                   <>
                     <label htmlFor="c-app">Application name</label>
-                    <input className="field mono cx-full" id="c-app" placeholder="ypacapy" autoComplete="off" spellCheck={false} value={appName} onChange={(e) => setAppName(e.target.value)} />
+                    <input className="field mono cx-full" id="c-app" placeholder="ypacapy" autoComplete="off" spellCheck={false} value={draft.appName} onChange={(e) => set({ appName: e.target.value })} />
                   </>
                 )}
                 <label htmlFor="c-ctimeout">Connect timeout</label>
                 <span className="cx-full">
-                  <OptUnit id="c-ctimeout" unit="s" placeholder="15" value={connectTimeout} onChange={setConnectTimeout} />
+                  <OptUnit id="c-ctimeout" unit="s" placeholder="15" value={draft.connectTimeout} onChange={(v) => set({ connectTimeout: v })} />
                 </span>
                 {ms && (
                   <>
                     <span className="cx-label">Read-only intent</span>
                     <label className="check cx-full">
-                      <input type="checkbox" aria-describedby="c-ro-h" checked={readIntent} onChange={(e) => (setReadIntent(e.target.checked), setUrlDraft(null))} />
+                      <input type="checkbox" aria-describedby="c-ro-h" checked={draft.readIntent} onChange={(e) => (set({ readIntent: e.target.checked }), setUrlDraft(null))} />
                       Ask for a readable secondary (ApplicationIntent=ReadOnly)
                     </label>
                     <span className="help cx-full cx-under" id="c-ro-h">
@@ -776,7 +778,7 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 {rest && (
                   <>
                     <label htmlFor="c-prefix">Path prefix</label>
-                    <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={pathPrefix} onChange={(e) => (setPathPrefix(e.target.value), setUrlDraft(null))} />
+                    <input className="field mono cx-full" id="c-prefix" placeholder="/" aria-describedby="c-prefix-h" autoComplete="off" spellCheck={false} value={draft.pathPrefix} onChange={(e) => (set({ pathPrefix: e.target.value }), setUrlDraft(null))} />
                     <span className="help cx-full cx-under" id="c-prefix-h">
                       For a cluster behind a proxy on a sub-path, such as /es. Every request goes under it.
                     </span>
@@ -785,10 +787,10 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 {mongo && (
                   <>
                     <label htmlFor="c-rs">Replica set</label>
-                    <input className="field mono cx-full" id="c-rs" placeholder="Read from the server" autoComplete="off" spellCheck={false} value={replicaSet} onChange={(e) => (setReplicaSet(e.target.value), setUrlDraft(null))} />
+                    <input className="field mono cx-full" id="c-rs" placeholder="Read from the server" autoComplete="off" spellCheck={false} value={draft.replicaSet} onChange={(e) => (set({ replicaSet: e.target.value }), setUrlDraft(null))} />
                     <label htmlFor="c-readpref">Read from</label>
                     <span className="cx-full">
-                      <Select id="c-readpref" className="field" value={readPref} onChange={(e) => (setReadPref(e.target.value as ReadPref), setUrlDraft(null))}>
+                      <Select id="c-readpref" className="field" value={draft.readPref} onChange={(e) => (set({ readPref: e.target.value as ReadPref }), setUrlDraft(null))}>
                         {READ_PREFS.map(([v, t]) => (
                           <option key={v} value={v}>
                             {t}
@@ -799,12 +801,12 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                     <span className="help cx-full cx-under">A secondary keeps your reads off the primary. Writes always go to the primary.</span>
                     <span className="cx-label">Direct connection</span>
                     <label className="check cx-full">
-                      <input type="checkbox" checked={direct} onChange={(e) => setDirect(e.target.checked)} />
+                      <input type="checkbox" checked={draft.direct} onChange={(e) => set({ direct: e.target.checked })} />
                       Talk to this host only, not the rest of its replica set
                     </label>
                     <label htmlFor="c-hb">Server check</label>
                     <span className="cx-full">
-                      <OptUnit id="c-hb" unit="s" placeholder="60" value={serverCheck} onChange={setServerCheck} />
+                      <OptUnit id="c-hb" unit="s" placeholder="60" value={draft.serverCheck} onChange={(v) => set({ serverCheck: v })} />
                     </span>
                     <span className="help cx-full cx-under">While connected, the driver sends hello to each host at this interval to find the primary. It cannot be turned off.</span>
                   </>
@@ -812,13 +814,13 @@ function ConnectForm({ conn, group: initialGroup, imported, onClose }: ConnectPr
                 {redis && (
                   <>
                     <label htmlFor="c-sep">Key separator</label>
-                    <input className="field mono cx-full" id="c-sep" autoComplete="off" spellCheck={false} aria-describedby="c-sep-h" value={keySep} onChange={(e) => setKeySep(e.target.value)} />
+                    <input className="field mono cx-full" id="c-sep" autoComplete="off" spellCheck={false} aria-describedby="c-sep-h" value={draft.keySep} onChange={(e) => set({ keySep: e.target.value })} />
                     <span className="help cx-full cx-under" id="c-sep-h">
                       The tree groups keys into folders on it: user:3107 goes in user. Empty shows every key flat.
                     </span>
                     <label htmlFor="c-scan">Keys per scan</label>
                     <span className="cx-full">
-                      <OptUnit id="c-scan" unit="keys" placeholder="1000" value={scanCount} onChange={setScanCount} />
+                      <OptUnit id="c-scan" unit="keys" placeholder="1000" value={draft.scanCount} onChange={(v) => set({ scanCount: v })} />
                     </span>
                     <span className="help cx-full cx-under">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span>
                   </>

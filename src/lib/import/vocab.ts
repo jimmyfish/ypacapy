@@ -1,6 +1,7 @@
 // Import from the clipboard, keys: which field a key fills and which group (connection) it belongs to
 
 import type { Engine } from "../../types";
+import { ENGINES, PORTS } from "../caps";
 import type { Entry } from "./readers";
 
 export type Field = "host" | "port" | "user" | "password" | "database" | "url" | "engine" | "file" | "tls";
@@ -29,12 +30,6 @@ const MULTI: [string[], Field][] = [
 /** fields that count only when the rest of the group agrees: resolved after the engine is known */
 export const IFFY = new Set(["SECRET", "NAME", "SCHEMA", "FILE", "PATH"]);
 
-/** the words a prefix can hold that say "a database" */
-export const DB_WORDS = new Set(
-  "DB DATABASE DATASOURCE DATASOURCES PG POSTGRES POSTGRESQL MYSQL MARIADB MONGO MONGODB REDIS VALKEY SQL MSSQL SQLSERVER CLICKHOUSE CH CASSANDRA SCYLLA CRDB COCKROACH COCKROACHDB ELASTIC ELASTICSEARCH ES OPENSEARCH QDRANT DUCKDB SQLITE SOURCE TARGET REPLICA PRIMARY READ WRITE WAREHOUSE DWH ANALYTICS LEGACY INITDB".split(" "),
-);
-/** prefixes that are never a database, whatever the port */
-export const NOT_DB = new Set("MAIL SMTP AWS PUSHER VITE APP LOG SESSION QUEUE BROADCAST CACHE FILESYSTEM MEMCACHED SENTRY STRIPE OAUTH JWT S3".split(" "));
 /** a prefix word that names the engine */
 export const PREFIX_ENGINE: Record<string, Engine> = {
   PG: "postgres", POSTGRES: "postgres", POSTGRESQL: "postgres", MYSQL: "mysql", MARIADB: "mariadb", MONGO: "mongo", MONGODB: "mongo",
@@ -42,11 +37,20 @@ export const PREFIX_ENGINE: Record<string, Engine> = {
   SCYLLA: "cassandra", CRDB: "cockroach", COCKROACH: "cockroach", COCKROACHDB: "cockroach", ELASTIC: "elasticsearch", ELASTICSEARCH: "elasticsearch",
   ES: "elasticsearch", OPENSEARCH: "opensearch", QDRANT: "qdrant", DUCKDB: "duckdb", SQLITE: "sqlite",
 };
+/** the words a prefix can hold that say "a database": every engine word, and these */
+export const DB_WORDS = new Set([
+  ...Object.keys(PREFIX_ENGINE),
+  ..."DB DATABASE DATASOURCE DATASOURCES SQL SOURCE TARGET REPLICA PRIMARY READ WRITE WAREHOUSE DWH ANALYTICS LEGACY INITDB".split(" "),
+]);
+/** prefixes that are never a database, whatever the port */
+export const NOT_DB = new Set("MAIL SMTP AWS PUSHER VITE APP LOG SESSION QUEUE BROADCAST CACHE FILESYSTEM MEMCACHED SENTRY STRIPE OAUTH JWT S3".split(" "));
 /** ports that say an engine on their own. Not 9000 (ClickHouse native, but also gRPC, MinIO, PHP-FPM) nor 8443 (any HTTPS) */
-export const PORT_ENGINE: Record<number, Engine> = {
-  5432: "postgres", 3306: "mysql", 1433: "mssql", 26257: "cockroach", 8123: "clickhouse", 9042: "cassandra",
-  27017: "mongo", 6379: "redis", 9200: "elasticsearch", 9243: "elasticsearch", 6333: "qdrant", 6334: "qdrant",
-};
+export const PORT_ENGINE: Record<number, Engine> = { 9243: "elasticsearch", 6334: "qdrant" };
+// each engine's default port; where two share one, the first listed has it (3306 MySQL, 9200 Elasticsearch)
+for (const e of ENGINES) {
+  const p = PORTS[e];
+  if (p !== undefined) PORT_ENGINE[p] ??= e;
+}
 /** prefix words a name doesn't keep: SOURCE_DB_ is "source", SPRING_DATASOURCE_ is "spring", POSTGRES_ is nothing */
 export const GENERIC = new Set([...Object.keys(PREFIX_ENGINE), "DB", "DATABASE", "DATASOURCE", "DATASOURCES", "DATA", "SQL", "INITDB", "ROOT", "CONNECTION", "CONN", "CONFIG", "CFG"]);
 /** database words written glued to another: REPORTINGDATASOURCES, REDISCONFIG, MONGODBCONFIG. Longest first */

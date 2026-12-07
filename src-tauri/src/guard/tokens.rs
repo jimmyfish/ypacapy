@@ -14,8 +14,8 @@ pub(super) struct Piece {
 }
 
 /// The run's statements, cut at top-level semicolons (a semicolon in a string, identifier or comment is inside its
-/// own token; one inside parentheses is no cut), each with its tokens: one tokenizing for both the text and what the
-/// guard reads. None when the text doesn't tokenize.
+/// own token; one inside parentheses is no cut), each with its tokens. The console's split and the guard's keyword
+/// scan both cut here, so they cut at the same places. None when the text doesn't tokenize.
 pub(super) fn pieces(sql: &str, engine: Engine) -> Option<Vec<Piece>> {
     let d = dialect(engine);
     let tokens = Tokenizer::new(&*d, sql).tokenize_with_location().ok()?;

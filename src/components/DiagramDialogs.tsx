@@ -14,6 +14,7 @@ import type { DiagramTab } from "../types";
 import { Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { basename } from "../lib/platform";
+import { useEscapeAfterInner } from "../lib/useEscape";
 
 /** The theme's colours as the canvas paints them, for the image export */
 function palette(): DiagramPalette {
@@ -35,20 +36,6 @@ const blobBase64 = (b: Blob) =>
     r.onerror = () => rej(r.error);
     r.readAsDataURL(b);
   });
-export const fileName = (path: string) => basename(path);
-
-/** Esc closes a dialog of this pane (App's Modals only know the store's modal) */
-function useEscape(close: () => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      e.preventDefault();
-      close();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [close]);
-}
 
 /**
  * The table picker: the schema's tables as the tree has them (no extra read to open it), a filter, Select all and
@@ -76,7 +63,7 @@ export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: Di
     setTicked(next);
   };
   const cancel = useCallback(() => st.pickDiagramTables(tab.id, null), [st, tab.id]);
-  useEscape(cancel);
+  useEscapeAfterInner(cancel);
   const addLinked = async () => {
     setLinkErr(null);
     if (!links.current) {
@@ -207,7 +194,7 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
   const [fmt, setFmt] = useState<"png" | "jpg">("png");
   const [fill, setFill] = useState(true);
   const [busy, setBusy] = useState(false);
-  useEscape(onClose);
+  useEscapeAfterInner(onClose);
   const n = model.tables.length;
   const go = async () => {
     const path = await saveDialog({ defaultPath: `${name}.${fmt}`, title: "Export diagram as image", filters: [{ name: fmt.toUpperCase(), extensions: [fmt] }] }).catch(() => null);
@@ -219,7 +206,7 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
       const blob = await svgToImage(diagramSvg(model, layout, detail, p, !!bg), layout.width, layout.height, fmt, bg);
       await api.writeBinaryFile(path, await blobBase64(blob));
       onClose();
-      useStore.getState().showToast(`Saved ${fileName(path)}`);
+      useStore.getState().showToast(`Saved ${basename(path)}`);
     } catch (e) {
       useStore.getState().showToast(errText(e));
     } finally {
@@ -377,14 +364,14 @@ function dbmlLine(l: string): ReactNode {
 export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | "dbml"; model: DiagramModel; schema: string; name: string; onClose: () => void }) {
   const c = CODE[kind];
   const text = useMemo(() => (kind === "mermaid" ? toMermaid(model) : toDbml(model, schema)), [kind, model, schema]);
-  useEscape(onClose);
+  useEscapeAfterInner(onClose);
   const st = useStore.getState();
   const saveFile = async () => {
     const path = await saveDialog({ defaultPath: `${name}.${c.ext}`, title: `Save ${c.title}`, filters: [{ name: c.title, extensions: [c.ext] }] }).catch(() => null);
     if (!path) return;
     try {
       await api.writeTextFile(path, text);
-      st.showToast(`Saved ${fileName(path)}`);
+      st.showToast(`Saved ${basename(path)}`);
     } catch (e) {
       st.showToast(errText(e));
     }

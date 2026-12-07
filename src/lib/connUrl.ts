@@ -42,6 +42,18 @@ export function dec(x?: string): string {
   }
 }
 
+/** a URL's user:password@ (both optional), as regex source: two groups */
+const LOGIN = String.raw`(?:([^@/:]*)(?::([^@]*))?@)?`;
+/** a URL's user:password@host:port, as regex source: four groups (user, password, host, port) */
+const AUTHORITY = String.raw`${LOGIN}([^:/?]*)(?::(\d*))?`;
+/** the user and the password from LOGIN's groups, the user's at i; no password when the URL has none */
+const login = (x: RegExpMatchArray, i: number) => ({ user: dec(x[i]), password: x[i + 1] === undefined ? undefined : dec(x[i + 1]) });
+/** user@host:port as a URL writes it: the user encoded, each part only when there is one */
+const authority = (p: { user: string; host: string; port: string }) => `${p.user ? encodeURIComponent(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}`;
+
+/** key=value;… with a Server, Data Source, Address or Addr key: SQL Server's connection string */
+export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
+
 /** SQL Server: an ADO.NET connection string; a named instance goes after a backslash, a port after a comma */
 function adoString(p: UrlParts): string {
   const inst = p.instance?.trim();
@@ -116,20 +128,20 @@ export function connUrl(p: UrlParts): string {
   // Elasticsearch, OpenSearch and Qdrant: http:// or https:// (TLS on), the path prefix after the port
   if (family(p.engine).rest) {
     const prefix = (p.prefix ?? "").trim().replace(/^\/+|\/+$/g, "");
-    return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${prefix ? "/" + prefix : ""}`;
+    return `http${p.tls ? "s" : ""}://${authority(p)}${prefix ? "/" + prefix : ""}`;
   }
   // ClickHouse: http:// or https:// (TLS on) to the HTTP port; the database rides as ?database=, as its HTTP interface takes it
-  if (p.engine === "clickhouse") return `http${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}/${p.database ? "?database=" + enc(p.database) : ""}`;
+  if (p.engine === "clickhouse") return `http${p.tls ? "s" : ""}://${authority(p)}/${p.database ? "?database=" + enc(p.database) : ""}`;
   // Redis: redis:// or rediss:// (TLS on); the database is the number after the slash
-  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + p.database : ""}`;
+  if (p.engine === "redis") return `redis${p.tls ? "s" : ""}://${authority(p)}${p.database ? "/" + p.database : ""}`;
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
   if (p.engine === "mongo") {
     const qs = [["authSource", p.authSource], ["replicaSet", p.replicaSet], ["readPreference", p.readPref === "primary" ? "" : p.readPref]].filter(([, v]) => v).map(([k, v]) => `${k}=${enc(v)}`).join("&");
-    const port = p.srv || p.host.includes(",") || !p.port ? "" : ":" + p.port;
-    return `mongodb${p.srv ? "+srv" : ""}://${p.user ? enc(p.user) + "@" : ""}${p.host}${port}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
+    const port = p.srv || p.host.includes(",") ? "" : p.port;
+    return `mongodb${p.srv ? "+srv" : ""}://${authority({ ...p, port })}/${p.database ? enc(p.database) : ""}${qs ? "?" + qs : ""}`;
   }
   const q = p.sslMode === "prefer" ? "" : myWire(p.engine) ? `?ssl-mode=${MY_SSL[p.sslMode]}` : `?sslmode=${p.sslMode}`;
-  return `${myWire(p.engine) ? p.engine : "postgresql"}://${p.user ? enc(p.user) + "@" : ""}${p.host}${p.port ? ":" + p.port : ""}${p.database ? "/" + enc(p.database) : ""}${q}`;
+  return `${myWire(p.engine) ? p.engine : "postgresql"}://${authority(p)}${p.database ? "/" + enc(p.database) : ""}${q}`;
 }
 
 /** The SQL engine a URL is for. CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
@@ -144,7 +156,12 @@ function sqlEngine(scheme: string, host: string, port: string | undefined, curre
 /** SQL Server, JDBC's way: sqlserver://host[\instance][:port];databaseName=x;user=…;password=… */
 export const MSSQL_JDBC = /^(?:sqlserver|mssql):\/\/([^;/:\\@]*)(?:\\([^;:/]*))?(?::(\d+))?\/?(?:;(.*))?$/i;
 /** user:password@host:port/database?query: ClickHouse's native URLs, SQL Server's and Cassandra's */
-export const GEN_URL = /^(clickhouses?|ch|sqlserver|mssql|cassandra|scylla):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i;
+export const GEN_URL = new RegExp(String.raw`^(clickhouses?|ch|sqlserver|mssql|cassandra|scylla):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
+/** mongodb:// and mongodb+srv://: the host part holds a seed list, ports and all */
+const MONGO_URL = new RegExp(String.raw`^mongodb(\+srv)?:\/\/${LOGIN}([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$`, "i");
+const HTTP_URL = new RegExp(String.raw`^(https?):\/\/${AUTHORITY}(?:\/([^?]*))?`, "i");
+const REDIS_URL = new RegExp(String.raw`^(rediss?|valkeys?):\/\/${AUTHORITY}(?:\/(\d*))?`, "i");
+const SQL_URL = new RegExp(String.raw`^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
 
 /** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one.
  *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked.
@@ -166,7 +183,7 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
   if (gen) {
     const s = gen[1].toLowerCase();
     const q = new URLSearchParams(gen[7] ?? "");
-    const base = { user: dec(gen[2]), password: gen[3] === undefined ? undefined : dec(gen[3]), host: gen[4] };
+    const base = { ...login(gen, 2), host: gen[4] };
     if (s === "cassandra" || s === "scylla") return { engine: "cassandra", ...base, port: gen[5] || defaultPort("cassandra"), database: dec(gen[6]) };
     if (s === "sqlserver" || s === "mssql") return { engine: "mssql", ...base, port: gen[5] || defaultPort("mssql"), database: dec(gen[6]) };
     // ClickHouse: ypacapy talks HTTP, so the native ports (9000, 9440 with TLS) read as the HTTP ones
@@ -186,8 +203,8 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
     return { engine: "duckdb", file, readOnly: (new URLSearchParams(qs ?? "").get("access_mode") ?? "").toLowerCase() === "read_only" };
   }
   // key=value;key=value with a Server or Data Source key: SQL Server's connection string
-  if (/(^|;)\s*(server|data source|address|addr)\s*=/i.test(t)) return parseAdo(t);
-  const mg = t.match(/^mongodb(\+srv)?:\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$/i);
+  if (ADO_SERVER.test(t)) return parseAdo(t);
+  const mg = t.match(MONGO_URL);
   if (mg) {
     const hosts = mg[4] ?? "";
     // one host with its port splits into Host and Port; a seed list stays whole in Host
@@ -197,8 +214,7 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
     return {
       engine: "mongo",
       srv: !!mg[1],
-      user: dec(mg[2]),
-      password: mg[3] === undefined ? undefined : dec(mg[3]),
+      ...login(mg, 2),
       host: one ? one[1] : hosts,
       port: one?.[2] ?? (mg[1] ? "" : defaultPort("mongo")),
       database: dec(mg[5]),
@@ -209,29 +225,28 @@ export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { pas
   }
   // http(s)://: Elasticsearch or OpenSearch (the engine picked stays), or Qdrant on 6333 or Qdrant Cloud; the path is
   // the prefix. Without a port, Qdrant's own (the dialog keeps it when Qdrant is picked)
-  const hs = t.match(/^(https?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?/i);
+  const hs = t.match(HTTP_URL);
   if (hs) {
     // ClickHouse: picked, its HTTP ports (8123, 8443) or a ClickHouse Cloud host; the database from ?database=
     if (current === "clickhouse" || hs[5] === "8123" || hs[5] === "8443" || /\.clickhouse\.cloud$/i.test(hs[4])) {
       const tls = /s$/i.test(hs[1]);
       const q = new URLSearchParams(t.split("?")[1] ?? "");
-      return { engine: "clickhouse", tls, user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? "" };
+      return { engine: "clickhouse", tls, ...login(hs, 2), host: hs[4], port: hs[5] || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? "" };
     }
     const qd = hs[5] === "6333" || /\.cloud\.qdrant\.io$/i.test(hs[4]);
-    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), user: dec(hs[2]), password: hs[3] === undefined ? undefined : dec(hs[3]), host: hs[4], port: hs[5] || defaultPort(qd ? "qdrant" : "elasticsearch"), prefix: hs[6] ?? "" };
+    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), ...login(hs, 2), host: hs[4], port: hs[5] || defaultPort(qd ? "qdrant" : "elasticsearch"), prefix: hs[6] ?? "" };
   }
-  const rd = t.match(/^(rediss?|valkeys?):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/(\d*))?/i);
+  const rd = t.match(REDIS_URL);
   if (rd) {
-    return { engine: "redis", tls: /s$/i.test(rd[1]), user: dec(rd[2]), password: rd[3] === undefined ? undefined : dec(rd[3]), host: rd[4], port: rd[5] || defaultPort("redis"), database: rd[6] ?? "" };
+    return { engine: "redis", tls: /s$/i.test(rd[1]), ...login(rd, 2), host: rd[4], port: rd[5] || defaultPort("redis"), database: rd[6] ?? "" };
   }
-  const m = t.match(/^(postgres(?:ql)?|mysql|mariadb|cockroachdb):\/\/(?:([^@/:]*)(?::([^@]*))?@)?([^:/?]*)(?::(\d*))?(?:\/([^?]*))?(?:\?(.*))?$/i);
+  const m = t.match(SQL_URL);
   if (!m) return null;
   const q = new URLSearchParams(m[7] ?? "");
   const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
   return {
     engine: sqlEngine(m[1], m[4], m[5], current),
-    user: dec(m[2]),
-    password: m[3] === undefined ? undefined : dec(m[3]),
+    ...login(m, 2),
     host: m[4],
     port: m[5] ?? "",
     database: dec(m[6]),

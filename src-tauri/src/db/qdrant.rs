@@ -177,7 +177,7 @@ pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, St
 #[tauri::command]
 pub async fn qd_collection(id: String, collection: String, state: State<'_, DbState>) -> Result<QdCollection, PageErr> {
     let name = collection.clone();
-    tab_read(&state, &id, &collection, "Row", |open, coll| async move {
+    rest::tab_read(&state, &id, &collection, coll_path, "Row", |open: Arc<QOpen>, coll| async move {
         let info = open.http.read("GET", &format!("collections/{coll}"), None).await?;
         Ok(QdCollection {
             status: info.get("status").and_then(Value::as_str).map(String::from),
@@ -191,22 +191,6 @@ pub async fn qd_collection(id: String, collection: String, state: State<'_, DbSt
 }
 
 // ---------- a collection tab ----------
-
-/// One read a collection tab (or a tree row) makes, in the console history as "<collection> · <what>": the name as
-/// a path segment, the connection's client, then `read` with both. A box the read needs is checked before this, so
-/// one that's refused is refused before the client opens.
-async fn tab_read<T, F, Fut>(state: &DbState, id: &str, collection: &str, what: &str, read: F) -> Result<T, PageErr>
-where
-    F: FnOnce(Arc<QOpen>, String) -> Fut,
-    Fut: std::future::Future<Output = Result<T, PageErr>>,
-{
-    console::scope(id, Who::App, format!("{collection} · {what}"), async {
-        let coll = coll_path(collection)?;
-        let open = rest::open_of::<QOpen>(state, id).await?;
-        read(open, coll).await
-    })
-    .await
-}
 
 /// "Wrong input: Vector dimension error: expected dim: 768, got 4": the size wanted, and the size sent
 fn dim_of(reason: &str) -> Option<(u64, u64)> {
@@ -389,7 +373,7 @@ pub fn qd_points_request(req: PointsRequest) -> Result<PointsPreview, PageErr> {
 pub async fn qd_points(req: PointsRequest, state: State<'_, DbState>) -> Result<PointsPage, PageErr> {
     // every box is read before the client opens
     let (path, body) = points_request(&req)?;
-    tab_read(&state, &req.id, &req.collection, "Points", |open, coll| async move {
+    rest::tab_read(&state, &req.id, &req.collection, coll_path, "Points", |open: Arc<QOpen>, coll| async move {
         let t = Instant::now();
         let text = serde_json::to_string_pretty(&body).unwrap_or_default();
         let r = open.http.send("POST", &path, Some(&text), JSON, false).await.map_err(PageErr::sent)?;
@@ -418,7 +402,7 @@ pub async fn qd_count(id: String, collection: String, filter: Option<String>, st
     if let Some(f) = json_box("filter", &filter)? {
         body["filter"] = f;
     }
-    tab_read(&state, &id, &collection, "Count", |open, coll| async move {
+    rest::tab_read(&state, &id, &collection, coll_path, "Count", |open: Arc<QOpen>, coll| async move {
         let v = open.http.read("POST", &format!("collections/{coll}/points/count"), Some(body)).await?;
         v.get("count").and_then(Value::as_u64).ok_or_else(|| PageErr::server("The answer had no count"))
     })
@@ -432,7 +416,7 @@ pub async fn qd_point(id: String, collection: String, point: String, state: Stat
         Value::String(s) => s,
         v => v.to_string(),
     };
-    tab_read(&state, &id, &collection, "Vectors", |open, coll| async move {
+    rest::tab_read(&state, &id, &collection, coll_path, "Vectors", |open: Arc<QOpen>, coll| async move {
         open.http.read("GET", &format!("collections/{coll}/points/{pid}"), None).await
     })
     .await
@@ -509,7 +493,7 @@ fn info_of(info: &Value, aliases: Vec<String>) -> QdInfo {
 /// into the collection's tree row too, so an open tab never reads it twice.
 #[tauri::command]
 pub async fn qd_info(id: String, collection: String, state: State<'_, DbState>) -> Result<QdInfo, PageErr> {
-    tab_read(&state, &id, &collection, "Info", |open, coll| async move {
+    rest::tab_read(&state, &id, &collection, coll_path, "Info", |open: Arc<QOpen>, coll| async move {
         // two reads, neither waits on the other
         let (info_path, aliases_path) = (format!("collections/{coll}"), format!("collections/{coll}/aliases"));
         let (info, aliases) = tokio::join!(open.http.read("GET", &info_path, None), open.http.read("GET", &aliases_path, None));
@@ -545,7 +529,7 @@ fn point_rows(points: &[Value]) -> Vec<Vec<(String, Value)>> {
                 out.push(("score".into(), s.clone()));
             }
             if let Some(pl) = p.get("payload").filter(|x| x.is_object()) {
-                flatten("", pl, &mut out);
+                out.extend(flatten("", pl));
             }
             match p.get("vector") {
                 Some(Value::Object(m)) if !m.contains_key("indices") => out.extend(m.iter().map(|(k, v)| (format!("vector.{k}"), json!(vector_cell(v))))),
@@ -589,7 +573,7 @@ fn shown(r: &Resp) -> ResultSet {
         Value::Array(a) if a.iter().all(Value::is_object) => a.clone(),
         v => vec![v.clone()],
     };
-    let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| { let mut out = vec![]; flatten(if x.is_object() { "" } else { "result" }, x, &mut out); out }).collect();
+    let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| flatten(if x.is_object() { "" } else { "result" }, x)).collect();
     let (columns, rows) = rows_of(&flat);
     ResultSet { columns, rows, truncated: false, docs: None, raw: Some(raw), note: None }
 }

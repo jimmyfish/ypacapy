@@ -7,10 +7,11 @@
 
 import type { Conn, Engine, SecurityLevel, TlsMode } from "../types";
 import { PORTS, isFile } from "./caps";
+import { family } from "./engines";
 import { portless, tlsDefault } from "./connRules";
 import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
 import { keyInfo, type KeyInfo } from "./import/vocab";
-import { REST, buildGroup, nameOf } from "./import/group";
+import { buildGroup, nameOf } from "./import/group";
 
 /** Which shape the text had. label is what the dialog says ("Laravel .env", "YAML", "key and value rows"). */
 export type ImportFormat = "env" | "yaml" | "rows" | "json" | "url";
@@ -255,7 +256,7 @@ export function toConn(c: ImportCandidate, color: number, level: SecurityLevel):
   const host = f.host?.trim() || "localhost";
   const port = f.port ?? PORTS[engine];
   // Elasticsearch, OpenSearch and Qdrant: TLS is written even when off (missing reads as off)
-  if (REST.has(engine)) {
+  if (family(engine).rest) {
     const tls: TlsMode = f.tls ?? tlsDefault(engine, f, false);
     return { ...base, host, port, user: f.user || undefined, tls, ...(f.pathPrefix ? { pathPrefix: f.pathPrefix } : {}) };
   }
@@ -270,14 +271,16 @@ export function toConn(c: ImportCandidate, color: number, level: SecurityLevel):
   };
   const tls = f.tls;
   if (mongo) Object.assign(out, { srv: f.srv || undefined, authSource: f.authSource || undefined, tls: tls || undefined, replicaSet: f.replicaSet || undefined, readPref: f.readPref && f.readPref !== "primary" ? f.readPref : undefined });
-  else if (engine === "redis") out.tls = tls && tls !== "off" ? tls : undefined;
+  else if (engine === "redis" || engine === "cassandra") out.tls = tls && tls !== "off" ? tls : undefined;
   else if (engine === "mssql") Object.assign(out, { instance: f.instance || undefined, tls: tls ?? tlsDefault(engine, f, false), readIntent: f.readIntent || undefined });
   else if (engine === "clickhouse") out.tls = tls ?? tlsDefault(engine, { ...f, port }, false);
-  else if (engine === "cassandra") out.tls = tls && tls !== "off" ? tls : undefined;
   // drop the fields left undefined, so the saved object stays small
-  const loose = out as unknown as Record<string, unknown>;
-  for (const k of Object.keys(loose)) if (loose[k] === undefined) delete loose[k];
-  return out;
+  return dropUndefined(out);
+}
+
+/** o without its fields that are undefined */
+function dropUndefined<T extends object>(o: T): T {
+  return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as T;
 }
 
 /** What the New connection form opens with after an import: the one connection, and what the note under its head says */

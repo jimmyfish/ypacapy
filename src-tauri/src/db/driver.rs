@@ -1,8 +1,8 @@
 //! Each engine's module behind one trait: connecting, Test, the query line, the tree, a table's columns, the console's
-//! run, the heartbeat and closing. db.rs's commands ask `driver` for the engine's and don't match on engines
-//! themselves; the grid's edits (edits.rs) and the diagram (erd.rs) still do, as only SQL engines have them. The
-//! engines on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB) share one driver; the REST consoles
-//! (Elasticsearch, OpenSearch, Qdrant) share the generic `Rest`.
+//! run, the grid's edits, the diagram, the heartbeat and closing. db.rs's commands, the grid's edits (edits.rs) and
+//! the diagram (erd.rs) ask `driver` for the engine's and don't match on engines themselves. The engines on a sqlx
+//! pool (PostgreSQL, MySQL, SQLite, CockroachDB) share one driver; the REST consoles (Elasticsearch, OpenSearch,
+//! Qdrant) share the generic `Rest`.
 
 use std::marker::PhantomData;
 
@@ -41,6 +41,23 @@ pub(super) trait Driver: Sync {
     fn info_label(&self) -> &'static str {
         "Columns"
     }
+    /// The grid's edits and the column editor's ALTERs, in one transaction. Not available by default.
+    async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        Err(format!("Editing in the grid is not available for {} yet.", conn.engine.label()))
+    }
+    /// The diagram of the `picked` tables of one schema (None: every table). None by default: no foreign keys.
+    async fn diagram(&self, _state: &DbState, conn: &Conn, _database: &str, _schema: &str, _picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        Err(no_keys(conn))
+    }
+    /// Which tables of one schema reference which, for the diagram's picker. None by default, as `diagram`.
+    async fn links(&self, _state: &DbState, conn: &Conn, _database: &str, _schema: &str) -> Result<Vec<[String; 2]>, String> {
+        Err(no_keys(conn))
+    }
+}
+
+/// Why an engine has no diagram
+fn no_keys(conn: &Conn) -> String {
+    format!("Diagrams draw foreign keys, and {} declares none.", conn.engine.label())
 }
 
 struct Sqlx;
@@ -106,6 +123,21 @@ impl Driver for Sqlx {
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         sqlx_table_info(state, conn, database, schema, table).await
     }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        edits::sqlx_apply_edits(req, conn, cx).await
+    }
+    async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        check_schema(conn, schema)?;
+        let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+        // MySQL: a schema is a database, and a connection limited to one database reads no other
+        let cross = !(conn.engine.my() && pinned(conn).is_some());
+        erd::diagram(&open.pool, schema, picked, cross).await.map_err(|e| err_text(&e))
+    }
+    async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        check_schema(conn, schema)?;
+        let open = state.get(conn, database).await.map_err(|e| err_text(&e))?;
+        erd::links(&open.pool, schema).await.map_err(|e| err_text(&e))
+    }
 }
 
 /// MongoDB: mongosh text, its own guard kinds and runner. The tree's "schema" is a database, a table its collection.
@@ -138,6 +170,9 @@ impl Driver for Mongo {
     fn info_label(&self) -> &'static str {
         "Indexes"
     }
+    async fn apply_edits(&self, _req: EditRequest, _conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        Err("Editing documents in the grid is not available for MongoDB yet.".into())
+    }
 }
 
 /// Redis: redis-cli text, its own guard kinds and runner
@@ -160,6 +195,9 @@ impl Driver for Redis {
     }
     async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
         redis::heartbeat(state, global, beat).await;
+    }
+    async fn apply_edits(&self, _req: EditRequest, _conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        Err("Editing values in the grid is not available for Redis yet.".into())
     }
 }
 
@@ -217,6 +255,17 @@ impl Driver for Mssql {
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         mssql::table_info(state, conn, database, schema, table).await
     }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        mssql::apply_edits(req, conn, cx).await
+    }
+    async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        let open = state.mssql(conn, database).await.map_err(|e| mssql::ms_err(&e))?;
+        erd::sqlserver::diagram(&open, schema, picked).await
+    }
+    async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        let open = state.mssql(conn, database).await.map_err(|e| mssql::ms_err(&e))?;
+        erd::sqlserver::links(&open, schema).await
+    }
 }
 
 /// ClickHouse: over its HTTP interface, so connecting, Test and the heartbeat are the REST engines'. The database is
@@ -250,6 +299,11 @@ impl Driver for Clickhouse {
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         clickhouse::table_info(state, conn, schema, table).await
     }
+    /// ClickHouse rewrites whole data parts to change a row, so the grid stays read only: src/lib/caps.ts
+    /// `readOnly` words it for the app, which never sends one.
+    async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        Err(format!("{} tables are read only here.", conn.engine.label()))
+    }
 }
 
 /// Cassandra: a driver session per keyspace; the keyspace is the schema
@@ -282,6 +336,11 @@ impl Driver for Cassandra {
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         cassandra::table_info(state, conn, schema, table).await
     }
+    /// An update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one
+    /// behind. The grid stays read only, as ClickHouse's.
+    async fn apply_edits(&self, _req: EditRequest, conn: &Conn, _cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        Err(format!("{} tables are read only here.", conn.engine.label()))
+    }
 }
 
 /// DuckDB: a file opened in-process, so nothing to ping; the schema is one of the file's
@@ -312,5 +371,16 @@ impl Driver for Duckdb {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         duckdb::table_info(state, conn, schema, table).await
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        duckdb::apply_edits(req, conn, cx).await
+    }
+    async fn diagram(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        let open = state.duckdb(conn).await?;
+        erd::duckdb::diagram(&open, schema, picked).await
+    }
+    async fn links(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        let open = state.duckdb(conn).await?;
+        erd::duckdb::links(&open, schema).await
     }
 }

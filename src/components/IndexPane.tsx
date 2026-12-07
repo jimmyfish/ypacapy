@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { api } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { ES_DOCS, hitDoc, mappingFields, settingsRows } from "../lib/esreq";
@@ -7,7 +7,7 @@ import type { TableTab } from "../types";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
-import { Box, DocResults, FieldPath, FindBar, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, FindBar, InfoState, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { badBox } from "../lib/tabPages";
 import { ArrowDownToLine, ArrowUpDown, Braces, ChevronsLeft, Funnel, ListTree, SearchX, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
@@ -31,19 +31,13 @@ export function IndexPane({ tab }: { tab: TableTab }) {
   const est = index?.docs ?? stream?.docs ?? null;
   // JSON first: an index holds documents
   const as = tab.as ?? "json";
-  const [optsOpen, setOptsOpen] = useState(false);
   // a read shows the documents, from any subtab
-  const read = (offset = tab.offset) => {
-    if (tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
-    void st.readTable(tab.id, { offset });
-  };
-  useRunKey(() => read(0));
+  const { put, read, reset, optsOpen, setOptsOpen, ms } = useDocPage(tab);
   // "1 – 20 of N": with no query N is _cat's docs.count (~), never counted; with one, N waits for "count", one _count
   const queryText = tab.where.trim();
   const pagerCount = usePagerCount(tab.run.runId);
 
   if (!conn || !session) return null;
-  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
   const bad = badBox(o);
   const showOpts = optsOpen || bad === "sort" || bad === "_source";
   // the hits as the server sent them; a card shows one as _id and _source
@@ -67,11 +61,6 @@ export function IndexPane({ tab }: { tab: TableTab }) {
     if (tab.offset) body.from = tab.offset;
     body.size = limit;
     st.newQueryTab(`GET ${tab.table}/_search\n${JSON.stringify(body, null, 2)}\n`, tab.table);
-  };
-  // updateTab is synchronous: the read that follows sees the cleared boxes
-  const reset = () => {
-    put({ where: "", project: "", sort: "", limit: "" });
-    void st.readTable(tab.id, { offset: 0 });
   };
   const addSort = () => {
     // the newest first, on the mapping's first date field; else an empty box to fill
@@ -261,7 +250,6 @@ export function IndexPane({ tab }: { tab: TableTab }) {
       </div>
     );
 
-  const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
       <FindBar
@@ -274,21 +262,7 @@ export function IndexPane({ tab }: { tab: TableTab }) {
             <Box id={`mq-p-${tab.id}`} label="_source" placeholder='["status", "total"]' value={tab.project ?? ""} invalid={bad === "_source"} onChange={(v) => put({ project: v })} />
           </>
         }
-        paging={
-          <label className="mq-field mq-num">
-            <span className="mq-k">size</span>
-            <input
-              className="mq-in"
-              inputMode="numeric"
-              placeholder={String(rowLimit)}
-              spellCheck={false}
-              autoComplete="off"
-              value={tab.limit ?? ""}
-              onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })}
-              onKeyDown={(e) => e.key === "Enter" && read(0)}
-            />
-          </label>
-        }
+        paging={<SizeInput tab={tab} label="size" rowLimit={rowLimit} onEnter={() => read(0)} />}
         showOpts={showOpts}
         optsSet={optsSet}
         optsTitle="Sort, _source and size"

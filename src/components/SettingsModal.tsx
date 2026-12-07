@@ -11,7 +11,7 @@ import { DEFAULT_LEVEL, type Conn, type SecurityLevel, type Settings } from "../
 import { isFile } from "../lib/caps";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
-import { family, kindsOf, queryWords } from "../lib/engines";
+import { family, queryWords } from "../lib/engines";
 import { ago, when } from "../lib/time";
 import { useUpdates } from "../updates";
 import { RELEASES_URL, mb, releaseDate } from "../lib/updater";
@@ -21,7 +21,7 @@ import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
 import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
-import { storedList, optNum, Tri, tri, fromTri, SetItem, TriSelect, Protection, Warn, WARNINGS, SecuritySection, strictOnly, QueryLimits } from "./ConnFields";
+import { storedList, optNum, numText, Tri, tri, fromTri, SetItem, TriSelect, WARNINGS, SecuritySection, strictOnly, QueryLimits, protectionOf, warnOf, useProtectLock } from "./ConnFields";
 
 function Shell({ title, onClose, children, wide, style }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean; style?: React.CSSProperties }) {
   return (
@@ -131,17 +131,17 @@ function ConnSecurityPane({ conn }: { conn: Conn }) {
   // SQL only: the warnings
   const sql = family(conn.engine).family === "sql";
   const [level, setLevel] = useState(conn.level);
-  const [protection, setProtection] = useState<Protection>({ touchId: !!conn.touchId, window: conn.unlockWindow ?? 0, list: conn.protect ?? kindsOf(conn.engine) });
-  const [warn, setWarn] = useState<Warn>({ limit: tri(conn.warnBigLimit), update: tri(conn.warnUpdateAll) });
+  const [protection, setProtection] = useState(protectionOf(conn, conn.engine));
+  const [warn, setWarn] = useState(warnOf(conn));
   // a Strict connection stays open for lowering only while this pane is open
-  useEffect(() => () => void api.lockProtect().catch(() => {}), []);
+  useProtectLock();
   // a save that failed (Strict still locked) puts back what is saved
   const revert = () => {
     const c = useStore.getState().conns.find((x) => x.id === conn.id);
     if (!c) return;
     setLevel(c.level);
-    setProtection({ touchId: !!c.touchId, window: c.unlockWindow ?? 0, list: c.protect ?? kindsOf(c.engine) });
-    setWarn({ limit: tri(c.warnBigLimit), update: tri(c.warnUpdateAll) });
+    setProtection(protectionOf(c, c.engine));
+    setWarn(warnOf(c));
   };
   return (
     <div className="set-pane conn-pane">
@@ -186,8 +186,8 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
   const [save, err] = useConnSave(conn.id);
   const lite = isFile(conn.engine);
   const qBeat = queryWords(conn.engine)[4];
-  const [rowLimit, setRowLimit] = useState(conn.rowLimit ? String(conn.rowLimit) : "");
-  const [stmtTimeout, setStmtTimeout] = useState(conn.statementTimeout ? String(conn.statementTimeout) : "");
+  const [rowLimit, setRowLimit] = useState(numText(conn.rowLimit));
+  const [stmtTimeout, setStmtTimeout] = useState(numText(conn.statementTimeout));
   const [keepHistory, setKeepHistory] = useState<Tri>(tri(conn.keepHistory));
   const [heartbeat, setHeartbeat] = useState<Tri>(tri(conn.heartbeat));
   // the two numbers save once typing pauses, and when the pane closes

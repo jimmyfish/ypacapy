@@ -4,6 +4,8 @@ import type { Conn, Engine, SslMode } from "../../types";
 import type { ImportCandidate, ImportKey, MissingField } from "../connImport";
 import { portless } from "../connRules";
 import { ENGINE_NAME, PORTS, isFile } from "../caps";
+import { family } from "../engines";
+import { myWire } from "../sql";
 import { readUrl, urlish, dbUrl, type Entry, type Parts } from "./readers";
 import { DB_WORDS, GENERIC, GLUE_TAIL, IFFY, LABEL, NOT_DB, PORT_ENGINE, PREFIX_ENGINE, engineOf, glued, words, type Field, type KeyInfo } from "./vocab";
 
@@ -26,7 +28,6 @@ const SSL_WORDS: Record<string, SslMode> = {
 };
 /** engines whose TLS is an SSL mode (the rest turn TLS on or off) */
 const SSL_MODE_ENGINES = new Set<Engine | null>(["postgres", "cockroach", "mysql", "mariadb", null]);
-export const REST = new Set<Engine>(["elasticsearch", "opensearch", "qdrant"]);
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 const isIp = (h: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
@@ -141,7 +142,7 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
     const ok =
       info.word === "NAME" ? (has("host") || !!url) && !got.database
       : info.word === "SECRET" ? !got.password && (["host", "port", "user", "database", "url"] as Field[]).some(has)
-      : info.word === "SCHEMA" ? (engine === "mysql" || engine === "mariadb") && !got.database
+      : info.word === "SCHEMA" ? myWire(engine) && !got.database
       : fileEng && !got.file;
     if (ok) got[info.field!] = { e, word: info.word };
   }
@@ -172,7 +173,7 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
     const port = url?.explicitPort ? validPort(p.port ?? "") : got.port ? validPort(val("port")) : validPort(p.port ?? "");
     if (port !== undefined) conn.port = port;
     else if (engine && PORTS[engine] && !portless(engine, p)) conn.port = PORTS[engine];
-    if (database && !REST.has(engine as Engine)) conn.database = database;
+    if (database && !(engine && family(engine).rest)) conn.database = database;
     let u = user;
     // the postgres image's own user, when the env names only its password
     if (!u && docker && engine === "postgres" && anyPw) u = "postgres";

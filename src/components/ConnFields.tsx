@@ -1,9 +1,9 @@
 import "./ConnFields.css";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { DEFAULT_ROW_LIMIT, useStore } from "../store";
 import { api } from "../lib/api";
-import { LEVELS, STATEMENTS, stmtOn, type Approval, type Engine, type SecurityLevel } from "../types";
+import { LEVELS, STATEMENTS, stmtOn, type Approval, type Conn, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, kindsOf, queryWords } from "../lib/engines";
@@ -21,6 +21,9 @@ import { Lock, LockOpen, ico } from "./Icon";
 export const storedList = (l: string[], e: Engine) => (l.length === kindsOf(e).length ? undefined : l);
 
 export const optNum = (s: string) => (s.trim() && Number(s) > 0 ? Number(s) : undefined);
+
+/** A saved number as its field shows it: empty when missing (or 0) */
+export const numText = (n?: number) => (n ? String(n) : "");
 
 /** A number field with its unit where empty means "use the value in Settings" (shown as the placeholder). */
 export function OptUnit({ id, value, unit, placeholder, onChange }: { id: string; value: string; unit: string; placeholder: string; onChange: (v: string) => void }) {
@@ -89,6 +92,12 @@ export interface Protection {
   list: string[];
 }
 
+/** What a connection's guard starts from: as saved; a new one (of engine e) lists every kind */
+export const protectionOf = (c: Conn | undefined, e: Engine): Protection => ({ touchId: !!c?.touchId, window: c?.unlockWindow ?? 0, list: c?.protect ?? kindsOf(e) });
+
+/** A Strict connection opened for changes locks again when the dialog or pane that opened it goes */
+export const useProtectLock = () => useEffect(() => () => void api.lockProtect().catch(() => {}), []);
+
 /** Touch ID and the unlock window mean something only under Strict: what a connection saves of them at level l */
 export const strictOnly = (l: SecurityLevel, p: Protection) => ({ touchId: (l === "strict" && p.touchId) || undefined, unlockWindow: l === "strict" && p.window ? p.window : undefined });
 
@@ -109,6 +118,9 @@ export interface Warn {
   limit: Tri;
   update: Tri;
 }
+
+/** A connection's warnings as saved; a new one follows Settings */
+export const warnOf = (c?: Conn): Warn => ({ limit: tri(c?.warnBigLimit), update: tri(c?.warnUpdateAll) });
 
 /** The two warnings: [key in Warn, key in Settings, label, description]. */
 export const WARNINGS: [keyof Warn, "warnBigLimit" | "warnUpdateAll", ReactNode, string][] = [

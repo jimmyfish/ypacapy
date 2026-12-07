@@ -209,13 +209,14 @@ export const tableKey = (info?: { columns: { name: string; primary: boolean }[] 
 /** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL, SQL Server
  *  and DuckDB take the session's (search_path, the login's default schema, the picked schema), else their own default. */
 export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
-  if (caps(engine).dbIsSchema) return s.database;
-  if (engine === "sqlite") return "main";
-  return s.schema || s.info?.defaultSchema || (engine === "mssql" ? "dbo" : engine === "duckdb" ? "main" : "public");
+  const c = caps(engine);
+  if (c.dbIsSchema) return s.database;
+  if (engine === "sqlite") return c.defaultSchema;
+  return s.schema || s.info?.defaultSchema || c.defaultSchema;
 }
 
 /** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */
-export const myWire = (e: Engine | undefined): boolean => e === "mysql" || e === "mariadb";
+export const myWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "my";
 
 /** PostgreSQL's wire protocol and SQL: PostgreSQL itself, and CockroachDB on the same driver */
-export const pgWire = (e: Engine | undefined): boolean => e === "postgres" || e === "cockroach";
+export const pgWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "pg";

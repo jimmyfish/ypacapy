@@ -171,18 +171,6 @@ mod imp {
 
     const NO_KEYRING: &str = "No keyring found. ypacapy keeps passwords in the system keyring (Secret Service): start or unlock GNOME Keyring, KWallet or KeePassXC, then try again.";
 
-    /// Each call runs on its own plain thread: zbus's blocking API may block_on a runtime of its own,
-    /// which would panic on a thread already inside tokio (our callers are Tauri commands and
-    /// spawn_blocking). The calls are few (save, connect, unlock), so a thread each costs nothing.
-    fn on_thread<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
-        std::thread::Builder::new()
-            .name("keyring".into())
-            .spawn(f)
-            .map_err(|e| format!("Keyring: {e}"))?
-            .join()
-            .map_err(|_| "Keyring: the Secret Service call failed unexpectedly".to_string())?
-    }
-
     /// No Secret Service provider, or no session bus to find one on.
     fn no_provider(e: &Error) -> bool {
         const MISSING: [&str; 3] = ["org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner", "org.freedesktop.DBus.Error.Spawn"];
@@ -218,55 +206,46 @@ mod imp {
     }
 
     pub fn set(account: &str, secret: &[u8]) -> Result<(), String> {
-        let (account, secret) = (account.to_owned(), secret.to_vec());
-        on_thread(move || {
-            let ss = connect()?;
-            let col = ss.get_default_collection().map_err(|e| match e {
-                Error::NoResult => "Keyring: there is no default keyring. Make one the default in Seahorse, KWallet or KeePassXC, then try again.".to_string(),
-                e => err(e),
-            })?;
-            // a locked keyring: the provider shows its own unlock prompt
-            if col.is_locked().map_err(err)? {
-                col.unlock().map_err(err)?;
-            }
-            let label = super::item_label(&account);
-            // replace: an item with the same attributes is overwritten, not duplicated
-            col.create_item(&label, attrs(&account), &secret, true, "text/plain").map_err(err)?;
-            Ok(())
-        })
+        let ss = connect()?;
+        let col = ss.get_default_collection().map_err(|e| match e {
+            Error::NoResult => "Keyring: there is no default keyring. Make one the default in Seahorse, KWallet or KeePassXC, then try again.".to_string(),
+            e => err(e),
+        })?;
+        // a locked keyring: the provider shows its own unlock prompt
+        if col.is_locked().map_err(err)? {
+            col.unlock().map_err(err)?;
+        }
+        let label = super::item_label(account);
+        // replace: an item with the same attributes is overwritten, not duplicated
+        col.create_item(&label, attrs(account), secret, true, "text/plain").map_err(err)?;
+        Ok(())
     }
 
     pub fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
-        let account = account.to_owned();
-        on_thread(move || {
-            let ss = connect()?;
-            let found = ss.search_items(attrs(&account)).map_err(err)?;
-            let item = match (found.unlocked.first(), found.locked.first()) {
-                (Some(item), _) => item,
-                (None, Some(item)) => {
-                    item.unlock().map_err(err)?;
-                    item
-                }
-                (None, None) => return Ok(None),
-            };
-            item.get_secret().map(Some).map_err(err)
-        })
+        let ss = connect()?;
+        let found = ss.search_items(attrs(account)).map_err(err)?;
+        let item = match (found.unlocked.first(), found.locked.first()) {
+            (Some(item), _) => item,
+            (None, Some(item)) => {
+                item.unlock().map_err(err)?;
+                item
+            }
+            (None, None) => return Ok(None),
+        };
+        item.get_secret().map(Some).map_err(err)
     }
 
     pub fn delete(account: &str) -> Result<(), String> {
-        let account = account.to_owned();
-        on_thread(move || {
-            let ss = connect()?;
-            let found = ss.search_items(attrs(&account)).map_err(err)?;
-            for item in found.locked.iter() {
-                item.unlock().map_err(err)?;
-            }
-            // every match, so a stray duplicate never brings an old password back
-            for item in found.unlocked.iter().chain(found.locked.iter()) {
-                item.delete().map_err(err)?;
-            }
-            Ok(())
-        })
+        let ss = connect()?;
+        let found = ss.search_items(attrs(account)).map_err(err)?;
+        for item in found.locked.iter() {
+            item.unlock().map_err(err)?;
+        }
+        // every match, so a stray duplicate never brings an old password back
+        for item in found.unlocked.iter().chain(found.locked.iter()) {
+            item.delete().map_err(err)?;
+        }
+        Ok(())
     }
 }
 
@@ -283,10 +262,44 @@ mod imp {
     }
 }
 
-pub use imp::{delete, get, set};
+/// Runs a keychain call (and the passphrase's PBKDF2) off the async runtime's threads, and waits for it there: a
+/// keychain call can wait on an unlock prompt.
+/// - Linux: on its own plain thread. zbus's blocking API may block_on a runtime of its own, which would panic on a
+///   thread already inside tokio (tokio's blocking pool included). The calls are few (save, connect, unlock), so a
+///   thread each costs nothing.
+/// - Elsewhere: tokio's blocking pool.
+async fn off_runtime<T: Send + 'static>(f: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
+    if cfg!(target_os = "linux") {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        std::thread::Builder::new()
+            .name("keyring".into())
+            .spawn(move || {
+                let _ = tx.send(f());
+            })
+            .map_err(|e| format!("Keyring: {e}"))?;
+        rx.await.map_err(|_| "Keyring: the Secret Service call failed unexpectedly".to_string())?
+    } else {
+        tokio::task::spawn_blocking(f).await.map_err(|e| e.to_string())?
+    }
+}
 
-pub fn get_string(account: &str) -> Result<Option<String>, String> {
-    Ok(get(account)?.map(|b| String::from_utf8_lossy(&b).into_owned()))
+pub async fn set(account: &str, secret: &[u8]) -> Result<(), String> {
+    let (account, secret) = (account.to_owned(), secret.to_vec());
+    off_runtime(move || imp::set(&account, &secret)).await
+}
+
+pub async fn get(account: &str) -> Result<Option<Vec<u8>>, String> {
+    let account = account.to_owned();
+    off_runtime(move || imp::get(&account)).await
+}
+
+pub async fn delete(account: &str) -> Result<(), String> {
+    let account = account.to_owned();
+    off_runtime(move || imp::delete(&account)).await
+}
+
+pub async fn get_string(account: &str) -> Result<Option<String>, String> {
+    Ok(get(account).await?.map(|b| String::from_utf8_lossy(&b).into_owned()))
 }
 
 fn hex(b: &[u8]) -> String {
@@ -301,35 +314,55 @@ fn derive(pass: &str, salt: &[u8], iterations: u32) -> [u8; 32] {
     pbkdf2::pbkdf2_hmac_array::<sha2::Sha256, 32>(pass.as_bytes(), salt, iterations)
 }
 
-pub fn has_passphrase() -> Result<bool, String> {
-    Ok(get(PASSPHRASE)?.is_some())
+pub async fn has_passphrase() -> Result<bool, String> {
+    Ok(get(PASSPHRASE).await?.is_some())
 }
 
-pub fn set_passphrase(pass: &str) -> Result<(), String> {
-    let mut salt = [0u8; 16];
-    getrandom::fill(&mut salt).map_err(|e| format!("no random source: {e}"))?;
-    let record = format!("pbkdf2-sha256${ITERATIONS}${}${}", hex(&salt), hex(&derive(pass, &salt, ITERATIONS)));
-    set(PASSPHRASE, record.as_bytes())
+/// has_passphrase for code that can't await (conns::load turning old files into security levels): waits on the
+/// calling thread. Linux: on a thread of its own, as off_runtime says why.
+pub fn has_passphrase_blocking() -> Result<bool, String> {
+    let get = || -> Result<bool, String> { Ok(imp::get(PASSPHRASE)?.is_some()) };
+    if cfg!(target_os = "linux") {
+        std::thread::scope(|s| s.spawn(get).join()).map_err(|_| "Keyring: the Secret Service call failed unexpectedly".to_string())?
+    } else {
+        get()
+    }
 }
 
-pub fn clear_passphrase() -> Result<(), String> {
-    delete(PASSPHRASE)
+pub async fn set_passphrase(pass: &str) -> Result<(), String> {
+    let pass = pass.to_owned();
+    off_runtime(move || {
+        let mut salt = [0u8; 16];
+        getrandom::fill(&mut salt).map_err(|e| format!("no random source: {e}"))?;
+        let record = format!("pbkdf2-sha256${ITERATIONS}${}${}", hex(&salt), hex(&derive(&pass, &salt, ITERATIONS)));
+        imp::set(PASSPHRASE, record.as_bytes())
+    })
+    .await
+}
+
+pub async fn clear_passphrase() -> Result<(), String> {
+    delete(PASSPHRASE).await
 }
 
 /// Whether `pass` is the passphrase. Err when none is set or the stored record is unreadable.
-pub fn check_passphrase(pass: &str) -> Result<bool, String> {
-    let rec = get_string(PASSPHRASE)?.ok_or("No passphrase is set. Use Set passphrase.")?;
-    let parts: Vec<&str> = rec.split('$').collect();
-    let [kind, iter, salt, hash] = parts[..] else { return Err("The stored passphrase is unreadable".into()) };
-    let (Ok(iter), Some(salt), Some(hash)) = (iter.parse::<u32>(), unhex(salt), unhex(hash)) else {
-        return Err("The stored passphrase is unreadable".into());
-    };
-    if kind != "pbkdf2-sha256" || hash.len() != 32 {
-        return Err("The stored passphrase is unreadable".into());
-    }
-    let got = derive(pass, &salt, iter);
-    // constant time
-    Ok(got.iter().zip(hash.iter()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0)
+pub async fn check_passphrase(pass: &str) -> Result<bool, String> {
+    let pass = pass.to_owned();
+    off_runtime(move || {
+        let rec = imp::get(PASSPHRASE)?.ok_or("No passphrase is set. Use Set passphrase.")?;
+        let rec = String::from_utf8_lossy(&rec);
+        let parts: Vec<&str> = rec.split('$').collect();
+        let [kind, iter, salt, hash] = parts[..] else { return Err("The stored passphrase is unreadable".into()) };
+        let (Ok(iter), Some(salt), Some(hash)) = (iter.parse::<u32>(), unhex(salt), unhex(hash)) else {
+            return Err("The stored passphrase is unreadable".into());
+        };
+        if kind != "pbkdf2-sha256" || hash.len() != 32 {
+            return Err("The stored passphrase is unreadable".into());
+        }
+        let got = derive(&pass, &salt, iter);
+        // constant time
+        Ok(got.iter().zip(hash.iter()).fold(0u8, |acc, (a, b)| acc | (a ^ b)) == 0)
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -340,15 +373,16 @@ mod tests {
     #[ignore]
     fn keychain_roundtrip() {
         let account = "test-roundtrip";
-        super::set(account, b"secret").unwrap();
-        assert_eq!(super::get(account).unwrap().as_deref(), Some(&b"secret"[..]));
+        use super::imp::{delete, get, set};
+        set(account, b"secret").unwrap();
+        assert_eq!(get(account).unwrap().as_deref(), Some(&b"secret"[..]));
         // a second save replaces the first
-        super::set(account, b"secret 2").unwrap();
-        assert_eq!(super::get(account).unwrap().as_deref(), Some(&b"secret 2"[..]));
-        super::delete(account).unwrap();
-        assert_eq!(super::get(account).unwrap(), None);
+        set(account, b"secret 2").unwrap();
+        assert_eq!(get(account).unwrap().as_deref(), Some(&b"secret 2"[..]));
+        delete(account).unwrap();
+        assert_eq!(get(account).unwrap(), None);
         // deleting what is not there is fine
-        super::delete(account).unwrap();
+        delete(account).unwrap();
     }
 
     #[test]

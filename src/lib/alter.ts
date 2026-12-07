@@ -242,6 +242,22 @@ export function alterText(engine: Engine, statements: string[]): string {
   return myWire(engine) || engine === "cockroach" ? body : `BEGIN;\n${body}\nCOMMIT;`;
 }
 
+/** what a column's type change does to the table, after "x changes type." */
+function typeChange(engine: Engine, table: string): string {
+  switch (engine) {
+    case "postgres":
+      return `Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`;
+    case "cockroach":
+      return "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.";
+    case "mssql":
+      return `SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`;
+    case "duckdb":
+      return "DuckDB rewrites the column for that. Values that don't cast make it fail.";
+    default:
+      return `${caps(engine).name} copies ${table} for that and blocks writes till it's done.`;
+  }
+}
+
 /** What may go wrong or take a while: amber rows in Review. Drops get the shredder line there instead. */
 export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], info: TableInfo): string[] {
   const w: string[] = [];
@@ -256,18 +272,7 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
       continue;
     }
     const n = d.name.trim();
-    if (c && changed(d, "type"))
-      w.push(
-        engine === "postgres"
-          ? `${n} changes type. Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`
-          : engine === "cockroach"
-            ? `${n} changes type. CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.`
-          : engine === "mssql"
-            ? `${n} changes type. SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`
-          : engine === "duckdb"
-            ? `${n} changes type. DuckDB rewrites the column for that. Values that don't cast make it fail.`
-            : `${n} changes type. ${caps(engine).name} copies ${table} for that and blocks writes till it's done.`,
-      );
+    if (c && changed(d, "type")) w.push(`${n} changes type. ${typeChange(engine, table)}`);
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
     if (!c && !d.nullable && !d.def.trim() && (pgWire(engine) || engine === "mssql" || engine === "duckdb")) w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }

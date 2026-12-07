@@ -10,7 +10,7 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
 use super::tokens::{line_starts, locator};
-use super::{classify_one, keywords, Classified, ALTER, CREATE, DELETE, DROP, EXEC, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::{classify_one, keywords, scan_keyword, Classified, Kind};
 use crate::conns::Engine;
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
@@ -40,7 +40,7 @@ pub(super) fn classify(sql: &str) -> Classified {
 fn one_batch(b: &Batch) -> Classified {
     let mut c = classify_one(&b.text, Engine::Mssql);
     if b.calls_procedure {
-        c.kinds.insert(EXEC);
+        c.kinds.insert(Kind::Exec);
     }
     c
 }
@@ -48,13 +48,13 @@ fn one_batch(b: &Batch) -> Classified {
 /// What the guard's visitor makes of a statement before the kinds every engine shares: EXEC is a kind of its
 /// own, and a write to a #temp table or a @table variable belongs to the session, so it changes no data.
 /// True when that write is all the statement is (the visitor adds nothing for it).
-pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<usize>) -> bool {
+pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
     if let Statement::Execute { .. } = s {
-        out.insert(EXEC);
+        out.insert(Kind::Exec);
     }
     // OUTPUT … INTO writes its rows to that table, whatever the statement's own target
     if output_into(s).iter().any(|t| !local(t.to_string())) {
-        out.insert(INSERT);
+        out.insert(Kind::Insert);
     }
     local_target(s)
 }
@@ -119,60 +119,30 @@ pub(super) fn scan(stmts: &[Vec<Token>], c: &mut Classified) {
     let module = |k: &Keyword| matches!(k, Keyword::PROCEDURE | Keyword::PROC | Keyword::FUNCTION | Keyword::TRIGGER | Keyword::VIEW);
     match lead.as_slice() {
         [Keyword::CREATE, Keyword::OR, Keyword::ALTER, k, ..] if module(k) => {
-            c.kinds.extend([CREATE, ALTER]);
+            c.kinds.extend([Kind::Create, Kind::Alter]);
             return;
         }
         [Keyword::CREATE, k, ..] if module(k) => {
-            c.kinds.insert(CREATE);
+            c.kinds.insert(Kind::Create);
             return;
         }
         [Keyword::ALTER, k, ..] if module(k) => {
-            c.kinds.insert(ALTER);
+            c.kinds.insert(Kind::Alter);
             return;
         }
         _ => {}
     }
     for s in stmts {
         let (words, first) = keywords(s);
-        for (i, k) in words.iter().enumerate() {
+        for (i, &k) in words.iter().enumerate() {
             match k {
-                Keyword::INSERT => {
-                    c.kinds.insert(INSERT);
-                }
-                Keyword::UPDATE => {
-                    c.kinds.insert(UPDATE);
-                    if !words[i..].contains(&Keyword::WHERE) {
-                        c.update_all = true;
-                    }
-                }
-                Keyword::DELETE => {
-                    c.kinds.insert(DELETE);
-                }
-                Keyword::MERGE => {
-                    c.kinds.extend([INSERT, UPDATE, DELETE]);
-                }
                 Keyword::EXEC | Keyword::EXECUTE => {
-                    c.kinds.insert(EXEC);
+                    c.kinds.insert(Kind::Exec);
                 }
-                Keyword::ALTER => {
-                    c.kinds.insert(ALTER);
+                Keyword::DENY => {
+                    c.kinds.insert(Kind::Grant);
                 }
-                Keyword::DROP => {
-                    c.kinds.insert(DROP);
-                }
-                Keyword::TRUNCATE => {
-                    c.kinds.insert(TRUNCATE);
-                }
-                Keyword::CREATE => {
-                    c.kinds.insert(CREATE);
-                }
-                Keyword::GRANT | Keyword::DENY => {
-                    c.kinds.insert(GRANT);
-                }
-                Keyword::REVOKE => {
-                    c.kinds.insert(REVOKE);
-                }
-                _ => {}
+                _ => scan_keyword(k, &words[i..], c),
             }
         }
         c.last_is_query = matches!(first, Keyword::SELECT | Keyword::WITH);

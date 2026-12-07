@@ -212,8 +212,7 @@ async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
     if conn.engine.file_based() || conn.id.is_empty() {
         return Ok(None);
     }
-    let account = crate::keychain::conn_account(&conn.id);
-    tokio::task::spawn_blocking(move || crate::keychain::get_string(&account)).await.map_err(|e| e.to_string())?
+    crate::keychain::get_string(&crate::keychain::conn_account(&conn.id)).await
 }
 
 fn host_of(conn: &Conn) -> String {

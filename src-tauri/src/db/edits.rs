@@ -27,41 +27,66 @@ pub(super) async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bo
     let work = async {
         on_pool!(&open.pool, p => {
             let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
-            let mut total = 0;
-            for (index, s) in stmts.iter().enumerate() {
-                let r = console::sent(s.as_str())
-                    .run_with(RawExec::changed(&mut *tx, s), |l, r| match r {
-                        Ok(_) if ddl => l.flag(Flag::Write),
-                        Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
-                        Err(e) => l.err(err_text(e)),
-                    })
-                    .await;
-                let missed = match r {
-                    Ok(n) => match missed(index, ddl, n) {
-                        Some(m) => m,
-                        None => {
-                            total += 1;
-                            continue;
-                        }
-                    },
-                    Err(err) => Applied::Failed { index, err },
-                };
-                // nothing is kept: roll back now (dropping the transaction would too, a moment later)
-                let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
-                return Ok(missed);
+            match statements(&mut *tx, stmts, ddl, |c, s| c.changed(s), err_text).await {
+                Ok(n) => {
+                    console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
+                    Ok::<_, sqlx::Error>(Applied::Done(n))
+                }
+                Err(missed) => {
+                    // nothing is kept: roll back now (dropping the transaction would too, a moment later)
+                    let _ = console::sent("rollback").run(tx.rollback(), console::ok, err_text).await;
+                    Ok(missed)
+                }
             }
-            console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
-            Ok(Applied::Done(total))
         })
     };
+    timed(timeout_s, work, || {}).await
+}
+
+/// A save's statements in the transaction open on `c`, each through `exec`. Console history: each statement (flag
+/// write; a count other than one, flag err). Ok: how many ran, all applied, for the commit; Err: the miss or the
+/// failure that rolls the save back.
+pub(in crate::db) async fn statements<C, E>(
+    c: &mut C,
+    stmts: &[String],
+    ddl: bool,
+    mut exec: impl for<'a> FnMut(&'a mut C, &'a str) -> BoxFuture<'a, Result<u64, E>>,
+    err_text: impl Fn(&E) -> String,
+) -> Result<u64, Applied<E>> {
+    for (index, s) in stmts.iter().enumerate() {
+        let r = console::sent(s.as_str())
+            .run_with(exec(c, s), |l, r| match r {
+                Ok(_) if ddl => l.flag(Flag::Write),
+                Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
+                Err(e) => l.err(err_text(e)),
+            })
+            .await;
+        match r {
+            Ok(n) => {
+                if let Some(m) = missed(index, ddl, n) {
+                    return Err(m);
+                }
+            }
+            Err(err) => return Err(Applied::Failed { index, err }),
+        }
+    }
+    Ok(stmts.len() as u64)
+}
+
+/// A save's work under the statement timeout (0: none). When the timeout ends it, `stop` runs, then the calls
+/// still waiting are told as timed out.
+pub(in crate::db) async fn timed<E>(timeout_s: u64, work: impl std::future::Future<Output = Result<Applied<E>, E>>, stop: impl FnOnce()) -> Result<Applied<E>, E> {
     if timeout_s == 0 {
         return work.await;
     }
-    let out = tokio::time::timeout(Duration::from_secs(timeout_s), work).await.unwrap_or(Ok(Applied::TimedOut));
-    if matches!(out, Ok(Applied::TimedOut)) {
-        console::stopped(true);
+    match tokio::time::timeout(Duration::from_secs(timeout_s), work).await {
+        Ok(r) => r,
+        Err(_) => {
+            stop();
+            console::stopped(true);
+            Ok(Applied::TimedOut)
+        }
     }
-    out
 }
 
 /// What a save answers: the run's outcome, and for a failed or missed change the index of its statement in the
@@ -87,34 +112,14 @@ pub async fn apply_edits(
         return Err("Nothing to save.".into());
     }
     let what = format!("{} · Save", req.table);
-    let conn_id = conn.id.clone();
-    console::scope(&conn_id, Who::App, what, apply_edits_in(req, conn, state, settings, guard_state, store)).await
+    let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
+    console::scope(&conn.id, Who::App, what, driver(conn.engine).apply_edits(req, &conn, cx)).await
 }
 
-async fn apply_edits_in(
-    req: EditRequest,
-    conn: Conn,
-    state: State<'_, DbState>,
-    settings: State<'_, SettingsState>,
-    guard_state: State<'_, GuardState>,
-    store: State<'_, LocalStore>,
-) -> Result<EditOutcome, String> {
-    let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
-    match conn.engine {
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach => {}
-        Engine::Mssql => return mssql::apply_edits(req, &conn, cx).await,
-        Engine::Duckdb => return duckdb::apply_edits(req, &conn, cx).await,
-        Engine::Redis => return Err("Editing values in the grid is not available for Redis yet.".into()),
-        Engine::Mongo => return Err("Editing documents in the grid is not available for MongoDB yet.".into()),
-        // ClickHouse rewrites whole data parts to change a row; on Cassandra an update is an upsert and a delete
-        // writes a tombstone, so an edit could bring back a row or leave one behind. The grid stays read only:
-        // src/lib/caps.ts `readOnly` words it for the app, which never sends one.
-        Engine::Clickhouse | Engine::Cassandra => return Err(format!("{} tables are read only here.", conn.engine.label())),
-        Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => return Err(format!("Editing in the grid is not available for {} yet.", conn.engine.label())),
-    }
-    let mut req = req;
+/// A save on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB)
+pub(in crate::db) async fn sqlx_apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let approval = req.approval.take();
-    let (st, req, conn): (&DbState, &EditRequest, &Conn) = (cx.db, &req, &conn);
+    let (st, req): (&DbState, &EditRequest) = (cx.db, &req);
     let apply = |database: String, timeout_s: u64| async move {
         let open = st.get(conn, &database).await?;
         apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))

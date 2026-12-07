@@ -8,9 +8,16 @@ import { isObj } from "./bson";
 import type { DocFormats } from "../types";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)(.*)$/i;
+const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)([\s\S]*)$/i;
 const isMethod = (l: string) => /^\s*(GET|POST|PUT|DELETE|HEAD|PATCH)(\s|$)/i.test(l);
 const isComment = (l: string) => /^\s*(#|\/\/)/.test(l);
+
+/** A request's method line cut up for colouring: the indent, the method as typed, the gap, the path (query string
+ * included) and the rest; null when the text doesn't start with a method */
+export function requestLine(text: string): [indent: string, method: string, gap: string, path: string, rest: string] | null {
+  const m = METHOD.exec(text);
+  return m ? [m[1], m[2], m[3], m[4], m[5]] : null;
+}
 
 /** A body line: keys, strings, numbers, true, false and null */
 function bodyLine(src: string): string {
@@ -26,11 +33,12 @@ function bodyLine(src: string): string {
 
 function line(src: string): string {
   if (isComment(src)) return `<span class="q-c">${esc(src)}</span>`;
-  const m = METHOD.exec(src);
+  const m = requestLine(src);
   if (m) {
-    const [path, qs = ""] = m[4].split(/(?=\?)/);
-    const method = m[2].toUpperCase();
-    return `${m[1]}<span class="el-m el-m-${method.toLowerCase()}">${esc(m[2])}</span>${m[3]}<span class="q-tb">${esc(path)}</span>${qs ? `<span class="q-f">${esc(qs)}</span>` : ""}${esc(m[5])}`;
+    const [ind, verb, gap, target, rest] = m;
+    const [path, qs = ""] = target.split(/(?=\?)/);
+    const method = verb.toUpperCase();
+    return `${ind}<span class="el-m el-m-${method.toLowerCase()}">${esc(verb)}</span>${gap}<span class="q-tb">${esc(path)}</span>${qs ? `<span class="q-f">${esc(qs)}</span>` : ""}${esc(rest)}`;
   }
   const ind = /^ +/.exec(src)?.[0] ?? "";
   return (ind ? `<span class="ind">${ind}</span>` : "") + bodyLine(src.slice(ind.length));

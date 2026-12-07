@@ -2,7 +2,7 @@
 
 use super::run::run_error;
 use super::*;
-use crate::db::edits::{missed, save};
+use crate::db::edits::{save, statements, timed};
 
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
@@ -16,38 +16,21 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
         let work = async {
             let cl = lease.client();
             console::sent("set xact_abort on; begin tran").run(run_count(cl, "set xact_abort on; begin tran"), console::ok, ms_err).await?;
-            let mut total = 0;
-            for (index, s) in req.statements.iter().enumerate() {
-                let r = console::sent(s.as_str())
-                    .run_with(run_count(cl, s), |l, r| match r {
-                        Ok(_) if req.ddl => l.flag(Flag::Write),
-                        Ok(n) => l.result(format!("{n} affected")).flag(if *n == 1 { Flag::Write } else { Flag::Err }),
-                        Err(e) => l.err(ms_err(e)),
-                    })
-                    .await;
-                let missed = match r {
-                    Ok(n) => match missed(index, req.ddl, n) {
-                        Some(m) => m,
-                        None => {
-                            total += 1;
-                            continue;
-                        }
-                    },
-                    Err(err) => Applied::Failed { index, err },
-                };
-                let _ = console::sent("if @@trancount > 0 rollback").run(run_count(cl, "if @@trancount > 0 rollback"), console::ok, ms_err).await;
-                return Ok(missed);
-            }
-            console::sent("commit").run(run_count(cl, "commit"), console::ok, ms_err).await?;
-            Ok::<_, TError>(Applied::Done(total))
+            Ok::<_, TError>(match statements(cl, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err).await {
+                Ok(n) => {
+                    console::sent("commit").run(run_count(cl, "commit"), console::ok, ms_err).await?;
+                    Applied::Done(n)
+                }
+                Err(missed) => {
+                    let _ = console::sent("if @@trancount > 0 rollback").run(run_count(cl, "if @@trancount > 0 rollback"), console::ok, ms_err).await;
+                    missed
+                }
+            })
         };
-        let out = if timeout_s == 0 { work.await } else { tokio::time::timeout(Duration::from_secs(timeout_s), work).await.unwrap_or(Ok(Applied::TimedOut)) };
+        let out = timed(timeout_s, work, || {}).await;
         match &out {
             // stopped mid-statement: closing the connection rolls the transaction back on the server
-            Ok(Applied::TimedOut) => {
-                lease.keep = false;
-                console::stopped(true);
-            }
+            Ok(Applied::TimedOut) => lease.keep = false,
             Err(e) if is_lost(e) => lease.keep = false,
             _ => {}
         }

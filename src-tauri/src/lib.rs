@@ -1,3 +1,4 @@
+mod auth;
 mod clipboard;
 mod conns;
 mod console;
@@ -179,12 +180,12 @@ pub fn run() {
             db::qdrant::qd_count,
             db::qdrant::qd_point,
             db::qdrant::qd_info,
-            guard::passphrase_status,
-            guard::set_passphrase,
-            guard::disable_passphrase,
-            guard::reset_passphrase,
-            guard::unlock_protect,
-            guard::lock_protect,
+            auth::passphrase_status,
+            auth::set_passphrase,
+            auth::disable_passphrase,
+            auth::reset_passphrase,
+            auth::unlock_protect,
+            auth::lock_protect,
             store::list_history,
             store::clear_history,
             store::list_saved,

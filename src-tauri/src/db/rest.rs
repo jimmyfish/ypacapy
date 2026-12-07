@@ -69,24 +69,26 @@ pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let wait = conn.connect_wait();
     let mut b = Client::builder().connect_timeout(wait).user_agent(format!("ypacapy/{}", env!("CARGO_PKG_VERSION")));
-    let read = |f: &Option<String>| -> Result<Option<Vec<u8>>, String> {
-        trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
-    };
     let tls = conn.tls.unwrap_or(TlsMode::Off);
     if tls == TlsMode::Insecure {
         b = b.tls_danger_accept_invalid_certs(true);
     }
     if tls != TlsMode::Off || trimmed(&conn.cloud_id).is_some() {
-        if let Some(ca) = read(&conn.ssl_ca)? {
+        if let Some(ca) = read_pem(&conn.ssl_ca)? {
             let certs = reqwest::Certificate::from_pem_bundle(&ca).map_err(|e| format!("The CA file isn't a PEM certificate: {e}"))?;
             b = b.tls_certs_merge(certs);
         }
-        if let Some(pem) = read(&conn.tls_cert)? {
+        if let Some(pem) = read_pem(&conn.tls_cert)? {
             // one PEM file holds the client certificate and its key
             b = b.identity(reqwest::Identity::from_pem(&pem).map_err(|e| format!("The client certificate file needs the certificate and its key, in PEM: {e}"))?);
         }
     }
     b.build().map_err(|e| err_text(&e))
+}
+
+/// A PEM file the connection names (CA, client certificate), read whole; None when it names none
+pub(crate) fn read_pem(f: &Option<String>) -> Result<Option<Vec<u8>>, String> {
+    trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
 }
 
 /// A transport error in words, with what caused it (the driver's top line alone says "error sending request")
@@ -196,6 +198,23 @@ pub(super) async fn open_of<C: RestClient>(state: &DbState, id: &str) -> Result<
         return Err(PageErr::server(format!("This connection isn't {}", names.join(" or "))));
     }
     open::<C>(state, &conn).await.map_err(|message| PageErr::Lost { message })
+}
+
+/// One read a tab (or a tree row) makes, in the console history as "<name> · <what>": the name as a path segment
+/// (`path`: the engine's segment for it), the connection's client, then `read` with both. A box the read needs is
+/// checked before this, so one that's refused is refused before the client opens.
+pub(super) async fn tab_read<C, T, F, Fut>(state: &DbState, id: &str, name: &str, path: fn(&str) -> Result<String, PageErr>, what: &str, read: F) -> Result<T, PageErr>
+where
+    C: RestClient,
+    F: FnOnce(Arc<C>, String) -> Fut,
+    Fut: Future<Output = Result<T, PageErr>>,
+{
+    console::scope(id, Who::App, format!("{name} · {what}"), async {
+        let seg = path(name)?;
+        let open = open_of::<C>(state, id).await?;
+        read(open, seg).await
+    })
+    .await
 }
 
 /// New connection > Test: a client of its own (not kept), the engine's own read, timed together
@@ -347,6 +366,11 @@ pub fn segment(name: &str, what: &str) -> Result<String, PageErr> {
 
 // ---------- JSON as a table ----------
 
+/// A JSON number or a quoted one
+pub(in crate::db) fn num(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+}
+
 /// A JSON value as a table cell: text as is, null as none, objects and arrays as compact JSON (ClickHouse's
 /// numbers as it wrote them, its maps and tuples too)
 pub(in crate::db) fn cell(v: &Value) -> Option<String> {
@@ -358,15 +382,10 @@ pub(in crate::db) fn cell(v: &Value) -> Option<String> {
 }
 
 /// An object's leaves as dotted paths (customer.email), arrays kept whole
-pub fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, Value)>) {
+pub fn flatten(prefix: &str, v: &Value) -> Vec<(String, Value)> {
     match v {
-        Value::Object(m) if !m.is_empty() => {
-            for (k, x) in m {
-                let p = if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") };
-                flatten(&p, x, out);
-            }
-        }
-        v => out.push((prefix.to_string(), v.clone())),
+        Value::Object(m) if !m.is_empty() => m.iter().flat_map(|(k, x)| flatten(&if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") }, x)).collect(),
+        v => vec![(prefix.to_string(), v.clone())],
     }
 }
 
@@ -510,9 +529,7 @@ pub async fn run<C: Console>(
         }
     };
     let ops = C::ops(&reqs);
-    let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
-    writes.sort_by_key(|k| C::KINDS.iter().position(|x| x == k));
-    writes.dedup();
+    let writes = guard::writes_in(&ops, C::KINDS);
     if let Some(ask) = guard::check_kinds(writes, false, Some(ops), conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }

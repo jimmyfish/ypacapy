@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::Value;
 
-use super::rest::{cell, Http, RestClient, Sign};
+use super::rest::{cell, num, Http, RestClient, Sign};
 use super::sql_run::{self, Failed, Ran};
 use super::*;
 use crate::guard::Classified;
@@ -260,11 +260,6 @@ impl CHOpen {
 
 pub(super) type Rows = Vec<Vec<Option<String>>>;
 
-/// A JSON number or a quoted one
-fn num(v: &Value) -> Option<u64> {
-    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-}
-
 /// The error ClickHouse wrote after the rows it had sent, in a format of the person's own: from the last line that
 /// starts "Code: n. DB::Exception:" to the end
 fn trailing_exception(text: &str) -> Option<&str> {
@@ -478,7 +473,7 @@ pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit
         let text = if offset == 0 {
             format!("No limit of its own, so ypacapy asked ClickHouse for {row_limit} rows (the limit setting).")
         } else {
-            format!("Page {}: ypacapy ran it again with offset {offset}, limit {row_limit}.", offset as usize / row_limit + 1)
+            sql_run::page_note(offset as usize, row_limit, &format!("offset {offset}, limit {row_limit}"))
         };
         notes.push(Note::new(NoteKind::Note, text));
         return (Some((row_limit, offset)), notes);

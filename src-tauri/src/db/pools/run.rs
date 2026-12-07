@@ -2,25 +2,37 @@
 //! the engine's words
 
 use super::*;
+use crate::db::sql_run::{self, Failed, Gathered, Ran};
 
+#[cfg(test)]
 pub(in crate::db) enum Exec {
     Done(Collected),
     Cancelled { timeout: bool },
 }
 
+/// `execute_into` with a Collected of its own, for the tests
+#[cfg(test)]
+pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
+    let mut c = Collected::new();
+    Ok(match execute_into(open, schema, sql, cap, token, timeout_s, &mut c).await? {
+        Some(timeout) => Exec::Cancelled { timeout },
+        None => Exec::Done(c),
+    })
+}
+
 /// Runs the SQL on one pooled connection. Cancel and the statement timeout drop the run, close that
 /// connection and ask the server to stop the statement (PostgreSQL pg_cancel_backend, MySQL KILL QUERY,
 /// CockroachDB CANCEL QUERIES for the session: it has no pg_cancel_backend).
-pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
+/// `c` gets each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
+/// finished.
+pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64, c: &mut Collected) -> Ran<sqlx::Error> {
     let kind = open.pool.kind();
     // PostgreSQL and CockroachDB run in the schema picked for the tab
     let setup = session_id_sql(kind).map(|id| match schema.filter(|s| kind.pg() && !s.is_empty()) {
         Some(s) => format!("set search_path to {}; {id}", quote_ident(kind.into(), s)),
         None => id.to_string(),
     });
-    // each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
-    // finished; res: whether the timeout (true) or Cancel stopped it
-    let mut c = Collected::new();
+    // res: whether the timeout (true) or Cancel stopped it
     let (res, pid) = on_pool!(&open.pool, p => {
         let mut pc = p.acquire().await?;
         let pid = match &setup {
@@ -78,31 +90,17 @@ pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str,
             }
         }
     });
-    if console::on() {
-        let end = match &res {
-            Ok(None) => End::Done,
-            Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
-            Err(e) => End::Failed(err_text(e)),
-        };
-        for l in run_log::entries(open.pool.kind().into(), sql, &c, end) {
-            l.send();
-        }
-    }
     if let Some(stop) = pid.as_deref().and_then(|p| cancel_sql(open.pool.kind(), p.trim())) {
         let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
     }
-    match res? {
-        Some(timeout) => Ok(Exec::Cancelled { timeout }),
-        None => {
-            if open.pool.kind().pg() {
-                pg_types::name(&open.pool, &mut c.sets).await;
-            }
-            Ok(Exec::Done(c))
-        }
+    let res = res?;
+    if res.is_none() && open.pool.kind().pg() {
+        pg_types::name(&open.pool, &mut c.sets).await;
     }
+    Ok(res)
 }
 
-/// What execute's setup asks for: the id of the run's session, which cancel_sql stops the statement on
+/// What execute_into's setup asks for: the id of the run's session, which cancel_sql stops the statement on
 pub(in crate::db) fn session_id_sql(kind: Sqlx) -> Option<&'static str> {
     match kind {
         Sqlx::Postgres => Some("select pg_backend_pid()::text"),
@@ -180,52 +178,27 @@ pub(in crate::db) fn run_error(e: &sqlx::Error, engine: Engine, sql: &str, conn:
 /// A run on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB): the row limit written into the text, one statement
 /// stream, the server asked to stop the statement on Cancel
 pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let Ctx { db: state, settings, guard: guard_state, store } = cx;
-    let c = guard::classify(&req.sql, conn.engine);
-    let row_limit = req.rows.limit(&conn, settings);
-    let adds_limit = sql_run::adds_limit(req.rows.adds(), &c, row_limit);
-    if let Some(ask) = guard::check_sql(&c, &conn, settings, req.rows.warns(), adds_limit.then_some(row_limit as u64), req.approval, guard_state).await? {
+    let schema = req.schema.clone();
+    let mut run = SqlRun::new(req, conn.engine, &conn, cx);
+    let adds = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
+    if let Some(ask) = run.ask(adds).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let (sql, limit) = if adds_limit {
-        (sql_run::limited(&req.sql, &c, row_limit, req.rows.offset()), Some(row_limit))
+    let (sql, limit) = if adds {
+        (sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset()), Some(run.row_limit))
     } else {
-        (req.sql.clone(), None)
+        (run.text.clone(), None)
     };
-    let cap = limit.unwrap_or(HARD_CAP);
-    let (token, running) = state.track(&req.run_id);
-    let started_at = conns::now_ms();
-    let t = Instant::now();
-    let database = req.database.clone().unwrap_or_default();
-    let res = match state.get(&conn, &database).await {
-        Ok(open) => execute(&open, req.schema.as_deref(), &sql, cap, token, conn.timeout_s(settings)).await.map(|e| (e, open.server.clone())),
-        Err(e) => Err(e),
+    let (token, running) = run.start();
+    let mut g: Gathered = Gathered::new(vec![]);
+    let (ran, server) = match cx.db.get(&conn, &run.database).await {
+        Ok(open) => (execute_into(&open, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g.col).await, Some(open.server.clone())),
+        Err(e) => (Err(e), None),
     };
     drop(running);
-    let ms = t.elapsed().as_millis() as u64;
-    let outcome = match res {
-        Ok((Exec::Done(col), server)) => RunOutcome::Done(RunDone {
-            messages: infos(col.messages()),
-            affected: col.affected(),
-            sets: col.sets,
-            ms,
-            limit,
-            ddl: c.ddl(),
-            last_is_query: c.last_is_query,
-            server,
-            ..Default::default()
-        }),
-        Ok((Exec::Cancelled { timeout }, _)) => RunOutcome::Cancelled { ms, timeout },
-        Err(e) => {
-            let out = run_error(&e, conn.engine, &sql, &conn, ms);
-            if out.lost() {
-                state.lose(&conn).await;
-            }
-            out
-        }
-    };
-    if req.history && conn.keeps_history(settings) {
-        remember(store, &conn, database, req.sql.clone(), started_at, ms, &outcome, sql_rows).await;
-    }
-    Ok(outcome)
+    // Messages: what each statement did, as the server counted it
+    g.notes = infos(g.col.messages());
+    // whether the last statement is a query: the guard's reading alone, not the sets it gave
+    let f = Finish { limit, server, last_is_query: Some(run.c.last_is_query), ..Default::default() };
+    Ok(run.finish(Some(sql.as_str()), ran.map_err(Failed::Run), g, f, err_text, |e, ms, _| run_error(e, conn.engine, &sql, &conn, ms)).await)
 }

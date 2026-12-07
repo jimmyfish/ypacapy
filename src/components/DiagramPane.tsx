@@ -17,7 +17,7 @@ import { qualified as qualifiedIn } from "../lib/sql";
 import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
 import { toDrawio } from "../lib/diagramExport";
 import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, savedAtLabel } from "../lib/diagramTab";
-import { keyLabel } from "../lib/platform";
+import { basename, keyLabel } from "../lib/platform";
 import { useCurrent, useStore } from "../store";
 import type { DiagramPoint, DiagramTab } from "../types";
 import { useDismiss } from "./useDismiss";
@@ -56,7 +56,7 @@ import {
   ico,
 } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
-import { CodeDialog, DiagramPicker, ImageDialog, fileName } from "./DiagramDialogs";
+import { CodeDialog, DiagramPicker, ImageDialog } from "./DiagramDialogs";
 
 const DETAILS: { value: DiagramDetail; label: string }[] = [
   { value: "all", label: "All columns" },
@@ -300,7 +300,7 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     if (!path) return;
     try {
       await api.writeTextFile(path, toDrawio(model, layout, tab.detail, title));
-      st.showToast(`Saved ${fileName(path)}. Open it in diagrams.net with File › Open from › Device.`);
+      st.showToast(`Saved ${basename(path)}. Open it in diagrams.net with File › Open from › Device.`);
     } catch (e) {
       st.showToast(errText(e));
     }

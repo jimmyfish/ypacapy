@@ -170,13 +170,13 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
             let end = c.end.saturating_sub(b.start).min(b.text.len());
             b.text = format!("{}\noffset {offset} rows fetch next {row_limit} rows only", &b.text[..end]);
             p.limit = Some(row_limit);
-            p.notes.push(note(format!("Page {}: ypacapy ran it again with offset {offset} rows fetch next {row_limit} rows only, after your order by.", offset as usize / row_limit + 1)));
+            p.notes.push(note(sql_run::page_note(offset as usize, row_limit, &format!("offset {offset} rows fetch next {row_limit} rows only, after your order by"))));
         } else {
             return Err(NoNextPage);
         }
     } else if let Some(n) = sql_run::as_written(add_limit, c, "top") {
         p.notes.push(n);
-    } else if add_limit && c.kinds.contains(&guard::EXEC) {
+    } else if add_limit && c.kinds.contains(&guard::Kind::Exec) {
         p.notes.push(note(format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
     }
     Ok(p)
@@ -199,12 +199,16 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let Page { limit, no_paging, notes, .. } = page;
     let (token, running) = run.start();
     let mut g = Gathered::new(notes);
-    let ran = run_on(cx.db, &conn, &run.database, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await;
+    let open = cx.db.mssql(&conn, &run.database).await;
+    let ran = match &open {
+        Ok(o) => run_on(o, &batches, limit.unwrap_or(HARD_CAP), token, run.timeout_s, &mut g).await,
+        Err(e) => Err(connect_failed(e)),
+    };
     drop(running);
     if batches.len() > 1 && ran.is_ok() {
         g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
     }
-    let server = cx.db.mssql.lock().await.get(&(conn.id.clone(), pinned(&conn).unwrap_or(&run.database).to_string())).map(|o| o.server.clone());
+    let server = open.ok().map(|o| o.server.clone());
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
     let at = batches.get(g.own.batch).map(|b| (g.own.batch, b));
     let f = Finish { limit, no_paging, server, ..Default::default() };
@@ -212,16 +216,14 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 }
 
 /// Signing in or leasing a client failed: the run never sent a batch
-fn connect_failed(e: TError) -> Failed<TError> {
-    Failed::Connect { message: connect_err(&e), lost: is_lost(&e) }
+fn connect_failed(e: &TError) -> Failed<TError> {
+    Failed::Connect { message: connect_err(e), lost: is_lost(e) }
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(timeout)): Cancel (false) or the timeout
 /// (true) stopped it.
-#[allow(clippy::too_many_arguments)]
-async fn run_on(state: &DbState, conn: &Conn, database: &str, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
-    let open = state.mssql(conn, database).await.map_err(connect_failed)?;
-    let mut lease = open.lease().await.map_err(connect_failed)?;
+async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
+    let mut lease = open.lease().await.map_err(|e| connect_failed(&e))?;
     g.col.mark = console::start();
     let outcome = race(run_batches(lease.client(), batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {

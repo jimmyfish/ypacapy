@@ -62,10 +62,7 @@ fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
         r = r.set_password(p);
     }
     let info = addr.into_connection_info().map_err(|e| err_text(&e))?.set_redis_settings(r);
-    let read = |f: &Option<String>| -> Result<Option<Vec<u8>>, String> {
-        trimmed(f).map(|p| crate::paths::expand_tilde(&p)).map(|p| std::fs::read(&p).map_err(|e| format!("Could not read {}: {e}", p.display()))).transpose()
-    };
-    let (ca, cert) = (read(&conn.ssl_ca)?, read(&conn.tls_cert)?);
+    let (ca, cert) = (rest::read_pem(&conn.ssl_ca)?, rest::read_pem(&conn.tls_cert)?);
     if tls != TlsMode::Off && (ca.is_some() || cert.is_some()) {
         // one PEM file holds the client certificate and its key; each is read from it
         let certs = TlsCertificates { client_tls: cert.map(|b| ClientTlsConfig { client_cert: b.clone(), client_key: b }), root_cert: ca };
@@ -85,10 +82,6 @@ pub fn err_text(e: &RedisError) -> String {
 
 fn lost(e: &RedisError) -> bool {
     e.is_io_error() || e.is_connection_dropped() || e.is_connection_refusal() || e.is_timeout()
-}
-
-fn secs(n: Option<u32>, default: u64) -> Duration {
-    Duration::from_secs(n.filter(|s| *s > 0).map(u64::from).unwrap_or(default))
 }
 
 async fn open_one(client: &Client, wait: Duration, name: &str) -> Result<MultiplexedConnection, RedisError> {
@@ -201,7 +194,7 @@ async fn server_of(c: &mut MultiplexedConnection) -> String {
 
 async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, String> {
     let client = client(conn, password)?;
-    let wait = secs(conn.connect_timeout, 15);
+    let wait = conn.connect_wait();
     let name = trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()).replace(char::is_whitespace, "-");
     let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name)).await.map_err(|_| format!("No answer in {} s", wait.as_secs()))?.map_err(|e| err_text(&e))?;
     console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(|e| err_text(&e))?;
@@ -743,18 +736,15 @@ async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: Stat
     let page = (conn.row_limit(&settings) as i64).clamp(1, 10_000);
     let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
-    let out = tokio::select! {
-        r = read_key(&mut c, &req, page) => Some(r),
-        _ = token.cancelled() => None,
-    };
+    let out = race(read_key(&mut c, &req, page), &token, 0).await;
     drop(running);
     match out {
-        None => Err("Stopped reading the key.".into()),
-        Some(Ok(mut p)) => {
+        Err(_) => Err("Stopped reading the key.".into()),
+        Ok(Ok(mut p)) => {
             p.ms = t.elapsed().as_millis() as u64;
             Ok(p)
         }
-        Some(Err(e)) => {
+        Ok(Err(e)) => {
             if lost(&e) {
                 state.lose(&conn).await;
             }
@@ -879,8 +869,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
             return Ok(RunOutcome::Error(RunError { title: format!("Capy won't send {}", cmds[i].name()), message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ms: ms(&t), ..Default::default() }))
         }
     };
-    let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
-    writes.dedup();
+    let writes = guard::writes_in(&ops, &redis_cli::KINDS);
     if let Some(ask) = guard::check_kinds(writes, unknown, Some(ops), &conn, req.approval, guard_state).await? {
         return Ok(RunOutcome::Ask(ask));
     }

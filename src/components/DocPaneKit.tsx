@@ -253,6 +253,52 @@ export function useRunKey(run: () => void) {
   }, []);
 }
 
+/** A run's time, for the strip's meta; none while nothing ran (or the guard asks) */
+export const runMs = (o: RunOutcome | undefined): number | null => (o && "ms" in o ? o.ms : null);
+
+/**
+ * What a document tab's pane does with its boxes: put (a change to the tab), read (a page, at the tab's offset unless
+ * given), reset (the boxes emptied, the first page read), Options folded or open, ⌘↵ from any box, and the last
+ * run's time. toRows: a read from the Info subtabs shows the documents. keepOffset: ⌘↵ reads the page the boxes say
+ * (MongoDB's skip is a box), not the first. resetTo: what else Reset puts back (Qdrant's find mode).
+ */
+export function useDocPage(tab: TableTab, { toRows = true, keepOffset = false, resetTo }: { toRows?: boolean; keepOffset?: boolean; resetTo?: Partial<TableTab> } = {}) {
+  const st = useStore.getState();
+  // the options start folded under Options; the count says how many are set while folded
+  const [optsOpen, setOptsOpen] = useState(false);
+  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
+  const read = (offset = tab.offset) => {
+    if (toRows && tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
+    void st.readTable(tab.id, { offset });
+  };
+  useRunKey(() => (keepOffset ? read() : read(0)));
+  // updateTab is synchronous: the read that follows sees the cleared boxes
+  const reset = () => {
+    put({ where: "", project: "", sort: "", limit: "", ...resetTo });
+    void st.readTable(tab.id, { offset: 0 });
+  };
+  return { put, read, reset, optsOpen, setOptsOpen, ms: runMs(tab.run.outcome) };
+}
+
+/** The page size box under Options (size, limit): digits only; Enter reads the first page */
+export function SizeInput({ tab, label, rowLimit, onEnter }: { tab: TableTab; label: string; rowLimit: number; onEnter: () => void }) {
+  return (
+    <label className="mq-field mq-num">
+      <span className="mq-k">{label}</span>
+      <input
+        className="mq-in"
+        inputMode="numeric"
+        placeholder={String(rowLimit)}
+        spellCheck={false}
+        autoComplete="off"
+        value={tab.limit ?? ""}
+        onChange={(e) => useStore.getState().updateTab(tab.id, { limit: e.target.value.replace(/\D/g, "") })}
+        onKeyDown={(e) => e.key === "Enter" && onEnter()}
+      />
+    </label>
+  );
+}
+
 /** The cards (JSON, or Points) or the table */
 export function ShowAs({ as, onAs, noun = "documents", cards = "JSON" }: { as: "json" | "table"; onAs: (as: "json" | "table") => void; noun?: string; cards?: string }) {
   return (

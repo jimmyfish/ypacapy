@@ -58,32 +58,6 @@ pub struct SchemaDiagram {
     keys: Vec<ErdKey>,
 }
 
-/// Where a diagram's catalog reads go: a sqlx pool, SQL Server's clients, or a DuckDB file
-enum Source {
-    Sql(Arc<Open>),
-    Mssql(Arc<mssql::SOpen>),
-    Duckdb(Arc<super::duckdb::DkOpen>),
-}
-
-async fn open_source(id: &str, database: Option<String>, schema: &str, state: &DbState) -> Result<(Conn, Source), String> {
-    let conn = conns::find(id)?;
-    let database = database.unwrap_or_default();
-    if conn.engine == Engine::Mssql {
-        let open = state.mssql(&conn, &database).await.map_err(|e| mssql::ms_err(&e))?;
-        return Ok((conn, Source::Mssql(open)));
-    }
-    if conn.engine == Engine::Duckdb {
-        let open = state.duckdb(&conn).await?;
-        return Ok((conn, Source::Duckdb(open)));
-    }
-    if conn.engine.sqlx().is_none() {
-        return Err(format!("Diagrams draw foreign keys, and {} declares none.", conn.engine.label()));
-    }
-    check_schema(&conn, schema)?;
-    let open = state.get(&conn, &database).await.map_err(|e| err_text(&e))?;
-    Ok((conn, Source::Sql(open)))
-}
-
 /// The diagram of `tables` (picked in the diagram's table picker) in `schema`; `None` reads every table.
 #[tauri::command]
 pub async fn schema_diagram(id: String, database: Option<String>, schema: String, tables: Option<Vec<String>>, state: State<'_, DbState>) -> Result<SchemaDiagram, String> {
@@ -92,15 +66,8 @@ pub async fn schema_diagram(id: String, database: Option<String>, schema: String
         if tables.as_ref().is_some_and(Vec::is_empty) {
             return Ok(SchemaDiagram { tables: vec![], keys: vec![] });
         }
-        match open_source(&id, database, &schema, &state).await? {
-            (_, Source::Mssql(open)) => sqlserver::diagram(&open, &schema, tables.as_deref()).await,
-            (_, Source::Duckdb(open)) => duckdb::diagram(&open, &schema, tables.as_deref()).await,
-            (conn, Source::Sql(open)) => {
-                // MySQL: a schema is a database, and a connection limited to one database reads no other
-                let cross = !(conn.engine.my() && pinned(&conn).is_some());
-                diagram(&open.pool, &schema, tables.as_deref(), cross).await.map_err(|e| err_text(&e))
-            }
-        }
+        let conn = conns::find(&id)?;
+        driver(conn.engine).diagram(&state, &conn, &database.unwrap_or_default(), &schema, tables.as_deref()).await
     })
     .await
 }
@@ -110,11 +77,8 @@ pub async fn schema_diagram(id: String, database: Option<String>, schema: String
 #[tauri::command]
 pub async fn schema_links(id: String, database: Option<String>, schema: String, state: State<'_, DbState>) -> Result<Vec<[String; 2]>, String> {
     console::scope(&id, Who::App, "Diagram", async {
-        match open_source(&id, database, &schema, &state).await? {
-            (_, Source::Mssql(open)) => sqlserver::links(&open, &schema).await,
-            (_, Source::Duckdb(open)) => duckdb::links(&open, &schema).await,
-            (_, Source::Sql(open)) => links(&open.pool, &schema).await.map_err(|e| err_text(&e)),
-        }
+        let conn = conns::find(&id)?;
+        driver(conn.engine).links(&state, &conn, &database.unwrap_or_default(), &schema).await
     })
     .await
 }

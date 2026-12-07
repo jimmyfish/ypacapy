@@ -11,6 +11,7 @@ import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
 import { isMod, keyLabel } from "../lib/platform";
+import { requestLine } from "../lib/esreq";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -40,17 +41,18 @@ type Hist = FamilySpec["history"];
 /** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent */
 function Stmt({ text, history }: { text: string; history: Hist }) {
   if (history === "rest") {
-    const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)([\s\S]*)$/i.exec(text);
+    const m = requestLine(text);
     if (!m) return <>{text}</>;
-    const [path, qs = ""] = m[4].split(/(?=\?)/);
+    const [ind, verb, gap, target, rest] = m;
+    const [path, qs = ""] = target.split(/(?=\?)/);
     return (
       <>
-        {m[1]}
-        <span className={`el-m el-m-${m[2].toLowerCase()}`}>{m[2]}</span>
-        {m[3]}
+        {ind}
+        <span className={`el-m el-m-${verb.toLowerCase()}`}>{verb}</span>
+        {gap}
         <span className="q-tb">{path}</span>
         {qs && <span className="q-f">{qs}</span>}
-        {m[5]}
+        {rest}
       </>
     );
   }
@@ -86,10 +88,11 @@ function lineSegs(text: string, history: Hist): Seg[][] {
   }
   return text.split("\n").map((l) => {
     if (history !== "rest") return [["", l]];
-    const m = /^(\s*)(GET|POST|PUT|DELETE|HEAD)(\s+)(\S*)(.*)$/i.exec(l);
+    const m = requestLine(l);
     if (!m) return [["", l]];
-    const [path, qs = ""] = m[4].split(/(?=\?)/);
-    return [["", m[1]], [`el-m el-m-${m[2].toLowerCase()}`, m[2]], ["", m[3]], ["q-tb", path], ["q-f", qs], ["", m[5]]];
+    const [ind, verb, gap, target, rest] = m;
+    const [path, qs = ""] = target.split(/(?=\?)/);
+    return [["", ind], [`el-m el-m-${verb.toLowerCase()}`, verb], ["", gap], ["q-tb", path], ["q-f", qs], ["", rest]];
   });
 }
 

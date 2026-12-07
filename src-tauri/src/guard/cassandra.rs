@@ -2,7 +2,7 @@
 //! insert, uuid literals without quotes, BEGIN BATCH … APPLY BATCH), so sqlparser's dialects don't parse it: it is
 //! read by its words, from sqlparser's tokenizer, never a regex. Each statement's first word gives its kind. A batch
 //! is one statement to Cassandra, with semicolons inside: `split` keeps it whole, and the guard reads the statements
-//! in it, so a DELETE inside a BATCH asks as a DELETE. Both read the same tokenizing (`batches`), so what the guard
+//! in it, so a DELETE inside a BATCH asks as a DELETE. Both cut the text the same way (`batches`), so what the guard
 //! checks is what runs.
 //! The row limit is the page size the driver asks for, so any one SELECT without a LIMIT of its own takes it; the
 //! text goes as written.
@@ -10,7 +10,7 @@
 use sqlparser::tokenizer::Token;
 
 use super::tokens::{own_limit, Piece};
-use super::{pieces, Classified, ALTER, CREATE, DELETE, DROP, GRANT, INSERT, REVOKE, TRUNCATE, UPDATE};
+use super::{pieces, Classified, Kind};
 use crate::conns::Engine;
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
@@ -71,17 +71,17 @@ fn after_batch_head(words: &[String]) -> &[String] {
 }
 
 /// A statement's kind of write by its first word; None for reads and the rest (USE, LIST, DESCRIBE)
-fn kind_of(lead: &str) -> Option<usize> {
+fn kind_of(lead: &str) -> Option<Kind> {
     Some(match lead {
-        "INSERT" => INSERT,
-        "UPDATE" => UPDATE,
-        "DELETE" => DELETE,
-        "TRUNCATE" => TRUNCATE,
-        "DROP" => DROP,
-        "ALTER" => ALTER,
-        "CREATE" => CREATE,
-        "GRANT" => GRANT,
-        "REVOKE" => REVOKE,
+        "INSERT" => Kind::Insert,
+        "UPDATE" => Kind::Update,
+        "DELETE" => Kind::Delete,
+        "TRUNCATE" => Kind::Truncate,
+        "DROP" => Kind::Drop,
+        "ALTER" => Kind::Alter,
+        "CREATE" => Kind::Create,
+        "GRANT" => Kind::Grant,
+        "REVOKE" => Kind::Revoke,
         _ => return None,
     })
 }

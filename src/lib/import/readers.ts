@@ -2,8 +2,9 @@
 // text order. And the URLs in the values.
 
 import type { Engine } from "../../types";
-import { GEN_URL, MSSQL_JDBC, parseUrl, type UrlParts } from "../connUrl";
+import { ADO_SERVER, GEN_URL, MSSQL_JDBC, parseUrl, type UrlParts } from "../connUrl";
 import { PORTS } from "../caps";
+import { family } from "../engines";
 
 /** one key and its value as the text holds it */
 export interface Entry {
@@ -255,19 +256,22 @@ interface UrlRead {
   http: boolean;
 }
 
+/** SQL Server's connection string with a port after the server (Server=host,1433) */
+const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
+
 const DB_SCHEMES = /^(postgres(ql)?|postgis|pgsql|cockroachdb|crdb|mysql|mariadb|mongodb(\+srv)?|rediss?|valkeys?|clickhouses?|ch|sqlserver|mssql|cassandra|scylla|sqlite|duckdb)$/i;
 
 /** a value that reads as a connection URL (or SQL Server's connection string) */
 export function urlish(v: string): boolean {
   const t = v.trim();
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^(jdbc|sqlite|duckdb):/i.test(t) || (t.includes(";") && /(^|;)\s*(server|data source)\s*=/i.test(t));
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(t) || /^(jdbc|sqlite|duckdb):/i.test(t) || (t.includes(";") && ADO_SERVER.test(t));
 }
 
 /** a URL whose scheme is a database's (not http, which is any web address too) */
 export function dbUrl(v: string): boolean {
   const t = v.trim().replace(/^jdbc:/i, "");
   const s = /^([a-z][a-z0-9.-]*)(\+[a-z0-9.-]+)?:/i.exec(t);
-  return (!!s && DB_SCHEMES.test(s[1] + (/^\+srv$/i.test(s[2] ?? "") ? "+srv" : ""))) || (t.includes(";") && /(^|;)\s*(server|data source)\s*=/i.test(t));
+  return (!!s && DB_SCHEMES.test(s[1] + (/^\+srv$/i.test(s[2] ?? "") ? "+srv" : ""))) || (t.includes(";") && ADO_SERVER.test(t));
 }
 
 export function readUrl(raw: string, hint: Engine | null): UrlRead | null {
@@ -293,11 +297,11 @@ export function readUrl(raw: string, hint: Engine | null): UrlRead | null {
   const parts = parseUrl(v, current);
   if (!parts) return null;
   const http = /^https?$/.test(scheme);
-  if (http && !parts.engine && (hint === "elasticsearch" || hint === "opensearch" || hint === "qdrant")) {
+  if (http && !parts.engine && hint && family(hint).rest) {
     parts.engine = hint;
     if (hint === "qdrant" && !explicitPort) parts.port = String(PORTS.qdrant);
   }
-  if (!sm && parts.engine === "mssql") explicitPort = /(^|;)\s*(server|data source|address|addr)\s*=[^;]*,\s*\d+/i.test(v);
+  if (!sm && parts.engine === "mssql") explicitPort = ADO_PORT.test(v);
   // clickhouse://, cassandra://, sqlserver://user@host: the scheme as written, without jdbc:
   const own = !ss && GEN_URL.test(v);
   return { parts, scheme: (jdbc && !own ? "jdbc:" : "") + (ss ? "sqlserver" : scheme), explicitPort, http };

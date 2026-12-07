@@ -3,6 +3,7 @@ import { ENGINE_NAME, isFile } from "../lib/caps";
 import { family } from "../lib/engines";
 import { COPY } from "../lib/platform";
 import type { Engine, SslMode, TlsMode } from "../types";
+import type { ConnDraft } from "./ConnectModal";
 import { Select } from "./Select";
 import { FolderOpen, ico } from "./Icon";
 
@@ -47,26 +48,28 @@ function FileField({ id, label, placeholder, value, set, title, help, disabled }
 }
 
 export function ConnTls(p: {
-  engine: Engine;
+  /** the dialog's fields, and its setter that merges a patch into them */
+  draft: ConnDraft;
+  set: (patch: Partial<ConnDraft>) => void;
   /** TLS as it will be: picked, or the engine's default */
   tlsNow: TlsMode;
   cloudOn: boolean;
-  setTls: (v: TlsMode) => void;
-  /** ClickHouse: TLS picks the port too */
-  chTls: (v: TlsMode) => void;
   /** the URL is built from the fields again */
   dropUrl: () => void;
-  sslMode: SslMode;
-  setSslMode: (v: SslMode) => void;
-  sslCa: string;
-  setSslCa: (v: string) => void;
-  tlsCert: string;
-  setTlsCert: (v: string) => void;
-  tlsKey: string;
-  setTlsKey: (v: string) => void;
 }) {
-  const { engine, tlsNow, cloudOn, setTls, dropUrl, sslMode, sslCa, setSslCa, tlsCert, setTlsCert } = p;
+  const { draft, set, tlsNow, cloudOn, dropUrl } = p;
+  const { engine, sslMode, sslCa, tlsCert } = draft;
   const rest = restForm(engine);
+  const setTls = (v: TlsMode) => set({ tls: v });
+  const setSslCa = (v: string) => set({ sslCa: v });
+  const setTlsCert = (v: string) => set({ tlsCert: v });
+
+  // ClickHouse: TLS picks the port too, while the port is one of its two (or empty)
+  const chTls = (v: TlsMode) => {
+    setTls(v);
+    dropUrl();
+    if (!draft.port || draft.port === "8123" || draft.port === "8443") set({ port: v === "off" ? "8123" : "8443" });
+  };
 
   // The TLS tab of an engine that turns TLS off and on (every one but the SQL ones with an SSL mode): the choice,
   // its help line, a CA file and, where the server can ask for one, a client certificate. A function, not a
@@ -140,7 +143,7 @@ export function ConnTls(p: {
     })
   ) : engine === "clickhouse" ? (
     tlsGrid({
-      onChange: p.chTls,
+      onChange: chTls,
       help: "On uses https, on port 8443. ClickHouse Cloud needs it.",
       ca: { placeholder: "~/certs/clickhouse-ca.pem", disabled: tlsNow === "off" },
     })
@@ -148,7 +151,7 @@ export function ConnTls(p: {
     <div className="cx-grid">
       <label htmlFor="c-sslmode">Mode</label>
       <span className="cx-full">
-        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => (p.setSslMode(e.target.value as SslMode), dropUrl())}>
+        <Select id="c-sslmode" className="field" value={sslMode} onChange={(e) => (set({ sslMode: e.target.value as SslMode }), dropUrl())}>
           {SSL_MODES.map(([v, t]) => (
             <option key={v} value={v}>
               {t}
@@ -168,8 +171,8 @@ export function ConnTls(p: {
             id="c-crkey"
             label="Client key"
             placeholder="~/.cockroach-certs/client.ops.key"
-            value={p.tlsKey}
-            set={p.setTlsKey}
+            value={draft.tlsKey}
+            set={(v) => set({ tlsKey: v })}
             title="Choose the client key"
             help="For a self-hosted cluster that signs users in with certificates. With both set, Password can stay empty."
           />

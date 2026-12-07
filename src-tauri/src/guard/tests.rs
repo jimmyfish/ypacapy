@@ -140,3 +140,34 @@ fn row_limit_target() {
     let c = classify("select 'a;b' from t", Engine::Postgres);
     assert_eq!(&"select 'a;b' from t"[..c.end], "select 'a;b' from t");
 }
+
+#[test]
+fn kinds_keep_their_names_and_order() {
+    use Kind::*;
+    let all = [Insert, Update, Delete, Replace, Exec, ClusterSetting, Optimize, System, CopyTo, Install, Load, Alter, Drop, Truncate, Create, Grant, Revoke];
+    let names: Vec<&str> = all.iter().map(|k| k.name()).collect();
+    assert_eq!(
+        names,
+        ["INSERT", "UPDATE", "DELETE", "REPLACE", "EXEC", "SET CLUSTER SETTING", "OPTIMIZE", "SYSTEM", "COPY … TO", "INSTALL", "LOAD", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"]
+    );
+    // a classified run holds them in that order, whatever order the statements came in
+    assert!(all.windows(2).all(|w| w[0] < w[1]));
+    let c = classify("drop table x; create table y (a int); insert into y values (1)", Engine::Postgres);
+    assert_eq!(c.kinds.iter().copied().collect::<Vec<_>>(), [Insert, Drop, Create]);
+    assert_eq!(c.names(), ["INSERT", "DROP", "CREATE"]);
+    assert!(classify("set cluster setting sql.defaults.statement_timeout = '30s'", Engine::Cockroach).kinds.contains(&ClusterSetting));
+}
+
+#[test]
+fn writes_in_follows_the_kinds_order() {
+    let ops = |v: &[&'static str]| v.iter().map(|k| (*k, format!("{k} …"))).collect::<Vec<(&'static str, String)>>();
+    // duplicates collapse even when they are not next to each other
+    assert_eq!(writes_in(&ops(&["set", "del", "set"]), &["set", "del"]), ["set", "del"]);
+    // the order is the kinds list's, not the run's
+    assert_eq!(writes_in(&ops(&["set", "del", "set"]), &["del", "set"]), ["del", "set"]);
+    assert_eq!(writes_in(&ops(&["drop", "insert", "update", "insert"]), &MONGO_KINDS), ["insert", "update", "drop"]);
+    // a kind the list doesn't have goes last, in the order the run has it
+    assert_eq!(writes_in(&ops(&["zz", "set", "aa", "zz"]), &["del", "set"]), ["set", "zz", "aa"]);
+    // reads only: nothing to ask about
+    assert!(writes_in(&[], &["set", "del"]).is_empty());
+}

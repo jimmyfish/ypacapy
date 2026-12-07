@@ -354,8 +354,7 @@ impl Conn {
             Engine::Redis => &crate::redis_cli::KINDS,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::KINDS,
             Engine::Qdrant => &crate::qd_req::KINDS,
-            e if e.is_sql() => &crate::guard::STATEMENTS,
-            _ => &[],
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::STATEMENTS,
         };
         all.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }
@@ -430,7 +429,7 @@ pub fn load() -> Result<Vec<Conn>, String> {
     let mut all = f.connections;
     // files from before security levels: the write guard and Protect with passphrase become one level
     if all.iter().any(|c| c.guard.is_some() || c.pass_protect) {
-        let has_pass = keychain::has_passphrase().unwrap_or(false);
+        let has_pass = keychain::has_passphrase_blocking().unwrap_or(false);
         // the oldest files kept What to protect app-wide, in settings.toml
         let app_list = crate::settings::read_file().ok().and_then(|v| v.get("protect").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()));
         for c in all.iter_mut().filter(|c| c.guard.is_some() || c.pass_protect) {
@@ -512,7 +511,7 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
         conn.id = new_id();
         conn.created_at = Some(now_ms());
     }
-    let has_pass = tokio::task::spawn_blocking(keychain::has_passphrase).await.map_err(|e| e.to_string())??;
+    let has_pass = keychain::has_passphrase().await?;
     if conn.level == SecurityLevel::Strict && !has_pass {
         return Err("Strict needs a passphrase. Set one in Settings › Security.".into());
     }
@@ -526,9 +525,11 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
     }
     if let Some(pw) = password {
         let account = keychain::conn_account(&conn.id);
-        tokio::task::spawn_blocking(move || if pw.is_empty() { keychain::delete(&account) } else { keychain::set(&account, pw.as_bytes()) })
-            .await
-            .map_err(|e| e.to_string())??;
+        if pw.is_empty() {
+            keychain::delete(&account).await?;
+        } else {
+            keychain::set(&account, pw.as_bytes()).await?;
+        }
     }
     let saved = conn.clone();
     update(&lock, move |all| {
@@ -544,8 +545,7 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
 
 #[tauri::command]
 pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: State<'_, crate::store::LocalStore>) -> Result<(), String> {
-    let account = keychain::conn_account(&id);
-    tokio::task::spawn_blocking(move || keychain::delete(&account)).await.map_err(|e| e.to_string())??;
+    keychain::delete(&keychain::conn_account(&id)).await?;
     update(&lock, |all| {
         all.retain(|c| c.id != id);
         Ok(())
@@ -560,13 +560,9 @@ pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: Sta
 pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Result<Conn, String> {
     let src = find(&id)?;
     let new_id = new_id();
-    let (from, to) = (keychain::conn_account(&id), keychain::conn_account(&new_id));
-    tokio::task::spawn_blocking(move || match keychain::get(&from)? {
-        Some(pw) => keychain::set(&to, &pw),
-        None => Ok(()),
-    })
-    .await
-    .map_err(|e| e.to_string())??;
+    if let Some(pw) = keychain::get(&keychain::conn_account(&id)).await? {
+        keychain::set(&keychain::conn_account(&new_id), &pw).await?;
+    }
     let mut copy = Conn { id: new_id, created_at: Some(now_ms()), last_opened: None, pinned: false, ..src };
     let saved = update(&lock, |all| {
         copy.name = copy_name(&copy.name, all);
@@ -575,8 +571,7 @@ pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Resu
     });
     if let Err(e) = saved {
         // the copy was never listed, so its password must not linger
-        let account = keychain::conn_account(&copy.id);
-        let _ = tokio::task::spawn_blocking(move || keychain::delete(&account)).await;
+        let _ = keychain::delete(&keychain::conn_account(&copy.id)).await;
         return Err(e);
     }
     Ok(copy)
@@ -642,12 +637,12 @@ pub async fn set_level(id: String, level: SecurityLevel, approval: Option<crate:
     if cur.level == level {
         return Ok(());
     }
-    let has_pass = tokio::task::spawn_blocking(keychain::has_passphrase).await.map_err(|e| e.to_string())??;
+    let has_pass = keychain::has_passphrase().await?;
     if level == SecurityLevel::Strict && !has_pass {
         return Err("Strict needs a passphrase. Set one in Settings › Security.".into());
     }
     if cur.level == SecurityLevel::Strict && has_pass {
-        crate::guard::approve_lowering(&cur, approval).await?;
+        crate::auth::approve_lowering(&cur, approval).await?;
     }
     update(&lock, |all| {
         if let Some(c) = all.iter_mut().find(|c| c.id == id) {

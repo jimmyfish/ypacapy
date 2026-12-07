@@ -124,7 +124,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
             if offset == 0 {
                 format!("No limit of its own, so ypacapy added limit {}.", run.row_limit)
             } else {
-                format!("Page {}: ypacapy ran it again with offset {offset}, limit {}.", offset as usize / run.row_limit + 1, run.row_limit)
+                sql_run::page_note(offset as usize, run.row_limit, &format!("offset {offset}, limit {}", run.row_limit))
             },
         ));
     } else {
@@ -219,7 +219,7 @@ fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, m
                 col.finish_set(set);
                 continue;
             }
-            Ok(Answer::Count(n)) if kind.kinds.contains(&guard::COPY_TO) => {
+            Ok(Answer::Count(n)) if kind.kinds.contains(&guard::Kind::CopyTo) => {
                 notes.push(Note::new(NoteKind::Info, format!("{} copied", console::count(n as usize, "row"))));
                 Outcome::Done
             }

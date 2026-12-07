@@ -70,13 +70,7 @@ fn the_row_limit_is_a_setting() {
 /// clickhouse/clickhouse-server` (YPACAPY_TEST_CH=host:port, default localhost:8123; YPACAPY_TEST_CH_PASSWORD,
 /// default capy), as default
 fn ch_conn() -> (Conn, Option<String>) {
-    let mut c = super::super::tests::conn(Engine::Clickhouse);
-    let at = std::env::var("YPACAPY_TEST_CH").unwrap_or_else(|_| "localhost:8123".into());
-    let (h, p) = at.split_once(':').unwrap_or((&at, "8123"));
-    c.host = Some(h.into());
-    c.port = p.parse().ok();
-    c.user = Some("default".into());
-    c.database = None;
+    let c = super::super::tests::live_conn(Engine::Clickhouse, "YPACAPY_TEST_CH", "localhost:8123", "default");
     (c, Some(std::env::var("YPACAPY_TEST_CH_PASSWORD").unwrap_or_else(|_| "capy".into())))
 }
 

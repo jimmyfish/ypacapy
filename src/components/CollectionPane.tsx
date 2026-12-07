@@ -10,7 +10,7 @@ import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards } from "./DocCards";
 import { mongoColl } from "./Sidebar";
-import { Box, DocResults, FieldPath, FindBar, InfoState, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FieldPath, FindBar, InfoState, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { Braces, Funnel, Key, KeyRound, Link, Plus, SearchX, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj, QueryChip } from "./EmptyState";
 
@@ -28,14 +28,12 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   const est = session?.tree[tab.schema]?.data?.tables.find((t) => t.name === tab.table)?.estimate;
   // JSON first: a MongoDB collection holds documents
   const as = tab.as ?? "json";
-  // Project, Sort, Skip and Limit start folded under Options; the count says how many are set while folded
-  const [optsOpen, setOptsOpen] = useState(false);
   // Add document: a key the JSON view takes to open an empty new document; drafting keeps the list up for it
   const [addKey, setAddKey] = useState(0);
   const [drafting, setDrafting] = useState(false);
-  const read = (offset = tab.offset) => void st.readTable(tab.id, { offset });
-  // ⌘↵ reads the documents again, from any box
-  useRunKey(() => read());
+  // Project, Sort, Skip and Limit start folded under Options; the count says how many are set while folded.
+  // ⌘↵ reads the documents again, from any box, at the skip the box says
+  const { put, read, reset, optsOpen, setOptsOpen, ms } = useDocPage(tab, { toRows: false, keepOffset: true });
   // The pager, as Compass has it: "1 – 20 of N". No filter: N is the estimate from collection metadata (~), never
   // counted. A filter: N waits for "count", one countDocuments(filter) the user asks for, kept until the filter changes.
   const filterText = tab.where.trim();
@@ -49,7 +47,6 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     if (!Number.isFinite(num)) throw new Error(out.kind === "error" ? out.title : "The count did not come back");
     return num;
   };
-  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
   // which box Rust could not read, from its title ("The sort is not valid")
   const bad = o?.kind === "error" && !lostRun(o) ? /^The (filter|project|sort) is not valid/.exec(o.title)?.[1] : undefined;
   // a box Rust could not read opens the options, so its red outline shows
@@ -70,10 +67,6 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
     const text = parts.join("") + "\n";
     if (tab.schema !== session.database) void st.setDatabase(tab.schema).then(() => useStore.getState().newQueryTab(text, tab.table));
     else st.newQueryTab(text, tab.table);
-  };
-  const reset = () => {
-    put({ where: "", project: "", sort: "", limit: "" });
-    void st.readTable(tab.id, { offset: 0 });
   };
 
   const optsSet = [tab.project?.trim(), tab.sort?.trim(), tab.offset > 0, tab.limit && Number(tab.limit) !== rowLimit].filter(Boolean).length;
@@ -254,7 +247,6 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
       </div>
     );
 
-  const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
       <FindBar
@@ -282,19 +274,7 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
                 onKeyDown={(e) => e.key === "Enter" && read()}
               />
             </label>
-            <label className="mq-field mq-num">
-              <span className="mq-k">limit</span>
-              <input
-                className="mq-in"
-                inputMode="numeric"
-                placeholder={String(rowLimit)}
-                spellCheck={false}
-                autoComplete="off"
-                value={tab.limit ?? ""}
-                onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })}
-                onKeyDown={(e) => e.key === "Enter" && read(0)}
-              />
-            </label>
+            <SizeInput tab={tab} label="limit" rowLimit={rowLimit} onEnter={() => read(0)} />
           </>
         }
         showOpts={showOpts}

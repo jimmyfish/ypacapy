@@ -937,8 +937,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
         }
     };
     let (ops, unreadable) = mongo_shell::kinds(&cmd);
-    let mut writes: Vec<&'static str> = ops.iter().map(|(k, _)| *k).collect();
-    writes.dedup();
+    let writes = guard::writes_in(&ops, &guard::MONGO_KINDS);
     // console history: a run with a write method in it is flagged write when it works
     let wrote = !writes.is_empty();
     if let Some(ask) = guard::check_kinds(writes, unreadable, Some(ops), &conn, req.approval, guard_state).await? {
@@ -1086,27 +1085,23 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         t + &format!(".limit({limit})")
     });
     let st = console::start();
-    let res = match state.mongo(&conn).await {
-        Ok(open) => {
-            let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
-            let mut f = coll.find(filter).limit(limit).max_time(Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 }));
-            if let Some(p) = projection {
-                f = f.projection(p);
-            }
-            if let Some(s) = sort {
-                f = f.sort(s);
-            }
-            if let Some(s) = req.skip.filter(|s| *s > 0) {
-                f = f.skip(s);
-            }
-            let work = async { collect(f.await?, limit as usize).await };
-            tokio::select! {
-                r = work => Ok(r.map(|d| (d, open.server.clone()))),
-                _ = token.cancelled() => Err(false),
-            }
-        }
-        Err(e) => Ok(Err(MError::custom(e))),
+    let open = match state.mongo(&conn).await {
+        Ok(o) => o,
+        // could not open: the connect entries say why, and the find was never sent
+        Err(message) => return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message, ms: t.elapsed().as_millis() as u64, recover: Some(Recover::Reconnect), ..Default::default() })),
     };
+    let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
+    let mut f = coll.find(filter).limit(limit).max_time(Duration::from_secs(if timeout_s > 0 { timeout_s } else { 24 * 3600 }));
+    if let Some(p) = projection {
+        f = f.projection(p);
+    }
+    if let Some(s) = sort {
+        f = f.sort(s);
+    }
+    if let Some(s) = req.skip.filter(|s| *s > 0) {
+        f = f.skip(s);
+    }
+    let res = race(async { collect(f.await?, limit as usize).await }, &token, 0).await;
     drop(running);
     let ms = t.elapsed().as_millis() as u64;
     if let Some(text) = text {
@@ -1114,27 +1109,20 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
         match &res {
             Err(timeout) => l.cancelled(*timeout).send(),
             Ok(Err(e)) if code_name(e) == Some("MaxTimeMSExpired") => l.cancelled(true).send(),
-            // could not open: the connect entries say why, and the find was never sent
-            Ok(Err(e)) if matches!(e.kind.as_ref(), ErrorKind::Custom(_)) => {}
             Ok(Err(e)) => l.err(err_text(e)).send(),
-            Ok(Ok(((docs, cut), _))) => l.result(format!("{}{}", console::count(docs.len(), "doc"), if *cut { "+" } else { "" })).send(),
+            Ok(Ok((docs, cut))) => l.result(format!("{}{}", console::count(docs.len(), "doc"), if *cut { "+" } else { "" })).send(),
         }
     }
     Ok(match res {
         Err(timeout) => RunOutcome::Cancelled { ms, timeout },
         Ok(Err(e)) if code_name(&e) == Some("MaxTimeMSExpired") => RunOutcome::Cancelled { ms, timeout: true },
         Ok(Err(e)) => {
-            if let ErrorKind::Custom(c) = e.kind.as_ref() {
-                if let Some(s) = c.downcast_ref::<String>() {
-                    return Ok(RunOutcome::Error(RunError { title: format!("Couldn't connect to {}", conn.name), message: s.clone(), ms, recover: Some(Recover::Reconnect), ..Default::default() }));
-                }
-            }
             if lost(&e) {
                 state.lose(&conn).await;
             }
             run_error(&e, &conn, ms)
         }
-        Ok(Ok(((docs, cut), server))) => RunOutcome::Done(RunDone {
+        Ok(Ok((docs, cut))) => RunOutcome::Done(RunDone {
             messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],
             sets: vec![docs_set(docs, cut)],
             ms,
@@ -1142,7 +1130,7 @@ async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, settings: St
             affected: None,
             ddl: false,
             last_is_query: true,
-            server,
+            server: open.server.clone(),
             ..Default::default()
         }),
     })

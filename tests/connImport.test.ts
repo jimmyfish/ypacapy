@@ -5,6 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { dupeOf, MISSING_LABEL, parseImport, toConn } from "../src/lib/connImport";
 import type { ImportCandidate, ImportResult, MissingField } from "../src/lib/connImport";
 import { tlsDefault } from "../src/lib/connRules";
+import { dbUrl, urlish } from "../src/lib/import/readers";
 import { parseUrl } from "../src/lib/connUrl";
 import type { Conn, Engine } from "../src/types";
 
@@ -598,18 +599,14 @@ describe("engine detection", () => {
 });
 
 describe("defaults and missing", () => {
-  test("known engine, no port: default port filled, not missing", () => {
-    const r = parse("DB_CONNECTION=pgsql\nDB_HOST=pg.internal\nDB_DATABASE=app\nDB_USERNAME=u\n");
-    const c = r.candidates[0];
-    expect(c.conn.port).toBe(5432);
+  test.each([
+    ["known engine, no port: default port filled, not missing", "DB_CONNECTION=pgsql\nDB_HOST=pg.internal\nDB_DATABASE=app\nDB_USERNAME=u\n", { conn: { port: 5432 } }],
+    ["sqlsrv with no port gets 1433", "DB_CONNECTION=sqlsrv\nDB_HOST=sql.internal\nDB_DATABASE=erp\nDB_USERNAME=sa\n", { engine: "mssql", conn: { port: 1433 } }],
+  ] as [string, string, Partial<ImportCandidate>][])("%s", (_, text, want) => {
+    const c = parse(text).candidates[0];
+    expect(c).toMatchObject(want);
     expect(typeof c.conn.port).toBe("number");
     expect(c.missing).not.toContain("port");
-  });
-
-  test("sqlsrv with no port gets 1433", () => {
-    const r = parse("DB_CONNECTION=sqlsrv\nDB_HOST=sql.internal\nDB_DATABASE=erp\nDB_USERNAME=sa\n");
-    expect(r.candidates[0].engine).toBe("mssql");
-    expect(r.candidates[0].conn.port).toBe(1433);
   });
 
   test("no host: Host missing", () => {
@@ -619,25 +616,15 @@ describe("defaults and missing", () => {
     expect(r.candidates[0].conn.host).toBeFalsy();
   });
 
-  test("MYSQL_* image vars default to localhost", () => {
-    const r = parse("MYSQL_USER=app\nMYSQL_PASSWORD=apppw\nMYSQL_DATABASE=appdb\n");
+  test.each([
+    ["MYSQL_*", "MYSQL_USER=app\nMYSQL_PASSWORD=apppw\nMYSQL_DATABASE=appdb\n", { engine: "mysql", conn: { host: "localhost", port: 3306 } }],
+    ["MONGO_INITDB_*", "MONGO_INITDB_ROOT_USERNAME=root\nMONGO_INITDB_ROOT_PASSWORD=rootpw\n", { engine: "mongo", conn: { host: "localhost", port: 27017 }, password: "rootpw" }],
+  ] as [string, string, Partial<ImportCandidate>][])("%s image vars default to localhost", (_, text, want) => {
+    const r = parse(text);
     expect(r.candidates.length).toBe(1);
     const c = r.candidates[0];
-    expect(c.engine).toBe("mysql");
-    expect(c.conn.host).toBe("localhost");
-    expect(c.conn.port).toBe(3306);
+    expect(c).toMatchObject(want);
     expect(c.missing).not.toContain("host");
-  });
-
-  test("MONGO_INITDB_* image vars default to localhost", () => {
-    const r = parse("MONGO_INITDB_ROOT_USERNAME=root\nMONGO_INITDB_ROOT_PASSWORD=rootpw\n");
-    expect(r.candidates.length).toBe(1);
-    const c = r.candidates[0];
-    expect(c.engine).toBe("mongo");
-    expect(c.conn.host).toBe("localhost");
-    expect(c.conn.port).toBe(27017);
-    expect(c.missing).not.toContain("host");
-    expect(c.password).toBe("rootpw");
   });
 
   test.each([["DB_PASSWORD="], ['DB_PASSWORD=""'], ["DB_PASSWORD=null"], ["DB_PASSWORD=''"]])(
@@ -695,9 +682,11 @@ describe("URL values inside a group", () => {
 });
 
 describe("names", () => {
-  test("generic prefix uses the database name; engine word when none", () => {
-    expect(byName(parse("DB_CONNECTION=mysql\nDB_HOST=h\nDB_DATABASE=shop\n"), "shop").engine).toBe("mysql");
-    expect(byName(parse("REDIS_HOST=h\nREDIS_PORT=6379\n"), "redis").engine).toBe("redis");
+  test.each([
+    ["shop", "DB_CONNECTION=mysql\nDB_HOST=h\nDB_DATABASE=shop\n", "mysql"],
+    ["redis", "REDIS_HOST=h\nREDIS_PORT=6379\n", "redis"],
+  ] as [string, string, Engine][])("generic prefix uses the database name; engine word when none: %s", (name, text, engine) => {
+    expect(byName(parse(text), name).engine).toBe(engine);
   });
 
   test("prefix in lower case", () => {
@@ -817,22 +806,27 @@ describe("engine keys outside a database prefix", () => {
 describe("service envs", () => {
   const names = (r: ImportResult) => r.candidates.map((c) => `${c.name}:${c.engine}`);
 
-  test("a service's host and port without a login is not a database, whatever the port", () => {
-    const r = parseImport("MAILER_HOST=mailer.internal\nMAILER_PORT=5432\nHOST=0.0.0.0\nPORT=5432\nPAYMENTS_HOST=payments.internal\nPAYMENTS_PORT=6379\n");
+  test.each([
+    ["a service's host and port without a login is not a database, whatever the port", "MAILER_HOST=mailer.internal\nMAILER_PORT=5432\nHOST=0.0.0.0\nPORT=5432\nPAYMENTS_HOST=payments.internal\nPAYMENTS_PORT=6379\n"],
+    ["port 9000 alone is not ClickHouse (gRPC, MinIO, PHP-FPM all use it)", "GEO_SERVICE_ADDRESS=geo.internal:9000\nPDF_SERVICE_ADDRESS=pdf.internal:9000\n"],
+    ["keys with every value empty (an export without values) give nothing", "DB_HOST=\nDB_PORT=\nDB_USER=\nDB_PASSWORD=\nREDIS_ADDR=\n"],
+  ])("%s", (_, text) => {
+    const r = parseImport(text);
     invariants(r);
     expect(r.candidates.length).toBe(0);
   });
 
-  test("port 9000 alone is not ClickHouse (gRPC, MinIO, PHP-FPM all use it)", () => {
-    const r = parseImport("GEO_SERVICE_ADDRESS=geo.internal:9000\nPDF_SERVICE_ADDRESS=pdf.internal:9000\n");
+  test.each([
+    ["a port with a login beside it still says the engine", "HOST=pg.internal\nPORT=5432\nUSER=app\nPASSWORD=s3cret\n", ["pg:postgres"]],
+    [
+      "one prefix, two engines: named by the engine, not _2",
+      "CHAT_MONGO_URI=mongodb://u:p@mongo.internal:27017/chat\nCHAT_REDIS_HOST=redis.internal\nCHAT_REDIS_PORT=6379\nBILLING_DATASOURCES_POSTGRES_HOST=pg.internal\nBILLING_DATASOURCES_POSTGRES_USER=billing\nBILLING_REDIS_HOST=redis2.internal\n",
+      ["chat_mongo:mongo", "chat_redis:redis", "billing_postgres:postgres", "billing_redis:redis"],
+    ],
+  ] as [string, string, string[]][])("%s", (_, text, want) => {
+    const r = parseImport(text);
     invariants(r);
-    expect(r.candidates.length).toBe(0);
-  });
-
-  test("a port with a login beside it still says the engine", () => {
-    const r = parseImport("HOST=pg.internal\nPORT=5432\nUSER=app\nPASSWORD=s3cret\n");
-    invariants(r);
-    expect(names(r)).toEqual(["pg:postgres"]);
+    expect(names(r)).toEqual(want);
   });
 
   test("glued words: REDISCONFIG is redis, MONGODBCONFIG is mongo, REPORTINGDATASOURCES is a datasource", () => {
@@ -865,14 +859,6 @@ describe("service envs", () => {
     expect(r.unused).toContain("REDISTRIBUTION_HOST");
   });
 
-  test("one prefix, two engines: named by the engine, not _2", () => {
-    const r = parseImport(
-      "CHAT_MONGO_URI=mongodb://u:p@mongo.internal:27017/chat\nCHAT_REDIS_HOST=redis.internal\nCHAT_REDIS_PORT=6379\nBILLING_DATASOURCES_POSTGRES_HOST=pg.internal\nBILLING_DATASOURCES_POSTGRES_USER=billing\nBILLING_REDIS_HOST=redis2.internal\n",
-    );
-    invariants(r);
-    expect(names(r)).toEqual(["chat_mongo:mongo", "chat_redis:redis", "billing_postgres:postgres", "billing_redis:redis"]);
-  });
-
   test("MONGODB_CONNECTION_URI isn't named connection", () => {
     const r = parseImport("MONGODB_CONNECTION_URI=mongodb://u:p@mongo.internal:27017/ledger\n");
     invariants(r);
@@ -886,12 +872,6 @@ describe("service envs", () => {
     expect(r.candidates.map((c) => c.engine)).toEqual(["mongo", "redis"]);
     expect(r.candidates[0].keys.map((k) => k.key)).toEqual(["MONGODB_CONNECTION_URI", "ORDERS_MONGODB_CONNECTION_URI"]);
     expect(r.unused).toEqual([]);
-  });
-
-  test("keys with every value empty (an export without values) give nothing", () => {
-    const r = parseImport("DB_HOST=\nDB_PORT=\nDB_USER=\nDB_PASSWORD=\nREDIS_ADDR=\n");
-    invariants(r);
-    expect(r.candidates.length).toBe(0);
   });
 });
 
@@ -949,49 +929,7 @@ describe("toConn TLS matches the form's default", () => {
   });
 });
 
-// ---------- parseUrl reads the schemes the clipboard read ----------
-
-describe("parseUrl: ClickHouse, Cassandra and SQL Server URLs", () => {
-  const url = (v: string) => {
-    const p = parseUrl(v, "postgres");
-    if (!p) throw new Error(`parseUrl gave null for ${v}`);
-    return p;
-  };
-
-  test("clickhouse:// with everything", () => {
-    expect(url("clickhouse://u:p@h:8123/db")).toMatchObject({ engine: "clickhouse", host: "h", port: "8123", database: "db", user: "u", password: "p" });
-  });
-
-  test("clickhouses:// is TLS on 8443", () => {
-    expect(url("clickhouses://h")).toMatchObject({ engine: "clickhouse", host: "h", tls: true, port: "8443" });
-  });
-
-  test("the native port reads as the HTTP one, with a note", () => {
-    const p = url("clickhouse://h:9000");
-    expect(p).toMatchObject({ engine: "clickhouse", host: "h", port: "8123" });
-    const note = (p as { note?: string }).note;
-    expect(typeof note).toBe("string");
-    expect(note).toMatch(/native/i);
-    expect(note).toContain("9000");
-  });
-
-  test("cassandra:// and scylla:// are Cassandra on 9042", () => {
-    expect(url("cassandra://h/ks")).toMatchObject({ engine: "cassandra", host: "h", port: "9042", database: "ks" });
-    expect(url("scylla://h")).toMatchObject({ engine: "cassandra", host: "h", port: "9042" });
-  });
-
-  test("sqlserver:// JDBC style: instance and properties", () => {
-    expect(url("sqlserver://h\\inst;databaseName=d;user=u")).toMatchObject({ engine: "mssql", host: "h", instance: "inst", database: "d", user: "u" });
-  });
-
-  test("mssql:// with a port", () => {
-    expect(url("mssql://h:1500")).toMatchObject({ engine: "mssql", host: "h", port: "1500" });
-  });
-
-  test("jdbc: isn't stripped by parseUrl (the clipboard's reader does that)", () => {
-    expect(parseUrl("jdbc:postgresql://h:5432/db", "postgres")).toBeNull();
-  });
-});
+// ---------- the clipboard reads the schemes the URL field reads (parseUrl itself: connUrl.test.ts) ----------
 
 describe("parseImport reads those URLs as before", () => {
   test.each([
@@ -1022,5 +960,41 @@ describe("parseImport reads those URLs as before", () => {
     expect(c.conn.database).toBe("d");
     expect(c.conn.user).toBe("u");
     expect(toConn(c, 1, "none").port).toBeUndefined();
+  });
+});
+
+// ---------- SQL Server connection strings: every key SQL Server takes for the address ----------
+
+describe("SQL Server connection strings", () => {
+  const read = (r: ImportResult) => ({ format: r.format, candidates: r.candidates.map((c) => ({ engine: c.engine, host: c.conn.host, port: c.conn.port, instance: c.conn.instance, database: c.conn.database })) });
+
+  test.each([["Server=h;Database=d"], ["Data Source=h;Database=d"], ["Address=h;Database=d"], ["Addr=h;Database=d"], ["Addr=h,1444;Database=d"], ["Address=tcp:h,1444;Database=d"]])(
+    "%s is a connection string",
+    (v) => {
+      expect(urlish(v)).toBe(true);
+      expect(dbUrl(v)).toBe(true);
+    },
+  );
+
+  test.each([["Data Source=h;Database=d"], ["Address=h;Database=d"], ["Addr=h;Database=d"]])("%s reads as Server= does", (v) => {
+    const r = parse(v);
+    expect(r.format).toBe("url");
+    expect(r.candidates.length).toBe(1);
+    expect(r.candidates[0]).toMatchObject({ engine: "mssql", conn: { host: "h", database: "d" } });
+    expect(read(r)).toEqual(read(parse("Server=h;Database=d")));
+  });
+
+  test.each([["Addr=h,1444;Database=d"], ["Address=tcp:h,1444;Database=d"]])("%s keeps its port", (v) => {
+    const r = parse(v);
+    expect(r.candidates.length).toBe(1);
+    const c = r.candidates[0];
+    expect(c).toMatchObject({ engine: "mssql", conn: { host: "h", port: 1444, database: "d" } });
+    expect(toConn(c, 1, "none").port).toBe(1444);
+    expect(read(r)).toEqual(read(parse("Server=h,1444;Database=d")));
+  });
+
+  test.each([["Address=h;Database=d"], ["Addr=h,1444;Database=d"]])("%s under a key reads as Server= does", (v) => {
+    const server = v.replace(/^Addr(ess)?=/, "Server=");
+    expect(read(parse(`SQL_CONNECTION_STRING=${v}\n`))).toEqual(read(parse(`SQL_CONNECTION_STRING=${server}\n`)));
   });
 });

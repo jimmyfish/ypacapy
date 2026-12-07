@@ -23,15 +23,23 @@ export const isDirty = (t: QueryTab) => (t.savedId ? t.sql !== t.savedSql : t.sq
 /** A tab's name on its tab and in its asks */
 export const tabName = (t: Tab): string => (t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : (t.origin ?? t.schema));
 
+type UnsavedCtx = { edits: State["edits"]; colEdits: State["colEdits"]; diagrams: Session["diagrams"] };
+
 /**
- * Whether closing the tab loses something: a query's text, a diagram's layout, rows changed in its grid
- * (edits, by `${tabId}:` keys) or its column editor's drafts (colEdits). The tabs bar's dot and close both ask this.
+ * What closing the tab loses: a query's text, a diagram's layout, or changes: rows changed in its grid
+ * (edits, by `${tabId}:` keys) and its column editor's drafts (colEdits), counted. null: nothing.
  */
-export const tabUnsaved = (tab: Tab, ctx: { edits: State["edits"]; colEdits: State["colEdits"]; diagrams: Session["diagrams"] }): boolean =>
-  (tab.kind === "query" && isDirty(tab)) ||
-  (tab.kind === "diagram" && diagramChanged(tab, ctx.diagrams?.[diagramKey(tab)])) ||
-  Object.keys(ctx.edits).some((k) => k.startsWith(tab.id + ":") && editCount(ctx.edits[k]) > 0) ||
-  changeCount(ctx.colEdits[tab.id] ?? []) > 0;
+export type TabLoss = { kind: "query" } | { kind: "diagram" } | { kind: "changes"; rows: number; cols: number };
+export function tabLoss(tab: Tab, ctx: UnsavedCtx): TabLoss | null {
+  if (tab.kind === "query" && isDirty(tab)) return { kind: "query" };
+  if (tab.kind === "diagram" && diagramChanged(tab, ctx.diagrams?.[diagramKey(tab)])) return { kind: "diagram" };
+  const rows = Object.keys(ctx.edits).filter((k) => k.startsWith(tab.id + ":")).reduce((n, k) => n + editCount(ctx.edits[k]), 0);
+  const cols = changeCount(ctx.colEdits[tab.id] ?? []);
+  return rows + cols ? { kind: "changes", rows, cols } : null;
+}
+
+/** Whether closing the tab loses something (tabLoss). The tabs bar's dot and close both ask this. */
+export const tabUnsaved = (tab: Tab, ctx: UnsavedCtx): boolean => tabLoss(tab, ctx) !== null;
 
 /** A tab as an ask shows it: its icon, its name, and where it lives (a query's first line, a saved query's folder) */
 export function tabSubject(tab: Tab): AskSubject {

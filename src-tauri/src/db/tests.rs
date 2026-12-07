@@ -83,6 +83,27 @@ pub(super) fn conn(engine: Engine) -> Conn {
     }
 }
 
+/// A live test's connection: conn(engine) pointed at the host:port in env var `at` (default `default`, whose port
+/// also stands in when the variable has none), signed in as `user`, with no database picked.
+pub(super) fn live_conn(engine: Engine, at: &str, default: &str, user: &str) -> Conn {
+    let mut c = conn(engine);
+    let at = std::env::var(at).unwrap_or_else(|_| default.into());
+    let fallback = default.split_once(':').map_or("", |(_, p)| p);
+    let (h, p) = at.split_once(':').unwrap_or((&at, fallback));
+    c.host = Some(h.into());
+    c.port = p.parse().ok();
+    c.user = Some(user.into());
+    c.database = None;
+    c
+}
+
+#[test]
+fn live_conn_reads_host_and_port() {
+    let c = live_conn(Engine::Clickhouse, "YPACAPY_TEST_NO_SUCH_VAR", "localhost:8123", "default");
+    assert_eq!((c.host.as_deref(), c.port, c.user.as_deref(), c.database), (Some("localhost"), Some(8123), Some("default"), None));
+    assert_eq!(c.engine, Engine::Clickhouse);
+}
+
 async fn open(engine: Engine) -> Open {
     let c = conn(engine);
     let pool = connect(&c, "", None, false, 2).await.expect("connect");
@@ -431,4 +452,19 @@ fn sql_engines() {
     for e in [Engine::Mongo, Engine::Redis, Engine::Elasticsearch, Engine::Opensearch, Engine::Qdrant] {
         assert!(!e.is_sql(), "{}", e.label());
     }
+}
+
+/// A later page's note: the page number comes from the offset, the rest says how the engine ran it again.
+#[test]
+fn page_notes_count_pages_from_one() {
+    let note = super::sql_run::page_note;
+    assert_eq!(note(0, 20, "offset 0, limit 20"), "Page 1: ypacapy ran it again with offset 0, limit 20.");
+    assert_eq!(note(20, 20, "offset 20, limit 20"), "Page 2: ypacapy ran it again with offset 20, limit 20.");
+    assert_eq!(note(40, 20, "offset 40, limit 20"), "Page 3: ypacapy ran it again with offset 40, limit 20.");
+    // an offset between pages counts as the page it falls in
+    assert!(note(45, 20, "x").starts_with("Page 3: "));
+    assert_eq!(
+        note(200, 100, "offset 200 rows fetch next 100 rows only, after your order by"),
+        "Page 3: ypacapy ran it again with offset 200 rows fetch next 100 rows only, after your order by."
+    );
 }

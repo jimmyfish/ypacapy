@@ -14,7 +14,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::rest::{self, flatten, json_box, rows_of, Console, RestClient, Http, PageErr, Refused, Reply, Resp, Said, Sign, JSON, NDJSON};
+use super::rest::{self, flatten, json_box, num, rows_of, Console, RestClient, Http, PageErr, Refused, Reply, Resp, Said, Sign, JSON, NDJSON};
 use super::*;
 use crate::conns::SearchAuth;
 use crate::es_req::{self, Kind, Req};
@@ -133,10 +133,6 @@ pub struct EsTree {
     cluster: String,
 }
 
-fn cat_u64(v: &Value) -> Option<u64> {
-    v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-}
-
 /// The tree: every index (_cat/indices, hidden ones marked), data streams and aliases, and the cluster's health
 #[tauri::command]
 pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, String> {
@@ -160,7 +156,7 @@ pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, St
                             hidden: name.starts_with('.'),
                             health: r.get("health").and_then(Value::as_str).filter(|h| !h.is_empty()).map(String::from),
                             status: r.get("status").and_then(Value::as_str).unwrap_or("open").to_string(),
-                            docs: r.get("docs.count").and_then(cat_u64),
+                            docs: r.get("docs.count").and_then(num),
                             size: r.get("store.size").and_then(Value::as_str).map(String::from),
                             name,
                         })
@@ -314,11 +310,7 @@ pub async fn es_search(req: SearchRequest, state: State<'_, DbState>) -> Result<
 /// The documents a query matches: one _count, only when asked
 #[tauri::command]
 pub async fn es_count(id: String, index: String, query: Option<String>, state: State<'_, DbState>) -> Result<u64, PageErr> {
-    let label = format!("{index} · Count");
-    let scope = id.clone();
-    console::scope(&scope, Who::App, label, async move {
-        let index = index_path(&index)?;
-        let open = rest::open_of::<EOpen>(&state, &id).await?;
+    rest::tab_read(&state, &id, &index, index_path, "Count", |open: Arc<EOpen>, index| async move {
         let v = open.http.read("POST", &format!("{index}/_count"), Some(json!({ "query": query_of(&query)? }))).await?;
         v.get("count").and_then(Value::as_u64).ok_or_else(|| PageErr::server("The answer had no count"))
     })
@@ -333,10 +325,7 @@ pub async fn es_index_info(id: String, index: String, what: String, state: State
         "settings" => ("_settings", "Settings"),
         _ => return Err(PageErr::server(format!("{what} isn't something an index tab reads"))),
     };
-    let scope = id.clone();
-    console::scope(&scope, Who::App, format!("{index} · {label}"), async move {
-        let index = index_path(&index)?;
-        let open = rest::open_of::<EOpen>(&state, &id).await?;
+    rest::tab_read(&state, &id, &index, index_path, label, |open: Arc<EOpen>, index| async move {
         open.http.read("GET", &format!("{index}/{path}"), None).await
     })
     .await
@@ -374,7 +363,7 @@ fn hits_table(hits: &[Value]) -> (Vec<ColMeta>, Vec<Vec<Option<String>>>) {
         .map(|h| {
             let mut out = vec![("_id".to_string(), h.get("_id").cloned().unwrap_or(Value::Null))];
             if let Some(s) = h.get("_source") {
-                flatten("", s, &mut out);
+                out.extend(flatten("", s));
             }
             out
         })
@@ -407,7 +396,7 @@ fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
                             for (k, y) in m {
                                 match y.get("value") {
                                     Some(val) if y.as_object().is_some_and(|o| o.len() <= 2) => out.push((k.clone(), val.clone())),
-                                    _ => flatten(k, y, &mut out),
+                                    _ => out.extend(flatten(k, y)),
                                 }
                             }
                         }
@@ -423,14 +412,10 @@ fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
     }
     match v {
         Value::Array(items) if items.iter().all(Value::is_object) => {
-            let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| { let mut out = vec![]; flatten("", x, &mut out); out }).collect();
+            let flat: Vec<Vec<(String, Value)>> = items.iter().map(|x| flatten("", x)).collect();
             (set(items.clone(), rows_of(&flat)), None)
         }
-        v => {
-            let mut out = vec![];
-            flatten("", v, &mut out);
-            (set(vec![v.clone()], rows_of(&[out])), None)
-        }
+        v => (set(vec![v.clone()], rows_of(&[flatten("", v)])), None),
     }
 }
 

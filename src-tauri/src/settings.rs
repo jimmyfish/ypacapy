@@ -62,8 +62,8 @@ pub async fn save_settings(state: State<'_, SettingsState>, settings: Value, app
     let strict = |v: &Value| v.get("defaultLevel").and_then(|l| l.as_str()) == Some("strict");
     let old = state.0.read().map_err(|e| e.to_string())?.clone();
     let lowers = strict(&old) && !strict(&settings);
-    if lowers && tokio::task::spawn_blocking(crate::keychain::has_passphrase).await.map_err(|e| e.to_string())?? {
-        crate::guard::approve_default_lowering(approval).await?;
+    if lowers && crate::keychain::has_passphrase().await? {
+        crate::auth::approve_default_lowering(approval).await?;
     }
     let text = toml::to_string_pretty(&settings).map_err(|e| format!("Could not write settings: {e}"))?;
     let path = config_dir()?.join("settings.toml");

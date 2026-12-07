@@ -70,10 +70,15 @@ export interface EngineCaps {
   cancelled: string | null;
   /** what the statement timeout did; null: Settings › Queries sets it */
   timedOut: string | null;
+  /** the wire protocol and SQL of an engine it shares a driver with: "pg" (PostgreSQL, CockroachDB), "my" (MySQL,
+   *  MariaDB); null: its own */
+  wire: "pg" | "my" | null;
+  /** the schema an unqualified name means when the session names none (and the database isn't the schema) */
+  defaultSchema: string;
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", paging: "offset", url: true, tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public" } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
 const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
@@ -94,11 +99,11 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
 const CAPS: Record<Engine, EngineCaps> = {
-  postgres: { ...SQL, schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
-  mysql: { ...SQL, name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  postgres: { ...SQL, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
+  mysql: { ...SQL, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
   // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
-  mariadb: { ...SQL, name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
-  sqlite: { ...SQL, name: "SQLite", label: "SQLITE", words: "sqlite file", port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
+  mariadb: { ...SQL, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  sqlite: { ...SQL, defaultSchema: "main", name: "SQLite", label: "SQLITE", words: "sqlite file", port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   mssql: {
     ...SQL,
     name: "SQL Server",
@@ -115,10 +120,12 @@ const CAPS: Record<Engine, EngineCaps> = {
    
     columnTypes: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
     quote: "bracket",
+    defaultSchema: "dbo",
     queries: ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"],
   },
   cockroach: {
     ...SQL,
+    wire: "pg",
     schemaPick: true,
     name: "CockroachDB",
     label: "CR",
@@ -188,6 +195,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     port: undefined,
     dialect: "duckdb",
     schemaPick: true,
+    defaultSchema: "main",
     functions: "Macros",
     columnTypes: ["integer", "bigint", "hugeint", "decimal(18,2)", "double", "varchar", "boolean", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "blob", "varchar[]"],
     queries: ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout interrupts it the way Cancel does", "A file has nothing to keep open, so there's no heartbeat"],

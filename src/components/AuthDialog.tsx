@@ -1,9 +1,10 @@
 import "./AuthDialog.css";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
 import { api, errText } from "../lib/api";
 import { LEVELS, type Approval, type Engine, type SecurityLevel } from "../types";
 import { family } from "../lib/engines";
 import { COPY, isMac } from "../lib/platform";
+import { useEscapeOnTop } from "../lib/useEscape";
 import { LEVEL_ICON } from "./LevelPicker";
 import {
   ArrowRight,
@@ -28,20 +29,6 @@ import {
 
 /** A busy action button keeps its label and swaps its icon for a turning loader. */
 const Spin = () => <LoaderCircle {...icoC("spin")} />;
-
-/** Escape closes the topmost ask only, not the Settings or connection dialog under it. */
-function useEscape(onClose: () => void) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onClose();
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
-}
 
 /** A short shake of the dialog on a miss, restarted each time. */
 function useShake(): [RefObject<HTMLDivElement>, () => void] {
@@ -173,7 +160,7 @@ export function AuthDialog({
   const [busy, setBusy] = useState<"pass" | "touch" | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const [box, shake] = useShake();
-  useEscape(onClose);
+  useEscapeOnTop(onClose);
   const lower = kind === "lower";
   // Redis has commands, MongoDB writes, a REST engine requests; the level names say statements
   const unit = family(engine).unit;
@@ -402,7 +389,7 @@ export function PassphraseDialog({ kind, onClose, onDone }: { kind: PassKind; on
   const [busy, setBusy] = useState(false);
   const [caps, setCaps] = useState(false);
   const [box, shake] = useShake();
-  useEscape(onClose);
+  useEscapeOnTop(onClose);
   // a new passphrase and its repeat: the last two fields
   const pair = kind !== "disable";
   const [a, b] = [vals[vals.length - 2], vals[vals.length - 1]];

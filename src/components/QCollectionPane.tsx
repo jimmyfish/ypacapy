@@ -11,7 +11,7 @@ import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
 import { RowPick, useTablePage } from "./TablePane";
 import { Pager } from "./ResultTools";
 import { DocCards, type CardExtra } from "./DocCards";
-import { Box, DocResults, FindBar, InfoState, KvTable, PagerTotal, ShowAs, usePagerCount, useRunKey } from "./DocPaneKit";
+import { Box, DocResults, FindBar, InfoState, KvTable, PagerTotal, ShowAs, SizeInput, useDocPage, usePagerCount } from "./DocPaneKit";
 import { ChevronDown, Funnel, Layers, ListTree, MoveUpRight, ScanSearch, SearchX, Shredder, ico, icoC } from "./Icon";
 import { EmptyRow, EmptyState, Obj } from "./EmptyState";
 
@@ -43,16 +43,11 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
   const coll = treeCollection(tree, tab.table);
   const vectors = tabVectors(tab, tree);
   const using = searchVector(vectors, qd.using);
-  const [optsOpen, setOptsOpen] = useState(false);
+  // a read shows the points, from any subtab; Reset goes back to Browse
+  const { put, read, reset, optsOpen, setOptsOpen, ms } = useDocPage(tab, { resetTo: { qd: { ...qt, find: { mode: "browse", vectors: qd.vectors } } } });
   const [vecs, setVecs] = useState<Record<string, VecState>>({});
   // a new page: the vectors read on the last one go
   useEffect(() => setVecs({}), [points]);
-  // a read shows the points, from any subtab
-  const read = (offset = tab.offset) => {
-    if (tab.view !== "rows") st.updateTab(tab.id, { view: "rows" });
-    void st.readTable(tab.id, { offset });
-  };
-  useRunKey(() => read(0));
   // "1 – 20 of N": Browse with no filter is points_count (~), never counted; with a filter, N waits for "count"
   // (one points/count, exact off). A search has no total: it's the best matches, as many as asked for
   const filterText = tab.where.trim();
@@ -60,7 +55,6 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
   const pagerCount = usePagerCount(tab.run.runId);
 
   if (!conn || !session) return null;
-  const put = (patch: Partial<TableTab>) => st.updateTab(tab.id, patch);
   const setQd = (patch: Partial<QdFind>) => put({ qd: { ...qt, find: { ...qd, ...patch } } });
   const bad = badBox(o);
   const showOpts = optsOpen || bad === "payload" || bad === "order";
@@ -76,11 +70,6 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
     } catch (e) {
       st.showToast(errText(e));
     }
-  };
-  // updateTab is synchronous: the read that follows sees the new boxes
-  const reset = () => {
-    put({ where: "", project: "", sort: "", limit: "", qd: { ...qt, find: { mode: "browse", vectors: qd.vectors } } });
-    void st.readTable(tab.id, { offset: 0 });
   };
   const similar = (id: QdPoint["id"], name?: string) => {
     setQd({ mode: "similar", point: String(id), ...(name !== undefined ? { using: name } : {}) });
@@ -219,7 +208,6 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
     />
   );
 
-  const ms = o && "ms" in o ? o.ms : null;
   return (
     <div className="work-body">
       <FindBar
@@ -274,7 +262,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
             {browse ? (
               <Box id={`mq-s-${tab.id}`} label="order" className="qd-order" placeholder='{ "key": "price", "direction": "asc" }' value={tab.sort ?? ""} invalid={bad === "order"} onChange={(v) => put({ sort: v })} />
             ) : (
-              <label className="mq-field mq-num qd-thr">
+              <label className="mq-field mq-num">
                 <span className="mq-k">score ≥</span>
                 <input className="mq-in" inputMode="decimal" placeholder="any" spellCheck={false} autoComplete="off" value={qd.threshold ?? ""} onChange={(e) => setQd({ threshold: e.target.value.replace(/[^\d.-]/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
               </label>
@@ -287,10 +275,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
               <span className="mq-k">vectors</span>
               <input type="checkbox" className="switch" role="switch" checked={!!qd.vectors} onChange={(e) => setQd({ vectors: e.target.checked })} />
             </label>
-            <label className="mq-field mq-num">
-              <span className="mq-k">limit</span>
-              <input className="mq-in" inputMode="numeric" placeholder={String(rowLimit)} spellCheck={false} autoComplete="off" value={tab.limit ?? ""} onChange={(e) => put({ limit: e.target.value.replace(/\D/g, "") })} onKeyDown={(e) => e.key === "Enter" && read(0)} />
-            </label>
+            <SizeInput tab={tab} label="limit" rowLimit={rowLimit} onEnter={() => read(0)} />
           </>
         }
         showOpts={showOpts}

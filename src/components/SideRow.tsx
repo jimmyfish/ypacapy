@@ -1,3 +1,4 @@
+import "./SideRow.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDismiss } from "./useDismiss";
 import { Ellipsis, ico } from "./Icon";

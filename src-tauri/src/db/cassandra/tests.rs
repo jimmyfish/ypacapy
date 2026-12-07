@@ -95,13 +95,7 @@ fn errors_read_as_cqlsh_prints_them() {
 /// JVM_OPTS=-Dcassandra.skip_wait_for_gossip_to_settle=0 cassandra:5.0` with PasswordAuthenticator on
 /// (YPACAPY_TEST_CASS=host:port, default localhost:9042; user and password cassandra)
 fn cass_conn() -> (Conn, Option<String>) {
-    let mut c = super::super::tests::conn(Engine::Cassandra);
-    let at = std::env::var("YPACAPY_TEST_CASS").unwrap_or_else(|_| "localhost:9042".into());
-    let (h, p) = at.split_once(':').unwrap_or((&at, "9042"));
-    c.host = Some(h.into());
-    c.port = p.parse().ok();
-    c.user = Some("cassandra".into());
-    c.database = None;
+    let c = super::super::tests::live_conn(Engine::Cassandra, "YPACAPY_TEST_CASS", "localhost:9042", "cassandra");
     (c, Some(std::env::var("YPACAPY_TEST_CASS_PASSWORD").unwrap_or_else(|_| "cassandra".into())))
 }
 

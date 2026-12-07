@@ -5,6 +5,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 // esbuild (Vite's own) bundles src/lib/diagram.ts and diagramExport.ts, types stripped, for the diagram page
 import { buildSync } from "esbuild";
+import { CAPY_GLYPH } from "./capy-glyphs.mjs";
 import { CACONN, CACUST, CAROWS, CACOLS, caTimeuuid, caTs } from "./cassandra-data.mjs";
 import { CHCONN, CHPATHS, CHTOP, CHTOP_COLS, CHEV, CHTAGS, CHPROPS, CHUID, chTs, CHEV_COLS } from "./clickhouse-data.mjs";
 import { QCONN, QHOST, QVEC, QPROD, quuid, QPOINTS, QSCROLL, qBy, QSEED, QSIM, QSIM_STOCK, QOUT, QTEES, qvals, QPASTE, QQ1, QQ2, QQ3, QQ4, QQ5, QCOLLS, QD_INDEX, qRaw, QINFO } from "./qdrant-data.mjs";
@@ -444,7 +445,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -4475,6 +4476,52 @@ pages["cassandra.html"] = page({
   barHtml: bar("cassandra", [["results", "Results, one partition"], ["paged", "Page 2 (paging state)"], ["messages", "Messages, server warning"], ["filtering", "ALLOW FILTERING error"], ["filtering-run", "Run with allow filtering"], ["lwt", "IF NOT EXISTS, not applied"], ["running", "Running"], ["cancelled", "Cancelled"], ["unavailable", "Unavailable (LOCAL_QUORUM)"], ["readtimeout", "Read timeout"], ["lost", "Connection lost"], ["guard-confirm", "Low: TRUNCATE"], ["guard-pass", "Strict: BATCH"], ["history", "History"]]),
   body: app({ current: CACONN, conns: CACONNS, side: caSide + caHistory + savedSide, work: caWork, overlay: caGuardDialogs }),
   script: js("page-cassandra.js"),
+});
+
+// ---------- Engine icons in capy style (proposal, 2026-12-07) ----------
+// Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Redesign or Current swaps every icon
+// on the page; the bar's Light and Dark show both schemes. Each card: the icon large, then where it really sits: the
+// Home tile (22 in 40), the title strip tile (13 in 20, at rest and as the current tab), the engine picker (18).
+const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
+const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
+const glyphOf = (v, engine, size) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${(v === "new" ? CAPY_GLYPH : ENGINE_GLYPH)[engine]}</svg>`;
+const icVer = (fn) => `<span class="ic-v" data-v="new">${fn("new")}</span><span class="ic-v" data-v="cur" hidden>${fn("cur")}</span>`;
+const icCard = (engine, i) => {
+  const n = (i % 8) + 1;
+  const t = `style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)"`;
+  return `
+      <article class="ic-card">
+        <div class="ic-big">${icVer((v) => glyphOf(v, engine, 64))}</div>
+        <h3>${ENGINE_NAME[engine]}</h3>
+        <p class="ic-note">${ICON_FRIEND[engine]}</p>
+        <div class="ic-uses">
+          <span class="proj-tile" ${t} title="Home tile">${icVer((v) => glyphOf(v, engine, 22))}</span>
+          <span class="proj-tile proj-tile--sm" ${t} title="Tab, at rest">${icVer((v) => glyphOf(v, engine, 13))}</span>
+          <span class="proj-tile proj-tile--sm ic-cur" ${t} title="Tab, current">${icVer((v) => glyphOf(v, engine, 13))}</span>
+          <span class="ic-pick" title="Engine picker">${icVer((v) => glyphOf(v, engine, 18))}${ENGINE_NAME[engine]}</span>
+        </div>
+      </article>`;
+};
+pages["icons.html"] = page({
+  title: "ypacapy preview, engine icons",
+  desc: "Design preview of ypacapy's engine icons redrawn in capy style: each engine as one small drawing in its own colours, beside the current icons.",
+  barHtml: bar("icons"),
+  body: `
+<div class="mg ic-page">
+  <main class="mg-main">
+    <div class="eg-ver"><div class="seg" role="group" aria-label="Design"><button type="button" data-ver="new" aria-pressed="true">Redesign</button><button type="button" data-ver="cur" aria-pressed="false">Current</button></div><p>Each engine as one small drawing, an animal or object in its own colours.</p></div>
+    <section class="mg-group" aria-labelledby="ic-row-h">
+      <header class="mg-group-head"><h2 id="ic-row-h">In a row</h2><span class="mg-n">${ICON_ENGINES.length}</span><p>16px, as in the engine lists. A row of connections reads as one family.</p></header>
+      <ul class="ic-row">${ICON_ENGINES.map((e) => `<li>${icVer((v) => glyphOf(v, e, 16))}${ENGINE_NAME[e]}</li>`).join("")}</ul>
+    </section>
+    <section class="mg-group" aria-labelledby="ic-all-h">
+      <header class="mg-group-head"><h2 id="ic-all-h">Every engine</h2><p>Large, then where it sits: the Home tile, a tab at rest and as the current tab, and the engine picker.</p></header>
+      <div class="ic-grid">${ICON_ENGINES.map(icCard).join("")}
+      </div>
+    </section>
+  </main>
+</div>`,
+  script: js("page-icons.js"),
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });

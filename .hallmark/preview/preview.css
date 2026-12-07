@@ -97,3 +97,18 @@ body { display: flex; flex-direction: column; }
   .mg-main { padding: var(--space-md) var(--space-md) var(--space-2xl); }
   .pv-stage .mg-stage .backdrop { padding: var(--space-md) 0; }
 }
+
+/* Engine icons (icons.html): the capy-style redesign beside the current set */
+.ic-page { grid-template-columns: minmax(0, 1fr); }
+.ic-v { display: contents; }
+.ic-v[hidden] { display: none; }
+.ic-row { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); max-width: 1180px; margin: 0; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); list-style: none; }
+.ic-row li { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-ink-2); font-size: var(--text-sm); }
+.ic-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: var(--space-md); max-width: 1180px; }
+.ic-card { display: grid; justify-items: start; gap: var(--space-3xs); min-width: 0; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
+.ic-big { display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: var(--space-2xs); border-radius: 18px; background: var(--color-paper-2); }
+.ic-card h3 { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.ic-note { margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.ic-uses { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
+.ic-uses .ic-cur { background: var(--fg); }
+.ic-pick { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 4px var(--space-xs); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink); font-size: var(--text-sm); }

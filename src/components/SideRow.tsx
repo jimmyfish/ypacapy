@@ -79,10 +79,11 @@ function useSeen(onSeen: (() => void) | undefined) {
   return ref;
 }
 
-type RowProps = { indent?: number; current?: boolean; className?: string; children: ReactNode; name?: string; items?: MenuItem[]; onSeen?: () => void };
+/** title: what hovering the row says (the Supabase group's schemas) */
+type RowProps = { indent?: number; current?: boolean; className?: string; title?: string; children: ReactNode; name?: string; items?: MenuItem[]; onSeen?: () => void };
 
 /** One tree row; its "…" menu (name + items) marks the row while open. A right-click opens the same menu. */
-export function Row({ indent, current, className = "", children, name, items, onSeen }: RowProps) {
+export function Row({ indent, current, className = "", title, children, name, items, onSeen }: RowProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const hasMenu = !!(name && items);
   const seen = useSeen(onSeen);
@@ -92,6 +93,7 @@ export function Row({ indent, current, className = "", children, name, items, on
       className={`row ${className}${menuOpen ? " menu-open" : ""}`.trim()}
       style={indent ? ({ "--indent": `${indent}px` } as React.CSSProperties) : undefined}
       aria-current={current ? "page" : undefined}
+      title={title}
       onContextMenu={
         hasMenu
           ? (e) => {

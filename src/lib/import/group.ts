@@ -27,7 +27,7 @@ const SSL_WORDS: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_full: "verify-full", verify_identity: "verify-full",
 };
 /** engines whose TLS is an SSL mode (the rest turn TLS on or off) */
-const SSL_MODE_ENGINES = new Set<Engine | null>(["postgres", "cockroach", "mysql", "mariadb", null]);
+const SSL_MODE_ENGINES = new Set<Engine | null>(["postgres", "cockroach", "supabase", "mysql", "mariadb", null]);
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 const isIp = (h: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");

@@ -58,6 +58,10 @@ mod outcome;
 mod pg_types;
 mod run_log;
 mod sql_run;
+/// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
+mod supabase;
+#[cfg(test)]
+mod supabase_tests;
 /// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
 mod step_run;
 /// The TLS files a connection names, read for the engines that build their own TLS
@@ -121,6 +125,12 @@ pub struct Open {
     mariadb: bool,
     /// the connection's own heartbeat choice; None follows Settings
     heartbeat: Option<bool>,
+    /// Supabase's Transaction pooler (Conn::tx_pooler): the tab's schema goes in the run's own text, and there's no
+    /// backend to cancel
+    tx_pooler: bool,
+    /// Transaction pooler: the schema the last run that was only a `set search_path` named, after it ran. The next
+    /// run can't see that SET, so a missing table there names this schema in its hint and Fix.
+    tx_path: std::sync::Mutex<Option<String>>,
 }
 
 /// What a run or a save reads besides its request: the open connections, the settings, the write guard and the
@@ -272,7 +282,7 @@ fn first(rows: &[Vec<Option<String>>]) -> String {
 fn pinned(conn: &Conn) -> Option<&str> {
     match conn.engine {
         // SQLite has no databases; a MongoDB or SQL Server connection's Database is where it starts, not a limit
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Cockroach => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Cockroach | Engine::Supabase => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
         Engine::Sqlite
         | Engine::Mongo
         | Engine::Redis
@@ -487,6 +497,7 @@ fn quote_ident(engine: Engine, s: &str) -> String {
     match engine {
         Engine::Mysql | Engine::Mariadb => format!("`{}`", s.replace('`', "``")),
         Engine::Postgres
+        | Engine::Supabase
         | Engine::Sqlite
         | Engine::Mongo
         | Engine::Redis

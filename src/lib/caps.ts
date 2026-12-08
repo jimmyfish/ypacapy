@@ -6,6 +6,7 @@
 import type { SqlLanguage } from "sql-formatter";
 import type { Family, FamilySpec } from "./engines";
 import type { Conn, Engine } from "../types";
+import { SUPABASE_SCHEMAS, SUPABASE_USER_HELP } from "./supabase";
 
 export interface EngineCaps {
   /** "PostgreSQL": the query line, the empty states, the engine list on Home */
@@ -72,9 +73,9 @@ export interface EngineCaps {
   paging: "offset" | "state";
   /** what the connection dialog's encryption tab is called */
   tlsTab: "SSL" | "TLS";
-  /** the connection dialog's help under Host, Password (not with URL only) and the database field, where the engine
-   *  has something to say there */
-  help: { host?: string; password?: string; db?: string };
+  /** the connection dialog's help under Host, User, Password (not with URL only) and the database field, where the
+   *  engine has something to say there */
+  help: { host?: string; user?: string; password?: string; db?: string };
   /** how it quotes a name */
   quote: "double" | "backtick" | "bracket";
   /** what DROP calls a materialized view */
@@ -106,7 +107,7 @@ const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up wait
 
 /** The engines by group, in list order: the engine field's groups, and the order engines are listed anywhere */
 export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach"]],
+  ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "supabase"]],
   ["Document", ["mongo"]],
   ["Key-value", ["redis", "dynamodb"]],
   ["Search", ["elasticsearch", "opensearch"]],
@@ -161,6 +162,25 @@ const CAPS: Record<Engine, EngineCaps> = {
    
     columnTypes: ["int2", "int4", "int8", "numeric(12,2)", "float4", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "jsonb", "bytea", "inet"],
     matview: "materialized view",
+  },
+  // PostgreSQL behind Supabase poolers: the same driver and SQL; its own name, glyph, defaults and help, and the schemas
+  // Supabase manages folded in the tree (lib/supabase.ts). Its URLs are postgresql:// ones: the host tells it apart
+  supabase: {
+    ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
+    wire: "pg",
+    schemaPick: true,
+    name: "Supabase",
+    label: "SB",
+    words: "supabase supa postgres postgresql pooler supavisor",
+    aliases: ["supabase"],
+    drivers: /supabase/,
+    port: 5432,
+    dialect: "postgresql",
+    says: "Postgres",
+    columnTypes: PG_TYPES,
+    matview: "materialized view",
+    system: SUPABASE_SCHEMAS,
+    help: { user: SUPABASE_USER_HELP },
   },
   clickhouse: {
     ...SQL, stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },

@@ -147,7 +147,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", duckdb: "duckdb", cassandra: "cassandra", dynamodb: "dynamodb", qdrant: "qdrant" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", supabase: "supabase", clickhouse: "clickhouse", duckdb: "duckdb", cassandra: "cassandra", dynamodb: "dynamodb", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -447,7 +447,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -524,7 +524,7 @@ const pages = {};
 
 // Engine glyphs: the capy-style set from capy-glyphs.mjs (approved 2026-12-07), the same as src/components/EngineIcon.tsx.
 // PREV_ENGINE_GLYPH is the set before it, kept only so the Engine icons screen can show the two side by side.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", dynamodb: "DynamoDB", qdrant: "Qdrant" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", supabase: "Supabase", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", dynamodb: "DynamoDB", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const PREV_ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -560,7 +560,7 @@ const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" h
 // New connection's engine picker: grouped by family, with a filter. The data-example engines are
 // stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
 const ENGINE_FAMILIES = [
-  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["mariadb", "mariadb maria mysql"], ["sqlite", "sqlite file"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["cockroach", "cockroachdb cockroach crdb postgres wire"]]],
+  ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["mariadb", "mariadb maria mysql"], ["sqlite", "sqlite file"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["cockroach", "cockroachdb cockroach crdb postgres wire"], ["supabase", "supabase supa postgres pooler supavisor"]]],
   ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
   ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["dynamodb", "dynamodb dynamo aws amazon partiql key-value"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
@@ -609,7 +609,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse", duckdb: "duckdb duck", cassandra: "cassandra cql", dynamodb: "dynamodb dynamo aws" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", supabase: "supabase postgres", clickhouse: "clickhouse", duckdb: "duckdb duck", cassandra: "cassandra cql", dynamodb: "dynamodb dynamo aws" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -743,7 +743,7 @@ const STRAYS = [
   ["vendor_demo", "mysql", 6, "demo.vendor-db.example.com", ":3306 / demo", "Opened 2 days ago"],
   ["Chinook.sqlite", "sqlite", 2, "~/Downloads/", "Chinook.sqlite", "Opened 3 days ago"],
   ["interview_task", "postgres", 8, "localhost", ":5432 / interview", "Opened last week"],
-  ["supabase_side_project", "postgres", 4, "db.xyzabc.supabase.co", ":5432 / postgres", "Opened last week"],
+  ["supabase_side_project", "supabase", 4, "aws-0-ap-southeast-1.pooler.supabase.com", ":5432 / postgres", "Opened last week"],
   ["wp_blog", "mariadb", 3, "127.0.0.1", ":3306 / wordpress", "Opened 3 weeks ago"],
   ["Northwind.sqlite", "sqlite", 2, "~/Downloads/", "Northwind.sqlite", "Not opened yet"],
 ];
@@ -1482,8 +1482,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, DynamoDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["dy", "DynamoDB, AWS profile"], ["dy-keys", "DynamoDB, access key"], ["dy-local", "DynamoDB Local"], ["dy-options", "DynamoDB Options"], ["dy-tls", "DynamoDB TLS"], ["dy-test-ok", "DynamoDB test passed"], ["dy-local-ok", "DynamoDB Local test passed"], ["dy-sso", "DynamoDB, SSO sign-in expired"], ["dy-keys-failed", "DynamoDB, access key refused"], ["dy-denied", "DynamoDB, can't list tables"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, Supabase, ClickHouse, Cassandra, DynamoDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["sb", "Supabase, Session pooler"], ["sb-url", "Supabase URL pasted from Connect"], ["sb-6543", "Supabase, Transaction pooler"], ["sb-direct", "Supabase, direct host"], ["sb-ssl", "Supabase SSL"], ["sb-test-ok", "Supabase test passed"], ["sb-direct-failed", "Supabase direct host, no IPv6 here"], ["sb-test-failed", "Supabase test failed"], ["sb-mismatch", "Picked PostgreSQL, found Supabase"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["dy", "DynamoDB, AWS profile"], ["dy-keys", "DynamoDB, access key"], ["dy-local", "DynamoDB Local"], ["dy-options", "DynamoDB Options"], ["dy-tls", "DynamoDB TLS"], ["dy-test-ok", "DynamoDB test passed"], ["dy-local-ok", "DynamoDB Local test passed"], ["dy-sso", "DynamoDB, SSO sign-in expired"], ["dy-keys-failed", "DynamoDB, access key refused"], ["dy-denied", "DynamoDB, can't list tables"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1517,7 +1517,7 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url" data-for="has-url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
@@ -1537,9 +1537,11 @@ pages["connect.html"] = page({
           <span class="help cx-full cx-under" id="c-dyend-h">Only for DynamoDB Local or LocalStack, like http://localhost:8000. Empty talks to AWS.</span></span>
           <span data-for="fields" class="cx-sub">${lab("c-host", "Host")}<input class="field mono" id="c-host" name="host" value="localhost" autocomplete="off" spellcheck="false">${lab("c-port", "Port")}<input class="field mono cx-port" id="c-port" name="port" value="5432" inputmode="numeric" autocomplete="off">
           <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">One node is enough. ypacapy finds the rest of the cluster from it.</span></span>
+          <span data-for="sb" class="cx-sub" hidden><span class="help cx-full cx-under" id="c-sb-host-h"></span></span>
           <span data-for="ms-fields" class="cx-sub" hidden>${lab("c-inst", "Instance")}<input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
           <span class="help cx-full cx-under" id="c-inst-h">A named instance, like SQLEXPRESS. Leave Port empty and ypacapy asks SQL Server Browser on UDP 1434 for it.</span></span>
           ${lab("c-user", "User")}<input class="field mono cx-full" id="c-user" name="user" value="ops" autocomplete="username" spellcheck="false"></span>
+          <span data-for="sb-fields" class="cx-sub" hidden><span class="help cx-full cx-under">On a pooler host the user is postgres.&lt;project ref&gt;. The direct host takes plain postgres. Password is the database password, not your Supabase sign-in.</span></span>
           <span data-for="server" class="cx-sub" id="c-pass-row">${lab("c-pass", "Password")}<span class="cx-full cx-pw"><input class="field" id="c-pass" name="password" type="password" autocomplete="current-password" aria-describedby="c-pass-h"><button type="button" class="cx-eye" id="c-pass-eye" aria-label="Show password" aria-pressed="false" aria-controls="c-pass" hidden>${ic("eye")}</button></span></span>
           <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a Cassandra role. Leave both empty when the cluster has no sign-in.</span></span>
           <span data-for="ms-fields" class="cx-sub" hidden><span class="help cx-full cx-under">User and Password are a SQL Server login. Windows and Microsoft Entra sign-in aren't in yet.</span></span>
@@ -1588,6 +1590,7 @@ pages["connect.html"] = page({
           ${lab("c-sslmode", "Mode")}<span class="cx-full">${csel("c-sslmode", [["disable", "Disable"], ["prefer", "Prefer"], ["require", "Require"], ["verify-ca", "Verify CA"], ["verify-full", "Verify full"]], "prefer")}</span>
           <span class="help cx-full cx-under">Verify CA and Verify full check the server's certificate.</span>
           ${lab("c-ca", "CA file")}<span class="with-btn cx-full"><input class="field mono" id="c-ca" placeholder="~/certs/ca.pem" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
+          <span data-for="sb" class="cx-sub" hidden><span class="help cx-full cx-under">Supabase: Require is enough. For Verify full, download the CA certificate from the project's Database settings and choose it here.</span></span>
           <span data-for="cr" class="cx-sub" hidden><span class="help cx-full cx-under" id="c-ca-crh">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>
           ${lab("c-crcert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-crcert" placeholder="~/.cockroach-certs/client.ops.crt" autocomplete="off" spellcheck="false" aria-describedby="c-crcert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           ${lab("c-crkey", "Client key")}<span class="with-btn cx-full"><input class="field mono" id="c-crkey" placeholder="~/.cockroach-certs/client.ops.key" autocomplete="off" spellcheck="false"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
@@ -3611,7 +3614,7 @@ const EMPTY_GROUPS = [
 // Keys are drawn as keys. The capybara itself only greets: no connections, no tab open.
 const capy = `<span class="es-capy about-onsen ping" aria-hidden="true"><span class="steam"><b></b><b></b><b></b></span><i></i><i></i><i></i><img src="../../public/app-icon.png" alt=""></span>`;
 const nBtn = (t, icon = "", cls = "") => eBtn(t, cls, icon);
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "supabase", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -4827,6 +4830,126 @@ const dtWork = `${dytabs("orders", ["orders"])}
       </div>`;
 const DY_SAVE = { sub: "Save writes 5 changes to 5 items in orders, as one transaction: all of them land, or none. Each one first checks the item still holds what this page read.", kinds: ["UPDATE", "DELETE", "INSERT"], cmd: `update "orders" set status = 'paid' where customer_id = '${DYTABLE[2][0]}' and order_id = '${DYTABLE[2][1]}';\nupdate "orders" set gift = true where customer_id = '${DYTABLE[5][0]}' and order_id = '${DYTABLE[5][1]}';\nupdate "orders" remove coupon where customer_id = '${DYTABLE[11][0]}' and order_id = '${DYTABLE[11][1]}';\ndelete from "orders" where customer_id = '${DYTABLE[8][0]}' and order_id = '${DYTABLE[8][1]}';\ninsert into "orders" value { 'customer_id': 'CUST#3107', 'order_id': '2026-12-08#10496', 'status': 'unpaid', 'total': 12, 'currency': 'USD' };`, label: "Save", tone: "danger", icon: "shredder" };
 const dtGuard = dyAsk("guard-confirm-dlg", DY_SAVE).replace(/>Run<\/button>/, ">Save</button>") + `<div class="toast" role="status" id="dt-toast" hidden></div>`;
+
+// ---------- Supabase (proposed) ----------
+// Supabase is PostgreSQL, so the same query tab, grid, limit, guard, history and ERD as PostgreSQL. What is Supabase's
+// own: the connection names its pooler (Session :5432, Transaction :6543, or the direct host), and the schemas Supabase
+// makes and manages (auth, storage, realtime, …) sit folded in one Supabase group under the project's own, so public
+// stays on top. On the transaction pooler ypacapy sends no prepared statements, and a SET lasts only for the run it's in.
+const SBCONN = "shop_supabase";
+const SBCONNS = [CONNS[0], [SBCONN, "server", 2, "supabase"]];
+const SBVER = "PostgreSQL 17.6 on Supabase";
+const SBTABS = [["q1", "square-code", "Query 1", "./supabase.html"], ["q2", "square-code", "Query 2", "./supabase.html?show=auth-users"], ["q3", "square-code", "Query 3", "./supabase.html?show=tx-set"]];
+const sbtabs = (active, local) => tabsbar(active, local, { tabs: SBTABS, pinned: [], conn: SBCONN });
+const sbCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="SQL editor, ${SBTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const SBQ = {
+  q1: [MC("-- Orders from the last day, with who placed them"), `${K("select")} o.id, p.username, o.status, o.total, o.created_at`, `${K("from")} ${TB("orders")} o ${K("join")} ${TB("profiles")} p ${K("on")} p.id = o.user_id`, `${K("where")} o.created_at &gt; ${MF("now")}() - ${K("interval")} ${S("1 day")}`, `${K("order by")} o.created_at ${K("desc")};`],
+  q2: [MC("-- Who signed in lately"), `${K("select")} id, email, last_sign_in_at, email_confirmed_at`, `${K("from")} ${TB("auth.users")}`, `${K("order by")} last_sign_in_at ${K("desc nulls last")};`],
+  q3: [MC("-- search_path was set to storage in the run before this one"), `${K("select")} name, bucket_id, created_at ${K("from")} ${TB("objects")};`],
+};
+const SBSTAT = ["paid", "shipped", "packed", "paid", "delivered", "refunded", "paid", "shipped"];
+const SBUSER = ["rina_h", "bayu.s", "dewi", "capyfan", "arief", "sari.p", "tommy_k", "nadia"];
+const sbUuid = (i) => { const h = (n) => ((n * 2246822519) >>> 0).toString(16).padStart(8, "0"); return `${h(i + 3)}-${h(i + 5).slice(0, 4)}-4${h(i + 9).slice(0, 3)}-${["8", "9", "a", "b"][i % 4]}${h(i + 13).slice(0, 3)}-${h(i + 21)}${h(i + 29).slice(0, 4)}`; };
+const sbTs = (i, day = "08") => `2026-12-${day} ${String(14 - Math.floor(i / 3)).padStart(2, "0")}:${String((53 - i * 7 + 600) % 60).padStart(2, "0")}:${String((i * 19) % 60).padStart(2, "0")}.${String(100000 + i * 41257).slice(0, 6)}+00:00`;
+const SBORD = Array.from({ length: 20 }, (_, i) => [4410 + 20 - i, SBUSER[i % 8], SBSTAT[i % 8], [129000, 349000, 89900, 1249000, 45000, 219500, 680000, 99000][i % 8] * (1 + (i % 3)), sbTs(i)]);
+const SBORD_COLS = [["id", "int8"], ["username", "text"], ["status", "text"], ["total", "numeric"], ["created_at", "timestamptz"]];
+const SBUSERS = Array.from({ length: 8 }, (_, i) => [sbUuid(i), `${SBUSER[i].replace(/[._]/g, "")}@capy.id`, i === 6 ? null : sbTs(i * 2, i < 4 ? "08" : "07"), i === 5 ? null : sbTs(i * 2 + 1, "01")]);
+const SBUSER_COLS = [["id", "uuid"], ["email", "varchar"], ["last_sign_in_at", "timestamptz"], ["email_confirmed_at", "timestamptz"]];
+const sbHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(([n, t]) => th(n, t, { num: /^(int|numeric)/.test(t) })).join("")}</tr></thead>`;
+const sbGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid">${sbHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+const SB_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const sbWork = `${sbtabs("q1", ["q1", "q2", "q3"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-supabase">SB</span><strong>${SBCONN}</strong><span class="sb-pool" id="sb-pool" title="aws-0-ap-southeast-1.pooler.supabase.com:5432">Session pooler</span><span class="sep">/</span>${sel("Database", ["postgres"])}<span class="sep">/</span>${sel("Schema", ["public", "auth", "storage"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Last day's orders</button><span class="path" id="q-path">Saved queries / Orders</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button></div>
+${Object.entries(SBQ).map(([q, l]) => sbCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">20</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">38&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+${SB_STATE("full", sbGrid("Results of Query 1", SBORD_COLS, SBORD.map((r, i) => tr(i + 1, [c.id(r[0]), c.text(r[1]), c.text(r[2]), c.num(r[3], true), c.ts(r[4])], i === 2)).join("\n"), inspector("username", "text", 3, SBORD[2][1])), ' data-for="q1"')}
+${SB_STATE("full", sbGrid("Results of Query 2", SBUSER_COLS, SBUSERS.map((r, i) => tr(i + 1, [`<td class="mono">${r[0]}</td>`, c.text(r[1]), c.ts(r[2]), c.ts(r[3])])).join("\n")), ' data-for="q2"')}
+${SB_STATE("objects", sbGrid("Results of Query 3", [["name", "text"], ["bucket_id", "text"], ["created_at", "timestamptz"]], [["avatars/rina_h.png", "avatars"], ["avatars/bayu.s.jpg", "avatars"], ["products/CAPY-PLUSH-L.webp", "public-media"], ["products/CAPY-MUG.webp", "public-media"], ["invoices/2026-12/4429.pdf", "invoices"]].map((r, i) => tr(i + 1, [c.text(r[0]), c.text(r[1]), c.ts(sbTs(i * 3, "07"))])).join("\n")), ' data-for="q3"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${SBCONN}</strong><span>Through the Session pooler, started 1.2&nbsp;s ago</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="txset" hidden><div class="error-box">
+            <strong>There's no table objects in public</strong>
+            <span class="hint-line">The set search_path from the run before didn't carry over. On the Transaction pooler each run can get another server connection, so a SET lasts only for the run it's in. Name the schema (storage.objects), or put the SET in this run.</span>
+<pre class="db-says"><span class="bad">ERROR: relation "objects" does not exist</span>
+LINE 2: select name, bucket_id, created_at from objects;
+                                                ^
+SQLSTATE: 42P01</pre>
+            <div class="actions"><button type="button" class="btn" id="sb-qualify">Use storage.objects</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="sb-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+// The tree: the project's own schemas first (public, then any you made), then one folded Supabase group with the
+// schemas Supabase makes. Only the ones the project has are listed; a schema you make yourself is never put in the group.
+const SB_INTERNAL = [
+  ["auth", ["audit_log_entries", "flow_state", "identities", "instances", "mfa_amr_claims", "mfa_challenges", "mfa_factors", "one_time_tokens", "refresh_tokens", "saml_providers", "sessions", "users"]],
+  ["extensions", []], ["graphql", []], ["graphql_public", []], ["pgbouncer", []],
+  ["realtime", ["messages", "schema_migrations", "subscription"]],
+  ["storage", ["buckets", "migrations", "objects", "s3_multipart_uploads", "s3_multipart_uploads_parts"]],
+  ["vault", ["secrets"]],
+];
+const sbSchema = ([s, tables]) => [
+  group(`supabase/${s}`, s, tables.length, 16, false, false).replace('<div class="row"', '<div class="row" data-row-menu="schema-menu" hidden'),
+  ...(tables.length ? [group(`supabase/${s}/tables`, "Tables", tables.length, 32, true).replace('<div class="row"', '<div class="row" hidden'),
+    ...tables.map((t) => item(`supabase/${s}/tables/${t}`, "table-2", t, "", false, "").replace('--indent:40px"', '--indent:56px" hidden'))] : []),
+].join("\n");
+const SB_TREE = `
+${schemaRow("public", "public", 7, 0, true, false)}
+${group("public/tables", "Tables", 6, 16, true)}
+${[["orders", "4.4k"], ["order_items", "12k"], ["profiles", "1.9k"], ["products", "310"], ["carts", "820"], ["promo_codes", ""]].map(([n, e]) => item(`public/tables/${n}`, "table-2", n, e, false, "")).join("\n")}
+${group("public/functions", "Functions", 1, 16, false)}
+${["handle_new_user"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${group("supabase", "Supabase", SB_INTERNAL.length, 0, false, false).replace(`${ic("chevron-right", "caret")}`, `${ic("chevron-right", "caret")}${engIco("supabase", 14)}`).replace('<div class="row collection"', '<div class="row collection sb-group" title="Schemas Supabase makes and manages: auth, storage, realtime and the rest"')}
+${SB_INTERNAL.map(sbSchema).join("\n")}
+`;
+const sbSide = schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${SB_TREE}${b.replace(/^\n/, "")}`);
+const sbhrow = (sql, time, status, cls) => hrow(sql, time, status, cls).replace("shop_prod / shop", `${SBCONN} / postgres`);
+const sbHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${SBCONN} history" aria-label="Search ${SBCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${sbhrow("select o.id, p.username, o.status, o.total, o.created_at from orders o join profiles p on p.id = o.user_id where o.created_at > now() - interval '1 day' order by o.created_at desc", "14:12", "20", "rows")}
+${sbhrow("select id, email, last_sign_in_at, email_confirmed_at from auth.users order by last_sign_in_at desc nulls last", "14:05", "8", "rows")}
+${sbhrow("select name, bucket_id, created_at from objects", "13:58", "error", "fail")}
+${sbhrow("set search_path to storage", "13:57", "SET", "rows")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        ${esHist(SBCONN)}
+      </div>
+    </aside>`;
+pages["supabase.html"] = page({
+  title: "ypacapy preview, Supabase",
+  desc: "Design preview of a Supabase connection in ypacapy: PostgreSQL's query tab through the Session or Transaction pooler, and Supabase's own schemas (auth, storage, realtime and the rest) folded in one group under public.",
+  barHtml: bar("supabase", [["results", "Results, Session pooler"], ["messages", "Messages"], ["internal", "Supabase schemas, open"], ["filter", "Filter finds auth.users"], ["auth-users", "auth.users"], ["tx-set", "Transaction pooler: SET didn't carry"], ["tx-fixed", "Transaction pooler: storage.objects"], ["tx-messages", "Transaction pooler: Messages"], ["running", "Running"], ["history", "History"]]),
+  body: app({ current: SBCONN, conns: SBCONNS, side: sbSide + sbHistory + savedSide, work: sbWork }),
+  script: js("page-supabase.js"),
+});
+
 pages["dyntable.html"] = page({
   title: "ypacapy preview, DynamoDB table",
   desc: "Design preview of a DynamoDB table tab in ypacapy: a Scan's pages by LastEvaluatedKey, a where sent as a PartiQL filter, items that don't share attributes, the keys and indexes from DescribeTable, and grid edits saved as one checked transaction.",
@@ -4839,8 +4962,8 @@ pages["dyntable.html"] = page({
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon
 // on the page; the bar's Light and Dark show both schemes. Each card: the icon large, then where it really sits: the
 // Home tile (22 in 40), the title strip tile (13 in 20, at rest and as the current tab), the engine picker (18).
-const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
-const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", dynamodb: "A lightning bolt", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
+const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "supabase", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
+const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", supabase: "An electric eel", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", dynamodb: "A lightning bolt", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
 const glyphOf = (v, engine, size) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${(v === "new" ? CAPY_GLYPH : PREV_ENGINE_GLYPH)[engine]}</svg>`;
 const icVer = (fn) => `<span class="ic-v" data-v="new">${fn("new")}</span><span class="ic-v" data-v="cur" hidden>${fn("cur")}</span>`;
 const icCard = (engine, i) => {

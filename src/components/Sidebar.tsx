@@ -13,6 +13,7 @@ import { COPY } from "../lib/platform";
 import { mongoColl } from "../lib/mongosh";
 import { readWhole, redisArg } from "../lib/rediscli";
 import { RedisType } from "./RedisType";
+import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
@@ -73,7 +74,7 @@ function SchemaSide() {
   const dbs = can.tree === "db";
   // a database or keyspace, in the tree's words
   const top = can.db.toLowerCase();
-  // the engine's own databases (MongoDB) or keyspaces (Cassandra): last, folded
+  // the engine's own databases (MongoDB), keyspaces (Cassandra) or schemas (Supabase's): last, folded
   const { system } = can;
   // MongoDB: a collection's menu. Drop opens db.x.drop() in a query tab, behind the write guard, never run here.
   const collMenu = (db: string, name: string, view: boolean): MenuItem[] => [
@@ -227,7 +228,13 @@ function SchemaSide() {
       {userDbs.map(renderSchema)}
       {sysDbs.length > 0 && (
         <>
-          <FolderRow className="collection" open={sysOpen} onToggle={() => st.toggle("~system/")} label={`System ${top}s`} icon={<Database {...icoC("folder")} />} count={sysDbs.length} />
+          {/* Supabase: the schemas it makes and manages, under its own name and glyph, a hairline above so the
+              project's own schemas read as one block */}
+          {engine === "supabase" ? (
+            <FolderRow className="collection sb-group" title="Schemas Supabase makes and manages: auth, storage, realtime and the rest" open={sysOpen} onToggle={() => st.toggle("~system/")} label="Supabase" icon={<EngineIcon engine="supabase" size={14} />} count={sysDbs.length} />
+          ) : (
+            <FolderRow className="collection" open={sysOpen} onToggle={() => st.toggle("~system/")} label={`System ${top}s`} icon={<Database {...icoC("folder")} />} count={sysDbs.length} />
+          )}
           {sysOpen && sysDbs.map(renderSchema)}
         </>
       )}

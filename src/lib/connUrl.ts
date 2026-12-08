@@ -4,6 +4,7 @@
 import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
 import { ENGINES, PORTS, SCHEME_ENGINE, caps } from "./caps";
 import { connSpec } from "./connSpec";
+import { isSupabaseHost } from "./supabase";
 
 export { connUrl } from "./connSpec";
 
@@ -96,13 +97,16 @@ const SSL_ALIASES: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
 };
 
-/** The SQL engine a URL is for. CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
+/** The SQL engine a URL is for. Supabase's are postgresql:// ones on a Supabase host (a pooler or db.<ref>.supabase.co),
+ * or any postgresql:// one while Supabase is picked, as MariaDB keeps mysql:// ones.
+ * CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
  * CockroachDB Cloud host tells it apart. mariadb:// is MariaDB; mysql:// is MySQL, unless MariaDB is picked: MariaDB
  * takes mysql:// URLs too, so one doesn't switch it. */
 function sqlEngine(scheme: string, host: string, port: string | undefined, current: Engine): Engine {
   const e = schemeEngine(scheme);
   if (e === "mysql") return current === "mariadb" ? "mariadb" : "mysql";
-  if (e === "postgres") return port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : "postgres";
+  if (e === "postgres")
+    return port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : isSupabaseHost(host) || current === "supabase" ? "supabase" : "postgres";
   return e ?? "postgres";
 }
 

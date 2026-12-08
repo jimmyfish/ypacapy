@@ -137,7 +137,8 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
     let db = Some(database).filter(|d| !d.is_empty()).or(conn.database.as_deref().filter(|d| !d.trim().is_empty()));
     let user = conn.user.clone().filter(|u| !u.trim().is_empty());
     let acquire = conn.connect_wait();
-    let ssl = conn.ssl_mode.unwrap_or_default();
+    // Supabase takes SSL on every way in, so a connection without a choice requires it
+    let ssl = conn.ssl_mode.unwrap_or(if conn.engine == Engine::Supabase { SslMode::Require } else { SslMode::default() });
     let ca = file(&conn.ssl_ca);
     Ok(match conn.engine.sqlx() {
         Some(kind @ (Sqlx::Postgres | Sqlx::Cockroach)) => {
@@ -170,8 +171,14 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             if let Some(pw) = &password {
                 o = o.password(pw);
             }
+            // TODO: unverified through Supavisor (Supabase's poolers), which may not pass startup options on
             if read_only {
                 o = o.options([("default_transaction_read_only", "on")]);
+            }
+            // Supavisor's Transaction pooler can't keep a prepared statement between transactions: sqlx then uses
+            // unnamed ones only
+            if conn.tx_pooler() {
+                o = o.statement_cache_capacity(0);
             }
             let pool = PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?;
             if kind == Sqlx::Cockroach { Pool::Crdb(pool) } else { Pool::Pg(pool) }
@@ -320,7 +327,7 @@ impl Kept for Open {
     async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
         let pool = connect(conn, &key.1, secret, false, 4).await.map_err(|e| OpenErr::new(err_text(&e), is_lost(&e)))?;
         let (server, mariadb) = server_version(&pool).await.unwrap_or_else(|_| (conn.engine.label().to_string(), false));
-        Ok(Open { pool, server, mariadb, heartbeat: conn.heartbeat })
+        Ok(Open { pool, server, mariadb, heartbeat: conn.heartbeat, tx_pooler: conn.tx_pooler(), tx_path: Default::default() })
     }
     fn heartbeat(&self) -> Option<bool> {
         self.heartbeat
@@ -361,7 +368,12 @@ pub(in crate::db) async fn sqlx_test(conn: &Conn, password: Option<String>) -> R
     let server = server_version(&pool).await.map_err(|e| err_text(&e));
     let ms = t.elapsed().as_millis() as u64;
     on_pool!(&pool, p => p.close().await);
-    Ok(TestResult { server: server?.0, ms, note: None, mismatch: None })
+    // Supabase: which way it went in, "PostgreSQL 17.6 on Supabase, Session pooler"
+    let server = match conn.supabase_way() {
+        Some(way) => format!("{} on Supabase, {}", server?.0, way.label()),
+        None => server?.0,
+    };
+    Ok(TestResult { server, ms, note: None, mismatch: None })
 }
 
 /// What the query line shows on a sqlx pool: the databases, the schemas, where it starts

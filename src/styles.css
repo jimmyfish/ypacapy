@@ -474,6 +474,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .e-qdrant { color: var(--e-qdrant); }
 .e-mssql { color: var(--e-mssql); }
 .e-cockroach { color: var(--e-cockroach); }
+.e-supabase { color: var(--e-supabase); }
 .e-clickhouse { color: var(--e-clickhouse); }
 .e-cassandra { color: var(--e-cassandra); }
 .e-duckdb { color: var(--e-duckdb); }

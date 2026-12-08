@@ -1,6 +1,7 @@
 import type { ConnDraft } from "../lib/connDraft";
 import { AWS_REGIONS, type ConnBlock } from "../lib/connSpec";
 import { READ_PREFS } from "../lib/connUrl";
+import { supabaseHostHelp } from "../lib/supabase";
 import type { AwsAuth, Conn, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";
@@ -116,6 +117,11 @@ function ReadIntent({ draft, set }: BlockProps) {
       </span>
     </>
   );
+}
+
+/** Supabase, after Host and Port: which way in they are (a pooler or the direct host), as they're typed */
+function SupabaseHost({ draft }: BlockProps) {
+  return <span className="help cx-full cx-under">{supabaseHostHelp(draft.host, draft.port)}</span>;
 }
 
 /** A REST engine's Advanced: the path prefix every request goes under */
@@ -289,6 +295,7 @@ const BLOCKS: Record<ConnBlock, (p: BlockProps) => React.JSX.Element> = {
   pathPrefix: PathPrefix,
   mongoReads: MongoReads,
   redisKeys: RedisKeys,
+  supabaseHost: SupabaseHost,
 };
 
 /** an engine's block by its name in lib/connSpec.ts; nothing for none */

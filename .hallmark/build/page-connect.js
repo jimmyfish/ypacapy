@@ -44,6 +44,8 @@
     showFor("ms", ms); showFor("ms-fields", ms && !urlOnly);
     // CockroachDB: PostgreSQL's fields and SSL modes, plus a client certificate and key for a self-hosted secure cluster
     showFor("cr", e === "cockroach");
+    // Supabase: PostgreSQL's fields and SSL modes; the line under Host says which way in it is (pooler or direct)
+    showFor("sb", e === "supabase"); showFor("sb-fields", e === "supabase" && !urlOnly); sbHostHelp();
     // ClickHouse: over HTTP (8123, or 8443 with TLS), its own TLS choice; the database is where it starts, not a limit
     showFor("ch", ch); showFor("ch-fields", ch && !urlOnly);
     // Cassandra: contact point and port 9042, a keyspace to start in, the local datacenter, its own TLS choice
@@ -74,7 +76,9 @@
       f("c-badge").replaceChildren(glyph.cloneNode(true)); eb.querySelector(".cxn-eng-glyph").replaceChildren(glyph.cloneNode(true));
       eb.querySelector(".cxn-eng-name").textContent = cur.dataset.name; eb.querySelector(".cxn-eng-fam").textContent = cur.closest("[data-family]").dataset.family;
     }
-    f("c-db").placeholder = redis ? "0" : e === "cockroach" ? "defaultdb" : ch ? "default" : ca ? "None" : "";
+    f("c-user").placeholder = e === "supabase" ? "postgres.<project ref>" : "";
+    f("c-host").placeholder = e === "supabase" ? "aws-0-<region>.pooler.supabase.com" : "";
+    f("c-db").placeholder = redis ? "0" : e === "supabase" ? "postgres" : e === "cockroach" ? "defaultdb" : ch ? "default" : ca ? "None" : "";
     // MongoDB: an SRV name has no port; the SSL tab is TLS
     const srv = mongo && f("c-srv").checked;
     [f("c-port"), $('label[for="c-port"]')].forEach((el) => { el.hidden = srv; });
@@ -85,8 +89,22 @@
     $('label[for="c-url"]').textContent = ms ? "Connection string" : "URL";
     f("c-url-h").textContent = ms ? (urlOnly ? "Paste the whole connection string. A Password in it moves to the keychain." : "Editing the connection string fills in the settings above.") : urlOnly ? "Paste the whole URL. The password goes in the field above it." : "Editing the URL fills in the settings above.";
   }
+  // Supabase's three ways in, read from Host and Port: the Session pooler (5432 on *.pooler.supabase.com), the
+  // Transaction pooler (6543 on the same host), or the direct host (db.<ref>.supabase.co, IPv6 only without the add-on)
+  function sbHostHelp() {
+    const h = f("c-host").value.trim(), p = f("c-port").value.trim(), el = f("c-sb-host-h");
+    if (!el) return;
+    el.textContent = /\.pooler\.supabase\.com$/.test(h)
+      ? p === "6543"
+        ? "Transaction pooler. ypacapy sends no prepared statements here, and each run can get another server connection, so a SET or a temp table doesn't last to the next run. Port 5432 on the same host is the Session pooler."
+        : "Session pooler. Works on any network and keeps one server connection per ypacapy connection, like plain PostgreSQL."
+      : /^db\.[a-z0-9]+\.supabase\.co$/.test(h)
+        ? "Direct host. It has only an IPv6 address unless the project has the IPv4 add-on, so many networks can't reach it. The Session pooler works everywhere."
+        : "Copy the host from the project's Connect button. The Session pooler works on any network.";
+  }
   function setEngine(v) {
     f("c-engine").value = v;
+    if (v === "supabase" && f("c-sslmode").value === "prefer") f("c-sslmode").value = "require";
     if (v !== "sqlite" && v !== "duckdb") f("c-port").value = { mysql: "3306", mariadb: "3306", mssql: "1433", cockroach: "26257", clickhouse: f("c-ctls").value === "off" ? "8123" : "8443", cassandra: "9042", mongo: "27017", redis: "6379", elasticsearch: "9200", opensearch: "9200", qdrant: "6333" }[v] || "5432";
     f("c-engine").closest(".cx-driver").querySelector("use").setAttribute("href", v === "sqlite" || v === "duckdb" ? "#i-hard-drive" : "#i-server");
     layout(); toUrl();
@@ -166,7 +184,7 @@
   });
 
   // fields to URL, and URL back to fields; a password typed into the URL moves to the keychain field
-  const SCHEME = { postgres: "postgresql", mysql: "mysql", mariadb: "mariadb", cockroach: "postgresql" };
+  const SCHEME = { postgres: "postgresql", mysql: "mysql", mariadb: "mariadb", cockroach: "postgresql", supabase: "postgresql" };
   const crQs = () => [["sslmode", f("c-sslmode").value === "prefer" ? "" : f("c-sslmode").value]].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join("&");
   // MongoDB: mongodb:// or mongodb+srv://; auth database, replica set and read preference ride in the query string
   function mongoUrl() {
@@ -206,7 +224,7 @@
     if (e === "duckdb") { f("c-url").value = "duckdb:" + (f("c-file").value || "") + (f("c-dkro").checked ? "?access_mode=read_only" : ""); return; }
     if (e === "mongo") { f("c-url").value = mongoUrl(); return; }
     const u = f("c-user").value, h = f("c-host").value, p = f("c-port").value, d = f("c-db").value;
-    const qs = e === "cockroach" ? crQs() : "";
+    const qs = e === "cockroach" || e === "supabase" ? crQs() : "";
     f("c-url").value = `${SCHEME[e]}://${u ? u + "@" : ""}${h}${p ? ":" + p : ""}${d ? "/" + d : ""}${qs ? "?" + qs : ""}`;
   }
   function fromUrl() {
@@ -277,13 +295,19 @@
     // mysql:// and mariadb:// are one wire protocol; the scheme only says which name to show
     const my = m[1] === "mysql" || m[1] === "mariadb";
     const crdb = m[1] === "cockroachdb" || (!my && (m[5] === "26257" || /\.cockroachlabs\.cloud$/.test(m[4] || "")));
-    const eng = my ? m[1] : crdb ? "cockroach" : "postgres";
-    if (!my) { const qs = new URLSearchParams(m[7] || ""); f("c-sslmode").value = qs.get("sslmode") || "prefer"; f("c-ca").value = qs.get("sslrootcert") || ""; f("c-crcert").value = qs.get("sslcert") || ""; f("c-crkey").value = qs.get("sslkey") || ""; }
+    // a Supabase host (a pooler or db.<ref>.supabase.co), as the project's Connect button gives it, reads as Supabase
+    const sb = !my && !crdb && /\.supabase\.(co|com)$/.test(m[4] || "");
+    const eng = my ? m[1] : crdb ? "cockroach" : sb ? "supabase" : "postgres";
+    if (!my) { const qs = new URLSearchParams(m[7] || ""); f("c-sslmode").value = qs.get("sslmode") || (sb ? "require" : "prefer"); f("c-ca").value = qs.get("sslrootcert") || ""; f("c-crcert").value = qs.get("sslcert") || ""; f("c-crkey").value = qs.get("sslkey") || ""; }
     if (f("c-engine").value !== eng) { f("c-engine").value = eng; layout(); }
     f("c-user").value = m[2] || ""; f("c-host").value = m[4] || ""; f("c-port").value = m[5] || ""; f("c-db").value = m[6] || "";
+    sbHostHelp();
+    // Supabase's Connect string carries a [YOUR-PASSWORD] placeholder: it's not a password, so it isn't kept
+    if (m[3] === "[YOUR-PASSWORD]") { f("c-pass").value = ""; toUrl(); setLine("sbpw"); return; }
     if (m[3]) { f("c-pass").value = decodeURIComponent(m[3]); toUrl(); }
   }
   ["c-host", "c-port", "c-user", "c-db", "c-file", "c-authdb", "c-rs", "c-inst"].forEach((id) => f(id).addEventListener("input", toUrl));
+  ["c-host", "c-port"].forEach((id) => f(id).addEventListener("input", sbHostHelp));
   f("c-dkro").addEventListener("change", toUrl);
   ["c-mtls", "c-ro", "c-sslmode"].forEach((id) => f(id).addEventListener("change", toUrl));
     f("c-prefix").addEventListener("input", toUrl);
@@ -316,7 +340,8 @@
     test.removeAttribute("aria-busy"); test.disabled = false; line.className = "test-line"; line.hidden = !kind && !text; line.title = "";
     test.textContent = kind === "testing" ? "Stop test" : "Test connection";
     test.toggleAttribute("data-stop", kind === "testing");
-    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis", os = f("c-engine").value === "opensearch", el = os || f("c-engine").value === "elasticsearch", ms = f("c-engine").value === "mssql", qd = f("c-engine").value === "qdrant", cr = f("c-engine").value === "cockroach", ch = f("c-engine").value === "clickhouse", ca = f("c-engine").value === "cassandra", dy = f("c-engine").value === "dynamodb", md = f("c-engine").value === "mariadb";
+    const mongo = f("c-engine").value === "mongo", redis = f("c-engine").value === "redis", os = f("c-engine").value === "opensearch", el = os || f("c-engine").value === "elasticsearch", ms = f("c-engine").value === "mssql", qd = f("c-engine").value === "qdrant", cr = f("c-engine").value === "cockroach", ch = f("c-engine").value === "clickhouse", ca = f("c-engine").value === "cassandra", dy = f("c-engine").value === "dynamodb", md = f("c-engine").value === "mariadb", sb = f("c-engine").value === "supabase";
+    const sbHost = f("c-host").value, sbWay = /\.pooler\.supabase\.com$/.test(sbHost) ? (f("c-port").value === "6543" ? "Transaction pooler" : "Session pooler") : "direct";
     if (kind === "stopped") { line.textContent = "Stopped the test. Nothing was saved."; return; }
     // DuckDB: Test opens the file the way Connect will (read only or not) and closes it again, so the lock is let go
     const dk = f("c-engine").value === "duckdb", dkFile = f("c-file").value, ok = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>', warn = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>';
@@ -335,9 +360,9 @@
     if (dy && kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + "AWS doesn't know this access key: UnrecognizedClientException, the security token included in the request is invalid. Check the key ID and secret, and the session token if the key starts with ASIA."; line.title = line.textContent; return; }
     if (kind === "dysso") { line.classList.add("fail"); line.innerHTML = `<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>The SSO sign-in for ${f("c-dyprof").value} has expired. Run aws sso login --profile ${f("c-dyprof").value} in a terminal, then test again. <button type="button" class="link" id="c-dycopy">Copy the command</button>`; $("#c-dycopy").addEventListener("click", (e) => { e.currentTarget.textContent = "Copied"; }); return; }
     if (kind === "dydenied") { line.classList.add("warn"); line.innerHTML = `${warn}Signed in as role analytics-readonly, but it can't list tables (dynamodb:ListTables isn't allowed). The tree stays empty. A table you name in a query still works if the role can read it.`; return; }
-    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis || el || qd ? `${f("c-host").value}:${f("c-port").value}` : ms ? (f("c-inst").value ? `${f("c-host").value}\\${f("c-inst").value}, asking SQL Server Browser for its port` : `${f("c-host").value}:${f("c-port").value}`) : cr || ch || ca || md ? `${f("c-host").value}:${f("c-port").value}` : "localhost:5432"}`; }
-    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (md ? "Connected to MariaDB 11.8.3 in 6&nbsp;ms" : ca ? (f("c-host").value === "localhost" ? "Connected to Cassandra 5.0.6, cluster Test Cluster, datacenter datacenter1 (1 node), in 4&nbsp;ms" : "Connected to Cassandra 5.0.6, cluster shop_ring, datacenter ap-southeast-1 (3 nodes), in 11&nbsp;ms") : ch ? (f("c-host").value === "localhost" ? "Connected to ClickHouse 25.8.9.20 in 3&nbsp;ms" : "Connected to ClickHouse 25.8.9.20 in 52&nbsp;ms") : cr ? (f("c-host").value === "localhost" ? "Connected to CockroachDB v26.4.2 in 4&nbsp;ms" : "Connected to CockroachDB v26.4.2 in 41&nbsp;ms") : qd ? (f("c-host").value === "localhost" ? "Connected to Qdrant 1.16.2 in 3&nbsp;ms. 2 collections" : "Connected to Qdrant 1.16.2, 3 peers, in 38&nbsp;ms. 4 collections") : ms ? "Connected to SQL Server 2022 (16.0.4135.4), Standard Edition, in 21&nbsp;ms. The login opened erp" : os ? "Connected to OpenSearch 2.17.0, cluster audit (green, 1 node), in 6&nbsp;ms" : el ? "Connected to Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes), in 64&nbsp;ms" : mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
-    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (ca ? "Authentication error on host 10.0.4.31:9042: Provided username ops and/or password are incorrect" : ch ? "Code: 516. DB::Exception: ops: Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED)" : cr ? 'password authentication failed for user ops' : qd ? "401 Unauthorized: Invalid api-key" : ms ? "Msg 18456, Level 14, State 1: Login failed for user 'ops'." : el ? "401 security_exception: unable to authenticate user [ops] for REST request [/]" : mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
+    if (kind === "testing") { test.setAttribute("aria-busy", "true"); line.innerHTML = `<span class="spinner"></span>Connecting to ${mongo ? f("c-host").value : redis || el || qd ? `${f("c-host").value}:${f("c-port").value}` : ms ? (f("c-inst").value ? `${f("c-host").value}\\${f("c-inst").value}, asking SQL Server Browser for its port` : `${f("c-host").value}:${f("c-port").value}`) : cr || ch || ca || md || sb ? `${f("c-host").value}:${f("c-port").value}` : "localhost:5432"}`; }
+    else if (kind === "ok") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>' + (sb ? `Connected to PostgreSQL 17.6 on Supabase, ${sbWay}, in ${sbWay === "direct" ? 22 : sbWay === "Session pooler" ? 38 : 41}&nbsp;ms` : md ? "Connected to MariaDB 11.8.3 in 6&nbsp;ms" : ca ? (f("c-host").value === "localhost" ? "Connected to Cassandra 5.0.6, cluster Test Cluster, datacenter datacenter1 (1 node), in 4&nbsp;ms" : "Connected to Cassandra 5.0.6, cluster shop_ring, datacenter ap-southeast-1 (3 nodes), in 11&nbsp;ms") : ch ? (f("c-host").value === "localhost" ? "Connected to ClickHouse 25.8.9.20 in 3&nbsp;ms" : "Connected to ClickHouse 25.8.9.20 in 52&nbsp;ms") : cr ? (f("c-host").value === "localhost" ? "Connected to CockroachDB v26.4.2 in 4&nbsp;ms" : "Connected to CockroachDB v26.4.2 in 41&nbsp;ms") : qd ? (f("c-host").value === "localhost" ? "Connected to Qdrant 1.16.2 in 3&nbsp;ms. 2 collections" : "Connected to Qdrant 1.16.2, 3 peers, in 38&nbsp;ms. 4 collections") : ms ? "Connected to SQL Server 2022 (16.0.4135.4), Standard Edition, in 21&nbsp;ms. The login opened erp" : os ? "Connected to OpenSearch 2.17.0, cluster audit (green, 1 node), in 6&nbsp;ms" : el ? "Connected to Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes), in 64&nbsp;ms" : mongo ? "Connected to MongoDB 7.0.14, replica set atlas-x1y2z-shard-0 (3 hosts), in 112&nbsp;ms" : redis ? "Connected to Redis 7.1.0, a primary with 1 replica, in 9&nbsp;ms. db0 holds 1,204,331 keys" : "Connected to PostgreSQL 16.4 in 14&nbsp;ms"); }
+    else if (kind === "fail") { line.classList.add("fail"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>' + (sb ? `password authentication failed for user "${f("c-user").value}". It's the database password, set under the project's Database settings, not your Supabase sign-in.` : ca ? "Authentication error on host 10.0.4.31:9042: Provided username ops and/or password are incorrect" : ch ? "Code: 516. DB::Exception: ops: Authentication failed: password is incorrect, or there is no user with such name. (AUTHENTICATION_FAILED)" : cr ? 'password authentication failed for user ops' : qd ? "401 Unauthorized: Invalid api-key" : ms ? "Msg 18456, Level 14, State 1: Login failed for user 'ops'." : el ? "401 security_exception: unable to authenticate user [ops] for REST request [/]" : mongo ? "AuthenticationFailed: user ops was not found in auth database admin, or the password is wrong" : redis ? "WRONGPASS invalid username-password pair or user is disabled." : 'password authentication failed for user "ops"'); line.title = line.textContent; }
     // ClickHouse's native port answers HTTP with a pointer to 8123; ypacapy says what that means and offers the HTTP port
     else if (kind === "native") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>9000 is ClickHouse\'s native port. ypacapy uses HTTP: 8123, or 8443 with TLS. <button type="button" class="link" id="c-http">Use 8123</button>'; $("#c-http").addEventListener("click", () => { f("c-port").value = "8123"; toUrl(); setLine("ok"); }); }
     // Cassandra: a datacenter name that isn't in the cluster leaves the driver no nodes to use; ypacapy names the ones there are
@@ -345,6 +370,11 @@
     // MySQL picked, MariaDB answered (or the other way): nothing is wrong, the driver is the same. The line passes and
     // offers the right name, so the connection shows the icon and name of what it really is
     else if (kind === "maria") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>Connected in 6&nbsp;ms. It\'s MariaDB 11.8.3, not MySQL, and that\'s fine: same driver. <button type="button" class="link" id="c-swap">Call it MariaDB</button>'; $("#c-swap").addEventListener("click", () => { setEngine("mariadb"); setLine("ok"); }); }
+    // Supabase's direct host is IPv6 only without the IPv4 add-on; ypacapy says so and points to the Session pooler
+    else if (kind === "sbdirect") { line.classList.add("fail"); line.innerHTML = `<svg aria-hidden="true" class="ico"><use href="#i-circle-alert"/></svg>${sbHost} has only an IPv6 address, and this network can't reach IPv6. Use the Session pooler: copy its string from the project's Connect button and paste it in URL.`; line.title = "error communicating with database: Network is unreachable (os error 51)"; }
+    else if (kind === "sbpw") { line.classList.add("warn"); line.innerHTML = `${warn}The URL still says [YOUR-PASSWORD]. Type the database password in Password, and ypacapy keeps it in the keychain.`; }
+    // PostgreSQL picked, the host is Supabase's: the same driver, so the line passes and offers the right name
+    else if (kind === "supa") { line.classList.add("ok"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-circle-check"/></svg>Connected in 38&nbsp;ms. It\'s a Supabase project, and that\'s fine: same driver. <button type="button" class="link" id="c-swap">Call it Supabase</button>'; $("#c-swap").addEventListener("click", () => { setEngine("supabase"); setLine("ok"); }); }
     else if (kind === "mismatch") { line.classList.add("warn"); line.innerHTML = '<svg aria-hidden="true" class="ico"><use href="#i-triangle-alert"/></svg>Connected, but it\'s OpenSearch 2.17.0, not Elasticsearch. <button type="button" class="link" id="c-swap">Switch to OpenSearch</button>'; $("#c-swap").addEventListener("click", () => { setEngine("opensearch"); f("c-port").value = "9200"; setLine("ok"); }); }
     else { line.textContent = text || ""; line.title = line.textContent; }
   }
@@ -467,8 +497,8 @@
 
   window.pvShow = (k) => {
     const dk = k === "dk" || k.startsWith("dk-");
-    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis"), es = k === "es" || k.startsWith("es-"), os = k === "os" || k.startsWith("os-"), ms = k === "ms" || k.startsWith("ms-"), qd = k === "qd" || k.startsWith("qd-"), cr = k === "cr" || k.startsWith("cr-"), crLocal = k === "cr-local", crSelf = k === "cr-tls", ch = k === "ch" || k.startsWith("ch-"), chLocal = k === "ch-local" || k === "ch-native", ca = k === "ca" || k.startsWith("ca-"), caLocal = k === "ca-local", md = k === "md" || k.startsWith("md-"), dy = k === "dy" || k.startsWith("dy-"), dyLocal = k === "dy-local" || k === "dy-local-ok";
-    setType(k === "md-url" || k === "ch-url" || k === "cr-url" || k === "url-only" || k === "mongo-url" || k === "redis-url" || k === "es-url" || k === "ms-url" || k === "qd-url" ? "url" : k === "es-cloud" ? "cloud" : "default");
+    const mongo = k.startsWith("mongo"), redis = k.startsWith("redis"), es = k === "es" || k.startsWith("es-"), os = k === "os" || k.startsWith("os-"), ms = k === "ms" || k.startsWith("ms-"), qd = k === "qd" || k.startsWith("qd-"), cr = k === "cr" || k.startsWith("cr-"), crLocal = k === "cr-local", crSelf = k === "cr-tls", ch = k === "ch" || k.startsWith("ch-"), chLocal = k === "ch-local" || k === "ch-native", ca = k === "ca" || k.startsWith("ca-"), caLocal = k === "ca-local", md = k === "md" || k.startsWith("md-"), sb = k === "sb" || k.startsWith("sb-"), sbDirect = k === "sb-direct" || k === "sb-direct-failed", dy = k === "dy" || k.startsWith("dy-"), dyLocal = k === "dy-local" || k === "dy-local-ok";
+    setType(k === "sb-url" || k === "md-url" || k === "ch-url" || k === "cr-url" || k === "url-only" || k === "mongo-url" || k === "redis-url" || k === "es-url" || k === "ms-url" || k === "qd-url" ? "url" : k === "es-cloud" ? "cloud" : "default");
     auth = k === "es-apikey" || (qd && k !== "qd-local") ? "key" : k === "qd-local" ? "none" : "basic";
     document.querySelectorAll("[data-auth]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.auth === auth)));
     f("c-cloud").value = k === "es-cloud" ? "logs-prod:YXAtc291dGhlYXN0LTEuYXdzLmZvdW5kLmlvJGE4ZjNjMjkxZDQ0YjRlMGQ5YjE3YzA1ZTZmMmE3YzQxJGI3NjFlZTkwYzRkMTRmYWJhOWM1ZGYzMzIwZDE4YjZh" : "";
@@ -481,11 +511,11 @@
     f("c-ctls").value = chLocal ? "off" : k === "ch-tls" ? "insecure" : "on"; f("c-ctlsca").value = k === "ch-tls" ? "~/certs/clickhouse-ca.pem" : "";
     f("c-atls").value = k === "ca-tls" ? "on" : "off"; f("c-atlsca").value = k === "ca-tls" ? "~/certs/cassandra-ca.pem" : ""; f("c-cl").value = k === "ca-options" ? "LOCAL_QUORUM" : "LOCAL_ONE";
     f("c-dc").value = ca && !caLocal ? (k === "ca-dc" ? "dc1" : "ap-southeast-1") : "";
-    f("c-host").value = md ? "10.0.4.40" : ca ? (caLocal ? "localhost" : "10.0.4.31") : ch ? (chLocal ? "localhost" : k === "ch-tls" ? "ch-1.internal.shop.id" : "kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud") : cr ? (crLocal ? "localhost" : crSelf ? "crdb-1.internal.shop.id" : "shop-prod-8812.j77.aws-ap-southeast-1.cockroachlabs.cloud") : qd ? (k === "qd-local" ? "localhost" : "a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io") : ms ? (k === "ms-instance" ? "10.0.4.20" : "erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com") : es ? "logs-prod.es.ap-southeast-1.aws.found.io" : os ? "localhost" : redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
-    f("c-db").value = md ? "wordpress" : mongo ? "events" : redis ? "0" : ms ? "erp" : ch ? "analytics" : "shop"; f("c-user").value = crLocal ? "root" : chLocal ? "default" : caLocal ? "" : "ops"; f("c-rtls").value = "on";
+    f("c-host").value = sb ? (sbDirect ? "db.kxqwfzbmtnrvhjplydca.supabase.co" : "aws-0-ap-southeast-1.pooler.supabase.com") : md ? "10.0.4.40" : ca ? (caLocal ? "localhost" : "10.0.4.31") : ch ? (chLocal ? "localhost" : k === "ch-tls" ? "ch-1.internal.shop.id" : "kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud") : cr ? (crLocal ? "localhost" : crSelf ? "crdb-1.internal.shop.id" : "shop-prod-8812.j77.aws-ap-southeast-1.cockroachlabs.cloud") : qd ? (k === "qd-local" ? "localhost" : "a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io") : ms ? (k === "ms-instance" ? "10.0.4.20" : "erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com") : es ? "logs-prod.es.ap-southeast-1.aws.found.io" : os ? "localhost" : redis ? "cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com" : !mongo ? "localhost" : k === "mongo-host" ? "localhost" : "events-prod.x1y2z.mongodb.net";
+    f("c-db").value = sb ? "postgres" : md ? "wordpress" : mongo ? "events" : redis ? "0" : ms ? "erp" : ch ? "analytics" : "shop"; f("c-user").value = sb ? (sbDirect ? "postgres" : "postgres.kxqwfzbmtnrvhjplydca") : crLocal ? "root" : chLocal ? "default" : caLocal ? "" : "ops"; f("c-rtls").value = "on";
     f("c-authdb").value = mongo ? "admin" : ""; f("c-rs").value = ""; f("c-readpref").value = k === "mongo-advanced" ? "secondaryPreferred" : "primary";
     f("c-dkro").checked = k === "dk-ro"; f("c-dkext").checked = false;
-    setEngine(["mysql", "sqlite"].includes(k) ? k : dk ? "duckdb" : k === "md-mismatch" ? "mysql" : md ? "mariadb" : ms ? "mssql" : cr ? "cockroach" : ch ? "clickhouse" : ca ? "cassandra" : dy ? "dynamodb" : mongo ? "mongo" : redis ? "redis" : es ? "elasticsearch" : os ? "opensearch" : qd ? "qdrant" : "postgres");
+    setEngine(["mysql", "sqlite"].includes(k) ? k : dk ? "duckdb" : k === "md-mismatch" ? "mysql" : k === "sb-mismatch" ? "postgres" : sb ? "supabase" : md ? "mariadb" : ms ? "mssql" : cr ? "cockroach" : ch ? "clickhouse" : ca ? "cassandra" : dy ? "dynamodb" : mongo ? "mongo" : redis ? "redis" : es ? "elasticsearch" : os ? "opensearch" : qd ? "qdrant" : "postgres");
     // DynamoDB: a profile, or a key; DynamoDB Local takes any key, so the local states use a made-up one
     f("c-dyprof").value = k === "dy-denied" ? "analytics-ro" : "shop-prod";
     f("c-dyakid").value = dyLocal ? "local" : k === "dy-keys" || k === "dy-keys-failed" ? "AKIAIOSFODNN7EXAMPLE" : "";
@@ -498,21 +528,24 @@
     if (es) f("c-port").value = "9243";
     if (k === "ms-instance") f("c-port").value = "";
     if (k === "ch-native") f("c-port").value = "9000";
-    f("c-sslmode").value = cr ? (crLocal ? "disable" : "verify-full") : "prefer";
+    if (k === "sb-6543") f("c-port").value = "6543";
+    f("c-sslmode").value = cr ? (crLocal ? "disable" : "verify-full") : sb ? "require" : "prefer";
+    sbHostHelp();
     f("c-ca").value = crSelf ? "~/.cockroach-certs/ca.crt" : ""; f("c-crcert").value = crSelf ? "~/.cockroach-certs/client.ops.crt" : ""; f("c-crkey").value = crSelf ? "~/.cockroach-certs/client.ops.key" : "";
-    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced", "es-options": "options", "es-tls": "ssl", "es-advanced": "advanced", "ms-options": "options", "ms-tls": "ssl", "ms-advanced": "advanced", "qd-options": "options", "qd-tls": "ssl", "cr-tls": "ssl", "ch-tls": "ssl", "ca-tls": "ssl", "ca-options": "options", "dy-options": "options", "dy-tls": "ssl", "dk-advanced": "advanced" }[k] || "general");
+    selectTab({ options: "options", "level-menu": "options", "options-low": "options", "options-strict": "options", "options-nopass": "options", ssl: "ssl", advanced: "advanced", "mongo-options": "options", "mongo-tls": "ssl", "mongo-advanced": "advanced", "redis-options": "options", "redis-tls": "ssl", "redis-advanced": "advanced", "es-options": "options", "es-tls": "ssl", "es-advanced": "advanced", "ms-options": "options", "ms-tls": "ssl", "ms-advanced": "advanced", "qd-options": "options", "qd-tls": "ssl", "cr-tls": "ssl", "sb-ssl": "ssl", "ch-tls": "ssl", "ca-tls": "ssl", "ca-options": "options", "dy-options": "options", "dy-tls": "ssl", "dk-advanced": "advanced" }[k] || "general");
     f("c-level").value = k === "options-low" || k === "mongo-options" || k === "redis-options" || k === "es-options" || k === "ms-options" || k === "qd-options" || k === "ca-options" || k === "dy-options" ? "low" : k === "options-strict" ? "strict" : "none";
     closeSub();
     passSet = k !== "options-nopass"; unlocked = false; renderPass(); renderLock();
-    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : dk ? (k === "dk-new" ? "scratch" : k === "dk-sqlite" ? "Chinook" : "funnels") : md ? "wp_blog" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : ms ? (k === "ms-instance" ? "erp_dev" : "erp_prod") : qd ? (k === "qd-local" ? "vectors_local" : "vectors_prod") : cr ? (crLocal ? "shop_local" : crSelf ? "shop_onprem" : "shop_crdb") : ch ? (chLocal ? "clicks_local" : k === "ch-tls" ? "clicks_onprem" : "clicks_prod") : ca ? (caLocal ? "shop_cass_local" : "shop_cass") : dy ? (dyLocal ? "shop_dynamo_local" : k === "dy-denied" ? "analytics_dynamo" : "shop_dynamo") : "shop_prod";
+    name.value = k === "name-missing" ? "" : k === "sqlite" ? "analytics" : dk ? (k === "dk-new" ? "scratch" : k === "dk-sqlite" ? "Chinook" : "funnels") : md ? "wp_blog" : sb ? "shop_supabase" : mongo ? (k === "mongo-host" ? "events_dev" : "events_prod") : redis ? "cache_prod" : es ? "logs_prod" : os ? "audit_local" : ms ? (k === "ms-instance" ? "erp_dev" : "erp_prod") : qd ? (k === "qd-local" ? "vectors_local" : "vectors_prod") : cr ? (crLocal ? "shop_local" : crSelf ? "shop_onprem" : "shop_crdb") : ch ? (chLocal ? "clicks_local" : k === "ch-tls" ? "clicks_onprem" : "clicks_prod") : ca ? (caLocal ? "shop_cass_local" : "shop_cass") : dy ? (dyLocal ? "shop_dynamo_local" : k === "dy-denied" ? "analytics_dynamo" : "shop_dynamo") : "shop_prod";
     if (k === "name-missing") validate(); else { name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = ""; }
     f("c-file").value = k === "sqlite" ? "~/data/analytics.sqlite" : k === "dk-new" ? "~/data/scratch.duckdb" : k === "dk-sqlite" ? "~/Downloads/Chinook.db" : dk ? "~/data/analytics/funnels.duckdb" : "";
-    f("c-pass").value = ["md-url", "md-test-ok", "md-mismatch", "pass-shown", "testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed", "cr", "cr-url", "cr-test-ok", "cr-test-failed", "ch", "ch-url", "ch-test-ok", "ch-test-failed", "ca", "ca-tls", "ca-test-ok", "ca-test-failed", "ca-dc"].includes(k) ? "correct-horse" : "";
+    f("c-pass").value = ["sb", "sb-6543", "sb-direct", "sb-ssl", "sb-test-ok", "sb-test-failed", "sb-direct-failed", "sb-mismatch", "md-url", "md-test-ok", "md-mismatch", "pass-shown", "testing", "test-ok", "test-failed", "url-only", "mongo-url", "mongo-test-ok", "mongo-test-failed", "redis-url", "redis-test-ok", "redis-test-failed", "es-url", "es-test-ok", "es-test-failed", "es-mismatch", "os-test-ok", "ms-url", "ms-test-ok", "ms-test-failed", "cr", "cr-url", "cr-test-ok", "cr-test-failed", "ch", "ch-url", "ch-test-ok", "ch-test-failed", "ca", "ca-tls", "ca-test-ok", "ca-test-failed", "ca-dc"].includes(k) ? "correct-horse" : "";
     toUrl();
     if (k === "url-only") f("c-url").value = "postgresql://ops@billing-staging.abc123xyz789.ap-southeast-3.rds.amazonaws.com:5432/postgres?sslmode=require";
     if (k === "redis-url") { f("c-url").value = "rediss://ops@cache-prod.k3j9qa.ng.0001.apse3.cache.amazonaws.com:6379/0"; fromUrl(); }
     if (k === "ms-url") { f("c-url").value = "Server=tcp:erp-prod.abc123xyz789.ap-southeast-3.rds.amazonaws.com,1433;Database=erp;User Id=ops;Encrypt=True"; fromUrl(); }
     if (k === "md-url") { setEngine("postgres"); f("c-url").value = "mariadb://ops:correct-horse@10.0.4.40:3306/wordpress"; fromUrl(); }
+    if (k === "sb-url") { setEngine("postgres"); f("c-url").value = "postgresql://postgres.kxqwfzbmtnrvhjplydca:[YOUR-PASSWORD]@aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"; fromUrl(); }
     if (k === "cr-url") { setEngine("postgres"); f("c-url").value = "postgresql://ops:correct-horse@shop-prod-8812.j77.aws-ap-southeast-1.cockroachlabs.cloud:26257/shop?sslmode=verify-full"; fromUrl(); }
     if (k === "ch-url") { setEngine("postgres"); f("c-url").value = "https://ops:correct-horse@kq8r2m4x1z.ap-southeast-1.aws.clickhouse.cloud:8443/?database=analytics"; fromUrl(); }
     if (k === "qd-url") { f("c-url").value = "https://a1b2c3d4-5e6f.us-east4-0.gcp.cloud.qdrant.io:6333"; fromUrl(); }
@@ -524,7 +557,7 @@
     if (k === "edit-pass") pass.value = "";
     syncEye(); showPass(k === "pass-shown");
     clearTimeout(testTimer);
-    setLine({ "dk-test-ok": "ok", "dk-new": "dk-new", "dk-locked": "dk-locked", "dk-sqlite": "dk-sqlite", "md-test-ok": "ok", "md-mismatch": "maria", testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok", "ms-test-ok": "ok", "ms-test-failed": "fail", "qd-test-ok": "ok", "qd-test-failed": "fail", "cr-test-ok": "ok", "cr-test-failed": "fail", "ch-test-ok": "ok", "ch-test-failed": "fail", "ch-native": "native", "ca-test-ok": "ok", "ca-test-failed": "fail", "ca-dc": "dc", "dy-test-ok": "ok", "dy-local-ok": "ok", "dy-keys-failed": "fail", "dy-sso": "dysso", "dy-denied": "dydenied" }[k] || "");
+    if (k !== "sb-url") setLine({ "sb-test-ok": "ok", "sb-test-failed": "fail", "sb-direct-failed": "sbdirect", "sb-mismatch": "supa", "dk-test-ok": "ok", "dk-new": "dk-new", "dk-locked": "dk-locked", "dk-sqlite": "dk-sqlite", "md-test-ok": "ok", "md-mismatch": "maria", testing: "testing", "test-stopped": "stopped", "test-ok": "ok", "test-failed": "fail", "mongo-test-ok": "ok", "mongo-test-failed": "fail", "redis-test-ok": "ok", "redis-test-failed": "fail", "es-test-ok": "ok", "es-test-failed": "fail", "es-mismatch": "mismatch", "os-test-ok": "ok", "ms-test-ok": "ok", "ms-test-failed": "fail", "qd-test-ok": "ok", "qd-test-failed": "fail", "cr-test-ok": "ok", "cr-test-failed": "fail", "ch-test-ok": "ok", "ch-test-failed": "fail", "ch-native": "native", "ca-test-ok": "ok", "ca-test-failed": "fail", "ca-dc": "dc", "dy-test-ok": "ok", "dy-local-ok": "ok", "dy-keys-failed": "fail", "dy-sso": "dysso", "dy-denied": "dydenied" }[k] || "");
     // New connection here (a group's menu or its New connection card): Group starts with that group
     f("c-group").value = k === "group-menu" ? "Production" : q.get("group") || "";
     naming(false); drawGroup();

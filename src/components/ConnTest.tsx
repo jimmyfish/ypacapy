@@ -6,6 +6,7 @@ import { ENGINES, ENGINE_FULL_NAME, ENGINE_NAME, caps } from "../lib/caps";
 import { awsRegion, connSpec } from "../lib/connSpec";
 import { copyText } from "../lib/copyText";
 import { family } from "../lib/engines";
+import { isSupabaseDirect, isSupabaseHost } from "../lib/supabase";
 import type { Conn, Engine, TestResult } from "../types";
 import { CircleAlert, CircleCheck, TriangleAlert, ico } from "./Icon";
 
@@ -77,6 +78,18 @@ function awsFail(c: Conn, raw: string): TestLine {
   return { kind: "fail", text: raw };
 }
 
+/** No route to the host: what a network without IPv6 says of Supabase's direct host (IPv6 only without the add-on) */
+const NO_ROUTE = /unreachable|no route to host|os error (51|65)|failed to lookup address|nodename nor servname/i;
+
+/** Supabase's line for a test that failed: the direct host this network can't reach points to the Session pooler, and
+ *  a password refused is the database's, not the Supabase sign-in. Anything else shows as it came */
+function supabaseFail(c: Conn, raw: string): TestLine {
+  if (isSupabaseDirect(c.host) && NO_ROUTE.test(raw))
+    return { kind: "fail", text: `${c.host?.trim()} has only an IPv6 address, and this network can't reach IPv6. Use the Session pooler: copy its string from the project's Connect button and paste it in URL.`, title: raw };
+  if (/password authentication failed/i.test(raw)) return { kind: "fail", text: `${raw.trim().replace(/\.?$/, ".")} It's the database password, set under the project's Database settings, not your Supabase sign-in.` };
+  return { kind: "fail", text: raw };
+}
+
 export function useConnTest() {
   const [line, setLine] = useState<TestLine | null>(null);
   // the test running now; Stop test (or closing the dialog) cancels it and its late answer is dropped
@@ -116,6 +129,10 @@ export function useConnTest() {
       if (testId.current === id && aws) setLine(awsOk(c, r));
       else if (testId.current === id && other) setLine({ kind: "mismatch", text: `Connected, but it's ${r.server.split(",")[0]}, not ${ENGINE_FULL_NAME[engine]}.`, swap: other });
       // MySQL picked and MariaDB answered (or the other way round): it works as is, only the name is off
+      // PostgreSQL picked on a Supabase host: it works as is (same driver), but Supabase's name, pooler line and schema
+      // group are a pick away
+      else if (testId.current === id && engine === "postgres" && isSupabaseHost(c.host))
+        setLine({ kind: "ok", text: `Connected in ${r.ms} ms. It's a Supabase project, and that's fine: same driver.`, swap: "supabase", swapped: `Connected to ${r.server} in ${r.ms} ms` });
       else if (testId.current === id && sibling)
         setLine({ kind: "ok", text: `Connected in ${r.ms} ms. It's ${r.server}, not ${ENGINE_FULL_NAME[engine]}, and that's fine: same driver.`, swap: sibling, swapped: `Connected to ${r.server} in ${r.ms} ms` });
       // DuckDB: a file that isn't there yet (Connect makes it, Test never does), or an SQLite file picked as DuckDB
@@ -123,7 +140,7 @@ export function useConnTest() {
       else if (testId.current === id && engine === "duckdb") setLine({ kind: "ok", text: `Opened${c.readOnly ? " read only" : ""} in ${r.ms} ms: ${r.server}${r.note ? `, ${r.note}` : ""}` });
       else if (testId.current === id) setLine({ kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms${r.note ? `. ${r.note}` : ""}` });
     } catch (err) {
-      if (testId.current === id) setLine(aws ? awsFail(c, errText(err)) : { kind: "fail", text: errText(err) });
+      if (testId.current === id) setLine(aws ? awsFail(c, errText(err)) : engine === "supabase" ? supabaseFail(c, errText(err)) : { kind: "fail", text: errText(err) });
     }
     if (testId.current === id) testId.current = null;
   };

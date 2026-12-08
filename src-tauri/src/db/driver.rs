@@ -91,7 +91,7 @@ const QDRANT: Rest<qdrant::QOpen> = Rest(PhantomData);
 /// The engine's driver
 pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
     match engine {
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach => &Sqlx,
+        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach | Engine::Supabase => &Sqlx,
         Engine::Mongo => &Mongo,
         Engine::Redis => &Redis,
         Engine::Elasticsearch | Engine::Opensearch => &ELASTIC,

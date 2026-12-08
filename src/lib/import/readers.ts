@@ -5,6 +5,7 @@ import type { Engine } from "../../types";
 import { ADO_SERVER, GEN_URL, MSSQL_JDBC, normUrl, parseUrl, portWritten, type UrlParts } from "../connUrl";
 import { PORTS, SCHEME_ENGINE } from "../caps";
 import { family } from "../engines";
+import { SUPABASE_PASSWORD_PLACEHOLDER } from "../supabase";
 
 /** one key and its value as the text holds it */
 export interface Entry {
@@ -276,6 +277,8 @@ export function readUrl(raw: string, hint: Engine | null): UrlRead | null {
   const current: Engine = hint === "clickhouse" || hint === "mariadb" ? hint : "postgres";
   const parts = parseUrl(v, current);
   if (!parts) return null;
+  // Supabase's Connect string says [YOUR-PASSWORD] where the password goes: that's no password, so it's left out
+  if (parts.password === SUPABASE_PASSWORD_PLACEHOLDER) parts.password = undefined;
   const explicitPort = portWritten(v, hier, parts.engine);
   const http = /^https?$/.test(scheme);
   if (http && !parts.engine && hint && family(hint).rest) {

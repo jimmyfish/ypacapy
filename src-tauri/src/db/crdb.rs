@@ -82,7 +82,7 @@ mod tests {
         c.database = Some("ypacapy_test".into());
         let pool = connect(&c, "", None, read_only, 3).await.expect("connect");
         let (server, mariadb) = server_version(&pool).await.unwrap();
-        Open { pool, server, mariadb, heartbeat: None }
+        Open { pool, server, mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() }
     }
 
     #[test]

@@ -2,7 +2,8 @@ import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
-import { caps, ENGINE_LABEL, ENGINE_NAME, isFile } from "../lib/caps";
+import { caps, ENGINE_LABEL, ENGINE_NAME, isFile, PORTS } from "../lib/caps";
+import { supabaseWay } from "../lib/supabase";
 import { applyEdit } from "../lib/textEdit";
 import { scanHint } from "../lib/complete";
 import { pagesOn } from "../lib/runState";
@@ -54,6 +55,8 @@ export function QueryContext({ tabId }: { tabId?: string }) {
   if (!conn || !session) return null;
   const info = session.info;
   const ctx = family(conn.engine).ctx;
+  const way = conn.engine === "supabase" ? supabaseWay(conn.host, conn.port ?? PORTS.supabase) : null;
+  const sbPool = way === "direct" ? null : way;
   // DynamoDB: one region per connection, nothing to pick; Reads is the query tab's, starting at the connection's own
   if (conn.engine === "dynamodb")
     return (
@@ -73,6 +76,13 @@ export function QueryContext({ tabId }: { tabId?: string }) {
     <div className="ctx">
       <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
       <strong>{conn.name}</strong>
+      {/* Supabase: which pooler the connection goes through (a SET lasts only on the Session one); nothing for the
+          direct host */}
+      {sbPool && (
+        <span className="sb-pool" title={`${conn.host ?? "localhost"}:${conn.port ?? PORTS.supabase}`}>
+          {sbPool}
+        </span>
+      )}
       {/* Redis: the connection's own database; Elasticsearch: the cluster's name; Qdrant: its version. None to pick */}
       {ctx && info && (
         <>

@@ -32,6 +32,9 @@ pub enum Engine {
     Duckdb,
     /// Amazon DynamoDB (or DynamoDB Local) over HTTPS through the AWS SDK, PartiQL for queries: its own module
     Dynamodb,
+    /// PostgreSQL behind Supabase's poolers (or straight to the project's database), so the same sqlx driver and
+    /// catalog reads; its own name and glyph, SSL on by default, and the Transaction pooler's limits (Conn::supabase_way)
+    Supabase,
 }
 
 impl Engine {
@@ -52,13 +55,14 @@ impl Engine {
             Engine::Cassandra => "Cassandra",
             Engine::Duckdb => "DuckDB",
             Engine::Dynamodb => "DynamoDB",
+            Engine::Supabase => "Supabase",
         }
     }
     /// A database file on this Mac, not a server: SQLite and DuckDB
     pub fn file_based(self) -> bool {
         match self {
             Engine::Sqlite | Engine::Duckdb => true,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Dynamodb => false,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Dynamodb | Engine::Supabase => false,
         }
     }
     /// Its kinds of write (What to protect's list) and how the guard reads them
@@ -68,7 +72,7 @@ impl Engine {
             Engine::Redis => &crate::redis_cli::VOCAB,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::VOCAB,
             Engine::Qdrant => &crate::qd_req::VOCAB,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb => &crate::guard::SQL_VOCAB,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb | Engine::Supabase => &crate::guard::SQL_VOCAB,
         }
     }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
@@ -78,7 +82,7 @@ impl Engine {
     /// The engines on a sqlx pool (db.rs); None for the ones with a module of their own
     pub fn sqlx(self) -> Option<Sqlx> {
         match self {
-            Engine::Postgres => Some(Sqlx::Postgres),
+            Engine::Postgres | Engine::Supabase => Some(Sqlx::Postgres),
             Engine::Mysql | Engine::Mariadb => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
@@ -89,7 +93,7 @@ impl Engine {
     /// SQL Server's tiberius defaults to 1433 itself, or asks SQL Server Browser for a named instance.
     pub fn default_port(self) -> u16 {
         match self {
-            Engine::Postgres | Engine::Sqlite | Engine::Duckdb => 5432,
+            Engine::Postgres | Engine::Sqlite | Engine::Duckdb | Engine::Supabase => 5432,
             Engine::Mysql | Engine::Mariadb => 3306,
             Engine::Mongo => 27017,
             Engine::Redis => 6379,
@@ -209,6 +213,29 @@ pub enum SslMode {
     Require,
     VerifyCa,
     VerifyFull,
+}
+
+/// Supabase: which way a connection reaches the project's database, read off its host and port (Conn::supabase_way)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SupabaseWay {
+    /// Supavisor on 5432: a server connection per client for as long as it stays, so a session behaves as usual
+    Session,
+    /// Supavisor on 6543: each transaction may get another server connection, so nothing set in a session carries
+    /// over and named prepared statements don't survive
+    Transaction,
+    /// db.<ref>.supabase.co, the database itself (IPv6 only unless the project bought the IPv4 add-on)
+    Direct,
+}
+
+impl SupabaseWay {
+    /// How Test words it: "PostgreSQL 17.6 on Supabase, Session pooler"
+    pub fn label(self) -> &'static str {
+        match self {
+            SupabaseWay::Session => "Session pooler",
+            SupabaseWay::Transaction => "Transaction pooler",
+            SupabaseWay::Direct => "direct",
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -428,6 +455,28 @@ impl Conn {
     /// Whether an UPDATE without WHERE asks first: its own choice, else Settings (on).
     pub fn warns_update_all(&self, settings: &crate::settings::SettingsState) -> bool {
         self.warn_update_all.unwrap_or_else(|| settings.enforced().warn_update_all)
+    }
+
+    /// Supabase: how this connection reaches the database, from the host and its port (its own, else 5432). A pooler
+    /// host (*.pooler.supabase.com) on 6543 is the Transaction pooler and on any other port the Session pooler;
+    /// db.<ref>.supabase.co is the direct connection. None for any other engine, and for any other host (a
+    /// self-hosted Supabase), which is plain PostgreSQL as far as ypacapy can tell.
+    pub fn supabase_way(&self) -> Option<SupabaseWay> {
+        if self.engine != Engine::Supabase {
+            return None;
+        }
+        let host = self.host.as_deref().unwrap_or("").trim().to_ascii_lowercase();
+        let port = self.port.unwrap_or(self.engine.default_port());
+        if host.ends_with(".pooler.supabase.com") {
+            return Some(if port == 6543 { SupabaseWay::Transaction } else { SupabaseWay::Session });
+        }
+        let project = host.strip_prefix("db.").and_then(|h| h.strip_suffix(".supabase.co"));
+        project.filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric())).map(|_| SupabaseWay::Direct)
+    }
+
+    /// Supabase's Transaction pooler: a SET lasts only for the run it's in, and there's no backend to cancel
+    pub fn tx_pooler(&self) -> bool {
+        self.supabase_way() == Some(SupabaseWay::Transaction)
     }
 }
 

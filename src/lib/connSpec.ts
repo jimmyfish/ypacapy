@@ -8,6 +8,7 @@ import type { ConnDraft } from "./connDraft";
 import type { UrlParts } from "./connUrl";
 import { family } from "./engines";
 import { myWire } from "./sql";
+import { SUPABASE_SSL_HELP } from "./supabase";
 
 export interface TlsInputs {
   port?: number;
@@ -17,17 +18,18 @@ export interface TlsInputs {
 }
 
 /** an engine's own fields in the connection dialog, as components/ConnBlocks.tsx draws them */
-export type ConnBlock = "instance" | "datacenter" | "mongoAuth" | "duckReadOnly" | "duckExtensions" | "readIntent" | "pathPrefix" | "mongoReads" | "redisKeys";
+export type ConnBlock = "instance" | "datacenter" | "mongoAuth" | "duckReadOnly" | "duckExtensions" | "readIntent" | "pathPrefix" | "mongoReads" | "redisKeys" | "supabaseHost";
 
 /** The dialog's TLS (or SSL) tab. file: nothing to secure. none: nothing to pick, and why (DynamoDB). rest: a REST engine's, in its form's words. sslMode:
- *  PostgreSQL's and MySQL's modes with a CA file (CockroachDB adds its client certificate and key). tls: off and on,
+ *  PostgreSQL's and MySQL's modes with a CA file (CockroachDB adds its client certificate and key; note: a line under
+ *  the CA file, Supabase's). tls: off and on,
  *  with its help, the CA file's placeholder (off while caOff says so), the client certificate's help where the
  *  server can ask for one, and the two ports TLS picks between (ClickHouse's HTTP and HTTPS) */
 export type TlsPanel =
   | { kind: "file" }
   | { kind: "none"; text: string }
   | { kind: "rest" }
-  | { kind: "sslMode"; clientKey?: boolean }
+  | { kind: "sslMode"; clientKey?: boolean; note?: string }
   | {
       kind: "tls";
       label?: string;
@@ -59,8 +61,13 @@ export interface ConnSpec {
   own?: (d: ConnDraft, tls: TlsMode) => Partial<Conn>;
   /** a file on this Mac: the File field's placeholder and its Choose dialog's title */
   file?: { placeholder: string; title: string };
-  /** User's, the database field's and Name's placeholders */
-  placeholder?: { user?: string; db?: string; name?: string };
+  /** Host's, User's, the database field's and Name's placeholders */
+  placeholder?: { host?: string; user?: string; db?: string; name?: string };
+  /** the SSL mode a connection without one has (Supabase: Require); missing: Prefer. A connection of an engine with
+   *  its own saves its mode even when it's Prefer, since missing reads as this one */
+  sslMode?: SslMode;
+  /** what picking the engine in the dialog fills in, from the fields as they are (Supabase: Require and postgres) */
+  picked?: (d: ConnDraft) => Partial<ConnDraft>;
   /** the database field takes digits only (Redis's numbered databases) */
   dbDigits?: boolean;
   /** Host can be a DNS seed list name (MongoDB's SRV record), with no port */
@@ -188,6 +195,17 @@ const SPEC: Record<Engine, ConnSpec> = {
   postgres: { ...SQL_NET, appName: true },
   mysql: SQL_NET,
   mariadb: SQL_NET,
+  // Supabase: PostgreSQL behind its poolers. Require, as Supabase asks; the database is postgres; the line under Host
+  // says which way in Host and Port are, and the SSL tab what Supabase needs
+  supabase: {
+    ...SQL_NET,
+    appName: true,
+    sslMode: "require",
+    picked: (d) => ({ ...(d.sslMode === "prefer" ? { sslMode: "require" } : {}), ...(d.database.trim() ? {} : { database: "postgres" }) }),
+    placeholder: { host: "aws-0-<region>.pooler.supabase.com", user: "postgres.<project ref>", db: "postgres" },
+    blocks: { host: "supabaseHost" },
+    tlsPanel: { kind: "sslMode", note: SUPABASE_SSL_HELP },
+  },
   cockroach: {
     ...SQL_NET,
     appName: true,

@@ -78,6 +78,12 @@ pub(super) fn conn(engine: Engine) -> Conn {
         consistency: None,
         read_only: false,
         extensions: false,
+        aws_auth: None,
+        aws_profile: None,
+        region: None,
+        endpoint: None,
+        strong_reads: None,
+        session_token: None,
         last_opened: None,
         created_at: None,
     }
@@ -108,7 +114,7 @@ async fn open(engine: Engine) -> Open {
     let c = conn(engine);
     let pool = connect(&c, "", None, false, 2).await.expect("connect");
     let (server, mariadb) = server_version(&pool).await.unwrap();
-    Open { pool, server, mariadb, heartbeat: None }
+    Open { pool, server, mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() }
 }
 
 pub(super) fn done(e: Exec) -> Collected {
@@ -262,7 +268,7 @@ async fn sqlite_runs() {
     let mut c = conn(Engine::Sqlite);
     c.file = Some(file.to_string_lossy().into_owned());
     let pool = connect(&c, "", None, false, 1).await.unwrap();
-    let o = Open { pool, server: String::new(), mariadb: false, heartbeat: None };
+    let o = Open { pool, server: String::new(), mariadb: false, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
     let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
     let s = &r.sets[0];
     assert_eq!(s.rows.len(), 2);
@@ -322,7 +328,7 @@ async fn mariadb_runs() {
     c.database = Some("ypacapy_test".into());
     let pool = connect(&c, "", pw(), false, 3).await.expect("connect");
     let (server, mariadb) = server_version(&pool).await.unwrap();
-    let o = Open { server, mariadb, pool, heartbeat: None };
+    let o = Open { server, mariadb, pool, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
     assert!(o.server.starts_with("MariaDB 11."), "{}", o.server);
 
     // a database is the schema, and a connection limited to one reads no other
@@ -363,7 +369,7 @@ async fn mariadb_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // read only: a write fails at the server
-    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), mariadb: o.mariadb, heartbeat: None };
+    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), mariadb: o.mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
     assert!(execute(&ro, None, "insert into capy_orders (note) values ('c')", 10, CancellationToken::new(), 10).await.is_err());
 
     done(execute(&o, None, "drop table capy_items, capy_orders", 10, CancellationToken::new(), 30).await.unwrap());
@@ -410,7 +416,7 @@ fn elasticsearch_parse_errors_keep_its_examples() {
     assert!(!es("hello").contains("GET collections"));
 }
 
-const ENGINES: [Engine; 14] = [
+const ENGINES: [Engine; 16] = [
     Engine::Postgres,
     Engine::Mysql,
     Engine::Mariadb,
@@ -425,6 +431,8 @@ const ENGINES: [Engine; 14] = [
     Engine::Clickhouse,
     Engine::Cassandra,
     Engine::Duckdb,
+    Engine::Dynamodb,
+    Engine::Supabase,
 ];
 
 #[test]
@@ -448,6 +456,8 @@ fn sql_engines() {
         Engine::Clickhouse,
         Engine::Cassandra,
         Engine::Duckdb,
+        Engine::Dynamodb,
+        Engine::Supabase,
     ];
     for e in ENGINES {
         assert_eq!(is_sql(e), sql.contains(&e), "{}", e.label());
@@ -542,6 +552,8 @@ fn engine_slot(e: Engine) -> usize {
         Engine::Clickhouse => 11,
         Engine::Cassandra => 12,
         Engine::Duckdb => 13,
+        Engine::Dynamodb => 14,
+        Engine::Supabase => 15,
     }
 }
 

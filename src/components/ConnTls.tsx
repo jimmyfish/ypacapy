@@ -126,6 +126,7 @@ export function ConnTls(p: {
         {sslMode === "verify-ca" ? "Checks the server certificate against the CA file." : sslMode === "verify-full" ? "Checks the certificate and that it names this host." : "Verify CA and Verify full check the server's certificate."}
       </span>
       <FileField id="c-ca" label="CA file" placeholder="~/certs/ca.pem" value={sslCa} set={setSslCa} title="Choose a CA certificate" />
+      {panel.kind === "sslMode" && panel.note && <span className="help cx-full cx-under">{panel.note}</span>}
       {panel.kind === "sslMode" && panel.clientKey && (
         <>
           <span className="help cx-full cx-under">CockroachDB Cloud: Verify full, and the CA file can stay empty. A local cluster started with --insecure: Disable.</span>

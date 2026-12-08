@@ -2208,3 +2208,10 @@ body.cards-dragging .group-drop-new { display: flex; }
    The OS draws its own title bar above the window there, so the title strip has no traffic lights to leave room for:
    the 84px gap goes and the Home tab starts at the edge, as the narrow-window rule already does on macOS. */
 :root[data-platform="windows"] .app-strip, :root[data-platform="linux"] .app-strip { padding-left: var(--space-md); }
+
+/* Supabase (proposed): its badge in Supabase green, the pooler named on the query line, and the folded Supabase group in
+   the tree (its own glyph in place of a folder, a hairline above it so the project schemas read as one block) */
+.e-supabase { color: var(--e-supabase, var(--tag-emerald)); }
+.ctx .sb-pool { padding: 0 var(--space-2xs); border-radius: var(--radius-sm, 4px); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.tree .row.sb-group { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
+.tree .row.sb-group .engine-ico { flex-shrink: 0; }

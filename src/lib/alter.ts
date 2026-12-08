@@ -321,6 +321,7 @@ export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDia
  *  first) and read as SQLite's, the plainest. */
 const DIALECTS: Partial<Record<Engine, AlterDialect>> = {
   postgres: ALTER.pg,
+  supabase: ALTER.pg,
   cockroach: { ...ALTER.pg, wrap: (body) => body, typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.", dropsKeys: false },
   mysql: ALTER.my,
   mariadb: ALTER.my,

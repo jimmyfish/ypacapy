@@ -134,7 +134,8 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
     port: String(seed.port ?? (miss.has("host") || miss.has("port") || portless(engine, { instance: seed.instance }) ? "" : PORTS[engine] ?? "")),
     database: seed.database ?? "",
     user: seed.user ?? "",
-    sslMode: seed.sslMode ?? "prefer",
+    // missing is the engine's own (Supabase: Require), else Prefer
+    sslMode: seed.sslMode ?? connSpec(engine).sslMode ?? "prefer",
     sslCa: seed.sslCa ?? "",
     appName: seed.appName ?? "",
     connectTimeout: numText(seed.connectTimeout),
@@ -245,7 +246,8 @@ export function buildConn(d: ConnDraft, o: { id: string; tls: TlsMode; cloud: bo
             port: portless(engine, { srv: d.srv, instance: d.instance, port: d.port }) ? undefined : Number(d.port) || PORTS[engine],
             database: d.database.trim() || undefined,
             user: d.user.trim() || undefined,
-            sslMode: d.sslMode === "prefer" ? undefined : d.sslMode,
+            // missing reads as Prefer; an engine with its own (Supabase: Require) always says it
+            sslMode: d.sslMode === "prefer" && !spec.sslMode ? undefined : d.sslMode,
             sslCa: optStr(d.sslCa),
             appName: spec.appName ? optStr(d.appName) : undefined,
             connectTimeout: optNum(d.connectTimeout),

@@ -315,7 +315,7 @@ static OTHER: EngineGuard = plain(&GenericDialect);
 
 fn guard_of(engine: Engine) -> &'static EngineGuard {
     match engine {
-        Engine::Postgres => &POSTGRES,
+        Engine::Postgres | Engine::Supabase => &POSTGRES,
         Engine::Cockroach => &COCKROACH,
         Engine::Mysql | Engine::Mariadb => &MYSQL,
         Engine::Sqlite => &SQLITE,

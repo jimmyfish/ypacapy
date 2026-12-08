@@ -23,6 +23,7 @@ import { ConnImportNote } from "./ConnImportNote";
 import { ConnTestLine, awsTesting, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
+import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/supabase";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
@@ -135,7 +136,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const can = caps(engine);
   // what the engine has of its own: its URL, its blocks of fields, its placeholders
   const spec = connSpec(engine);
-  // the help under Host, Password and the database field, where the engine has some
+  // the help under Host, User, Password and the database field, where the engine has some
   const { help } = can;
   // the engine's blocks of its own fields, drawn with the dialog's fields and marks
   const bp = { draft, set, mark, untest: () => setLine(null) };
@@ -178,6 +179,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     // Qdrant signs in with an API key or nothing
     if (restForm(e)?.password === false && draft.auth === "basic") set({ auth: "key" });
     if (!isFile(e) && (!draft.port || Object.values(PORTS).includes(Number(draft.port)))) set({ port: String(PORTS[e]) });
+    // what the engine fills in when picked (Supabase: SSL mode Require, database postgres)
+    const picked = connSpec(e).picked;
+    if (picked) set(picked(draft));
     setLine(null);
   };
 
@@ -189,10 +193,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const patch = urlPatch(p, draft);
     if (!patch) return keep();
     if (patch.pathPrefix !== undefined && mode === "cloud") setMode("fields");
-    // a password typed into the URL goes to the keychain field and out of the URL
+    // a password typed into the URL goes to the keychain field and out of the URL. Supabase's Connect string says
+    // [YOUR-PASSWORD] where it goes: that's no password, so Password keeps what it has and the line says to type it
     const pw = p.password;
-    if (pw !== undefined) setPassword(pw);
+    const placeholder = pw === SUPABASE_PASSWORD_PLACEHOLDER;
+    if (pw !== undefined && !placeholder) setPassword(pw);
     setForm((f) => ({ draft: { ...f.draft, ...patch }, url: pw === undefined ? v : null }));
+    if (placeholder) setLine({ kind: "mismatch", text: `The URL still says ${SUPABASE_PASSWORD_PLACEHOLDER}. Type the database password in Password, and ypacapy keeps it in the keychain.` });
   };
 
   const build = (): Conn => {
@@ -407,7 +414,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 {!urlOnly && !cloudOn && (
                   <>
                     <label htmlFor="c-host">Host</label>
-                    <input className={`field mono${srvOn ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} value={draft.host} {...mark("host")} onChange={(e) => set({ host: e.target.value })} />
+                    <input className={`field mono${srvOn ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} placeholder={spec.placeholder?.host} value={draft.host} {...mark("host")} onChange={(e) => set({ host: e.target.value })} />
                     {!srvOn && (
                       <>
                         <label htmlFor="c-port">Port</label>
@@ -422,6 +429,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                   <>
                     <label htmlFor="c-user">User</label>
                     <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={spec.placeholder?.user} value={draft.user} {...mark("user")} onChange={(e) => set({ user: e.target.value })} />
+                    {help.user && <span className="help cx-full cx-under">{help.user}</span>}
                   </>
                 )}
                 {(!rest || draft.auth === "basic") && (

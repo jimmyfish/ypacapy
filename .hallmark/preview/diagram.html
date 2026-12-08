@@ -502,7 +502,15 @@
     const i = w ? name.toLowerCase().indexOf(w) : -1;
     return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
   };
-  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  // A scheme's chip: three lines of code in the scheme's own colours on its background (keyword blue, text, string
+  // green, number yellow, error red), the scheme as the editor shows it. schemeSwatch gives the background, then green,
+  // yellow, blue, red; the text colour comes from the scheme (the two built-ins carry tokens.css's ink).
+  const INK = { "ypacapy-light": "#0e2949", "ypacapy-dark": "#e3e8f2" };
+  const dotsHtml = (id) => {
+    const [bg, green, yellow, blue, red] = schemeSwatch(id);
+    const fg = INK[id] ?? findScheme(id)?.g.fg ?? INK["ypacapy-light"];
+    return `<span class="scheme-chip" aria-hidden="true" style="--sw-bg:${bg};--sw-fg:${fg};--sw-1:${green};--sw-2:${yellow};--sw-3:${blue};--sw-4:${red}"><span><b class="k"></b><b class="t"></b></span><span><b class="t2"></b><b class="s"></b></span><span><b class="n"></b><b class="e"></b></span></span>`;
+  };
   function menuHtml() {
     const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
     const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
@@ -615,8 +623,7 @@
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
       $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
-      const [bg, ...dots] = schemeSwatch(st[slot]);
-      const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
+      $(".scheme-chip", row).outerHTML = dotsHtml(st[slot]);
     });
     $$("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === st.mode)));
     $$("[data-os-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.osSet === st.os)));
@@ -1197,14 +1204,14 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // ../src/lib/diagram.ts
+  // src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
     for (const k of d.keys) {
       const key = tableKey(k.schema, k.table);
       const set = fkColumns.get(key) ?? /* @__PURE__ */ new Set();
-      k.columns.forEach((col) => set.add(col));
+      for (const col of k.columns) set.add(col);
       fkColumns.set(key, set);
     }
     const byKey = new Map(d.tables.map((t) => [tableKey(t.schema, t.name), t]));
@@ -1303,9 +1310,17 @@ var Erd = (() => {
     const used = [...new Set(layer.values())].sort((a, b) => a - b);
     for (const [k, l] of layer) layer.set(k, used.indexOf(l));
     const layers = [];
-    for (const k of linked) (layers[layer.get(k)] ??= []).push(k);
+    for (const k of linked) {
+      const l = layer.get(k);
+      layers[l] ??= [];
+      layers[l].push(k);
+    }
     const pos = /* @__PURE__ */ new Map();
-    const index = () => layers.forEach((l) => l.forEach((k, i) => pos.set(k, i)));
+    const index = () => {
+      for (const l of layers) l.forEach((k, i) => {
+        pos.set(k, i);
+      });
+    };
     index();
     const neighbours = (k) => [...parents.get(k) ?? [], ...children.get(k) ?? []];
     const sweep = (l, adjacent) => {
@@ -1318,7 +1333,9 @@ var Erd = (() => {
       const keyed = row.map((k) => [k, centre(k)]);
       keyed.sort((a, b) => a[1] - b[1]);
       layers[l] = keyed.map(([k]) => k);
-      layers[l].forEach((k, i) => pos.set(k, i));
+      layers[l].forEach((k, i) => {
+        pos.set(k, i);
+      });
     };
     for (let pass = 0; pass < 4; pass++) {
       for (let l = 1; l < layers.length; l++) sweep(l, l - 1);
@@ -1447,7 +1464,7 @@ var Erd = (() => {
     if (selected === null) return out;
     const add = (table, cols) => {
       const set = out.get(table) ?? /* @__PURE__ */ new Set();
-      cols.forEach((c) => set.add(c));
+      for (const c of cols) set.add(c);
       out.set(table, set);
     };
     for (const e of edges) {
@@ -1507,7 +1524,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // ../src/lib/diagramExport.ts
+  // src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {
@@ -1604,7 +1621,8 @@ var Erd = (() => {
       const line = e.columns.some((c) => pk.has(c)) ? "--" : "..";
       lines.push(`  ${ids.get(e.from)} ${left}${line}${right} ${ids.get(e.to)} : "${e.columns.join(", ").replace(/"/g, "'")}"`);
     }
-    return lines.join("\n") + "\n";
+    return `${lines.join("\n")}
+`;
   }
   var q = (s) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
   function toDbml(model, schema) {
@@ -1635,7 +1653,8 @@ var Erd = (() => {
       const op = cardinality(e, from).kind === "1:1" ? "-" : ">";
       out.push(`Ref ${q(e.name)}: ${name(from)}.${cols(e.columns)} ${op} ${name(to)}.${cols(e.refColumns)}`);
     }
-    return out.join("\n").trimEnd() + "\n";
+    return `${out.join("\n").trimEnd()}
+`;
   }
   function toDrawio(model, layout, detail, title) {
     const font = "fontFamily=Courier New;fontSize=12;";

@@ -6,7 +6,6 @@
 .conn-pane .unit-field .field { padding-right: 48px; }
 .set-font { width: 180px; }
 .set-size { width: 76px; }
-.scheme-dots { display: inline-flex; align-items: center; gap: 3px; height: 20px; padding: 0 6px; border-radius: var(--radius-pill); box-shadow: inset 0 0 0 1px var(--color-rule); }
 .set-sample { display: grid; gap: var(--space-2xs); padding: var(--space-sm) var(--space-md); background: var(--color-paper-3); border-radius: 0 0 9px 9px; }
 .set-sample-ui { color: var(--color-ink); }
 .set-sample-ui .muted { color: var(--color-muted); margin-left: var(--space-xs); }
@@ -70,3 +69,38 @@
 .upd-hero-ctl .btn { gap: 6px; height: 28px; min-height: 28px; padding: 0 12px; font-size: var(--text-sm); }
 .upd-hero-ctl .btn .ico { width: 14px; height: 14px; }
 @media (prefers-reduced-motion: reduce) { .upd-hero-prog { transition: none; } }
+/* Settings > Appearance: the colour scheme picker, voidHTTP's (its SettingsModal.css). The trigger is a 200px field;
+ * the menu is .menu with a search field on top and the schemes of the slot's tone, grouped by family. The highlighted
+ * scheme shows on the whole app until Enter, a click or Esc. */
+.ths { position: relative; }
+.field.ths-trigger { display: flex; align-items: center; gap: var(--space-xs); width: 200px; padding-right: 10px; text-align: left; cursor: default; }
+.ths-trigger .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ths-trigger .ico { width: 14px; height: 14px; flex-shrink: 0; color: var(--color-muted); }
+.ths-trigger[aria-expanded="true"] { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+/* fixed to the window (top or bottom and left set inline from the trigger), so the Settings scroll box never grows to hold it */
+.menu.ths-menu { position: fixed; top: auto; right: auto; width: 300px; padding: 0; overflow: hidden; }
+.ths-menu .search { margin: var(--space-xs); flex: none; }
+.ths-list { position: relative; max-height: 320px; overflow: auto; overscroll-behavior: contain; padding: 0 var(--space-2xs) var(--space-2xs); }
+.ths-group { padding: var(--space-xs) var(--space-xs) var(--space-3xs); font-size: var(--text-xs); color: var(--color-muted); }
+.ths-list button { width: 100%; }
+.ths-list button .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ths-list button .name mark { background: none; color: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
+.ths-list button[aria-selected="true"] { font-weight: 600; }
+.ths-list button[aria-selected="true"] > .ico { color: var(--color-ok); }
+/* the row the arrow keys are on: same fill as hover, so mouse and keyboard read alike */
+.ths-list button.active { background: var(--color-paper-3); }
+.ths-list button .tick-gap { width: 16px; flex-shrink: 0; }
+.ths-empty { padding: var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+/* The scheme's chip: three lines of code in the scheme's own colours on its own background, as the editor would colour
+ * them (set inline as --sw-bg, --sw-fg and --sw-1..4: green, yellow, blue, red). Sized in em so the menu's smaller chip
+ * keeps the drawing: 10px on the Settings row, 8px in the menu. */
+.scheme-chip { display: inline-grid; flex-shrink: 0; align-content: center; gap: 0.3em; width: 3.2em; height: 2em; padding: 0 0.55em; border-radius: 0.4em; font-size: 10px; background: var(--sw-bg); box-shadow: inset 0 0 0 1px var(--color-rule); }
+.ths-list .scheme-chip { font-size: 8px; }
+.scheme-chip > span { display: flex; gap: 0.25em; }
+.scheme-chip b { height: 0.2em; border-radius: 0.1em; }
+.scheme-chip .k { width: 0.7em; background: var(--sw-3); }
+.scheme-chip .t { width: 1.25em; background: var(--sw-fg); }
+.scheme-chip .t2 { width: 0.35em; margin-left: 0.35em; background: var(--sw-fg); }
+.scheme-chip .s { width: 1.05em; background: var(--sw-1); }
+.scheme-chip .n { width: 0.55em; margin-left: 0.35em; background: var(--sw-2); }
+.scheme-chip .e { width: 0.8em; background: var(--sw-4); }

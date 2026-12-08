@@ -1,12 +1,12 @@
 import "./SettingsModal.css";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore, type SettingsSection } from "../store";
 import { DEFAULT_ROW_LIMIT } from "../lib/connDefaults";
 import { api, errText } from "../lib/api";
 import { highlightInline } from "../lib/sql";
 import { systemFonts } from "../lib/fonts";
-import { BUILTIN, DEFAULT_SCHEME, FAMILIES, SCHEMES, schemeSwatch, type BuiltinId } from "../lib/themes";
+import { BUILTIN, DEFAULT_SCHEME, SCHEMES, isDark, schemeInk, schemeSwatch, type BuiltinId } from "../lib/themes";
 import { DEFAULT_LEVEL, type Conn, type Settings } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
@@ -21,7 +21,7 @@ import { Onsen } from "./Onsen";
 import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
-import { Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
+import { Check, ChevronDown, Search, Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
 import { SetItem, WARNINGS, useProtectLock } from "./ConnFields";
 import { ConnOptions } from "./ConnOptions";
 import { optionsOf, savedOptions, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
@@ -192,33 +192,238 @@ function ConnQueriesPane({ conn }: { conn: Conn }) {
   return <ConnPane conn={conn} part="queries" />;
 }
 
-function SchemeRow(p: { id: string; label: string; value: string; onChange: (id: string) => void }) {
-  const [bg, ...dots] = schemeSwatch(p.value);
+/** Every scheme the picker offers: the two built-ins first, then the others in their families' order */
+type SchemeOpt = { id: string; name: string; family: string; dark: boolean };
+const SCHEME_OPTS: SchemeOpt[] = [
+  ...(Object.keys(BUILTIN) as BuiltinId[]).map((id) => ({ id, name: BUILTIN[id].name, family: "ypacapy", dark: BUILTIN[id].dark })),
+  ...SCHEMES.map((s) => ({ id: s.id, name: s.name, family: s.family, dark: isDark(s) })),
+];
+const schemeOpt = (id: string) => SCHEME_OPTS.find((x) => x.id === id) ?? SCHEME_OPTS[0];
+
+/** A scheme's chip: three lines of code in its own colours on its own background, as the editor would colour them */
+function SchemeChip({ id }: { id: string }) {
+  const [bg, green, yellow, blue, red] = schemeSwatch(id);
+  const style = { "--sw-bg": bg, "--sw-fg": schemeInk(id), "--sw-1": green, "--sw-2": yellow, "--sw-3": blue, "--sw-4": red } as CSSProperties;
+  return (
+    <span className="scheme-chip" aria-hidden="true" style={style}>
+      <span>
+        <b className="k" />
+        <b className="t" />
+      </span>
+      <span>
+        <b className="t2" />
+        <b className="s" />
+      </span>
+      <span>
+        <b className="n" />
+        <b className="e" />
+      </span>
+    </span>
+  );
+}
+
+/** the first search word, underlined in a scheme's name */
+function Hl({ name, q }: { name: string; q: string }) {
+  const w = q.trim().toLowerCase().split(/\s+/)[0];
+  const i = w ? name.toLowerCase().indexOf(w) : -1;
+  if (i < 0) return <>{name}</>;
+  return (
+    <>
+      {name.slice(0, i)}
+      <mark>{name.slice(i, i + w.length)}</mark>
+      {name.slice(i + w.length)}
+    </>
+  );
+}
+
+/*
+ * One colour scheme slot, voidHTTP's picker: a trigger and a searchable menu. The light slot lists light schemes, the
+ * dark slot dark ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move,
+ * Enter or a click picks, Esc puts the saved one back. The highlighted scheme shows on the whole app until then
+ * (themePeek); opening puts the highlight on the saved scheme and nothing previews until the highlight moves.
+ */
+function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; value: string; onChange: (id: string) => void }) {
+  const setPeek = useStore((s) => s.setThemePeek);
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [active, setActive] = useState(0);
+  const wrap = useRef<HTMLDivElement>(null);
+  const trig = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const search = useRef<HTMLInputElement>(null);
+  const pool = SCHEME_OPTS.filter((x) => x.dark === (p.slot === "dark") || x.id === p.value);
+  // every word must hit the name or the family: "mono", "gruv", "pro spec"
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = pool.filter((x) => words.every((w) => `${x.name} ${x.family}`.toLowerCase().includes(w)));
+  const tone = p.slot === "dark" ? "dark" : "light";
+  const listId = `${p.id}-list`;
+
+  const show = () => {
+    setQ("");
+    setActive(Math.max(0, pool.findIndex((x) => x.id === p.value)));
+    setPeek(null);
+    setOpen(true);
+  };
+  const close = (refocus = true, pick?: string) => {
+    if (pick) p.onChange(pick);
+    setOpen(false);
+    setQ("");
+    setPeek(null);
+    if (refocus) trig.current?.focus();
+  };
+  const move = (i: number) => {
+    setActive(i);
+    setPeek(hits[i]?.id ?? null);
+  };
+
+  // Settings closing with the menu open takes the preview with it
+  useEffect(() => () => setPeek(null), [setPeek]);
+
+  // fixed to the window, as voidHTTP's: below the trigger, right edges lined up; above it when only that side has room,
+  // pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
+  // (every render: the menu's height follows the search)
+  useLayoutEffect(() => {
+    const m = menu.current, t = trig.current;
+    if (!open || !m || !t) return;
+    const a = t.getBoundingClientRect(), r = m.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    m.style.left = `${Math.max(8, a.right - r.width)}px`;
+    if (r.height > room && a.top - 12 > room) {
+      m.style.top = "";
+      m.style.bottom = `${innerHeight - a.top + 4}px`;
+    } else {
+      m.style.bottom = "";
+      m.style.top = `${a.bottom + 4}px`;
+    }
+  });
+  useEffect(() => {
+    if (open) search.current?.focus();
+  }, [open]);
+
+  // scroll the list only (scrollIntoView could move the page, and the page moving closes the menu); a family's first
+  // row brings its heading along (every render; it moves the list only when the highlight is out of view)
+  useLayoutEffect(() => {
+    const l = list.current, b = l?.querySelector<HTMLElement>(".active");
+    if (!l || !b) return;
+    const head = b.previousElementSibling as HTMLElement | null;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  });
+
+  // a press outside closes it; the menu stays where it opened, so the page moving under it (scroll, resize) closes it
+  // too, while its own list may scroll
+  useEffect(() => {
+    if (!open) return;
+    const down = (e: MouseEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) close(false);
+    };
+    const drift = (e: Event) => {
+      if (!(e.target instanceof Node && menu.current?.contains(e.target))) close(false);
+    };
+    document.addEventListener("mousedown", down);
+    window.addEventListener("scroll", drift, true);
+    window.addEventListener("resize", drift);
+    return () => {
+      document.removeEventListener("mousedown", down);
+      window.removeEventListener("scroll", drift, true);
+      window.removeEventListener("resize", drift);
+    };
+  });
+
+  const onKey = (e: KeyboardEvent) => {
+    const n = hits.length;
+    // preventDefault tells the Dialog this Escape is used: it closes the menu, not Settings
+    if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "Tab") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      const x = hits[active];
+      if (x) close(true, x.id);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (n) move((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+    }
+  };
+
+  const groups: { family: string; rows: { x: SchemeOpt; i: number }[] }[] = [];
+  hits.forEach((x, i) => {
+    const g = groups[groups.length - 1];
+    if (g?.family === x.family) g.rows.push({ x, i });
+    else groups.push({ family: x.family, rows: [{ x, i }] });
+  });
+
   return (
     <SetItem label={p.label} htmlFor={p.id}>
-      <span className="scheme-dots" aria-hidden="true" style={{ background: bg }}>
-        {dots.map((c, i) => (
-          <i key={i} style={{ background: c }} />
-        ))}
-      </span>
-      <Select id={p.id} className="field set-scheme" value={p.value} onChange={(e) => p.onChange(e.target.value)}>
-        <optgroup label="ypacapy">
-          {(Object.keys(BUILTIN) as BuiltinId[]).map((id) => (
-            <option key={id} value={id}>
-              {BUILTIN[id].name}
-            </option>
-          ))}
-        </optgroup>
-        {FAMILIES.map((f) => (
-          <optgroup key={f} label={f}>
-            {SCHEMES.filter((s) => s.family === f).map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </optgroup>
-        ))}
-      </Select>
+      <SchemeChip id={p.value} />
+      <div className="ths" ref={wrap}>
+        <button ref={trig} id={p.id} type="button" className="field ths-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? close() : show())}>
+          <span className="name">{schemeOpt(p.value).name}</span>
+          <ChevronDown {...ico} />
+        </button>
+        {open && (
+          <div ref={menu} className="menu ths-menu" role="dialog" aria-label={`Pick a ${tone} scheme`}>
+            <div className="search">
+              <Search {...ico} />
+              <input
+                className="field"
+                placeholder="Search themes"
+                aria-label="Search themes"
+                aria-controls={listId}
+                aria-activedescendant={hits.length ? `${p.id}-opt-${active}` : undefined}
+                spellCheck={false}
+                autoComplete="off"
+                ref={search}
+                value={q}
+                onChange={(e) => {
+                  setQ(e.target.value);
+                  setActive(0);
+                  setPeek(null);
+                }}
+                onKeyDown={onKey}
+              />
+            </div>
+            {hits.length ? (
+              // a press in the list keeps focus in the search field, so the arrow keys still work after a click
+              <div ref={list} className="ths-list" id={listId} role="listbox" aria-label={`${tone === "dark" ? "Dark" : "Light"} schemes`} onMouseDown={(e) => e.preventDefault()}>
+                {groups.map((g) => (
+                  <div key={g.family} role="group" aria-label={g.family}>
+                    <div className="ths-group">{g.family}</div>
+                    {g.rows.map(({ x, i }) => {
+                      const cur = x.id === p.value;
+                      return (
+                        <button
+                          key={x.id}
+                          type="button"
+                          role="option"
+                          id={`${p.id}-opt-${i}`}
+                          aria-selected={cur}
+                          className={i === active ? "active" : undefined}
+                          onMouseMove={() => i !== active && move(i)}
+                          onClick={() => close(true, x.id)}
+                        >
+                          {cur ? <Check {...ico} /> : <span className="tick-gap" />}
+                          <SchemeChip id={x.id} />
+                          <span className="name">
+                            <Hl name={x.name} q={q} />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="ths-empty">No scheme matches</div>
+            )}
+          </div>
+        )}
+      </div>
     </SetItem>
   );
 }
@@ -281,12 +486,13 @@ function AppearancePane() {
         </SetItem>
         {theme === "auto" ? (
           <>
-            <SchemeRow id="set-scheme-light" label="Light theme" value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
-            <SchemeRow id="set-scheme-dark" label="Dark theme" value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
+            <SchemeRow id="set-scheme-light" slot="light" label="Light theme" value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
+            <SchemeRow id="set-scheme-dark" slot="dark" label="Dark theme" value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
           </>
         ) : (
           <SchemeRow
             id="set-scheme"
+            slot={theme}
             label="Color scheme"
             value={(theme === "dark" ? settings.darkScheme : settings.lightScheme) ?? DEFAULT_SCHEME[theme]}
             onChange={(v) => void set(theme === "dark" ? { darkScheme: v } : { lightScheme: v })}

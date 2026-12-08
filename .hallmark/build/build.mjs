@@ -1334,7 +1334,7 @@ const sw = (id, on) => `<input id="${id}" class="switch" type="checkbox" role="s
 const schemeRow = (slot) => `
               <div class="set-item" data-scheme-row="${slot}">
                 <div class="set-text"><span class="set-label" id="set-scheme-${slot}-label" data-scheme-label></span></div>
-                <div class="set-ctl"><span class="scheme-dots" aria-hidden="true"></span><div class="ths" data-ths="${slot}">
+                <div class="set-ctl"><span class="scheme-chip" aria-hidden="true"></span><div class="ths" data-ths="${slot}">
                   <button type="button" class="field ths-trigger" data-ths-open="${slot}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-${slot}-label"><span class="name"></span>${ic("chevron-down")}</button>
                 </div></div>
               </div>`;

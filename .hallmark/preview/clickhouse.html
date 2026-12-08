@@ -507,7 +507,15 @@
     const i = w ? name.toLowerCase().indexOf(w) : -1;
     return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
   };
-  const dotsHtml = (id) => { const [bg, ...d] = schemeSwatch(id); return `<span class="scheme-dots" aria-hidden="true" style="background:${bg}">${d.map((c) => `<i style="background:${c}"></i>`).join("")}</span>`; };
+  // A scheme's chip: three lines of code in the scheme's own colours on its background (keyword blue, text, string
+  // green, number yellow, error red), the scheme as the editor shows it. schemeSwatch gives the background, then green,
+  // yellow, blue, red; the text colour comes from the scheme (the two built-ins carry tokens.css's ink).
+  const INK = { "ypacapy-light": "#0e2949", "ypacapy-dark": "#e3e8f2" };
+  const dotsHtml = (id) => {
+    const [bg, green, yellow, blue, red] = schemeSwatch(id);
+    const fg = INK[id] ?? findScheme(id)?.g.fg ?? INK["ypacapy-light"];
+    return `<span class="scheme-chip" aria-hidden="true" style="--sw-bg:${bg};--sw-fg:${fg};--sw-1:${green};--sw-2:${yellow};--sw-3:${blue};--sw-4:${red}"><span><b class="k"></b><b class="t"></b></span><span><b class="t2"></b><b class="s"></b></span><span><b class="n"></b><b class="e"></b></span></span>`;
+  };
   function menuHtml() {
     const slot = pk.open, list = matches(), tone = slot === "dark" ? "dark" : "light";
     const search = `<div class="search">${ico("search")}<input class="field" id="ths-q" placeholder="Search themes" aria-label="Search themes" aria-controls="ths-list" aria-activedescendant="ths-opt-${pk.active}" spellcheck="false" autocomplete="off" value="${esc(pk.q)}"></div>`;
@@ -620,8 +628,7 @@
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
       $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
-      const [bg, ...dots] = schemeSwatch(st[slot]);
-      const d = $(".scheme-dots", row); d.style.background = bg; d.innerHTML = dots.map((c) => `<i style="background:${c}"></i>`).join("");
+      $(".scheme-chip", row).outerHTML = dotsHtml(st[slot]);
     });
     $$("[data-set-theme]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.setTheme === st.mode)));
     $$("[data-os-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.osSet === st.os)));

@@ -408,8 +408,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .set-pane h4 { margin-top: 0; line-height: var(--control); margin-bottom: var(--space-sm); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); }
 .dialog .set-text label { display: block; margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
 /* colour scheme picker: the scheme's background with four of its hues, beside the dropdown */
-.set-scheme { width: 200px; }
-.scheme-dots i { width: 8px; height: 8px; border-radius: 50%; }
 /* on/off switch: a real checkbox, drawn as a track and knob */
 .switch {
   appearance: none; -webkit-appearance: none; position: relative; width: 36px; height: 20px; margin: 0; flex-shrink: 0; cursor: pointer;

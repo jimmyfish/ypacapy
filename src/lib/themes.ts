@@ -61,8 +61,8 @@ export const SCHEMES: Scheme[] = [
 
 /** The two built-in schemes: tokens.css itself, light and dark. */
 export const BUILTIN = {
-  "ypacapy-light": { name: "ypacapy Light", dark: false, swatch: ["#ffffff", "#01804a", "#c74200", "#2e67e5", "#d00000"] },
-  "ypacapy-dark": { name: "ypacapy Dark", dark: true, swatch: ["#161b25", "#01bf71", "#ff7a33", "#4f85fc", "#ff5c5c"] },
+  "ypacapy-light": { name: "ypacapy Light", dark: false, ink: "#0e2949", swatch: ["#ffffff", "#01804a", "#c74200", "#2e67e5", "#d00000"] },
+  "ypacapy-dark": { name: "ypacapy Dark", dark: true, ink: "#e3e8f2", swatch: ["#161b25", "#01bf71", "#ff7a33", "#4f85fc", "#ff5c5c"] },
 } as const;
 export type BuiltinId = keyof typeof BUILTIN;
 export const DEFAULT_SCHEME = { light: "ypacapy-light", dark: "ypacapy-dark" } as const;
@@ -182,6 +182,12 @@ export function schemeSwatch(id: string): readonly string[] {
   const s = findScheme(id);
   if (!s) return BUILTIN["ypacapy-light"].swatch;
   return [s.g.bg, ...[2, 3, 4, 1].map((n) => pick(s.g.p, n, s.g.bg))];
+}
+
+/** The text colour for the picker chip: the scheme's foreground; the built-ins carry tokens.css's --color-ink. */
+export function schemeInk(id: string): string {
+  if (id in BUILTIN) return BUILTIN[id as BuiltinId].ink;
+  return findScheme(id)?.g.fg ?? BUILTIN["ypacapy-light"].ink;
 }
 
 /** Families in order, for the grouped dropdown. */

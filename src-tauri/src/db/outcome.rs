@@ -46,6 +46,30 @@ pub struct ReadStats {
     pub bytes: u64,
 }
 
+/// DynamoDB: the read and write capacity units a run consumed, summed over its statements
+#[derive(Serialize, Clone, Debug, Default, PartialEq)]
+pub struct Capacity {
+    pub read: f64,
+    pub write: f64,
+}
+
+/// DynamoDB: a select DynamoDB answered with a scan (no partition key given with =): what it read, and the index a
+/// Query could use instead
+#[derive(Serialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ScanNote {
+    pub table: String,
+    /// the attributes the where filters on that aren't the key
+    pub filtered: Vec<String>,
+    /// a page full: DynamoDB read `limit` items (NextToken came back)
+    pub read_full: bool,
+    pub limit: Option<u32>,
+    /// an index whose partition key the where gives with =
+    pub index: Option<String>,
+    /// the same statement on that index: `"orders"."by_status"`
+    pub command: Option<String>,
+}
+
 /// A run that finished. Build one with only the fields it has: `RunDone { sets, ms, server, ..Default::default() }`.
 #[derive(Serialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -70,6 +94,12 @@ pub struct RunDone {
     /// rows and bytes the server read to answer (ClickHouse's progress), summed over the run's statements
     #[serde(skip_serializing_if = "Option::is_none")]
     pub read: Option<ReadStats>,
+    /// DynamoDB: read and write capacity units the run consumed
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub capacity: Option<Capacity>,
+    /// DynamoDB: the select read the table with a scan; what it read and the index a Query could use
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scan: Option<ScanNote>,
 }
 
 #[derive(Serialize)]
@@ -186,6 +216,8 @@ pub enum Recover {
     /// Redis and Elasticsearch: a command that does what was meant (HGETALL for a hash read with LRANGE); Cassandra:
     /// the statement with allow filtering added. The app offers it on a button that says `label`
     Fix { command: String, label: String },
+    /// DynamoDB: an expired SSO sign-in; the app offers Copy the command and Run again
+    SignIn { command: String },
 }
 
 impl Recover {

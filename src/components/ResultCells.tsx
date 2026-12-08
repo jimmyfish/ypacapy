@@ -43,10 +43,20 @@ function jsonHtml(v: unknown): ReactNode {
   );
 }
 
-function Cell({ v, kind, sel, ci, edited, editor, pin, missing }: { v: string | null; kind: Kind; sel: boolean; ci: number; edited: boolean; editor?: ReactNode; pin?: string; missing?: boolean }) {
+function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: { v: string | null; kind: Kind; sel: boolean; ci: number; edited: boolean; editor?: ReactNode; pin?: string; missing?: boolean; dy?: boolean; removed?: boolean }) {
   const s = (sel ? " cell-sel" : "") + (edited ? " cell-edit" : "") + (pin ? ` ${pin}` : "");
+  // DynamoDB: an attribute this item doesn't have (or one marked to remove, green until saved). Not NULL, which is an
+  // attribute whose type is NULL: no pill, a hatch apart from it.
+  if (dy && (missing || removed) && !editor) {
+    const what = removed ? "Removed from this item" : "Not on this item";
+    return (
+      <td className={`dy-absent${removed ? " cell-edit" : ""}${sel ? " cell-sel" : ""}${pin ? ` ${pin}` : ""}`} data-c={ci} title={what}>
+        <span className="sr-only">{what}</span>
+      </td>
+    );
+  }
   // MongoDB: the document has no such field. Not null: no pill, a faint hatch, and the inspector says so.
-  if (missing)
+  if (missing && !editor)
     return (
       <td className={`missing${s}`} data-c={ci}>
         <span className="visually-hidden">missing</span>
@@ -147,6 +157,9 @@ export const GridRow = memo(function GridRow({
   pins,
   missing,
   failed,
+  dy,
+  removed,
+  added,
 }: {
   row: (string | null)[];
   /** MongoDB: the cells whose document has no such field */
@@ -165,13 +178,20 @@ export const GridRow = memo(function GridRow({
   editor?: ReactNode;
   /** the last save stopped at this row's statement */
   failed?: boolean;
+  /** DynamoDB: an absent attribute is hatched apart from NULL */
+  dy?: boolean;
+  /** DynamoDB: attributes marked to remove, by column */
+  removed?: Record<number, true>;
+  /** DynamoDB: a new item, not yet saved */
+  added?: boolean;
 }) {
-  const cls = [deleted ? "row-del" : changed ? "row-edit" : "", failed ? "row-fail" : ""].join(" ").trim();
+  const cls = [deleted ? "row-del" : changed || removed ? "row-edit" : "", added ? "row-new" : "", failed ? "row-fail" : ""].join(" ").trim();
   return (
     <tr aria-selected={selCol >= 0 ? true : undefined} data-n={n} className={cls || undefined}>
       {view.map((i) => {
         const ed = !!changed && i in changed;
-        return <Cell key={i} v={ed ? changed![i] : row[i]} kind={kinds[i]} sel={i === selCol} ci={i} edited={ed} editor={i === editCol ? editor : undefined} pin={pins[i]} missing={missing?.[i]} />;
+        // a value set on an attribute the item didn't have is no longer missing
+        return <Cell key={i} v={ed ? changed![i] : row[i]} kind={kinds[i]} sel={i === selCol} ci={i} edited={ed} editor={i === editCol ? editor : undefined} pin={pins[i]} missing={!ed && missing?.[i]} dy={dy} removed={!ed && !!removed?.[i]} />;
       })}
     </tr>
   );

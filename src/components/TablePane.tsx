@@ -6,16 +6,17 @@ import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
 import { caps } from "../lib/caps";
 import { targetOf } from "../lib/edit";
-import { outcomeOf, runMs } from "../lib/runState";
+import { capacityText, outcomeOf, runMs } from "../lib/runState";
+import { duration } from "../lib/time";
 import { useRunKey } from "../lib/useRunKey";
-import type { ResultSet, TableTab } from "../types";
+import type { ResultSet, TableInfo, TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { RunBody } from "./RunBody";
 import { TabFrame } from "./DocTabPane";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
-import { ChevronDown, KeyRound, Link, Rows3, SearchX, ico } from "./Icon";
+import { ChevronDown, ChevronRight, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 
@@ -78,6 +79,46 @@ export function useTablePage(tab: TableTab) {
   };
 }
 
+const DY_KEY_COLS = ["name", "kind", "partition key", "sort key", "attributes", "items", "status"];
+const DY_STATUS = /^(active|creating|updating|deleting|backfilling|archiving|archived|inaccessible)$/i;
+const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/**
+ * DynamoDB's Keys and indexes, from table_info: the table's own key first (method "Table, on demand" or "Table, 25 read
+ * and 10 write units", ", TTL on expires_at" when set), then each index ("Global, all attributes, ~48k items, Active":
+ * its kind, then what Rust knows of it). columns is "status (S), order_id (S)": the partition key, then the sort key.
+ */
+function dyKeys(info: TableInfo, table: string, est: number | null | undefined): { rows: string[][]; note: string } {
+  let note = "From DescribeTable: the table's own key first, then its indexes.";
+  const rows = info.indexes.map((i) => {
+    const [kind = "", ...rest] = i.method.split(", ");
+    const [pk = "", sk = ""] = i.columns.split(", ");
+    const own = kind === "Table";
+    if (own)
+      for (const r of rest) {
+        if (r === "on demand") note += ` ${table} is on demand: no read or write units set, it pays per request.`;
+        else if (/write units?$/.test(r)) note += ` ${table} is provisioned at ${r}.`;
+        else if (r.startsWith("TTL on ")) note += ` TTL deletes an item when its ${r.slice(7)} passes.`;
+      }
+    const attrs = rest.find((r) => /attributes?$|^keys only$|^include/i.test(r));
+    const items = rest.find((r) => /items?$/.test(r))?.replace(/ items?$/, "");
+    const status = rest.find((r) => DY_STATUS.test(r)) ?? "";
+    return [i.name, kind, pk, sk, attrs ? upFirst(attrs) : own ? "All attributes" : "", items ?? (own ? estimate(est) : ""), status];
+  });
+  return { rows, note };
+}
+
+/**
+ * DynamoDB: how the tab reads the table, under its name. A where that gives the partition key with = (or in) is a
+ * Query; anything else a scan, where the page size counts the items read. The last run's own word wins (its scan note).
+ */
+function scanLine(o: ReturnType<typeof outcomeOf>, where: string, pk: string | undefined, limit: number): string {
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const byKey = !!where && (o?.kind === "done" ? !o.scan : !!pk && new RegExp(`(^|[^\\w"])"?${esc(pk)}"?\\s*(=|in\\b)`, "i").test(where));
+  if (byKey) return `A Query on ${pk ?? "the partition key"}`;
+  return where ? `A scan, filtered: ${limit} items read a page` : `A scan, ${limit} items a page`;
+}
+
 /** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys. */
 export function TablePane({ tab }: { tab: TableTab }) {
   const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
@@ -100,21 +141,39 @@ export function TablePane({ tab }: { tab: TableTab }) {
 
   // ⌘↵ re-reads the rows
   useRunKey(() => void st.readTable(tab.id));
+  // paged by state, a page can come back short (DynamoDB's limit counts items read, not found): the pages before
+  // this one, as the store kept what each came back with
+  const seen = useStore((s) => s.pageRows[tab.id]);
 
   if (!conn || !session) return null;
   const can = caps(conn.engine);
   const path = [conn.name, session.database, can.dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
   const byState = can.paging === "state";
   const rows = set?.rows.length ?? 0;
-  const from = tab.offset + 1;
-  const to = tab.offset + rows;
+  const dy = conn.engine === "dynamodb";
+  const before = (() => {
+    if (!byState || !seen) return tab.offset;
+    let sum = 0;
+    for (let at = 0; at < tab.offset; at += limit) {
+      if (seen[at] === undefined) return tab.offset;
+      sum += seen[at];
+    }
+    return sum;
+  })();
+  const from = before + 1;
+  const to = before + rows;
+  // DynamoDB: a page that found nothing, though the table goes on (NextToken came back)
+  const noMatch = dy && o?.kind === "done" && rows === 0 && o.more === true;
+  const where = tab.where.trim();
+  /** DynamoDB: the table's partition key, as its catalog gives it first */
+  const pkName = tab.info?.columns.find((c) => c.primary)?.name;
   const view = tab.view;
   const setView = (v: TableTab["view"]) => st.updateTab(tab.id, "table", { view: v });
   const emptyPage = o?.kind === "done" && tab.offset > 0 && rows === 0;
   // an empty page past the first shows the grid with the columns of the last page that had rows (none come with no
   // rows), else the catalog's
   const cols = tab.pageCols ?? (tab.info?.columns ?? []).map((c) => ({ name: c.name, type: c.type }));
-  const shownSet: ResultSet | undefined = set && rows > 0 ? set : emptyPage ? { columns: cols, rows: [], truncated: false } : undefined;
+  const shownSet: ResultSet | undefined = set && rows > 0 ? set : emptyPage && !noMatch ? { columns: cols, rows: [], truncated: false } : undefined;
   const edit: GridEdit = {
     target,
     connId: conn.id,
@@ -132,7 +191,11 @@ export function TablePane({ tab }: { tab: TableTab }) {
       o={o}
       reading={{
         title: `Reading ${tab.table}`,
-        children: (
+        children: dy ? (
+          <span>
+            {conn.name}, {tab.schema}
+          </span>
+        ) : (
           <span>
             {conn.name}, {tab.schema}.{tab.table}
           </span>
@@ -153,12 +216,20 @@ export function TablePane({ tab }: { tab: TableTab }) {
               const cur = tab.order?.col === col ? tab.order : undefined;
               void st.readTable(tab.id, { offset: 0, order: !cur ? { col } : !cur.desc ? { col, desc: true } : null });
             }}
-            label={`Rows of ${tab.table}`}
+            label={`${dy ? "Items" : "Rows"} of ${tab.table}`}
             exportName={tab.table}
             pager={
               <Pager
-                lead={<RowPick tab={tab} rowLimit={rowLimit} label="Rows" />}
-                range={rows > 0 ? `${from} – ${to}` : "No more rows"}
+                lead={<RowPick tab={tab} rowLimit={rowLimit} label={dy ? "Items" : "Rows"} />}
+                range={
+                  dy ? (
+                    <span title="No total: a Scan doesn't count, it only says whether there's more">{rows > 0 ? `${from} – ${to}` : "No more items"}</span>
+                  ) : rows > 0 ? (
+                    `${from} – ${to}`
+                  ) : (
+                    "No more rows"
+                  )
+                }
                 onPrev={tab.offset === 0 ? undefined : () => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}
                 onNext={!hasNextPage(o, rows) ? undefined : () => void st.readTable(tab.id, { offset: tab.offset + limit })}
               />
@@ -168,13 +239,26 @@ export function TablePane({ tab }: { tab: TableTab }) {
       ) : (
         o?.kind === "done" && (
           <div className="state">
-            {tab.where.trim() ? (
+            {noMatch ? (
+              <EmptyState
+                tone="match"
+                icon={SearchX}
+                title="Nothing matched in this page"
+                line={`DynamoDB read ${limit} items and none ${where ? `had ${where}` : "matched"}. That isn't the end of ${tab.table}: Next page reads on.`}
+                actions={
+                  <button type="button" className="btn" onClick={() => void st.readTable(tab.id, { offset: tab.offset + limit })}>
+                    <ChevronRight {...ico} />
+                    Read the next {limit}
+                  </button>
+                }
+              />
+            ) : tab.where.trim() ? (
               <EmptyState
                 tone="match"
                 icon={SearchX}
                 title={
                   <>
-                    No row of <Obj>{tab.table}</Obj> matches this filter
+                    No {dy ? "item" : "row"} of <Obj>{tab.table}</Obj> matches this filter
                   </>
                 }
                 line="The where clause is sent as you typed it."
@@ -194,7 +278,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 icon={Rows3}
                 title={
                   <>
-                    <Obj>{tab.table}</Obj> has no rows
+                    <Obj>{tab.table}</Obj> has no {dy ? "items" : "rows"}
                   </>
                 }
               />
@@ -209,6 +293,42 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const structure =
     view === "rows" ? null : !info ? (
       <InfoState what="catalog" error={tab.infoError} />
+    ) : dy ? (
+      // DynamoDB has no columns to edit: its view besides Items is the keys and indexes
+      (() => {
+        const k = dyKeys(info, tab.table, est);
+        return (
+          <div className="state">
+            <p className="el-from">{k.note}</p>
+            <div className="grid-wrap" tabIndex={0} aria-label={`Keys and indexes of ${tab.table}`}>
+              <table className="grid">
+                <thead>
+                  <tr>
+                    {DY_KEY_COLS.map((n) => (
+                      <th key={n} scope="col">
+                        <span className="th-btn">
+                          <span className="col-name">{n}</span>
+                        </span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {k.rows.map((r) => (
+                    <tr key={r[0]}>
+                      {r.map((v, j) => (
+                        <td key={j} className={j === 5 ? "num" : undefined}>
+                          {v}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        );
+      })()
     ) : view === "columns" ? (
       <ColumnEditor tab={tab} conn={conn} />
     ) : (
@@ -277,8 +397,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
           <span className="where-k">where</span>
           <input
             className="where-in"
-            aria-label={`Where clause for ${tab.table}`}
-            placeholder="a condition, sent as typed"
+            aria-label={dy ? `Where clause for ${tab.table}, sent as a PartiQL filter` : `Where clause for ${tab.table}`}
+            placeholder={dy ? `${pkName ?? "key"} = '…'` : "a condition, sent as typed"}
             spellCheck={false}
             autoComplete="off"
             value={tab.where}
@@ -303,10 +423,50 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 ]
               : []),
             { label: "Open as a query", run: () => st.newQueryTab(`${tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order, tableKey(tab.info))}\n`, tab.table) },
-            { label: "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
+            { label: dy ? "Refresh keys and indexes" : "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
           ]}
         />
       </div>
+      {dy ? (
+        <>
+          <div className="req-title">
+            <span className="name name--static">{tab.table}</span>
+            <span className="path">{path}</span>
+            <span className="dy-hint" title={`Without a where on ${pkName ?? "the partition key"}, the tab reads ${tab.table} with a Scan, one page at a time`}>
+              <ScanSearch {...ico} />
+              <span>{scanLine(o, where, pkName, limit)}</span>
+            </span>
+          </div>
+          <section className="response" aria-label={tab.table}>
+            <nav className="subtabs" aria-label="Table">
+              <button type="button" className="subtab" aria-pressed={view === "rows"} onClick={() => setView("rows")}>
+                Items
+                {est !== null && est !== undefined && (
+                  <span className="n" title="DynamoDB's own count, updated about every six hours">
+                    {estimate(est)}
+                  </span>
+                )}
+              </button>
+              <button type="button" className="subtab" aria-pressed={view !== "rows"} onClick={() => setView("indexes")}>
+                Keys and indexes
+                {info && <span className="n">{info.indexes.length}</span>}
+              </button>
+              <span className="push meta">
+                <span className="dim">{busy ? "reading" : runMs(o) !== null ? duration(runMs(o)!) : ""}</span>
+                {!busy &&
+                  o?.kind === "done" &&
+                  capacityText(o.capacity).map((c) => (
+                    <span className="dim" key={c}>
+                      {c}
+                    </span>
+                  ))}
+              </span>
+              {view === "rows" && slot}
+            </nav>
+            <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
+          </section>
+        </>
+      ) : (
       <TabFrame
         name={tab.table}
         path={path}
@@ -324,6 +484,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       >
         <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
       </TabFrame>
+      )}
     </div>
   );
 }

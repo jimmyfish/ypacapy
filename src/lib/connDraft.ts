@@ -12,7 +12,7 @@ import { connSpec, optNum, portless, tlsDefault } from "./connSpec";
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
 export type ConnDraft = Required<
-  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter">
+  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken">
 > &
   Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions };
 
@@ -69,6 +69,8 @@ export interface ConnOptions {
   heartbeat: Tri;
   keepHistory: Tri;
   consistency: Consistency;
+  /** DynamoDB's Reads: strongly consistent where a query tab starts */
+  strongReads: boolean;
 }
 
 /** Where the Options rows start: c as saved; a new one (no c) at `level`, asking about every kind of engine e */
@@ -81,11 +83,13 @@ export const optionsOf = (c: Conn | undefined, e: Engine, level: SecurityLevel):
   heartbeat: tri(c?.heartbeat),
   keepHistory: tri(c?.keepHistory),
   consistency: c?.consistency ?? "LOCAL_ONE",
+  strongReads: !!c?.strongReads,
 });
 
 /** What a connection of engine e saves of its Options rows */
 export function savedOptions(o: ConnOptions, e: Engine): Partial<Conn> {
   const sql = family(e).family === "sql";
+  const spec = connSpec(e);
   return {
     level: o.level,
     protect: storedList(o.protection.list, e),
@@ -97,8 +101,10 @@ export function savedOptions(o: ConnOptions, e: Engine): Partial<Conn> {
     heartbeat: isFile(e) ? undefined : fromTri(o.heartbeat),
     keepHistory: fromTri(o.keepHistory),
     warnBigLimit: sql ? fromTri(o.warn.limit) : undefined,
-    warnUpdateAll: sql ? fromTri(o.warn.update) : undefined,
-    consistency: connSpec(e).consistency && o.consistency !== "LOCAL_ONE" ? o.consistency : undefined,
+    warnUpdateAll: sql && !spec.noUpdateAll ? fromTri(o.warn.update) : undefined,
+    consistency: spec.consistency && o.consistency !== "LOCAL_ONE" ? o.consistency : undefined,
+    // DynamoDB: missing reads eventually consistent
+    strongReads: spec.reads && o.strongReads ? true : undefined,
   };
 }
 
@@ -160,6 +166,13 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
     extensions: !!seed.extensions,
     // Cassandra
     datacenter: seed.datacenter ?? "",
+    // DynamoDB: a profile unless it was saved with an access key; the session token is never read back (the keychain
+    // keeps it), so an edit starts it empty: Unchanged
+    awsAuth: seed.awsAuth ?? "profile",
+    awsProfile: seed.awsProfile ?? "",
+    region: seed.region ?? "",
+    endpoint: seed.endpoint ?? "",
+    sessionToken: seed.sessionToken ?? "",
     // what the guard asks about, the limits and switches: the edited connection's, else a new one's
     opts: optionsOf(conn, engine, o.level),
   };
@@ -209,6 +222,9 @@ export function buildConn(d: ConnDraft, o: { id: string; tls: TlsMode; cloud: bo
     // a file on this Mac (SQLite, DuckDB): no host, password or network
     ...(isFile(engine)
       ? { file: d.file.trim(), ...spec.own?.(d, o.tls) }
+      : spec.aws
+        ? // AWS signs it in (DynamoDB): no host, port or database, only its own fields
+          { connectTimeout: optNum(d.connectTimeout), ...spec.own?.(d, o.tls) }
       : restForm(engine)
         ? {
             host: d.host.trim() || "localhost",

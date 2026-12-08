@@ -1,6 +1,6 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra" | "duckdb";
+export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "clickhouse" | "cassandra" | "duckdb" | "dynamodb";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -24,6 +24,9 @@ export type SslMode = "disable" | "prefer" | "require" | "verify-ca" | "verify-f
 export type TlsMode = "off" | "on" | "insecure";
 /** Cassandra's consistency level for every request, as CQL names it; missing = LOCAL_ONE */
 export type Consistency = "LOCAL_ONE" | "LOCAL_QUORUM" | "ONE" | "QUORUM" | "ALL";
+/** DynamoDB: how ypacapy signs in: a profile in ~/.aws (SSO, assume-role and credential_process included), or an
+ *  access key; missing = profile */
+export type AwsAuth = "profile" | "keys";
 export type ReadPref = "primary" | "primaryPreferred" | "secondary" | "secondaryPreferred" | "nearest";
 /**
  * How a run reads rows; missing: the text as written (a table tab's own select, a delete, a count).
@@ -115,6 +118,19 @@ export interface Conn {
   readOnly?: boolean;
   /** DuckDB: let it download and load the extensions a query needs on its own; missing = never */
   extensions?: boolean;
+  /** DynamoDB: a profile in ~/.aws or an access key (user, with the secret access key as the password); missing = profile */
+  awsAuth?: AwsAuth;
+  /** DynamoDB: the profile's name in ~/.aws; missing or empty = default */
+  awsProfile?: string;
+  /** DynamoDB: the region every request goes to; missing or empty = the profile's own (an access key needs one) */
+  region?: string;
+  /** DynamoDB: DynamoDB Local or LocalStack's URL (http://localhost:8000); missing = AWS */
+  endpoint?: string;
+  /** DynamoDB: Options › Reads, strongly consistent; missing = eventually consistent */
+  strongReads?: boolean;
+  /** DynamoDB: an access key's session token. It only travels to Rust on Test and Save, which moves it into the
+   *  keychain like the password; connections.toml never has it, so a saved connection reads it back as missing */
+  sessionToken?: string;
   lastOpened?: number;
   /** ms since the epoch; missing on connections saved before it was recorded */
   createdAt?: number;
@@ -178,14 +194,14 @@ export const STATEMENTS: [string, { only?: Engine[]; not?: Engine[] }?][] = [
   ["COPY … TO", { only: ["duckdb"] }],
   ["INSTALL", { only: ["duckdb"] }],
   ["LOAD", { only: ["duckdb"] }],
-  ["ALTER"],
-  ["DROP"],
+  ["ALTER", { not: ["dynamodb"] }],
+  ["DROP", { not: ["dynamodb"] }],
   // SQLite empties a table with DELETE; it has no TRUNCATE
-  ["TRUNCATE", { not: ["sqlite"] }],
-  ["CREATE"],
-  // a file has no users to grant to
-  ["GRANT", { not: ["sqlite", "duckdb"] }],
-  ["REVOKE", { not: ["sqlite", "duckdb"] }],
+  ["TRUNCATE", { not: ["sqlite", "dynamodb"] }],
+  ["CREATE", { not: ["dynamodb"] }],
+  // a file has no users to grant to; DynamoDB's PartiQL only reads and writes items (IAM grants, not SQL)
+  ["GRANT", { not: ["sqlite", "duckdb", "dynamodb"] }],
+  ["REVOKE", { not: ["sqlite", "duckdb", "dynamodb"] }],
 ];
 
 /** A SQL statement kind applies to an engine: What to protect lists it there */
@@ -530,6 +546,8 @@ export interface ColMeta {
   type: string;
   /** PostgreSQL enums: the labels in their declared order */
   enumValues?: string[];
+  /** DynamoDB: the table's key attribute this column is, partition or sort */
+  key?: "partition" | "sort";
 }
 
 export interface ResultSet {
@@ -538,7 +556,8 @@ export interface ResultSet {
   truncated: boolean;
   /** MongoDB: the documents (canonical Extended JSON); lib/bson.ts turns them into columns and rows */
   docs?: unknown[];
-  /** MongoDB: a cell whose document has no such field, by row then column (not null: absent) */
+  /** MongoDB: a cell whose document has no such field; DynamoDB: an attribute this item doesn't have. By row then
+   *  column (not null: absent) */
   missing?: boolean[][];
   /** Redis: the reply as redis-cli prints it. Elasticsearch: the response body as the server sent it */
   raw?: string;
@@ -602,6 +621,12 @@ export type RunOutcome =
       more?: boolean;
       /** rows and bytes the server read to answer (ClickHouse), over the run's statements */
       read?: { rows: number; bytes: number };
+      /** DynamoDB: the read and write capacity units the run consumed */
+      capacity?: { read: number; write: number };
+      /** DynamoDB: the select read the table with a scan: the attributes its where filters on that aren't the key,
+       *  whether a page came full (readFull: DynamoDB read `limit` items), and the index a Query could use, with the
+       *  same statement on it (command) */
+      scan?: { table: string; filtered: string[]; readFull: boolean; limit: number | null; index: string | null; command: string | null };
     }
   | Ask
   | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; ms: number; /** what the app offers under the error */ recover?: Recover; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }
@@ -610,8 +635,8 @@ export type RunOutcome =
 /** The one way on the app offers under an error: Reconnect when the connection is gone, Run again after CockroachDB's
  * 40001 (rolled back, safe to run again by hand), or a command that does what was meant on a button worded by Rust
  * (Redis: HGETALL for a hash read with LRANGE; Elasticsearch: the word the server suggests; Cassandra: allow
- * filtering) */
-export type Recover = { kind: "reconnect" } | { kind: "runAgain" } | { kind: "fix"; command: string; label: string };
+ * filtering), or DynamoDB's expired SSO sign-in: the command that signs in again, to copy, then Run again */
+export type Recover = { kind: "reconnect" } | { kind: "runAgain" } | { kind: "fix"; command: string; label: string } | { kind: "signIn"; command: string };
 
 /** The run failed because the connection is gone */
 export const lostRun = (o: RunOutcome | undefined): boolean => o?.kind === "error" && o.recover?.kind === "reconnect";

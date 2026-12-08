@@ -44,6 +44,8 @@ pub mod clickhouse;
 pub mod cassandra;
 /// DuckDB, a .duckdb file opened in-process: one database per file, progress from DuckDB's estimate, interrupt for Cancel
 pub mod duckdb;
+/// Amazon DynamoDB, through the AWS SDK: one client per connection, PartiQL paged by NextToken, capacity and scan notes
+pub mod dynamodb;
 /// Each engine's module behind one trait, so the commands never match on engines
 mod driver;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
@@ -64,7 +66,7 @@ mod tls;
 use history::{remember, sql_rows};
 use kept::kept;
 use kept::{Kept, Life, OpenErr};
-pub use outcome::{Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome};
+pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
 use outcome::{infos, Step};
 use run_log::{Collected, End, Outcome};
 use sql_run::{Finish, SqlRun};
@@ -151,6 +153,8 @@ pub struct DbState {
     cassandra: tokio::sync::Mutex<HashMap<String, Arc<cassandra::COpen>>>,
     /// DuckDB: one entry per connection, on the database open on its file (shared by connections on the same file)
     duckdb: tokio::sync::Mutex<HashMap<String, Arc<duckdb::DkOpen>>>,
+    /// DynamoDB: one SDK client per connection, on its region (or its endpoint)
+    dynamodb: tokio::sync::Mutex<HashMap<String, Arc<dynamodb::DyOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -174,11 +178,19 @@ pub struct ColMeta {
     /// PostgreSQL: the type OID, kept only to name an unnamed ("?") type after the run
     #[serde(skip)]
     oid: Option<u32>,
+    /// DynamoDB: "partition" or "sort", the table's key attributes
+    #[serde(skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
 }
 
 impl ColMeta {
     pub fn new(name: impl Into<String>, ty: impl Into<String>) -> Self {
-        ColMeta { name: name.into(), ty: ty.into(), enum_values: None, oid: None }
+        ColMeta { name: name.into(), ty: ty.into(), enum_values: None, oid: None, key: None }
+    }
+    /// The column as one of the table's key attributes: "partition" or "sort"
+    pub fn keyed(mut self, key: &str) -> Self {
+        self.key = Some(key.into());
+        self
     }
 }
 
@@ -196,6 +208,9 @@ pub struct ResultSet {
     /// Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets, _cat without ?v)
     #[serde(skip_serializing_if = "Option::is_none")]
     note: Option<String>,
+    /// DynamoDB: an attribute this item doesn't have, by row then column (not NULL: absent)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing: Option<Vec<Vec<bool>>>,
 }
 
 impl ResultSet {
@@ -209,7 +224,7 @@ impl ResultSet {
                 // SQLite expressions have no declared type: take the value's storage class
                 let ty = if ty == "null" { row.value_type(i).unwrap_or(ty) } else { ty };
                 let oid = if ty == "?" { row.type_oid(i) } else { None };
-                ColMeta { name: c.name().to_string(), ty, enum_values: None, oid }
+                ColMeta { name: c.name().to_string(), ty, enum_values: None, oid, key: None }
             })
             .collect();
         ResultSet { columns, ..Default::default() }
@@ -267,7 +282,8 @@ fn pinned(conn: &Conn) -> Option<&str> {
         | Engine::Qdrant
         | Engine::Clickhouse
         | Engine::Cassandra
-        | Engine::Duckdb => None,
+        | Engine::Duckdb
+        | Engine::Dynamodb => None,
     }
 }
 
@@ -481,7 +497,8 @@ fn quote_ident(engine: Engine, s: &str) -> String {
         | Engine::Cockroach
         | Engine::Clickhouse
         | Engine::Cassandra
-        | Engine::Duckdb => format!("\"{}\"", s.replace('"', "\"\"")),
+        | Engine::Duckdb
+        | Engine::Dynamodb => format!("\"{}\"", s.replace('"', "\"\"")),
     }
 }
 
@@ -671,6 +688,9 @@ pub struct RunRequest {
     /// the console history's label for this run ("orders · Rows" from a table tab); "Console" or "Query" when absent
     #[serde(default)]
     label: Option<String>,
+    /// DynamoDB: the query line's Reads, strongly consistent or not; missing = the connection's own (strong_reads)
+    #[serde(default)]
+    strong: Option<bool>,
 }
 
 /// How a run reads rows. A later page is the same query run again: it neither warns about size again nor goes into

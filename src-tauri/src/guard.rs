@@ -21,6 +21,7 @@ use crate::conns::{Conn, Engine, SecurityLevel};
 mod cassandra;
 mod clickhouse;
 mod duckdb;
+mod dynamodb;
 mod mssql;
 mod tokens;
 pub use mssql::{go_batches, top_at, Batch};
@@ -306,6 +307,8 @@ static CLICKHOUSE: EngineGuard = EngineGuard { lead: clickhouse::LEAD, sql: SqlG
 static DUCKDB: EngineGuard = EngineGuard { lead: duckdb::LEAD, sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), ..PLAIN }, ..plain(&DuckDbDialect) };
 // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
 static CASSANDRA: EngineGuard = EngineGuard { classify: Some(cassandra::classify), split: Some(cassandra::split), lead: cassandra::LEAD, ..plain(&GenericDialect) };
+// DynamoDB: PartiQL is read by its words (guard/dynamodb.rs); the generic dialect only tokenizes it and cuts the run
+static DYNAMODB: EngineGuard = EngineGuard { classify: Some(dynamodb::classify), lead: dynamodb::LEAD, ..plain(&GenericDialect) };
 // MongoDB text never reaches sqlparser (mongo_shell parses it), nor do Redis's commands or the HTTP engines' requests:
 // a guard only to keep the match whole
 static OTHER: EngineGuard = plain(&GenericDialect);
@@ -320,6 +323,7 @@ fn guard_of(engine: Engine) -> &'static EngineGuard {
         Engine::Clickhouse => &CLICKHOUSE,
         Engine::Duckdb => &DUCKDB,
         Engine::Cassandra => &CASSANDRA,
+        Engine::Dynamodb => &DYNAMODB,
         Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => &OTHER,
     }
 }

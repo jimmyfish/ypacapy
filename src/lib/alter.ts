@@ -58,16 +58,23 @@ function keyOf(info: TableInfo, name: string): string | null {
   return info.indexes.find((i) => i.method === "constraint" && holds(i.columns, name))?.name ?? fkOf(info, name) ?? null;
 }
 
+/**
+ * Why a connection's columns don't change here; null: they do. The engine has no column editor (DynamoDB: an item
+ * carries whatever attributes it has), or editLock's reason.
+ */
+export const alterLock = (conn: Conn): string | null =>
+  editLock(conn) ?? (caps(conn.engine).alter ? null : `${caps(conn.engine).name} has no columns to change: each item carries its own attributes. Only the key and the indexes are fixed.`);
+
 /** Why a field of a column can't be changed on this connection; null: it can. */
 export function locked(conn: Conn, d: ColDraft, f: ColField, info: TableInfo): string | null {
   if (!d.from) return null;
-  return editLock(conn) ?? alterDialect(conn.engine).lock(f, d.from, info);
+  return alterLock(conn) ?? alterDialect(conn.engine).lock(f, d.from, info);
 }
 
 /** Why a column can't be dropped on this connection; null: it can. */
 export function noDrop(conn: Conn, d: ColDraft, info: TableInfo): string | null {
   if (!d.from) return null;
-  return editLock(conn) ?? alterDialect(conn.engine).noDrop(d.from, info, caps(conn.engine).name);
+  return alterLock(conn) ?? alterDialect(conn.engine).noDrop(d.from, info, caps(conn.engine).name);
 }
 
 export interface Problem {

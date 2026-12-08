@@ -149,6 +149,8 @@
     <option value="./clickhouse.html">ClickHouse</option>
     <option value="./duckdb.html">DuckDB</option>
     <option value="./cassandra.html">Cassandra</option>
+    <option value="./dynamodb.html">DynamoDB</option>
+    <option value="./dyntable.html">DynamoDB table</option>
     <option value="./mongo.html">MongoDB</option>
     <option value="./collection.html">Collection</option>
     <option value="./redis.html">Redis</option>
@@ -1204,7 +1206,7 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // src/lib/diagram.ts
+  // ../../src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
@@ -1524,7 +1526,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // src/lib/diagramExport.ts
+  // ../../src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {

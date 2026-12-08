@@ -19,6 +19,11 @@ pub fn conn_account(id: &str) -> String {
     format!("connection:{id}")
 }
 
+/// DynamoDB: a connection's session token (temporary AWS credentials), kept beside its password (the secret key)
+pub fn session_account(id: &str) -> String {
+    format!("{}.session", conn_account(id))
+}
+
 // Forgot passphrase: why it can't be reset in the app here, and where to remove the passphrase item by hand in the
 // system's own keyring tool instead (SERVICE, so a dev build names ypacapy_dev); then Set passphrase works again.
 // None on macOS, where the Mac's owner approves a reset in the app. Each keyring's own (imp).

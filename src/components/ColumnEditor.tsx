@@ -2,8 +2,8 @@ import "./ColumnEditor.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
-import { ENGINE_NAME, caps, editLock } from "../lib/caps";
+import { alterLock, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
+import { ENGINE_NAME, caps } from "../lib/caps";
 import { family } from "../lib/engines";
 import { outcomeOf } from "../lib/runState";
 import { myWire, qualified } from "../lib/sql";
@@ -32,9 +32,9 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
   const edit = (i: number, patch: Partial<ColDraft>) => put(ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
   const bad = useMemo(() => problems(engine, ds), [engine, ds]);
   const n = changeCount(ds);
-  // an engine whose columns don't change here (ClickHouse), or a file opened read only: every cell locked (alter.ts),
-  // nothing to add
-  const ro = editLock(conn);
+  // an engine whose columns don't change here (ClickHouse; DynamoDB, which has no column editor), or a file opened
+  // read only: every cell locked (alter.ts), nothing to add
+  const ro = alterLock(conn);
   const body = useRef<HTMLTableSectionElement>(null);
   const focusName = useRef<number | null>(null);
 

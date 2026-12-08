@@ -26,9 +26,14 @@ export function Toolbar({ children }: { children: ReactNode }) {
   return el && createPortal(children, el);
 }
 
-/** Whether Next has a page to go to: not after an empty page, not when the run says there's no paging (SQL Server
- *  without an order by), not when the engine knows none follows (Cassandra's paging state) */
-export const hasNextPage = (o: RunOutcome | undefined, rows: number) => rows > 0 && !(o?.kind === "done" && (!!o.noPaging || o.more === false));
+/** Whether Next has a page to go to: not when the run says there's no paging (SQL Server without an order by); where
+ *  the engine knows whether one follows (Cassandra's and DynamoDB's paging state), as it says, even after a page that
+ *  found nothing (a DynamoDB scan can read a page of items and keep none); else not after an empty page */
+export const hasNextPage = (o: RunOutcome | undefined, rows: number) => {
+  const done = o?.kind === "done" ? o : undefined;
+  if (done?.noPaging) return false;
+  return done?.more !== undefined ? done.more : rows > 0;
+};
 
 /**
  * Paging: what comes first (a hint, the rows per page), the range on screen, Previous and Next. Nothing is counted,

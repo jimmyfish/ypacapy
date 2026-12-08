@@ -30,14 +30,14 @@ pub(super) fn cat_table(text: &str, header: bool) -> (Vec<ColMeta>, Vec<Vec<Opti
 /// table; and the body as sent for Response. The note says which, when it isn't plain.
 pub(super) fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
     let raw = r.pretty();
-    let set = |docs: Vec<Value>, (columns, rows): (Vec<ColMeta>, Vec<Vec<Option<String>>>)| ResultSet { columns, rows, truncated: false, docs: Some(docs), raw: Some(raw.clone()), note: None };
+    let set = |docs: Vec<Value>, (columns, rows): (Vec<ColMeta>, Vec<Vec<Option<String>>>)| ResultSet { columns, rows, truncated: false, docs: Some(docs), raw: Some(raw.clone()), note: None, missing: None };
     let Some(v) = r.value() else {
         if r.body.trim().is_empty() {
             return (ResultSet { raw: Some(raw), ..Default::default() }, None);
         }
         let header = req.path.split_once('?').is_some_and(|(_, q)| q.split('&').any(|p| p == "v" || p.starts_with("v=")));
         let t = cat_table(&r.body, header);
-        return (ResultSet { columns: t.0, rows: t.1, truncated: false, docs: None, raw: Some(raw), note: None }, (!header && req.bare().starts_with("_cat")).then(|| "Without ?v, _cat sends no header row, so the columns are numbered.".to_string()));
+        return (ResultSet { columns: t.0, rows: t.1, truncated: false, docs: None, raw: Some(raw), note: None, missing: None }, (!header && req.bare().starts_with("_cat")).then(|| "Without ?v, _cat sends no header row, so the columns are numbered.".to_string()));
     };
     if let Some(hits) = v.pointer("/hits/hits").and_then(Value::as_array) {
         if hits.is_empty() {

@@ -2,7 +2,7 @@
 
 import type { Conn, Engine, SslMode } from "../../types";
 import type { ImportCandidate, ImportKey, MissingField } from "../connImport";
-import { portless } from "../connSpec";
+import { connSpec, portless } from "../connSpec";
 import { ENGINE_NAME, PORTS, isFile } from "../caps";
 import { family } from "../engines";
 import { myWire } from "../sql";
@@ -138,6 +138,9 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   const used: Entry[] = [];
   const keys: ImportKey[] = [];
   const fileEng = !!engine && isFile(engine);
+  // DynamoDB: no host, port or database. DYNAMODB_ENDPOINT (a URL, or a host and port) is DynamoDB Local's endpoint;
+  // the region, profile and access key come from the AWS_ keys around it (connImport's awsKeys)
+  const aws = !!engine && !!connSpec(engine).aws;
   for (const { e, info } of iffy) {
     const ok =
       info.word === "NAME" ? (has("host") || !!url) && !got.database
@@ -167,6 +170,10 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   if (fileEng) {
     if (file) conn.file = file;
     if (p.readOnly) conn.readOnly = true;
+  } else if (aws) {
+    const port = got.port ? validPort(val("port")) : undefined;
+    const endpoint = url ? val("url").trim() : host ? `http://${host}${port ? `:${port}` : ""}` : "";
+    if (endpoint) conn.endpoint = endpoint;
   } else {
     if (host) conn.host = host;
     else if (docker) conn.host = "localhost";
@@ -215,7 +222,10 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
     const g = got[f]!;
     if (f === "url" && !url) return;
     if (g.e === rootPw && f === "user") return;
-    if (!byEntry.has(g.e)) byEntry.set(g.e, { to: LABEL[f], note: notes[f] ?? (g.value && f === "host" && hp ? "with the port" : undefined) });
+    // DynamoDB's URL or host is its endpoint; its database, user and password aren't keys it takes from here
+    if (aws && f !== "url" && f !== "host" && f !== "port" && f !== "engine") return;
+    const to = aws && f !== "engine" ? "Endpoint" : LABEL[f];
+    if (!byEntry.has(g.e)) byEntry.set(g.e, { to, note: notes[f] ?? (g.value && f === "host" && hp ? "with the port" : undefined) });
   });
   for (const e of entries) {
     const k = byEntry.get(e);
@@ -228,11 +238,16 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   if (!engine) missing.push("engine");
   if (fileEng) {
     if (!conn.file) missing.push("file");
-  } else {
+  } else if (!aws) {
     if (!conn.host) missing.push("host");
     if (conn.port === undefined && !engine) missing.push("port");
   }
   const lines = [...new Set(used.flatMap((e) => [...e.ctx, ...e.lines]))].sort((a, b) => a - b);
+  // DynamoDB's secret is an AWS key's, found beside it (connImport's awsKeys), never a DB_PASSWORD
+  if (aws) {
+    password = undefined;
+    passwordNote = undefined;
+  }
   return {
     cand: { name: "", engine, why, conn, ...(password ? { password } : {}), ...(passwordNote ? { passwordNote } : {}), prefix, keys, missing, lines },
     used,

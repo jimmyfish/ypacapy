@@ -4,7 +4,7 @@
  * every primary key column of that table among its columns, unrenamed.
  */
 import type { Conn, Engine, ResultSet, TableColumn } from "../types";
-import { kindOf } from "./cells";
+import { boolOf, kindOf } from "./cells";
 import { qualified, quoteIdent } from "./sql";
 import { editLock } from "./caps";
 import { alterDialect } from "./alter";
@@ -13,11 +13,26 @@ import { alterDialect } from "./alter";
 export interface Edits {
   cells: Record<number, Record<number, string | null>>;
   deleted: Record<number, true>;
+  /** DynamoDB: attributes marked to remove from an item, by row then column */
+  removed?: Record<number, Record<number, true>>;
+  /**
+   * DynamoDB: new items, drawn after the page's rows (row index rows.length + k): their values by column. A column
+   * left out is an attribute the new item won't have.
+   */
+  added?: Record<number, string | null>[];
 }
 
 export const NO_EDITS: Edits = { cells: {}, deleted: {} };
 
-export const editCount = (e: Edits) => Object.keys(e.deleted).length + Object.entries(e.cells).filter(([r, c]) => !e.deleted[Number(r)] && Object.keys(c).length).length;
+/** Changes by item: a deleted row, a row with changed or removed values, a new item; each counts once. */
+export const editCount = (e: Edits) => {
+  const rows = new Set<number>();
+  for (const [r, c] of Object.entries(e.cells)) if (Object.keys(c).length) rows.add(Number(r));
+  for (const [r, c] of Object.entries(e.removed ?? {})) if (Object.keys(c).length) rows.add(Number(r));
+  let n = Object.keys(e.deleted).length + (e.added?.length ?? 0);
+  for (const r of rows) if (!e.deleted[r]) n++;
+  return n;
+};
 
 /** Where a result's edits go. */
 export interface EditTarget {
@@ -136,8 +151,10 @@ export function sourceOf(s: Tok[], engine: Engine): Source | string {
     i += 2;
   }
   if (names.length > 2) return "Rows read across databases cannot be edited.";
-  const table = ident(names[names.length - 1], engine);
-  const schema = names.length === 2 ? ident(names[0], engine) : undefined;
+  // DynamoDB: "orders"."by_status" reads the table through an index; the items are still the table's
+  const dyIndex = engine === "dynamodb" && names.length === 2;
+  const table = ident(names[dyIndex ? 0 : names.length - 1], engine);
+  const schema = names.length === 2 && !dyIndex ? ident(names[0], engine) : undefined;
   let alias: string | undefined;
   if (kw(s[i], "as")) i++;
   if (isName(s[i]) && !(s[i].t === "id" && NOT_ALIAS.has(s[i].v.toLowerCase()))) alias = ident(s[i++], engine);
@@ -190,6 +207,7 @@ export function targetOf(conn: Conn, schema: string, table: string, items: Sourc
   const engine = conn.engine;
   if (!columns.length) return `Could not read the columns of ${table}.`;
   const pkCols = columns.filter((c) => c.primary);
+  if (engine === "dynamodb") return dyTarget(table, items, set, pkCols);
   if (!pkCols.length) return `${table} has no primary key, so a row cannot be picked out to change.`;
   if (items !== "*" && items.length !== set.columns.length) return "The result's columns do not line up with the select list.";
   const cols = set.columns.map((rc, i) => {
@@ -214,7 +232,8 @@ export const literal = (engine: Engine, v: string | null): string => (v === null
 
 /** One UPDATE or DELETE per changed row, keyed by the row's primary key values as read, each with the row it
  * changes (an index into set.rows), in the order they run. A failed save names its statement; this names the row. */
-export function editPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: number }[] {
+export function editPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: number }[] | string {
+  if (t.engine === "dynamodb") return dyPlan(t, set, e);
   const q = (i: number) => quoteIdent(t.engine, t.cols[i]!);
   const where = (row: (string | null)[]) => t.pk.map((i) => `${q(i)} = ${literal(t.engine, row[i])}`).join(" and ");
   const out: { sql: string; row: number }[] = [];
@@ -240,12 +259,220 @@ export interface CellDone {
   pick?: string;
 }
 
-/** The result after the changes were saved: edited values in, deleted rows out. */
+/** The result after the changes were saved: edited values in, deleted rows out; DynamoDB's removed attributes
+ *  become absent, added ones present, and new items come last. */
 export function applied(set: ResultSet, e: Edits): ResultSet {
-  const rows = set.rows.flatMap((row, r) => {
-    if (e.deleted[r]) return [];
-    const c = e.cells[r];
-    return [c ? row.map((v, i) => (i in c ? c[i] : v)) : row];
+  const width = set.columns.length;
+  const rows: (string | null)[][] = [];
+  const missing: boolean[][] = [];
+  set.rows.forEach((row, r) => {
+    if (e.deleted[r]) return;
+    const c = e.cells[r] ?? {};
+    const gone = e.removed?.[r] ?? {};
+    rows.push(row.map((v, i) => (gone[i] ? null : i in c ? c[i] : v)));
+    missing.push(row.map((_, i) => !!gone[i] || (!(i in c) && !!set.missing?.[r]?.[i])));
   });
-  return { ...set, rows };
+  for (const rec of e.added ?? []) {
+    rows.push(Array.from({ length: width }, (_, i) => rec[i] ?? null));
+    missing.push(Array.from({ length: width }, (_, i) => !(i in rec)));
+  }
+  const keepMissing = !!set.missing || !!e.removed || !!e.added?.length;
+  return { ...set, rows, missing: keepMissing ? missing : undefined };
+}
+
+// ---------- DynamoDB: grid edits as PartiQL ----------
+// Each change is a PartiQL statement on one item, named by its whole key, and conditioned on what the page read for
+// the attributes it touches: the save goes as one transaction (ExecuteTransaction), so an item someone changed since
+// fails the whole save instead of being overwritten.
+
+const dq = (n: string) => `"${n.replace(/"/g, '""')}"`;
+const sq = (s: string) => `'${s.replace(/'/g, "''")}'`;
+
+/** a column's DynamoDB type tags, NULL apart ("S, NULL" is an S column some items hold NULL in) */
+const dyTags = (type: string) => type.split(", ").filter((t) => t && t !== "NULL");
+/** the type a column's values are written in; null: the page holds more than one */
+const dyWriteType = (type: string): string | null => {
+  const t = [...new Set(dyTags(type))];
+  return t.length > 1 ? null : (t[0] ?? "S");
+};
+
+/** a JSON value as PartiQL writes it: strings S, numbers N, objects maps, arrays lists */
+function dyJson(v: unknown): string {
+  if (v === null) return "null";
+  if (typeof v === "string") return sq(v);
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (Array.isArray(v)) return `[${v.map(dyJson).join(", ")}]`;
+  return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${sq(k)}: ${dyJson(x)}`).join(", ")}}`;
+}
+
+const NUM = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+/** A value in PartiQL, written in the type `ty`; throws what's wrong with it. */
+function dyLit(col: string, ty: string, v: string | null): string {
+  if (v === null) return "null";
+  const parse = (what: string): unknown => {
+    try {
+      return JSON.parse(v);
+    } catch {
+      throw new Error(`${col} takes ${what}, written as JSON.`);
+    }
+  };
+  switch (ty) {
+    case "N":
+      if (!NUM.test(v.trim())) throw new Error(`${col} takes a number.`);
+      return v.trim();
+    case "BOOL": {
+      const b = boolOf(v.trim());
+      if (b === null) throw new Error(`${col} takes true or false.`);
+      return String(b);
+    }
+    case "M": {
+      const m = parse("a map");
+      if (m === null || typeof m !== "object" || Array.isArray(m)) throw new Error(`${col} takes a map, written as a JSON object.`);
+      return dyJson(m);
+    }
+    case "L": {
+      const l = parse("a list");
+      if (!Array.isArray(l)) throw new Error(`${col} takes a list, written as a JSON array.`);
+      return dyJson(l);
+    }
+    case "SS":
+    case "NS": {
+      const a = parse("a set");
+      const num = ty === "NS";
+      if (!Array.isArray(a) || !a.every((x) => (num ? (typeof x === "number" || (typeof x === "string" && NUM.test(x))) : typeof x === "string")))
+        throw new Error(`${col} takes a set of ${num ? "numbers" : "strings"}, written as a JSON array.`);
+      if (!a.length) throw new Error(`${col} needs at least one value: DynamoDB has no empty set.`);
+      return `<<${a.map((x) => (num ? String(x) : sq(x as string))).join(", ")}>>`;
+    }
+    case "B":
+    case "BS":
+      throw new Error(`${col} holds bytes, so change it in a query.`);
+    default:
+      return sq(v);
+  }
+}
+
+/** Why a value can't go into a DynamoDB column, or null: it can. */
+export function dyCheck(set: ResultSet, c: number, v: string | null): string | null {
+  const col = set.columns[c];
+  const ty = dyWriteType(col.type);
+  if (ty === null) return `${col.name} has more than one type in this page. Write the update in a query.`;
+  try {
+    dyLit(col.name, ty, v);
+    return null;
+  } catch (err) {
+    return (err as Error).message;
+  }
+}
+
+/** a key attribute's place: the first key is the partition key, the second the sort key */
+const keyWord = (t: EditTarget, set: ResultSet, c: number) => set.columns[c].key ?? (t.pk.indexOf(c) === 0 ? "partition" : "sort");
+
+/** The inspector's note on a key cell of an item read from the table; null: not a key. */
+export function dyKeyNote(t: EditTarget, set: ResultSet, r: number, c: number): string | null {
+  if (t.engine !== "dynamodb" || r >= set.rows.length || !t.pk.includes(c)) return null;
+  return `${set.columns[c].name} is the ${keyWord(t, set, c)} key. A key can't change in place: DynamoDB would need a new item. Duplicate the item with the new key, then delete this one.`;
+}
+
+/** Why a DynamoDB cell can't be edited (a key of a read item, a column of mixed types, bytes); null: it can. */
+export function dyLock(t: EditTarget, set: ResultSet, r: number, c: number): string | null {
+  const key = dyKeyNote(t, set, r, c);
+  if (key) return key;
+  const col = set.columns[c];
+  const ty = dyWriteType(col.type);
+  if (ty === null) return `${col.name} has more than one type in this page. Write the update in a query.`;
+  if (ty === "B" || ty === "BS") return `${col.name} holds bytes, so change it in a query.`;
+  return null;
+}
+
+/** DynamoDB: the result's columns are the items' attributes, all of them editable but bytes; the key must be there. */
+function dyTarget(table: string, items: Source["items"], set: ResultSet, pkCols: TableColumn[]): EditTarget | string {
+  if (!pkCols.length) return `Could not read the key of ${table}.`;
+  if (items !== "*" && items.length !== set.columns.length) return "The result's columns do not line up with the select list.";
+  const cols = set.columns.map((rc, i) => {
+    const name = items === "*" ? rc.name : items[i];
+    return name === null || kindOf(rc.type) === "bytes" ? null : name;
+  });
+  const pk: number[] = [];
+  for (const k of pkCols) {
+    const at = set.columns.findIndex((rc, i) => (items === "*" ? rc.name : items[i]) === k.name);
+    if (at < 0) return `Add the key attribute ${k.name} to the select to edit these items.`;
+    if (cols[at] === null) return `${k.name} is a binary key, so these items can't be edited here.`;
+    pk.push(at);
+  }
+  return { engine: "dynamodb", from: dq(table), table, cols, pk };
+}
+
+/**
+ * The PartiQL of a DynamoDB save, or why it can't be written: one update per changed item (its sets, then its
+ * removes), then the deletes, then the inserts; each update and delete conditioned on the values the page read.
+ */
+function dyPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: number }[] | string {
+  const n = set.rows.length;
+  const name = (c: number) => t.cols[c] ?? set.columns[c].name;
+  const ty = (c: number) => {
+    const w = dyWriteType(set.columns[c].type);
+    if (w === null) throw new Error(`${set.columns[c].name} has more than one type in this page. Write the update in a query.`);
+    return w;
+  };
+  const lit = (c: number, v: string | null) => dyLit(set.columns[c].name, ty(c), v);
+  const absent = (r: number, c: number) => !!set.missing?.[r]?.[c];
+  /** the attribute as the page read it */
+  const was = (r: number, c: number) => (absent(r, c) ? `${dq(name(c))} is missing` : set.rows[r][c] === null ? `${dq(name(c))} is null` : `${dq(name(c))} = ${lit(c, set.rows[r][c])}`);
+  const key = (r: number) => t.pk.map((c) => `${dq(name(c))} = ${lit(c, set.rows[r][c])}`).join(" and ");
+  const out: { sql: string; row: number }[] = [];
+  try {
+    const changed = [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
+    for (const r of changed) {
+      const cells = e.cells[r] ?? {};
+      const sets = Object.keys(cells).map(Number);
+      const removes = Object.keys(e.removed?.[r] ?? {})
+        .map(Number)
+        .filter((c) => !(c in cells));
+      if (!sets.length && !removes.length) continue;
+      // PartiQL repeats the clause word for each attribute: set "a" = 1 set "b" = 2 remove "c"
+      const clauses = [...sets.map((c) => `set ${dq(name(c))} = ${lit(c, cells[c])}`), ...removes.map((c) => `remove ${dq(name(c))}`)];
+      const conds = [...sets, ...removes].map((c) => was(r, c));
+      out.push({ sql: `update ${t.from} ${clauses.join(" ")} where ${[key(r), ...conds].join(" and ")}`, row: r });
+    }
+    for (const r of Object.keys(e.deleted).map(Number).filter((r) => r < n).sort((a, b) => a - b)) {
+      // every attribute the item carries, as read: a column of mixed types (its cell's own type isn't known) and
+      // bytes (no PartiQL literal) are left out of the check
+      const conds = set.columns
+        .map((_, c) => c)
+        .filter((c) => !t.pk.includes(c) && !absent(r, c) && t.cols[c] !== null && dyWriteType(set.columns[c].type) !== null)
+        .map((c) => was(r, c));
+      out.push({ sql: `delete from ${t.from} where ${[key(r), ...conds].join(" and ")}`, row: r });
+    }
+    (e.added ?? []).forEach((rec, k) => {
+      const keys = t.pk.map((c) => name(c));
+      if (t.pk.some((c) => rec[c] === undefined || rec[c] === null || rec[c] === "")) throw new Error(`Add item needs ${keys.join(" and ")}.`);
+      const attrs = set.columns
+        .map((_, c) => c)
+        .filter((c) => c in rec)
+        .map((c) => `${sq(name(c))}: ${lit(c, rec[c])}`);
+      out.push({ sql: `insert into ${t.from} value {${attrs.join(", ")}}`, row: n + k });
+    });
+  } catch (err) {
+    return (err as Error).message;
+  }
+  return out;
+}
+
+/** What a DynamoDB save will do, in words, for the grid's foot: "status changed on item 3, item 9 deleted, 1 item added". */
+export function editSummary(set: ResultSet, e: Edits): string {
+  const n = set.rows.length;
+  const parts: string[] = [];
+  const rows = [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
+  for (const r of rows) {
+    const cells = e.cells[r] ?? {};
+    for (const c of Object.keys(cells).map(Number)) parts.push(`${set.columns[c].name} ${set.missing?.[r]?.[c] ? "added to" : "changed on"} item ${r + 1}`);
+    for (const c of Object.keys(e.removed?.[r] ?? {}).map(Number)) if (!(c in cells)) parts.push(`${set.columns[c].name} removed from item ${r + 1}`);
+  }
+  for (const r of Object.keys(e.deleted).map(Number).filter((r) => r < n).sort((a, b) => a - b)) parts.push(`item ${r + 1} deleted`);
+  const a = e.added?.length ?? 0;
+  if (a) parts.push(`${a} item${a === 1 ? "" : "s"} added`);
+  const MAX = 6;
+  return parts.length > MAX ? `${parts.slice(0, MAX).join(", ")} and ${parts.length - MAX} more` : parts.join(", ");
 }

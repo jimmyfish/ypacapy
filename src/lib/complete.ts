@@ -110,7 +110,7 @@ function findSchema(src: Source, name: string): string | null {
   return src.schemas.find((s) => s === name) ?? src.schemas.find((s) => same(s, name)) ?? null;
 }
 
-function findTable(src: Source, schema: string, name: string): string | null {
+function findTable(src: Pick<Source, "tables">, schema: string, name: string): string | null {
   const ts = src.tables(schema);
   if (!ts) return null;
   return (ts.find((t) => t.name === name) ?? ts.find((t) => same(t.name, name)))?.name ?? null;
@@ -263,4 +263,68 @@ export function suggest(ctx: Ctx, src: Source): Suggest | null {
     else if (n.includes(w)) mid.push(it);
   }
   return { head, items: pre.concat(mid).slice(0, MAX_ITEMS), total: pre.length + mid.length, waiting, notLoaded, missing, word: w };
+}
+
+/** DynamoDB: a select in the editor that would read its table with a scan, said before it runs. attrs: what the where
+ *  filters on that isn't a key; key: the table's partition key, which the where doesn't give with = (or IN) */
+export type ScanHint = { kind: "scan"; table: string; attrs: string[]; key: string } | { kind: "load"; schema: string; table: string };
+
+// PartiQL's words in a where that aren't attributes: `"gift" is missing`
+const NOT_ATTRS = new Set(["missing"]);
+
+/**
+ * The first select in the text that reads a table (not an index: `"orders"."by_status"` is the person's pick) by a
+ * where that doesn't give the table's partition key with = or IN. Only what autocomplete knows is used: the tree's
+ * tables and the columns cache (table_columns sends the partition key first, then the sort key, both primary). A
+ * table whose columns aren't cached comes back as `load`; null: nothing to say. Rust decides for real when it runs.
+ */
+export function scanHint(text: string, src: Pick<Source, "schema" | "tables" | "columns">): ScanHint | null {
+  const all = tokens(text);
+  const stmts: Tok[][] = [[]];
+  for (const k of all) {
+    if (k.t === ";") stmts.push([]);
+    else stmts[stmts.length - 1].push(k);
+  }
+  for (const toks of stmts) {
+    if (toks[0]?.lo !== "select") continue;
+    // the from and the where at the statement's own level, not in a subquery or a function's parentheses
+    let depth = 0, from = -1, where = -1;
+    toks.forEach((k, i) => {
+      if (k.t === "(") depth++;
+      else if (k.t === ")") depth = Math.max(0, depth - 1);
+      else if (depth === 0 && k.lo === "from" && from < 0) from = i;
+      else if (depth === 0 && k.lo === "where" && from >= 0 && where < 0) where = i;
+    });
+    const name = toks[from + 1];
+    if (from < 0 || where < 0 || !isName(name) || toks[from + 2]?.t === ".") continue;
+    const table = findTable(src, src.schema, unquote(name.t));
+    if (!table) continue;
+    const cols = src.columns(src.schema, table);
+    if (!cols || cols.state === "loading") return cols ? null : { kind: "load", schema: src.schema, table };
+    if (cols.state === "error") continue;
+    const keys = cols.cols.filter((c) => c.primary).map((c) => c.name);
+    const key = keys[0];
+    if (!key) continue;
+    // the where's top-level conjuncts: an attribute given with = or IN in one of them is a Query's key
+    const cond = toks.slice(where + 1);
+    const eq = new Set<string>();
+    const named: string[] = [];
+    let d = 0, start = true, or = false;
+    cond.forEach((k, i) => {
+      if (k.t === "(") d++;
+      else if (k.t === ")") d = Math.max(0, d - 1);
+      if (d === 0 && k.lo === "or") or = true;
+      const prev = cond[i - 1];
+      const next = cond[i + 1];
+      if (isName(k) && !NOT_ATTRS.has(k.lo) && next?.t !== "(" && prev?.t !== ".") {
+        const attr = unquote(k.t);
+        if (!named.includes(attr)) named.push(attr);
+        if (start && d === 0 && (next?.t === "=" || next?.lo === "in")) eq.add(attr);
+      }
+      start = d === 0 && (k.lo === "and" || k.lo === "where");
+    });
+    if (eq.has(key) && !or) return null;
+    return { kind: "scan", table, attrs: named.filter((a) => !keys.includes(a)), key };
+  }
+  return null;
 }

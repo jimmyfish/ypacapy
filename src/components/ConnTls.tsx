@@ -86,6 +86,8 @@ export function ConnTls(p: {
   );
 
   if (panel.kind === "file") return <p className="cx-none">{`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`}</p>;
+  // nothing to pick: the engine's own TLS, and why (DynamoDB on AWS is always HTTPS)
+  if (panel.kind === "none") return <p className="cx-none">{panel.text}</p>;
   const rest = restForm(engine);
   if (panel.kind === "rest" && rest)
     return tlsGrid({

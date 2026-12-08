@@ -7,6 +7,7 @@ import vm from "node:vm";
 import { buildSync } from "esbuild";
 import { CAPY_GLYPH } from "./capy-glyphs.mjs";
 import { CACONN, CACUST, CAROWS, CACOLS, caTimeuuid, caTs } from "./cassandra-data.mjs";
+import { DYCONN, DYREGION, DYPROFILE, DYCUST, DYROWS, DYCOLS, DYUNPAID, DYUNPAID2, DYTABLE, DYKEYS, DYINDEXES, dyOrderId } from "./dynamodb-data.mjs";
 import { CHCONN, CHPATHS, CHTOP, CHTOP_COLS, CHEV, CHTAGS, CHPROPS, CHUID, chTs, CHEV_COLS } from "./clickhouse-data.mjs";
 import { QCONN, QHOST, QVEC, QPROD, quuid, QPOINTS, QSCROLL, qBy, QSEED, QSIM, QSIM_STOCK, QOUT, QTEES, qvals, QPASTE, QQ1, QQ2, QQ3, QQ4, QQ5, QCOLLS, QD_INDEX, qRaw, QINFO } from "./qdrant-data.mjs";
 const SP = new URL(".", import.meta.url).pathname;
@@ -146,7 +147,7 @@ const inspector = (col, type, row, value) => `
 
 // ---------- shell: title strip, rail, panel ----------
 // where a connection opens: MongoDB on a collection, Redis on its console, SQL engines on the query tab
-const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", duckdb: "duckdb", cassandra: "cassandra", qdrant: "qdrant" }[engine] || "index"}.html`;
+const openHref = (engine) => `./${{ mongo: "collection", redis: "redis", elasticsearch: "elastic", opensearch: "elastic", mssql: "mssql", cockroach: "cockroach", clickhouse: "clickhouse", duckdb: "duckdb", cassandra: "cassandra", dynamodb: "dynamodb", qdrant: "qdrant" }[engine] || "index"}.html`;
 const CONNS = [["shop_prod", "server", 6, "postgres"], ["analytics.sqlite", "hard-drive", 2, "sqlite"], ["legacy_cms", "server", 3, "mysql"]];
 const tile = (icon, n, sm = true) => `<span class="proj-tile${sm ? " proj-tile--sm" : ""}" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${ic(icon)}</span>`;
 // Connection heartbeat on (Settings > Queries, or the connection's own Advanced choice): the sidebar ends in the
@@ -446,7 +447,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       </div>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -523,7 +524,7 @@ const pages = {};
 
 // Engine glyphs: the capy-style set from capy-glyphs.mjs (approved 2026-12-07), the same as src/components/EngineIcon.tsx.
 // PREV_ENGINE_GLYPH is the set before it, kept only so the Engine icons screen can show the two side by side.
-const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", qdrant: "Qdrant" };
+const ENGINE_NAME = { postgres: "PostgreSQL", mysql: "MySQL", mariadb: "MariaDB", sqlite: "SQLite", mongo: "MongoDB", redis: "Redis", elasticsearch: "Elasticsearch", opensearch: "OpenSearch", mssql: "SQL Server", cockroach: "CockroachDB", clickhouse: "ClickHouse", duckdb: "DuckDB", cassandra: "Cassandra", dynamodb: "DynamoDB", qdrant: "Qdrant" };
 const ld = (l, d) => `light-dark(${l}, ${d})`;
 const PREV_ENGINE_GLYPH = {
   postgres: `<path d="M4.2 3C5.4 1.9 7.6 1.5 9.6 1.9C12.4 2.5 14 4.5 13.7 7.4C13.5 9.2 12.6 10.4 11.3 10.7L11.5 13.2C11.5 14 10.7 14.5 10 14L9.1 13.3V11C7.8 11.1 6.6 10.8 5.7 10.1C5.4 11.2 4.8 12.2 3.8 12.5C3 12.7 2.4 11.9 2.8 11.2C3.4 10.1 3.3 8.8 2.9 7.6C2.4 5.9 2.8 4.2 4.2 3Z" style="fill:${ld("#336791", "#4c82b5")};stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linejoin="round"/><path d="M9.6 4.5C10.8 5.3 11.3 6.8 10.8 8.4" style="stroke:${ld("#ffffff", "#e6eef5")}" stroke-width="0.8" stroke-linecap="round"/><circle cx="7.6" cy="5.4" r="0.8" style="fill:${ld("#ffffff", "#e6eef5")}"/>`,
@@ -554,13 +555,14 @@ const PREV_ENGINE_GLYPH = {
   qdrant: `<path d="M3.2 12.8L11.6 4.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round"/><path d="M7.4 3.9H12.1V8.6" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4" cy="5" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.2" cy="12.4" r="1.7" style="fill:${ld("#24386c", "#8fa6e0")}"/>`,
   mongo: `<path d="M8 1.2C8 1.2 3.9 4.7 3.9 9C3.9 11.5 5.6 13.3 7.5 13.8L7.7 15.2H8.3L8.5 13.8C10.4 13.3 12.1 11.5 12.1 9C12.1 4.7 8 1.2 8 1.2Z" style="fill:${ld("#00684a", "#00a35c")}"/><path d="M8 3.4V13.6" style="stroke:${ld("#c1f2d6", "#0b3b2a")}" stroke-width="0.8" stroke-linecap="round"/>`,
 };
+PREV_ENGINE_GLYPH.dynamodb = CAPY_GLYPH.dynamodb;
 const engIco = (engine, size = 14) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${CAPY_GLYPH[engine]}</svg>`;
 // New connection's engine picker: grouped by family, with a filter. The data-example engines are
 // stand-ins for the "20 engines" preview state only (a plain database glyph, never picked).
 const ENGINE_FAMILIES = [
   ["SQL", [["postgres", "postgres postgresql pg"], ["mysql", "mysql"], ["mariadb", "mariadb maria mysql"], ["sqlite", "sqlite file"], ["mssql", "sql server mssql microsoft azure sql t-sql tsql"], ["Oracle", "oracle"], ["cockroach", "cockroachdb cockroach crdb postgres wire"]]],
   ["Document", [["mongo", "mongodb mongo atlas"], ["CouchDB", "couchdb"]]],
-  ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["DynamoDB", "dynamodb aws"]]],
+  ["Key-value", [["redis", "redis cache"], ["Valkey", "valkey"], ["Memcached", "memcached"], ["dynamodb", "dynamodb dynamo aws amazon partiql key-value"]]],
   ["Search", [["elasticsearch", "elasticsearch elastic es"], ["opensearch", "opensearch os"], ["Meilisearch", "meilisearch"], ["Typesense", "typesense"]]],
   ["Vector", [["qdrant", "qdrant vector embeddings similarity"]]],
   ["Columnar", [["clickhouse", "clickhouse ch olap columnar analytics"], ["duckdb", "duckdb duck parquet olap columnar analytics file"]]],
@@ -607,7 +609,7 @@ const infoDlg = ({ badge, name, sub, ready, skel, readWhen, readingWhen, dflt = 
 // In Pinned its footer also names the group it belongs to (.pin-from).
 const GROUPS = ["Production", "Staging"];
 const card = ([name, icon, n, engine], [head, tail], when, o = {}) => `
-          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse", duckdb: "duckdb duck", cassandra: "cassandra cql" }[engine]} ${o.group || ""}`.toLowerCase())}">
+          <div class="project-card conn-card"${o.id ? ` data-card="${o.id}"` : ""} data-group="${esc(o.group || "")}" data-q="${esc(`${name} ${head}${tail} ${{ postgres: "postgresql pg", mysql: "mysql", mariadb: "mariadb maria", sqlite: "sqlite", mongo: "mongodb mongo", redis: "redis cache", elasticsearch: "elasticsearch elastic search", opensearch: "opensearch search", qdrant: "qdrant vector", mssql: "sql server mssql", cockroach: "cockroachdb crdb", clickhouse: "clickhouse", duckdb: "duckdb duck", cassandra: "cassandra cql", dynamodb: "dynamodb dynamo aws" }[engine]} ${o.group || ""}`.toLowerCase())}">
             <button type="button" class="project-open" aria-label="Open ${name}, ${head}${tail}" data-href="${openHref(engine)}"></button>
             <span class="proj-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engIco(engine, 22)}</span>
             <span class="conn-id"><span class="proj-name">${name}</span><span class="proj-cols"><span class="sr-only">${ENGINE_NAME[engine]}</span><span class="addr"><span class="addr-head">${head}</span><span class="addr-tail">${tail}</span></span></span></span>
@@ -1197,7 +1199,7 @@ const QD_OPS = [[["PUT points", "points/batch"], "Upsert points"], [["points/pay
   [["snapshots"], "Create, recover or delete"], [["cluster", "shards"], "Peers and shards"], [["Any other POST, PUT, PATCH or DELETE"], "Not on this list"]];
 // The SQL guard's kinds, as src/types.ts STATEMENTS: `only` the engines that have it, or every SQL engine `not` one
 // that lacks it. What to protect lists a connection only its own engine's.
-const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", { only: ["mysql", "mariadb", "clickhouse"] }], ["EXEC", { only: ["mssql"] }], ["SET CLUSTER SETTING", { only: ["cockroach"] }], ["OPTIMIZE", { only: ["clickhouse"] }], ["SYSTEM", { only: ["clickhouse"] }], ["COPY … TO", { only: ["duckdb"] }], ["INSTALL", { only: ["duckdb"] }], ["LOAD", { only: ["duckdb"] }], ["ALTER"], ["DROP"], ["TRUNCATE", { not: ["sqlite"] }], ["CREATE"], ["GRANT", { not: ["sqlite", "duckdb"] }], ["REVOKE", { not: ["sqlite", "duckdb"] }]];
+const STMTS = [["INSERT"], ["UPDATE"], ["DELETE"], ["REPLACE", { only: ["mysql", "mariadb", "clickhouse"] }], ["EXEC", { only: ["mssql"] }], ["SET CLUSTER SETTING", { only: ["cockroach"] }], ["OPTIMIZE", { only: ["clickhouse"] }], ["SYSTEM", { only: ["clickhouse"] }], ["COPY … TO", { only: ["duckdb"] }], ["INSTALL", { only: ["duckdb"] }], ["LOAD", { only: ["duckdb"] }], ["ALTER", { not: ["dynamodb"] }], ["DROP", { not: ["dynamodb"] }], ["TRUNCATE", { not: ["sqlite", "dynamodb"] }], ["CREATE", { not: ["dynamodb"] }], ["GRANT", { not: ["sqlite", "duckdb", "dynamodb"] }], ["REVOKE", { not: ["sqlite", "duckdb", "dynamodb"] }]];
 const stmtOn = (e, w) => (w?.only ? w.only.includes(e) : !w?.not?.includes(e));
 // the Connect dialog's rows carry where they apply; page-connect.js hides the ones the picked engine lacks
 const stmtWhere = (w) => (w?.only ? ` data-only="${w.only.join(" ")}"` : w?.not ? ` data-not="${w.not.join(" ")}"` : "");
@@ -1476,8 +1478,8 @@ const lab = (id, t) => `<label for="${id}">${t}</label>`;
 const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", "Carrot"], ["6", "Alizarin"], ["1", "River"], ["8", "Asphalt"], ["4", "Amethyst"]];
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
-  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
+  desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, CockroachDB, ClickHouse, Cassandra, DynamoDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["dy", "DynamoDB, AWS profile"], ["dy-keys", "DynamoDB, access key"], ["dy-local", "DynamoDB Local"], ["dy-options", "DynamoDB Options"], ["dy-tls", "DynamoDB TLS"], ["dy-test-ok", "DynamoDB test passed"], ["dy-local-ok", "DynamoDB Local test passed"], ["dy-sso", "DynamoDB, SSO sign-in expired"], ["dy-keys-failed", "DynamoDB, access key refused"], ["dy-denied", "DynamoDB, can't list tables"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
@@ -1511,13 +1513,24 @@ pages["connect.html"] = page({
       <div class="cx-panel" role="tabpanel" id="p-general" aria-labelledby="t-general">
         <div class="cx-grid">
           <span class="cx-label" id="c-engine-l">Engine</span><span class="cx-full"><button type="button" class="field cxn-eng-btn" id="c-engine-btn" aria-haspopup="listbox" aria-expanded="false" aria-controls="c-engine-pop" aria-labelledby="c-engine-l c-engine-btn"><span class="cxn-eng-glyph">${engIco("postgres", 18)}</span><span class="cxn-eng-name">PostgreSQL</span><span class="cxn-eng-fam">SQL</span>${ic("chevron-down", "select-chev")}</button></span>
-          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
+          <span class="cx-driver" hidden>${ic("server", "drv-ico")}${csel("c-engine", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["mariadb", "MariaDB"], ["sqlite", "SQLite"], ["mssql", "SQL Server"], ["cockroach", "CockroachDB"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["mongo", "MongoDB"], ["redis", "Redis"], ["elasticsearch", "Elasticsearch"], ["opensearch", "OpenSearch"], ["qdrant", "Qdrant"]], "postgres")}</span>
           <span class="cx-label" id="c-type-l" data-for="server">Connection type</span><span class="cx-full" data-for="server"><span class="seg seg--lg" role="group" aria-labelledby="c-type-l"><button type="button" aria-pressed="true" data-type="default">Default</button><button type="button" aria-pressed="false" data-type="url" data-for="has-url">URL only</button><button type="button" aria-pressed="false" data-type="cloud" data-for="es-only" hidden>Cloud ID</button></span></span>
           <span data-for="el-cloud" class="cx-sub" hidden>${lab("c-cloud", "Cloud ID")}<input class="field mono cx-full" id="c-cloud" name="cloudId" autocomplete="off" spellcheck="false" aria-describedby="c-cloud-h">
           <span class="help cx-full cx-under" id="c-cloud-h">Copy it from the deployment's page in Elastic Cloud. It holds the host and port, and turns TLS on.</span></span>
           <span data-for="el-fields" class="cx-sub" hidden><span class="cx-label" id="c-auth-l">Sign in with</span><span class="cx-full"><span class="seg seg--lg" role="group" aria-labelledby="c-auth-l"><button type="button" aria-pressed="true" data-auth="basic">Password</button><button type="button" aria-pressed="false" data-auth="key">API key</button><button type="button" aria-pressed="false" data-auth="none">Nothing</button></span></span></span>
           <span data-for="el-key" class="cx-sub" hidden>${lab("c-apikey", "API key")}<input class="field mono cx-full" id="c-apikey" name="apiKey" type="password" autocomplete="off" spellcheck="false" aria-describedby="c-apikey-h">
           <span class="help cx-full cx-under" id="c-apikey-h">The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.</span></span>
+          <span data-for="dy" class="cx-sub" hidden><span class="cx-label" id="c-dyauth-l">Sign in with</span><span class="cx-full"><span class="seg seg--lg" role="group" aria-labelledby="c-dyauth-l"><button type="button" aria-pressed="true" data-dyauth="profile">AWS profile</button><button type="button" aria-pressed="false" data-dyauth="keys">Access key</button></span></span>
+          <span data-for="dy-profile" class="cx-sub">${lab("c-dyprof", "Profile")}<span class="cx-full">${csel("c-dyprof", [["shop-prod", "shop-prod (SSO)"], ["default", "default"], ["analytics-ro", "analytics-ro (assume role)"]], "shop-prod")}</span>
+          <span class="help cx-full cx-under">The profiles in ~/.aws/config and credentials. SSO and assume-role profiles work too, and ypacapy keeps no AWS secret for them: it reads the profile each time it connects.</span></span>
+          <span data-for="dy-keys" class="cx-sub" hidden>${lab("c-dyakid", "Access key ID")}<input class="field mono cx-full" id="c-dyakid" placeholder="AKIA…" autocomplete="off" spellcheck="false">
+          ${lab("c-dysecret", "Secret access key")}<span class="cx-full cx-pw"><input class="field" id="c-dysecret" type="password" autocomplete="off"></span>
+          ${lab("c-dytoken", "Session token")}<input class="field mono cx-full" id="c-dytoken" type="password" placeholder="Only for temporary keys" autocomplete="off" aria-describedby="c-dytoken-h">
+          <span class="help cx-full cx-under" id="c-dytoken-h">Temporary keys (ASIA…) stop working when their session ends. A profile renews itself.</span></span>
+          ${lab("c-dyregion", "Region")}<span class="cx-full">${csel("c-dyregion", [["profile", "The profile's own: ap-southeast-1"], ["ap-southeast-1", "ap-southeast-1, Singapore"], ["ap-southeast-3", "ap-southeast-3, Jakarta"], ["ap-southeast-2", "ap-southeast-2, Sydney"], ["ap-northeast-1", "ap-northeast-1, Tokyo"], ["us-east-1", "us-east-1, N. Virginia"], ["us-west-2", "us-west-2, Oregon"], ["eu-west-1", "eu-west-1, Ireland"], ["eu-central-1", "eu-central-1, Frankfurt"]], "profile")}</span>
+          <span class="help cx-full cx-under">A connection shows one region's tables. For another region, add another connection.</span>
+          ${lab("c-dyend", "Endpoint")}<input class="field mono cx-full" id="c-dyend" placeholder="AWS's own, for the region" autocomplete="off" spellcheck="false" aria-describedby="c-dyend-h">
+          <span class="help cx-full cx-under" id="c-dyend-h">Only for DynamoDB Local or LocalStack, like http://localhost:8000. Empty talks to AWS.</span></span>
           <span data-for="fields" class="cx-sub">${lab("c-host", "Host")}<input class="field mono" id="c-host" name="host" value="localhost" autocomplete="off" spellcheck="false">${lab("c-port", "Port")}<input class="field mono cx-port" id="c-port" name="port" value="5432" inputmode="numeric" autocomplete="off">
           <span data-for="ca-fields" class="cx-sub" hidden><span class="help cx-full cx-under">One node is enough. ypacapy finds the rest of the cluster from it.</span></span>
           <span data-for="ms-fields" class="cx-sub" hidden>${lab("c-inst", "Instance")}<input class="field mono cx-full" id="c-inst" name="instance" placeholder="Default instance" autocomplete="off" spellcheck="false" aria-describedby="c-inst-h">
@@ -1562,7 +1575,7 @@ pages["connect.html"] = page({
         </div>
         ${warnRows("c", "Settings", "h3", ' data-for="sql"')}
         <h3 class="cx-h">Queries <span class="cx-h-note">Empty uses Global</span></h3>
-        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="ca" hidden>. On Cassandra it\'s the page size: Next page sends the paging state</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="ch" hidden>. ClickHouse gets it as max_execution_time and stops the query itself</span><span data-for="ca" hidden>. ypacapy stops waiting then. Cassandra\'s own read and write timeouts apply first</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql-only">Keeps idle connections open with select 1</span><span data-for="ch" hidden>Keeps idle connections open with GET /ping</span><span data-for="ca" hidden>Keeps idle connections open with select release_version from system.local</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Consistency", "For every read and write on this connection. Local quorum waits for most replicas in the datacenter", choice("c-cl", [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]], "LOCAL_ONE"), "c-cl").replace('class="set-item"', 'class="set-item" data-for="ca" hidden')}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
+        <div class="set-list">${setItem('<span data-for="no-redis">Row limit</span><span data-for="redis" hidden>Page size</span><span data-for="el" hidden>Hits per page</span><span data-for="qd" hidden>Points per page</span>', '<span data-for="el" hidden>The size an index tab asks for. A request you type goes as you wrote it</span><span data-for="qd" hidden>The limit a collection tab asks for. A request you type goes as you wrote it</span><span data-for="sql">Added to a select that has no limit of its own</span><span data-for="ca" hidden>. On Cassandra it\'s the page size: Next page sends the paging state</span><span data-for="dy" hidden>. On DynamoDB it counts the items read, not the ones found, so a filtered page can come back short</span><span data-for="mongo" hidden>Added to a find or aggregate that has no limit of its own</span><span data-for="redis" hidden>How many fields, items or members a key tab reads at a time</span>', '<span class="unit-field"><input id="c-limit" class="field" inputmode="numeric" placeholder="100"><span class="unit">rows</span></span>', "c-limit")}${setItem('<span data-for="no-redis">Statement timeout</span><span data-for="redis" hidden>Command timeout</span><span data-for="el" hidden>Request timeout</span><span data-for="qd" hidden>Request timeout</span>', '<span data-for="no-redis">0 lets a statement run as long as it takes</span><span data-for="ch" hidden>. ClickHouse gets it as max_execution_time and stops the query itself</span><span data-for="ca" hidden>. ypacapy stops waiting then. Cassandra\'s own read and write timeouts apply first</span><span data-for="el" hidden>Closing the request stops a search. _update_by_query and _delete_by_query go on as tasks</span><span data-for="qd" hidden>ypacapy stops waiting. A write Qdrant already took goes on</span><span data-for="redis" hidden>ypacapy stops waiting; Redis has no way to stop a command it started</span>', '<span class="unit-field"><input id="c-timeout" class="field" inputmode="numeric" placeholder="30"><span class="unit">s</span></span>', "c-timeout")}${setItem("Connection heartbeat", '<span data-for="sql-only">Keeps idle connections open with select 1</span><span data-for="ch" hidden>Keeps idle connections open with GET /ping</span><span data-for="ca" hidden>Keeps idle connections open with select release_version from system.local</span><span data-for="mongo" hidden>Keeps idle connections open with a ping command</span><span data-for="redis" hidden>Keeps idle connections open with PING</span><span data-for="el" hidden>Keeps idle connections open with HEAD /</span><span data-for="qd" hidden>Keeps idle connections open with GET /healthz</span>', choice("c-beat", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-beat")}${setItem("Consistency", "For every read and write on this connection. Local quorum waits for most replicas in the datacenter", choice("c-cl", [["LOCAL_ONE", "Local one"], ["LOCAL_QUORUM", "Local quorum"], ["ONE", "One"], ["QUORUM", "Quorum"], ["ALL", "All"]], "LOCAL_ONE"), "c-cl").replace('class="set-item"', 'class="set-item" data-for="ca" hidden')}${setItem("Reads", "Where a query tab starts. Strongly consistent costs twice the read units, and a global index can't do it", choice("c-dyread", [["eventual", "Eventually consistent"], ["strong", "Strongly consistent"]], "eventual"), "c-dyread").replace('class="set-item"', 'class="set-item" data-for="dy" hidden')}${setItem("Keep query history", "Off keeps this connection's runs out of History, e.g. for production", choice("c-hist", [["app", "Use Global (on)"], ["on", "On"], ["off", "Off"]], "app"), "c-hist")}
         </div>
       </div>
 
@@ -1620,6 +1633,7 @@ pages["connect.html"] = page({
           ${lab("c-atlscert", "Client certificate")}<span class="with-btn cx-full"><input class="field mono" id="c-atlscert" placeholder="~/certs/client.pem" autocomplete="off" spellcheck="false" aria-describedby="c-atlscert-h"><button type="button" class="btn">${ic("folder-open")}Choose</button></span>
           <span class="help cx-full cx-under" id="c-atlscert-h">A file with the certificate and its key. Needed only when the cluster asks for one.</span>
         </div>
+        <p class="cx-none" data-for="dy" hidden>DynamoDB on AWS is always HTTPS, checked against the system's certificates. An http:// Endpoint, like DynamoDB Local's, has no TLS.</p>
         <p class="cx-none" data-for="sqlite" hidden id="c-none-ssl">SQLite opens a file on this Mac. There is no network to secure.</p>
       </div>
 
@@ -3593,7 +3607,7 @@ const EMPTY_GROUPS = [
 // Keys are drawn as keys. The capybara itself only greets: no connections, no tab open.
 const capy = `<span class="es-capy about-onsen ping" aria-hidden="true"><span class="steam"><b></b><b></b><b></b></span><i></i><i></i><i></i><img src="../../public/app-icon.png" alt=""></span>`;
 const nBtn = (t, icon = "", cls = "") => eBtn(t, cls, icon);
-const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
+const ENGINES_ROW = `<ul class="es-engines" aria-label="Engines">${["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"].map((e) => `<li>${engIco(e, 16)}${ENGINE_NAME[e]}</li>`).join("")}</ul>`;
 const EMPTY_NEXT = {
   // nothing yet
   "no-tab": sPane(es({ art: capy, title: "No tab open", line: "Open a table from the schema, or start a query.", actions: `${nBtn("New query", "square-code", " btn--primary")}<span class="es-hint">${kb("⌘")}${kb("T")}</span>` })),
@@ -4592,12 +4606,237 @@ pages["cassandra.html"] = page({
   script: js("page-cassandra.js"),
 });
 
+// ---------- DynamoDB (proposed) ----------
+// Over DynamoDB's HTTPS API in one region (the AWS SDK for Rust), signed by an AWS profile from ~/.aws (SSO and
+// assume-role included) or by an access key kept in the keychain; an Endpoint field reaches DynamoDB Local or
+// LocalStack. The query tab is PostgreSQL's, in PartiQL; what is DynamoDB's own: one region's tables (no schemas),
+// items that don't all carry the same attributes (an attribute an item lacks is drawn apart from NULL), DynamoDB's
+// types (S, N, BOOL, M, L, SS) in the heads, the partition and sort keys marked, read units in the meta, pages by
+// LastEvaluatedKey where the row limit counts items read, not items found, a scan named as a scan with the index that
+// would make it a Query offered (never applied on its own), throttling, an expired SSO sign-in, PartiQL's one-item
+// UPDATE and DELETE, and a table tab whose grid edits items: each change an UpdateItem checked against what was read,
+// all of a save in one transaction.
+const DYCONNS = [CONNS[0], [DYCONN, "server", 4, "dynamodb"]];
+const DYTABS = [["q1", "square-code", "Query 1", "./dynamodb.html"], ["q2", "square-code", "Query 2", "./dynamodb.html?show=scan"], ["q3", "square-code", "Query 3", "./dynamodb.html?show=guard-confirm"], ["q4", "square-code", "Query 4", "./dynamodb.html?show=key-needed"], ["q5", "square-code", "Query 5", "./dynamodb.html?show=guard-pass"], ["orders", "table-2", "orders", "./dyntable.html"]];
+const dytabs = (active, local) => tabsbar(active, local, { tabs: DYTABS, pinned: [], conn: DYCONN });
+const dyCode = (q, lines, hidden = true) => `<pre class="code" id="code-${q}" tabindex="0" aria-label="PartiQL editor, ${DYTABS.find((t) => t[0] === q)[2]}"${hidden ? " hidden" : ""}>${lines.map((l, i) => `<span class="l${i === lines.length - 1 ? " cur" : ""}">${l}</span>`).join("")}</pre>`;
+const DQ = (t) => `<span class="q-tb">"${t}"</span>`;
+const DYQ = {
+  q1: [MC("-- Every order of one customer"), `${K("select")} * ${K("from")} ${DQ("orders")}`, `${K("where")} customer_id = ${S(DYCUST)};`],
+  q2: [MC("-- Unpaid orders, any customer"), `${K("select")} customer_id, order_id, total ${K("from")} ${DQ("orders")}<span id="dy-ix" hidden>.${DQ("by_status")}</span>`, `${K("where")} status = ${S("unpaid")};`],
+  q3: [`${K("update")} ${DQ("orders")} ${K("set")} status = ${S("shipped")}`, `${K("where")} customer_id = ${S(DYCUST)} ${K("and")} order_id = ${S(dyOrderId(0))};`],
+  q4: [MC("-- Clear out cancelled orders"), `${K("delete from")} ${DQ("orders")} ${K("where")} status = ${S("cancelled")};`],
+  q5: [`${K("insert into")} ${DQ("orders")} ${K("value")} {`, `${IND(2)}${S("customer_id")}: ${S(DYCUST)}, ${S("order_id")}: ${S("2026-12-08#10495")},`, `${IND(2)}${S("status")}: ${S("unpaid")}, ${S("total")}: ${MN("24.9")}, ${S("currency")}: ${S("USD")}`, `};`],
+};
+// DynamoDB's types read as the other engines' do: N a number, M braces, L and the sets brackets, BOOL the toggle
+const dyIcon = (t) => (/^N\b/.test(t) ? "hash" : /^M\b/.test(t) ? "braces" : /^(L|SS|NS|BS)\b/.test(t) ? "brackets" : /^BOOL\b/.test(t) ? "toggle-left" : /^NULL\b/.test(t) ? "circle-slash" : "type");
+const dyTh = ([n, t, key]) => th(n, t, { num: t === "N", key }).replace(ic(TYPE_ICON(t), "t-ico"), ic(dyIcon(t), "t-ico")).replace(ic("link", "k-ico"), ic(key && key.startsWith("Partition") ? "key-round" : "arrow-down", "k-ico"));
+const dyHead = (cols) => `<thead><tr>${ROWHEAD}${cols.map(dyTh).join("")}</tr></thead>`;
+const dyGrid = (label, cols, rows, extra = "") => `
+            <div class="grid-wrap" tabindex="0" aria-label="${label}">
+              <table class="grid${cols.length > 6 ? " pin" : ""}">${dyHead(cols)}<tbody>
+${rows}
+              </tbody></table>
+            </div>${extra}`;
+// an attribute this item doesn't have: no value at all, which isn't NULL (a NULL is an attribute whose type is NULL)
+const DY_ABSENT = `<td class="dy-absent" title="Not on this item"><span class="sr-only">Not on this item</span></td>`;
+const dyList = (a) => `<td class="json" data-full="${esc(JSON.stringify(a))}">[ ${a.map((v) => (typeof v === "object" ? jsonHtml(v) : `<span class="js">"${esc(v)}"</span>`)).join(", ")} ]</td>`;
+const dyCell = (t, v, cls = "") => {
+  if (v === undefined) return cls ? `<td class="dy-absent ${cls}" title="Removed from this item"><span class="sr-only">Removed from this item</span></td>` : DY_ABSENT;
+  const td = v === null ? NULLC() : t === "N" ? `<td class="num">${v}</td>` : t === "BOOL" ? c.bool(v) : t === "M" ? c.json(v) : t === "L" || t === "SS" ? dyList(v) : c.text(v);
+  return cls ? td.replace(/^<td( class="([^"]*)")?/, (m, a, k) => `<td class="${k ? k + " " : ""}${cls}"`) : td;
+};
+const DYTYPES = ["S", "S", "S", "N", "S", "L", "M", "SS", "BOOL", "S"];
+const dyRow = (r, i, sel, edits = {}) => tr(i, r.map((v, j) => dyCell(DYTYPES[j], v, edits[j] || "")), sel);
+const DY_STATE = (when, inner, o = "") => `          <div class="state" data-when="${when}"${o} hidden>${inner}</div>`;
+const DY_KEYCOLS = [["customer_id", "S", "Partition key"], ["order_id", "S", "Sort key"], ["total", "N"]];
+const dyKeyRows = (rows) => rows.map((r, i) => tr(i + 1, [c.text(r[0]), c.text(r[1]), `<td class="num">${r[2]}</td>`])).join("\n");
+const DY_BYSTATUS = [...DYUNPAID, ...DYUNPAID2].sort((a, b) => (a[1] < b[1] ? -1 : 1));
+const dyWork = `${dytabs("q1", ["q1", "q2", "q3", "q4", "q5"])}
+      <div class="work-body">
+        <div class="req-pane" id="req-pane">
+          <div class="request-line">
+            <div class="url-field"><div class="ctx"><span class="e e-dynamodb">DDB</span><strong>${DYCONN}</strong><span class="sep">/</span><span class="dy-region">${DYREGION}</span>${sel("Reads", ["Eventually consistent", "Strongly consistent"])}</div></div>
+            <button type="button" class="btn btn--save" id="save" title="Save  ⌘S">${ic("circle-check", "save-ico")}<span class="save-label">Save</span></button>${refreshBtn("q-refresh", "Run this page again", true)}${runGroup}
+          </div>
+          <div class="req-title"><button type="button" class="name" id="q-name">Orders for one customer</button><span class="path" id="q-path">Saved queries / Orders</span>${foldBtn("editor")}</div>
+          <div class="section" id="q-editor">
+            <div class="editor">
+              <div class="editor-bar"><button type="button" class="btn btn--quiet">${ic("wand-sparkles")}Format</button><span class="dy-hint" id="dy-scan-hint" hidden title="status isn't a key of orders, so DynamoDB reads every item to find these">${ic("scan-search")}A scan: status isn't a key of orders</span></div>
+${Object.entries(DYQ).map(([q, l]) => dyCode(q, l, q !== "q1")).join("\n")}
+            </div>
+          </div>
+        </div>
+        <div class="divider" role="separator" aria-orientation="horizontal" aria-label="Resize panes" tabindex="0"></div>
+        <section class="response" aria-label="Results">
+          <nav class="subtabs" aria-label="Results">
+            <button type="button" class="subtab" data-sub="results" aria-pressed="true">Results<span class="n" id="r-n">12</span></button>
+            <button type="button" class="subtab" data-sub="messages" aria-pressed="false">Messages</button>
+            <span class="push meta" id="r-meta"><span class="ok">OK</span><span class="dim">18&nbsp;ms</span></span>
+            <div class="res-tools sub-tools">${qPager}${resActions("q")}</div>${foldBtn("results")}
+          </nav>
+${DY_STATE("full", dyGrid("Results of Query 1, 12 items", DYCOLS, DYROWS.map((r, i) => dyRow(r, i + 1, i === 3)).join("\n"), inspector("gift", "BOOL", 4, "True")), ' data-for="q1"')}
+${DY_STATE("full", `<p class="el-from">A scan: status isn't a key of orders, so DynamoDB read 100 items to find these 7, for 12.5 read units. Next page reads on. by_status has status as its key, so a Query on it reads only the unpaid ones. <button type="button" class="link" id="dy-use-ix">Query by_status instead</button></p>${dyGrid("Results of Query 2, page 1", DY_KEYCOLS, dyKeyRows(DYUNPAID))}`, ' data-for="q2" data-page="0" data-ix="0"')}
+${DY_STATE("full", `<p class="el-from">Page 2: DynamoDB read the next 100 items from where page 1 stopped and found 3. That was the last of orders, so there's no Next page.</p>${dyGrid("Results of Query 2, page 2", DY_KEYCOLS, dyKeyRows(DYUNPAID2))}`, ' data-for="q2" data-page="100" data-ix="0"')}
+${DY_STATE("full", `<p class="el-from">A Query on the by_status index: DynamoDB read only the 10 unpaid orders, for 1 read unit. Global indexes are always eventually consistent, so a just-paid order can show here for a moment.</p>${dyGrid("Results of Query 2, on by_status", [["customer_id", "S"], ["order_id", "S", "Sort key"], ["total", "N"]], dyKeyRows(DY_BYSTATUS))}`, ' data-for="q2" data-page="0" data-ix="1"')}
+${DY_STATE("full", es({ tone: "done", icon: "circle-check", title: `Updated 1 item in ${ob("orders")}`, line: `status is shipped on ${DYCUST}, ${dyOrderId(0)}. A PartiQL update changes the one item its key names, for 1 write unit.` }), ' data-for="q3"')}
+${DY_STATE("full", es({ tone: "done", icon: "circle-check", title: `Inserted 1 item into ${ob("orders")}`, line: "A PartiQL insert never overwrites: had an item with this key been there, DynamoDB would have refused it. 1 write unit." }), ' data-for="q5"')}
+          <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Running on ${DYCONN}</strong><span id="dy-run-line">${DYREGION}, eventually consistent</span><button type="button" class="btn" id="cancel">Cancel</button></div></div>
+          <div class="state" data-when="cancelled" hidden>${es({ tone: "stop", icon: "circle-stop", title: "Stopped", line: "DynamoDB answers each page in one request, so ypacapy stopped before asking for the next one. A write that was already sent has landed.", actions: `<button type="button" class="btn" data-rerun>${ic("rotate-ccw")}Run again</button><span class="es-hint">${kb("⌘")}${kb("↵")}</span>` })}</div>
+          <div class="state" data-when="keyneeded" hidden><div class="error-box">
+            <strong>A PartiQL delete takes one item, named by its whole key</strong>
+            <span class="hint-line">The where has to give customer_id and order_id, each with =. To clear out every cancelled order, select their keys first (Query by_status on status = 'cancelled'), then delete them one by one. Nothing was deleted.</span>
+<pre class="db-says"><span class="bad">ValidationException: Where clause does not contain a mandatory equality on all key attributes</span></pre>
+          </div></div>
+          <div class="state" data-when="duplicate" hidden><div class="error-box">
+            <strong>There's already an item with this key</strong>
+            <span class="hint-line">${DYCUST}, 2026-12-08#10495 is in orders, and a PartiQL insert never overwrites. Use update to change it. Nothing was written.</span>
+<pre class="db-says"><span class="bad">DuplicateItemException: Duplicate primary key exists in table</span></pre>
+          </div></div>
+          <div class="state" data-when="throttled" hidden><div class="error-box">
+            <strong>DynamoDB is throttling reads on orders</strong>
+            <span class="hint-line">orders is provisioned at 25 read units a second, and this scan used them up. ypacapy tried again 3 times, waiting longer each time, then stopped. Run it again in a moment, or Query by a key so it reads less.</span>
+<pre class="db-says"><span class="bad">ProvisionedThroughputExceededException: The level of configured provisioned throughput for the table was exceeded.</span>
+Consider increasing your provisioning level with the UpdateTable API.</pre>
+            <div class="actions"><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="expired" hidden><div class="error-box">
+            <strong>The SSO sign-in for ${DYPROFILE} has expired</strong>
+            <span class="hint-line">Sign in again in a terminal, then run this again. ypacapy reads the profile from ~/.aws each time, so there's nothing to change here.</span>
+<pre class="db-says">aws sso login --profile ${DYPROFILE}</pre>
+            <div class="actions"><button type="button" class="btn" id="dy-copy-login">${ic("copy")}Copy the command</button><button type="button" class="btn" data-rerun>Run again</button></div>
+          </div></div>
+          <div class="state" data-when="messages" hidden><pre class="code messages" id="dy-msgs" aria-label="Messages"></pre></div>
+        </section>
+      </div>`;
+// one region, its tables; the item counts are DynamoDB's own (DescribeTable's ItemCount, refreshed about every six hours)
+const DY_TABLES = [["audit_log", "6.4M"], ["carts", "910"], ["customers", "3.2k"], ["orders", "48k"], ["products", "640"], ["sessions", "1.2M"]];
+const dyTree = (current) => `
+${schemaRow(DYREGION, DYREGION, DY_TABLES.length, 0, true, false)}
+${group(`${DYREGION}/tables`, "Tables", DY_TABLES.length, 16, true)}
+${DY_TABLES.map(([n, e]) => item(`${DYREGION}/tables/${n}`, "table-2", n, e, n === current, n === "orders" ? "./dyntable.html" : "")).join("\n")}
+`;
+// no foreign keys and no schemas: no Show diagram, and the tree's head says Tables
+const dySide = (current = "") => schemaSide("").replace(/(<div class="tree" id="tree">)[\s\S]*?(\n\s*<div id="tree-empty")/, (_, a, b) => `${a}${dyTree(current)}${b.replace(/^\n/, "")}`)
+  .replace(/\s*<button type="button" role="menuitem" data-erd-open="(table|schema)"[^\n]*<\/button>/g, "")
+  .replace("Refresh schema</button>", "Refresh tables</button>").replace('aria-label="Schema actions"', 'aria-label="Region actions"').replace("<h2>Schema</h2>", "<h2>Tables</h2>").replace('title="Refresh schema" aria-label="Refresh schema"', 'title="Refresh tables" aria-label="Refresh tables"')
+  .replace('aria-label="Filter tables, views and functions"', 'aria-label="Filter tables"').replace("Searches table, view and function names in the schemas loaded so far.", "Searches the table names in this region.")
+  .replace(/title="Estimate from table statistics"/g, 'title="DynamoDB\'s own count, updated about every six hours"');
+const dyhrow = (sql, time, status, cls) => hrow(sql, time, status, cls).replace("shop_prod / shop", `${DYCONN} / ${DYREGION}`);
+const dyHistory = `
+    <aside class="sidebar" data-side="history" hidden>
+      <div class="side-head"><h2>History</h2><button type="button" class="btn btn--quiet" id="hist-clear">Clear</button></div>
+      <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search ${DYCONN} history" aria-label="Search ${DYCONN} history" autocomplete="off" spellcheck="false"></div></div>
+      <div class="tree" id="hist-list">
+        <div class="day">Today</div>
+${dyhrow(`select * from "orders" where customer_id = '${DYCUST}'`, "14:08", "12", "rows")}
+${dyhrow(`select customer_id, order_id, total from "orders"."by_status" where status = 'unpaid'`, "14:03", "10", "rows")}
+${dyhrow(`delete from "orders" where status = 'cancelled'`, "13:51", "error", "fail")}
+${dyhrow(`update "orders" set status = 'shipped' where customer_id = '${DYCUST}' and order_id = '${dyOrderId(0)}'`, "13:40", "1", "rows")}
+      </div>
+      <div class="tree" id="hist-none" hidden>
+        ${esHist(DYCONN)}
+      </div>
+    </aside>`;
+const DY_UPDATE = { sub: "It changes the item it names in orders.", kinds: ["UPDATE"], cmd: `-- sent as one TransactWriteItems, each change checked first\nupdate "orders" set status = 'shipped'\nwhere customer_id = '${DYCUST}' and order_id = '${dyOrderId(0)}';` };
+const DY_INSERT = { sub: "It adds an item to orders. A PartiQL insert never overwrites one that's there.", kinds: ["INSERT"], cmd: `insert into "orders" value {\n  'customer_id': '${DYCUST}', 'order_id': '2026-12-08#10495',\n  'status': 'unpaid', 'total': 24.9, 'currency': 'USD'\n};` };
+const dyAsk = (id, o) => aGuard({ conn: DYCONN, ...o }).replace('<div class="backdrop">', `<div class="backdrop" id="${id}" hidden>`).replace('<button type="button" class="btn auth-btn">Cancel</button>', '<button type="button" class="btn auth-btn" data-guard-close>Cancel</button>');
+const dyGuardDialogs = dyAsk("guard-confirm-dlg", DY_UPDATE) + dyAsk("guard-pass-dlg", { verify: true, touch: true, ...DY_INSERT });
+pages["dynamodb.html"] = page({
+  title: "ypacapy preview, DynamoDB",
+  desc: "Design preview of an Amazon DynamoDB connection in ypacapy: PartiQL in PostgreSQL's query tab, one region's tables, items that don't share attributes, DynamoDB's types and keys in the heads, read units, pages by LastEvaluatedKey, a scan named as one with its index offered, throttling, an expired SSO sign-in, and the guard on PartiQL writes.",
+  barHtml: bar("dynamodb", [["results", "Results, a Query by key"], ["messages", "Messages, read units"], ["scan", "A scan, 7 found in 100 read"], ["scan-paged", "A scan, page 2"], ["scan-index", "Query on the index instead"], ["running", "Running"], ["cancelled", "Cancelled"], ["throttled", "Throttled"], ["expired", "SSO sign-in expired"], ["guard-confirm", "Low: UPDATE"], ["updated", "UPDATE done"], ["key-needed", "DELETE without the whole key"], ["guard-pass", "Strict: INSERT"], ["duplicate", "INSERT, key already there"], ["history", "History"]]),
+  body: app({ current: DYCONN, conns: DYCONNS, side: dySide() + dyHistory + savedSide, work: dyWork, overlay: dyGuardDialogs }),
+  script: js("page-dynamodb.js"),
+});
+
+// The orders table tab: a Scan's first page (Limit = the rows per page; Next sends LastEvaluatedKey back), a where
+// sent as a PartiQL filter, and the grid's own editing. A changed cell keeps its DynamoDB type; an attribute can be
+// added to one item or removed from it; ⌘⌫ marks an item to delete; Add item needs both keys. Keys can't change in
+// place. Save sends every change as one transaction (TransactWriteItems): each UpdateItem and DeleteItem carries a
+// condition that the attributes it changes still hold what the page read, so an item changed by someone else since
+// fails the whole save instead of being overwritten.
+const DY_TCOLS = DYCOLS.map((col) => (col[0] === "coupon" ? ["coupon", "S"] : col));
+const DY_EDITS = { 2: { 2: "cell-edit" }, 5: { 8: "cell-edit" }, 11: { 9: "cell-edit" } };
+const dyTableRows = (mode) => DYTABLE.map((r0, i) => {
+  const r = [...r0];
+  if (mode !== "items") { if (i === 2) r[2] = "paid"; if (i === 5) r[8] = true; if (i === 11) r[9] = undefined; }
+  const edits = mode === "items" ? {} : DY_EDITS[i] || {};
+  let row = dyRow(r, i + 1, mode === "items" ? i === 0 : mode === "fail" ? i === 2 : i === 11, edits);
+  if (mode !== "items" && i === 8) row = row.replace("<tr", '<tr class="row-del"');
+  if (mode === "fail" && i === 2) row = row.replace("<tr", '<tr class="row-fail"');
+  return row;
+}).concat(mode === "items" ? [] : [`<tr class="row-edit row-new">${dyCell("S", "CUST#3107", "cell-edit")}${dyCell("S", "2026-12-08#10496", "cell-edit")}${dyCell("S", "unpaid", "cell-edit")}${dyCell("N", "12", "cell-edit")}${dyCell("S", "USD", "cell-edit")}${DY_ABSENT}${DY_ABSENT}${DY_ABSENT}${DY_ABSENT}${DY_ABSENT}</tr>`]).join("\n");
+const dyEditBar = `<div class="edit-bar" role="group" aria-label="Unsaved changes" id="dt-bar" hidden><span class="edit-n">5 changes</span><button type="button" class="btn btn--primary" id="dt-save" title="Write every change in one transaction  ⌘S">Save</button><button type="button" class="btn" id="dt-discard" title="Discard the changes">Discard</button></div>`;
+const dyFailBar = `<div class="edit-bar edit-bar--fail" role="group" aria-label="Unsaved changes" id="dt-fail-bar" hidden><button type="button" class="edit-fail" id="dt-fail-go" title="Go to the item that changed">${ic("circle-alert", "edit-fail-ico")}Save failed</button><button type="button" class="btn btn--primary" title="Write every change in one transaction  ⌘S">Save</button><button type="button" class="btn" id="dt-revert" title="Discard the changes">Revert</button></div>`;
+const dyInsFail = `
+              <div class="ins-fail">
+                <p class="ins-fail-head">${ic("circle-alert", "ins-fail-ico")}<strong>Item 3 changed since this page was read.</strong> <span>Its status is refunded now, not delivered, so DynamoDB refused the change and nothing in this save was written: it all goes as one transaction. Read the page again to see it as it is.</span> <button type="button" class="link ins-fail-more" id="dt-fail-more" aria-expanded="false" aria-controls="dt-fail-says">Details</button></p>
+                <pre class="db-says" id="dt-fail-says" hidden><span class="bad">TransactionCanceledException: Transaction cancelled, please refer cancellation reasons for specific reasons [None, ConditionalCheckFailed, None, None, None]</span>
+change 2 of 5: set status = 'paid' on customer_id = '${DYTABLE[2][0]}', order_id = '${DYTABLE[2][1]}',
+if status is still 'delivered'</pre>
+              </div>`;
+const dyKeyNote = `
+              <p class="dy-key-note">${ic("lock")}<span>customer_id is the partition key. A key can't change in place: DynamoDB would need a new item. Duplicate the item with the new key, then delete this one.</span></p>`;
+const dyInspect = (extra = "", col = "status", type = "S", row = 3, value = "paid") => inspector(col, type, row, value).replace(/<\/div>\s*$/, `${extra}\n            </div>`);
+const dyTGrid = (mode, ins) => `
+            <div class="grid-wrap" tabindex="0" aria-label="Items of orders${mode === "items" ? "" : ", edited"}">
+              <table class="grid pin">${dyHead(DY_TCOLS)}<tbody>
+${dyTableRows(mode)}
+              </tbody></table>
+            </div>${ins}${mode === "items" ? "" : `
+            <div class="grid-foot"><button type="button" class="btn btn--quiet grid-add">${ic("plus")}Add item</button><span class="edit-what">status changed on item 3, gift added to item 6, coupon removed from item 12, item 9 deleted, 1 item added</span></div>`}`;
+const DY_IDX_COLS = [["name", "S"], ["kind", "S"], ["partition key", "S"], ["sort key", "S"], ["attributes", "S"], ["items", "N"], ["status", "S"]];
+const dyIndexes = `
+          <div class="state" data-view-of="indexes" hidden>
+            <p class="el-from">From DescribeTable: the table's own key first, then its indexes. orders is on demand: no read or write units set, it pays per request. TTL deletes an item when its expires_at passes.</p>
+            <div class="grid-wrap" tabindex="0" aria-label="Keys and indexes of orders">
+              <table class="grid"><thead><tr>${DY_IDX_COLS.map(([n]) => `<th scope="col"><span class="th-btn"><span class="col-name">${n}</span></span></th>`).join("")}</tr></thead><tbody>
+${[["orders", "Table", "customer_id (S)", "order_id (S)", "All attributes", "~48k", "Active"], ...DYINDEXES].map((r, i) => tr(i + 1, r.map((v, j) => (j === 5 ? `<td class="num">${v}</td>` : c.text(v))))).join("\n")}
+              </tbody></table>
+            </div>
+          </div>`;
+const dtWork = `${dytabs("orders", ["orders"])}
+      <div class="work-body">
+        <div class="request-line">
+          <div class="url-field"><span class="where-k">where</span><input class="where-in" id="where" aria-label="Where clause for orders, sent as a PartiQL filter" placeholder="customer_id = 'CUST#3107'" spellcheck="false" autocomplete="off"></div>${refreshBtn("t-refresh", "Read this page again")}${runGroup}
+        </div>
+        <div class="req-title"><span class="name name--static">orders</span><span class="path">${DYCONN} / ${DYREGION}</span><span class="dy-hint" id="dt-scan" title="Without a where on customer_id, the tab reads orders with a Scan, one page at a time">${ic("scan-search")}<span id="dt-scan-l">A scan, 20 items a page</span></span></div>
+        <section class="response" aria-label="orders">
+          <nav class="subtabs" aria-label="Table">
+            <button type="button" class="subtab" data-view="items" aria-pressed="true">Items<span class="n" title="DynamoDB's own count, updated about every six hours">~48k</span></button>
+            <button type="button" class="subtab" data-view="indexes" aria-pressed="false">Keys and indexes<span class="n">3</span></button>
+            <span class="push meta"><span class="dim" id="t-ms">24&nbsp;ms</span><span class="dim" id="t-ru">2.5 RCU</span></span>
+            <div class="res-tools sub-tools" id="t-tools">${dyEditBar}${dyFailBar}${tPager(20).replace('<span class="pager-n">1 – 20</span>', '<span class="pager-n" title="No total: a Scan doesn\'t count, it only says whether there\'s more">1 – 20</span>').replace('aria-label="Next page" title="Next page"', 'aria-label="Next page" title="Next page: sends LastEvaluatedKey back"')}${resActions("t")}</div>
+          </nav>
+          <div class="state" data-when="items" data-view-of="items">${dyTGrid("items", inspector("customer_id", "S", 1, DYTABLE[0][0]))}
+          </div>
+          <div class="state" data-when="edit" data-view-of="items" hidden>${dyTGrid("edit", dyInspect())}
+          </div>
+          <div class="state" data-when="key" data-view-of="items" hidden>${dyTGrid("edit", dyInspect(dyKeyNote, "customer_id", "S, partition key", 12, DYTABLE[11][0]))}
+          </div>
+          <div class="state" data-when="fail" data-view-of="items" hidden>${dyTGrid("fail", dyInspect(dyInsFail))}
+          </div>
+          <div class="state" data-when="loading" data-view-of="items" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>${DYCONN}, ${DYREGION}</span></div></div>
+          <div class="state" data-when="nomatch" data-view-of="items" hidden>${es({ tone: "match", icon: "search-x", title: "Nothing matched in this page", line: "DynamoDB read 20 items and none had status = 'lost'. That isn't the end of orders: Next page reads on.", actions: `<button type="button" class="btn" id="dt-next">${ic("chevron-right")}Read the next 20</button>` })}</div>${dyIndexes}
+        </section>
+      </div>`;
+const DY_SAVE = { sub: "Save writes 5 changes to 5 items in orders, as one transaction: all of them land, or none. Each one first checks the item still holds what this page read.", kinds: ["UPDATE", "DELETE", "INSERT"], cmd: `update "orders" set status = 'paid' where customer_id = '${DYTABLE[2][0]}' and order_id = '${DYTABLE[2][1]}';\nupdate "orders" set gift = true where customer_id = '${DYTABLE[5][0]}' and order_id = '${DYTABLE[5][1]}';\nupdate "orders" remove coupon where customer_id = '${DYTABLE[11][0]}' and order_id = '${DYTABLE[11][1]}';\ndelete from "orders" where customer_id = '${DYTABLE[8][0]}' and order_id = '${DYTABLE[8][1]}';\ninsert into "orders" value { 'customer_id': 'CUST#3107', 'order_id': '2026-12-08#10496', 'status': 'unpaid', 'total': 12, 'currency': 'USD' };`, label: "Save", tone: "danger", icon: "shredder" };
+const dtGuard = dyAsk("guard-confirm-dlg", DY_SAVE).replace(/>Run<\/button>/, ">Save</button>") + `<div class="toast" role="status" id="dt-toast" hidden></div>`;
+pages["dyntable.html"] = page({
+  title: "ypacapy preview, DynamoDB table",
+  desc: "Design preview of a DynamoDB table tab in ypacapy: a Scan's pages by LastEvaluatedKey, a where sent as a PartiQL filter, items that don't share attributes, the keys and indexes from DescribeTable, and grid edits saved as one checked transaction.",
+  barHtml: bar("dyntable", [["items", "Items, a scan's first page"], ["edit", "Editing items"], ["key", "A key can't change"], ["save-ask", "Save: Low asks"], ["saved", "Saved"], ["fail", "Save failed: item changed since"], ["fail-open", "Save failed, details"], ["nomatch", "Nothing matched in this page"], ["loading", "Loading"], ["indexes", "Keys and indexes"]]),
+  body: app({ current: DYCONN, conns: DYCONNS, side: dySide("orders") + dyHistory + savedSide, work: dtWork, overlay: dtGuard }),
+  script: js("page-dyntable.js"),
+});
+
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon
 // on the page; the bar's Light and Dark show both schemes. Each card: the icon large, then where it really sits: the
 // Home tile (22 in 40), the title strip tile (13 in 20, at rest and as the current tab), the engine picker (18).
-const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
-const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
+const ICON_ENGINES = ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "clickhouse", "duckdb", "cassandra", "dynamodb", "mongo", "redis", "elasticsearch", "opensearch", "qdrant"];
+const ICON_FRIEND = { postgres: "An elephant", mysql: "A dolphin", mariadb: "A sea lion", sqlite: "A feather", mssql: "A cylinder", cockroach: "The insect", clickhouse: "Its bar tile", duckdb: "A duckling", cassandra: "The eye", dynamodb: "A lightning bolt", mongo: "A leaf", redis: "A layer stack", elasticsearch: "Three index bars", opensearch: "A ball and arc", qdrant: "A vector" };
 const glyphOf = (v, engine, size) => `<svg class="engine-ico" width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" aria-hidden="true" focusable="false">${(v === "new" ? CAPY_GLYPH : PREV_ENGINE_GLYPH)[engine]}</svg>`;
 const icVer = (fn) => `<span class="ic-v" data-v="new">${fn("new")}</span><span class="ic-v" data-v="cur" hidden>${fn("cur")}</span>`;
 const icCard = (engine, i) => {

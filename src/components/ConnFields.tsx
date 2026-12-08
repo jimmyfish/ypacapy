@@ -8,6 +8,7 @@ import { LEVELS, STATEMENTS, stmtOn, type Approval, type Consistency, type Engin
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, queryWords } from "../lib/engines";
+import { connSpec } from "../lib/connSpec";
 import { useLowerLevel } from "./AuthDialog";
 import { isMac } from "../lib/platform";
 import { Lock, LockOpen, ico } from "./Icon";
@@ -81,6 +82,19 @@ export function ConsistencyItem({ id, value, onChange }: { id: string; value: Co
             {t}
           </option>
         ))}
+      </Select>
+    </SetItem>
+  );
+}
+
+/** DynamoDB's Reads: where a query tab starts, eventually or strongly consistent. The Connect dialog's Options and
+ *  Settings › Connection › Queries */
+export function ReadsItem({ id, value, onChange }: { id: string; value: boolean; onChange: (strong: boolean) => void }) {
+  return (
+    <SetItem label="Reads" desc="Where a query tab starts. Strongly consistent costs twice the read units, and a global index can't do it" htmlFor={id}>
+      <Select id={id} className="field set-choice" value={value ? "strong" : "eventual"} onChange={(e) => onChange(e.target.value === "strong")}>
+        <option value="eventual">Eventually consistent</option>
+        <option value="strong">Strongly consistent</option>
       </Select>
     </SetItem>
   );
@@ -256,7 +270,8 @@ export function SecuritySection({
           </h3>
           <div className="set-list">
             {/* not behind the passphrase: a locked Strict connection can still change them */}
-            {WARNINGS.map(([k, key, label, desc]) => (
+            {/* DynamoDB: a PartiQL update names one item by its whole key, so it can't change every row */}
+            {WARNINGS.filter(([k]) => k !== "update" || !connSpec(engine).noUpdateAll).map(([k, key, label, desc]) => (
               <SetItem key={k} label={label} desc={desc} htmlFor={`c-warn-${k}`}>
                 <TriSelect id={`c-warn-${k}`} value={warn[k]} onChange={(v) => onWarn({ ...warn, [k]: v })} on={settings[key] !== false} follow={follow} />
               </SetItem>

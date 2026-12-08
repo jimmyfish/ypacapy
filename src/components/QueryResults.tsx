@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { homeSchema } from "../lib/sql";
 import { family, type Family, type FamilySpec, type ResultView } from "../lib/engines";
-import { outcomeOf, runIdOf } from "../lib/runState";
+import { outcomeOf, pagesOn, runIdOf, unitWords } from "../lib/runState";
 import { caps } from "../lib/caps";
 import { bytes, shortCount } from "../lib/cells";
 import { useProgress } from "../lib/progress";
@@ -11,7 +11,7 @@ import { shellPretty } from "../lib/bson";
 import { duration } from "../lib/time";
 import { returnsRows, sourceOf, statements, targetOf, type EditTarget } from "../lib/edit";
 import { api, errText } from "../lib/api";
-import type { Note, QueryTab, ResultSet, RunOutcome } from "../types";
+import type { Engine, Note, QueryTab, ResultSet, RunOutcome } from "../types";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
 import { ShellText } from "./ResultCells";
 import { DocsActions } from "./ResultExport";
@@ -142,9 +142,11 @@ function WriteDone({ title, line, says }: { title: ReactNode; line?: ReactNode; 
 /** What the Messages tab shows for an outcome. Each line's kind is its class: ypacapy's own notes read quieter,
  *  the server's error in red. An error's own transcript (SQL Server keeps one: PRINT lines, then the error) wins
  *  over the error text, which is all the other engines have. */
-function messageLines(o: RunOutcome, name: string, fam: FamilySpec): Note[] {
+function messageLines(o: RunOutcome, name: string, fam: FamilySpec, engine: Engine | undefined): Note[] {
   switch (o.kind) {
     case "done":
+      // DynamoDB's own first line says the time, the connection and the region already: its notes go as Rust wrote them
+      if (engine === "dynamodb") return o.messages;
       return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.server})` }];
     case "error":
       return o.messages?.length ? o.messages : (o.says ?? o.message).split("\n").map((text) => ({ kind: "info", text }));
@@ -174,6 +176,10 @@ interface DoneView {
   pager: ReactNode;
   /** a REST engine's hits or points as their cards show them; none when the reply has no documents */
   restDocs: unknown[] | undefined;
+  /** a line above the rows (DynamoDB: the scan it was, what it read, and the index a Query could use) */
+  above?: ReactNode;
+  /** a write's own Done, in its engine's words (DynamoDB: Updated 1 item in orders); none: the shared one */
+  written?: ReactNode;
 }
 
 /*
@@ -181,8 +187,8 @@ interface DoneView {
  * that div (and an EmptyState in it) from one state to the next, as it did when they were one if-else chain.
  */
 
-function messagesBody(o: RunOutcome | undefined, name: string, fam: FamilySpec): ReactNode {
-  const lines = o ? messageLines(o, name, fam) : [];
+function messagesBody(o: RunOutcome | undefined, name: string, fam: FamilySpec, engine: Engine | undefined): ReactNode {
+  const lines = o ? messageLines(o, name, fam, engine) : [];
   return (
     <div className="state">
       {lines.length ? (
@@ -307,7 +313,7 @@ function mongoBody({ tab, o, shown, shownIdx, as, asSeg, pager }: DoneView): Rea
 }
 
 /** Every family's table: the rows (or an empty page), no rows, or a statement's Done */
-function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, gridSet: ResultSet | undefined, edit: GridEdit | undefined): ReactNode {
+function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager, above, written }: DoneView, gridSet: ResultSet | undefined, edit: GridEdit | undefined): ReactNode {
   const rest = fam.rest;
   // the view picker before the set's own words, or after them (Redis)
   const lead = !!fam.results.views?.lead;
@@ -315,6 +321,7 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
     return (
       <div className="state">
         {rest && shown?.note && <p className="el-from">{shown.note}</p>}
+        {above}
         <ResultGrid
           set={gridSet}
           formats={fam.docs}
@@ -345,6 +352,7 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
   if (o.lastIsQuery)
     return (
       <div className="state">
+        {above}
         {rest ? (
           <EmptyState tone="empty" icon={Inbox} title={rest.empty.title} line={rest.empty.line} />
         ) : (
@@ -352,6 +360,7 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager }: DoneView, 
         )}
       </div>
     );
+  if (written) return written;
   return (
     <div className="state">
       <EmptyState
@@ -373,6 +382,81 @@ const OWN_BODY: Record<Family, ((v: DoneView) => ReactNode) | null> = {
   es: restBody,
   qd: restBody,
 };
+
+/** "a", "a and b", "a, b and c" */
+const listAnd = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`);
+
+/**
+ * DynamoDB: the line above a select's rows when it read the table with a scan: why (what the where filters on isn't a
+ * key), how much it read to find these (the row limit is items read per page, not found), the read units, and the
+ * index a Query could use, offered as a button that's never pressed for you. A later page says where it read on from.
+ */
+function scanLine(o: Done, n: number, offset: number, limit: number, onIndex: (cmd: string) => void): ReactNode {
+  const s = o.scan;
+  if (!s) return undefined;
+  const page = limit > 0 ? Math.floor(offset / limit) + 1 : 1;
+  const next = o.more ? " Next page reads on." : "";
+  if (offset > 0)
+    return (
+      <p className="el-from">
+        Page {page}: DynamoDB read {s.readFull && s.limit ? `the next ${s.limit} items` : "on"} from where page {page - 1} stopped and found {n === 0 ? "none" : n}.
+        {o.more ? next : ` That was the last of ${s.table}, so there's no Next page.`}
+      </p>
+    );
+  const why = s.filtered.length ? `${listAnd(s.filtered)} ${s.filtered.length === 1 ? "isn't a key" : "aren't keys"} of ${s.table}` : `the where doesn't give the partition key of ${s.table}`;
+  // a page stops at the row limit, at the end of the table, or at DynamoDB's 1 MB a page, whichever comes first
+  const read = s.readFull && s.limit ? `${s.limit} items` : o.more ? `a page (1 MB) of ${s.table}` : `all of ${s.table}`;
+  const found = n === 0 ? " and found none" : ` to find ${n === 1 ? "this one" : `these ${n}`}`;
+  const units = o.capacity?.read ? `, for ${unitWords(o.capacity.read, "read")}` : "";
+  const cmd = s.command;
+  const ix = s.index && cmd ? (s.filtered.length === 1 ? `${s.index} has ${s.filtered[0]} as its key` : `${s.index} is keyed on what the where gives`) : null;
+  return (
+    <p className="el-from">
+      A scan: {why}, so DynamoDB read {read}
+      {found}
+      {units}.{next}
+      {ix && cmd && (
+        <>
+          {` ${ix}, so a Query on it reads only the items that match. `}
+          <button type="button" className="link" onClick={() => onIndex(cmd)}>
+            Query {s.index} instead
+          </button>
+        </>
+      )}
+    </p>
+  );
+}
+
+const DY_VERB = { insert: ["Inserted", "into"], update: ["Updated", "in"], delete: ["Deleted", "from"] } as const;
+
+/** DynamoDB: a PartiQL write's Done, in its words: what it did to which table, and the write units it took */
+function dyWritten(o: Done, sql: string): ReactNode {
+  const all = [...sql.matchAll(/(?:^|;)\s*(insert\s+into|update|delete\s+from)\s+("(?:[^"]|"")+"|[\w.-]+)/gi)];
+  const m = all[all.length - 1];
+  if (!m) return undefined;
+  const verb = m[1].split(/\s+/)[0].toLowerCase() as keyof typeof DY_VERB;
+  const table = m[2].startsWith('"') ? m[2].slice(1, -1).replace(/""/g, '"') : m[2];
+  const n = o.affected ?? 0;
+  const w = o.capacity?.write ?? 0;
+  const line =
+    verb === "insert"
+      ? `A PartiQL insert never overwrites: had an item with this key been there, DynamoDB would have refused it.${w ? ` ${unitWords(w, "write")}.` : ""}`
+      : `A PartiQL ${verb} ${verb === "update" ? "changes" : "takes"} the one item its key names${w ? `, for ${unitWords(w, "write")}` : ""}.`;
+  return (
+    <div className="state">
+      <EmptyState
+        tone="done"
+        icon={CircleCheck}
+        title={
+          <>
+            {DY_VERB[verb][0]} {n} item{n === 1 ? "" : "s"} {DY_VERB[verb][1]} <Obj>{table}</Obj>
+          </>
+        }
+        line={line}
+      />
+    </div>
+  );
+}
 
 export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) => void }) {
   const { conn, session } = useCurrent();
@@ -415,17 +499,36 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   const ordered = words.ordered.test(run.sql ?? "");
   // SQL Server: pages need the query's own order by, so without one there's only the first page
   const noPaging = o?.kind === "done" ? o.noPaging : undefined;
-  // paged by state (Cassandra): a partition's rows come in clustering order and the paging state keeps its place, so
-  // nothing shifts
+  // paged by state (Cassandra, DynamoDB): a partition's rows come in clustering order and the paging state keeps its
+  // place, so nothing shifts
   const byState = caps(conn?.engine).paging === "state";
+  const dy = conn?.engine === "dynamodb";
+  // by state, a page can come back short (DynamoDB's limit counts items read, not found): the rows before this page
+  // are what the pages before it came back with, as the store kept them; offset when one of them isn't known
+  const seen = useStore((s) => s.pageRows[tab.id]);
+  const before = (() => {
+    if (!byState || !limit || !seen) return offset;
+    let sum = 0;
+    for (let at = 0; at < offset; at += limit) {
+      if (seen[at] === undefined) return offset;
+      sum += seen[at];
+    }
+    return sum;
+  })();
+  // DynamoDB: how many items were read to get here, when it's known (a page that came full: NextToken came back)
+  const readHint = dy && limit && o?.kind === "done" && o.more ? `${offset + limit} read` : null;
   // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
   const pager =
-    limit !== null && limit > 0 && run.status !== "running" ? (
+    limit !== null && limit > 0 && pagesOn(o, offset, conn?.engine) && run.status !== "running" ? (
       <Pager
         lead={
           noPaging ? (
             <span className="pager-hint" title={noPaging}>
               {noPaging}
+            </span>
+          ) : readHint ? (
+            <span className="pager-hint" title="DynamoDB's limit counts the items it reads, not the ones it finds">
+              {readHint}
             </span>
           ) : (
             !ordered && !byState && (
@@ -435,7 +538,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
             )
           )
         }
-        range={pageRows > 0 ? `${offset + 1} – ${offset + pageRows}` : `No more ${words.rows}`}
+        range={pageRows > 0 ? `${before + 1} – ${before + pageRows}` : o?.kind === "done" && o.more ? "None on this page" : `No more ${words.rows}`}
         onPrev={offset === 0 ? undefined : () => void st.page(tab.id, offset - limit)}
         onNext={!hasNextPage(o, pageRows) ? undefined : () => void st.page(tab.id, offset + limit)}
       />
@@ -448,10 +551,41 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   const asSeg = views && <ShowAs as={as} onAs={setAs} label={views.label} lead={views.lead} views={views.items.filter((x) => x.as !== "json" || !rest || restDocs)} />;
   const name = conn?.name ?? "";
   const again = () => void st.run(tab.id, run.sql ? { sql: run.sql } : undefined);
-  const v: DoneView | null = o?.kind === "done" ? { tab, o, fam, raw, sets, shown, shownIdx, onPick: (idx) => setPick({ run: runId, idx }), as, asSeg, pager, restDocs } : null;
+  // DynamoDB's Query <index> instead: the statement that scanned becomes the same one on the index, in the editor
+  // too, and runs. The person pressed it; ypacapy never switches to an index on its own
+  const onIndex = (cmd: string) => {
+    const sc = o?.kind === "done" ? o.scan : undefined;
+    const ran = (run.sql ?? "").trim();
+    // the statement as typed: the command with the index taken back out of it (Rust only adds ."index" after the table)
+    const typed = sc?.index ? cmd.replace(`"${sc.table}"."${sc.index}"`, `"${sc.table}"`) : "";
+    const next = typed && tab.sql.includes(typed) ? tab.sql.replace(typed, cmd) : ran && tab.sql.includes(ran) ? tab.sql.replace(ran, cmd.trim()) : tab.sql;
+    st.updateTab(tab.id, "query", { sql: next });
+    void st.run(tab.id, { sql: cmd });
+  };
+  const v: DoneView | null =
+    o?.kind === "done"
+      ? {
+          tab,
+          o,
+          fam,
+          raw,
+          sets,
+          shown,
+          shownIdx,
+          onPick: (idx) => setPick({ run: runId, idx }),
+          as,
+          asSeg,
+          pager,
+          restDocs,
+          above: dy ? scanLine(o, pageRows, offset, limit ?? 0, onIndex) : undefined,
+          written: dy && !o.lastIsQuery ? dyWritten(o, run.sql ?? "") : undefined,
+        }
+      : null;
+  // DynamoDB: what a run reads with, under Running: the region and the query line's Reads
+  const strong = useStore((s) => s.strongReads[tab.id]) ?? conn?.strongReads;
 
   let body: ReactNode;
-  if (sub === "messages") body = messagesBody(o, name, fam);
+  if (sub === "messages") body = messagesBody(o, name, fam, conn?.engine);
   else if (conn)
     body = (
       <RunBody
@@ -462,6 +596,11 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
           title: `Running on ${name}`,
           children: (
             <>
+              {dy && session && (
+                <span>
+                  {session.schema || session.info?.defaultSchema}, {strong ? "strongly" : "eventually"} consistent
+                </span>
+              )}
               <Elapsed since={run.startedAt} />
               <ReadProgress runId={runId} />
               <button type="button" className="btn" onClick={() => st.cancel(tab.id)}>
@@ -511,7 +650,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
         <button type="button" className="subtab" aria-pressed={sub === "messages"} onClick={() => pick("messages")}>
           Messages
         </button>
-        <RunMeta run={run} />
+        <RunMeta run={run} engine={conn?.engine} />
         {sub === "results" && slot}
         <FoldBtn which="results" fold={tab.fold} onFold={onFold} />
       </nav>

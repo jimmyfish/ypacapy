@@ -287,6 +287,7 @@ impl<'a> SqlRun<'a> {
                 no_paging: f.no_paging,
                 more: f.more,
                 read: f.read,
+                ..Default::default()
             }),
             Ok(Some(timeout)) => RunOutcome::Cancelled { ms, timeout },
             Err(e) => {

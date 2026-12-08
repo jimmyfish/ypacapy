@@ -39,12 +39,13 @@ export const DB_WORDS = new Set([
 ]);
 /** prefixes that are never a database, whatever the port */
 export const NOT_DB = new Set("MAIL SMTP AWS PUSHER VITE APP LOG SESSION QUEUE BROADCAST CACHE FILESYSTEM MEMCACHED SENTRY STRIPE OAUTH JWT S3".split(" "));
-/** ports that say an engine on their own. Not 9000 (ClickHouse native, but also gRPC, MinIO, PHP-FPM) nor 8443 (any HTTPS) */
+/** ports that say an engine on their own. Not 9000 (ClickHouse native, but also gRPC, MinIO, PHP-FPM), 8443 nor 443
+ *  (any HTTPS: DynamoDB's is never written) */
 export const PORT_ENGINE: Record<number, Engine> = { 9243: "elasticsearch", 6334: "qdrant" };
 // each engine's default port; where two share one, the first listed has it (3306 MySQL, 9200 Elasticsearch)
 for (const e of ENGINES) {
   const p = PORTS[e];
-  if (p !== undefined) PORT_ENGINE[p] ??= e;
+  if (p !== undefined && p !== 443) PORT_ENGINE[p] ??= e;
 }
 /** prefix words a name doesn't keep: SOURCE_DB_ is "source", SPRING_DATASOURCE_ is "spring", POSTGRES_ is nothing */
 export const GENERIC = new Set([...Object.keys(PREFIX_ENGINE), "DB", "DATABASE", "DATASOURCE", "DATASOURCES", "DATA", "SQL", "INITDB", "ROOT", "CONNECTION", "CONN", "CONFIG", "CFG"]);

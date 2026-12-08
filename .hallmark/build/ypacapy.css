@@ -2059,6 +2059,23 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* Cassandra (proposed): its badge, in Cassandra's blue */
 .e-cassandra { color: var(--e-cassandra, var(--tag-river)); }
 
+/* DynamoDB (proposed): its badge in DynamoDB's blue-violet; an attribute an item doesn't have (hatched, apart from NULL's
+   pill; edited, it keeps the change green); the scan note in the editor bar and under a table tab's name; the key note
+   in the inspector */
+.e-dynamodb { color: var(--e-dynamodb, var(--tag-amethyst)); }
+.grid td.dy-absent { background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-rule) 70%, transparent) 5px 6px); }
+.grid td.dy-absent.cell-edit { background-color: color-mix(in srgb, var(--color-ok) 18%, var(--color-paper)); }
+.dy-region { color: var(--color-ink-2); }
+.dy-hint { display: inline-flex; align-items: center; gap: var(--space-3xs, 4px); color: var(--color-warn); font-size: var(--text-sm); white-space: nowrap; }
+.dy-hint[hidden] { display: none; }
+.editor-bar .dy-hint { padding-inline: var(--space-2xs); background: var(--color-paper); border-radius: var(--radius-sm, 4px); }
+.req-title .dy-hint { margin-left: var(--space-xs); color: var(--color-muted); }
+.dy-key-note { display: flex; gap: var(--space-2xs); align-items: flex-start; margin: var(--space-2xs) 0 0; color: var(--color-ink-2); font-size: var(--text-sm); line-height: 1.5; }
+.dy-key-note .ico { flex-shrink: 0; margin-top: 2px; color: var(--color-muted); }
+/* the pinned first column keeps its own paper, so a deleted or failed item's row tint has to reach it too */
+.grid.pin tbody tr.row-del td:nth-child(1) { background: color-mix(in srgb, var(--color-error) 14%, var(--color-paper)); }
+.grid.pin tbody tr.row-fail td:nth-child(1) { background: color-mix(in srgb, var(--color-error) 8%, var(--color-paper)); }
+
 /* DuckDB (proposed): its badge (DuckDB yellow in dark, asphalt in light, where yellow text can't be read). The running
    state reuses ClickHouse's .ch-prog bar for DuckDB's own query progress */
 .e-duckdb { color: var(--e-duckdb, light-dark(var(--tag-asphalt), var(--tag-sunflower))); }

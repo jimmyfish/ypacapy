@@ -6,7 +6,7 @@ import { tabLoss, tabName, tabSubject, tabUnsaved } from "./kit";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The tabs bar's actions: focus, close (asking first when something would be lost), pin and move. */
-export const tabActions = ({ get, patchSession, sessionOfTab, dropEdits }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
+export const tabActions = ({ get, set, patchSession, sessionOfTab, dropEdits }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
   setActiveTab(tabId) {
     const hit = sessionOfTab(tabId);
     if (hit) patchSession(hit[0], () => ({ activeTabId: tabId }));
@@ -76,6 +76,13 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropEdits }: Ctx):
     get().setColEdits(tabId, null);
     if (tab.run.status === "running") void api.cancelQuery(tab.run.runId);
     forgetPages([tabId]);
+    // a query tab's Reads and its pages' row counts go with it
+    if (tabId in get().strongReads || tabId in get().pageRows)
+      set((st) => {
+        const { [tabId]: _r, ...strongReads } = st.strongReads;
+        const { [tabId]: _p, ...pageRows } = st.pageRows;
+        return { strongReads, pageRows };
+      });
     patchSession(id, (s) => {
       const i = s.tabs.findIndex((t) => t.id === tabId);
       const tabs = s.tabs.filter((t) => t.id !== tabId);

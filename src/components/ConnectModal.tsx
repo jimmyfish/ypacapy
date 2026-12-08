@@ -17,10 +17,10 @@ import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
 import type { ImportSeed, MissingField } from "../lib/connImport";
 import { OptUnit, useProtectLock } from "./ConnFields";
-import { Block } from "./ConnBlocks";
+import { AwsFields, Block } from "./ConnBlocks";
 import { ConnOptions } from "./ConnOptions";
 import { ConnImportNote } from "./ConnImportNote";
-import { ConnTestLine, useConnTest } from "./ConnTest";
+import { ConnTestLine, awsTesting, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 
@@ -195,7 +195,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     setForm((f) => ({ draft: { ...f.draft, ...patch }, url: pw === undefined ? v : null }));
   };
 
-  const build = (): Conn => buildConn(draft, { id: conn?.id ?? "", tls: tlsNow, cloud: cloudOn });
+  const build = (): Conn => {
+    const c = buildConn(draft, { id: conn?.id ?? "", tls: tlsNow, cloud: cloudOn });
+    // DynamoDB's session token, on an edit (Rust keeps it in the keychain: missing keeps it, "" deletes it). A profile
+    // has none, so one kept from an access key goes; a new secret typed without a token drops the old secret's token
+    if (spec.aws && conn) c.sessionToken = draft.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : draft.sessionToken.trim() || (password ? "" : undefined);
+    return c;
+  };
 
   const chooseFile = async () => {
     const f = await pickFile(spec.file?.title ?? "", (v) => set({ file: v }));
@@ -216,13 +222,16 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const c = build();
     if (action === "test") {
       // a SQL Server named instance has no port: host\instance
-      return void test.run(c, password || null, lite ? `Opening ${draft.file}` : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
+      // a DynamoDB profile signs in with no secret of ypacapy's
+      return void test.run(c, spec.aws && draft.awsAuth !== "keys" ? null : password || null, lite ? `Opening ${draft.file}` : spec.aws ? awsTesting(c) : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
     }
     try {
       // a new connection without a password stores none; an edit keeps the keychain's when the field is empty.
       // Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
-      await useStore.getState().saveConn(c, lite ? null : password ? password : conn ? null : "", { saved: onClose, reconnect: true, open: action === "connect" });
+      // DynamoDB with a profile keeps no secret: one kept from an access key goes
+      const pass = lite ? null : spec.aws && draft.awsAuth !== "keys" ? (conn ? (conn.awsAuth === "keys" ? "" : null) : "") : password ? password : conn ? null : "";
+      await useStore.getState().saveConn(c, pass, { saved: onClose, reconnect: true, open: action === "connect" });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
     }
@@ -272,7 +281,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
               aria-required="true"
               aria-invalid={nameBad}
               aria-describedby="c-name-h"
-              placeholder="shop_prod"
+              placeholder={spec.placeholder?.name ?? "shop_prod"}
               autoComplete="off"
               spellCheck={false}
               autoFocus
@@ -338,6 +347,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 </span>
                 <Block name={spec.blocks?.file} {...bp} />
               </>
+            ) : spec.aws ? (
+              <AwsFields {...bp} password={password} setPassword={setPassword} conn={conn} />
             ) : (
               <>
                 {spec.url && (
@@ -446,10 +457,15 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 )}
               </>
             )}
-            {!lite && !(rest && draft.auth === "none") && (
+            {/* what the keychain keeps: a password, an API key, an AWS secret and session token, or nothing at all */}
+            {!lite && !(rest && draft.auth === "none") && !(spec.aws && draft.awsAuth !== "keys") && (
               <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
                 <KeyRound {...ico} />
-                {rest && draft.auth === "key" ? `The API key stays in ${COPY.store} on ${COPY.here}` : `Passwords stay in ${COPY.store} on ${COPY.here}`}
+                {spec.aws
+                  ? `The secret access key and session token stay in ${COPY.store} on ${COPY.here}`
+                  : rest && draft.auth === "key"
+                    ? `The API key stays in ${COPY.store} on ${COPY.here}`
+                    : `Passwords stay in ${COPY.store} on ${COPY.here}`}
               </span>
             )}
           </div>

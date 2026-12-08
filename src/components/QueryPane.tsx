@@ -1,17 +1,22 @@
 import "./QueryPane.css";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
 import { caps, ENGINE_LABEL, ENGINE_NAME, isFile } from "../lib/caps";
 import { applyEdit } from "../lib/textEdit";
+import { scanHint } from "../lib/complete";
+import { pagesOn } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
 import { CodeEditor, type Completer } from "./CodeEditor";
-import { ChevronDown, CircleCheck, WandSparkles, ico, icoC } from "./Icon";
+import { ChevronDown, CircleCheck, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
 import { useRunKey } from "../lib/useRunKey";
+
+/** "a", "a and b", "a, b and c" */
+const listAnd = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`);
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -38,12 +43,32 @@ function CtxSelect({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
-export function QueryContext() {
+/** DynamoDB's Reads on the query line, in its words */
+const READS = ["Eventually consistent", "Strongly consistent"];
+
+/** tabId: the query tab whose line this is (DynamoDB keeps its Reads per query tab) */
+export function QueryContext({ tabId }: { tabId?: string }) {
   const { conn, session } = useCurrent();
+  const strong = useStore((s) => (tabId ? s.strongReads[tabId] : undefined));
   const st = useStore.getState();
   if (!conn || !session) return null;
   const info = session.info;
   const ctx = family(conn.engine).ctx;
+  // DynamoDB: one region per connection, nothing to pick; Reads is the query tab's, starting at the connection's own
+  if (conn.engine === "dynamodb")
+    return (
+      <div className="ctx">
+        <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
+        <strong>{conn.name}</strong>
+        {info && (
+          <>
+            <span className="sep">/</span>
+            <span className="dy-region">{session.schema || info.defaultSchema}</span>
+          </>
+        )}
+        {tabId && <CtxSelect label="Reads" value={READS[(strong ?? conn.strongReads) ? 1 : 0]} options={READS} onChange={(v) => st.setStrongReads(tabId, v === READS[1])} />}
+      </div>
+    );
   return (
     <div className="ctx">
       <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
@@ -94,6 +119,18 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       load: (s, t) => useStore.getState().loadColumns(s, t),
     };
   }, [engine, fam, status, schema, info, tree, columns]);
+  // DynamoDB: a select whose where doesn't give the table's partition key reads with a scan; said before it runs,
+  // from what autocomplete knows (the tree and the columns cache). A table not in the cache yet is read once, as
+  // autocomplete would read it
+  const scan = useMemo(() => {
+    if (engine !== "dynamodb" || status !== "open" || !schema || !tree || !columns) return null;
+    return scanHint(tab.sql, { schema, tables: (s) => (tree[s]?.state === "loaded" ? tree[s].data?.tables : undefined), columns: (s, t) => columns[`${s}.${t}`] });
+  }, [engine, status, schema, tree, columns, tab.sql]);
+  useEffect(() => {
+    if (scan?.kind === "load") useStore.getState().loadColumns(scan.schema, scan.table);
+  }, [scan?.kind === "load" ? `${scan.schema}.${scan.table}` : ""]);
+  const scanSaid =
+    scan?.kind !== "scan" ? null : scan.attrs.length ? `${listAnd(scan.attrs)} ${scan.attrs.length === 1 ? "isn't a key" : "aren't keys"} of ${scan.table}` : `the where doesn't give ${scan.key}, the partition key of ${scan.table}, with =`;
   // Format goes through applyEdit, like Tab and the comment toggle, so ⌘Z brings the text back as typed
   const formatEditor = () => {
     const el = editor.current;
@@ -185,15 +222,14 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
 
   const saved = !!tab.savedId && !isDirty(tab);
   // a run ypacapy added the row limit to (it pages); Redis never does
-  const ro = tab.run.outcome;
-  const pagedRun = ro?.kind === "done" && ro.limit !== null && ro.limit > 0;
+  const pagedRun = pagesOn(tab.run.outcome, tab.offset ?? 0, engine);
   if (!session) return null;
   return (
     <div className="work-body" data-fold={fold}>
       <div className="req-pane" style={fold ? undefined : { flexGrow: ratio }}>
         <div className="request-line">
           <div className="url-field">
-            <QueryContext />
+            <QueryContext tabId={tab.id} />
           </div>
           {/* Saved and unchanged, Save reads "Saved" and does nothing; one width either way, so Run stays put */}
           <button
@@ -235,11 +271,21 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
               </>
             }
             tools={
-              !fam.format ? undefined : (
-                <button type="button" className="btn btn--quiet" onClick={formatEditor}>
-                  <WandSparkles {...ico} />
-                  Format
-                </button>
+              !fam.format && !scanSaid ? undefined : (
+                <>
+                  {fam.format && (
+                    <button type="button" className="btn btn--quiet" onClick={formatEditor}>
+                      <WandSparkles {...ico} />
+                      Format
+                    </button>
+                  )}
+                  {scanSaid && (
+                    <span className="dy-hint" title={`${scanSaid[0].toUpperCase()}${scanSaid.slice(1)}, so DynamoDB reads every item to find these`}>
+                      <ScanSearch {...ico} />
+                      A scan: {scanSaid}
+                    </span>
+                  )}
+                </>
               )
             }
           />

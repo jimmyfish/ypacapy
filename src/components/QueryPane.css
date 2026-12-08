@@ -37,3 +37,10 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
 .btn--save[data-saved="true"]:disabled { opacity: 1; cursor: default; color: var(--color-muted); background: var(--color-paper); }
 .ctx .ctx-db { color: var(--color-ink-2); font-family: var(--font-mono); }
 /* Query tabs: paging a run ypacapy added the row limit to. Next re-runs it with an offset; no totals, only the page number */
+/* DynamoDB: the query line's region (one per connection, nothing to pick), and the scan said before a run: in the
+ * editor's bar on a query tab, after the title on a table tab */
+.dy-region { color: var(--color-ink-2); }
+.dy-hint { display: inline-flex; align-items: center; gap: var(--space-3xs, 4px); color: var(--color-warn); font-size: var(--text-sm); white-space: nowrap; }
+.dy-hint[hidden] { display: none; }
+.editor-bar .dy-hint { padding-inline: var(--space-2xs); background: var(--color-paper); border-radius: var(--radius-sm, 4px); }
+.req-title .dy-hint { margin-left: var(--space-xs); color: var(--color-muted); }

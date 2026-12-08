@@ -60,6 +60,13 @@ async-trait = "0.1"
 # DuckDB: the engine itself, compiled in (bundled, so nothing to install), with Parquet and JSON built in so reading those
 # files never needs a download. A .duckdb file is opened in-process, like SQLite; extensions install only when asked.
 duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "parquet", "json"] }
+# DynamoDB: the AWS SDK for Rust. aws-config reads ~/.aws as the AWS CLI does (profiles, SSO, assume-role,
+# credential_process); STS answers Test's "who am I". No default features: their HTTPS client is rustls on aws-lc,
+# and ypacapy builds rustls on ring everywhere, so the client comes from aws-smithy-http-client with ring instead.
+aws-config = { version = "1.13", default-features = false, features = ["rt-tokio", "sso", "credentials-process", "behavior-version-latest"] }
+aws-sdk-dynamodb = { version = "1.141", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-sdk-sts = { version = "1.131", default-features = false, features = ["rt-tokio", "behavior-version-latest"] }
+aws-smithy-http-client = { version = "1.6", default-features = false, features = ["rustls-ring"] }
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

@@ -144,6 +144,13 @@ export interface State {
   setColEdits(tabId: string, d: ColDraft[] | null): void;
   /** a result set as it is after its edits were saved */
   replaceSet(tabId: string, index: number, set: ResultSet): void;
+  /** DynamoDB: a query tab's Reads on the query line, by tab id (true: strongly consistent). Unset: the connection's
+   *  own default (Options › Reads), which Rust applies when the run sends none */
+  strongReads: Record<string, boolean>;
+  setStrongReads(tabId: string, strong: boolean): void;
+  /** a query tab paged by state: how many rows each page came back with, by the page's offset, for the run on screen.
+   *  DynamoDB's offset counts items read, not found, so the range on screen adds up the pages before it */
+  pageRows: Record<string, Record<number, number>>;
 
   init(): Promise<void>;
   /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */

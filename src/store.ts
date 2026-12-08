@@ -128,6 +128,8 @@ export const useStore = create<State>()((set, get) => {
     pass: { set: false, touchIdAvailable: false, resetAvailable: false },
     edits: {},
     colEdits: {},
+    strongReads: {},
+    pageRows: {},
     ...tabActions(ctx),
     ...writeActions(ctx),
     ...connActions(ctx),
@@ -154,6 +156,10 @@ export const useStore = create<State>()((set, get) => {
         else delete edits[tabId];
         return { edits };
       });
+    },
+
+    setStrongReads(tabId, strong) {
+      set((st) => ({ strongReads: { ...st.strongReads, [tabId]: strong } }));
     },
 
     replaceSet(tabId, index, rs) {
@@ -426,7 +432,7 @@ export const useStore = create<State>()((set, get) => {
       const prev = tab.run;
       patchTab(tabId, "query", { run: { status: "running", runId, startedAt: Date.now(), text: sql } });
       const out = await api
-        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset: opts.offset ?? 0 }, approval: opts.approval, history: !opts.page, label: tab.title })
+        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset: opts.offset ?? 0 }, approval: opts.approval, history: !opts.page, label: tab.title, strong: get().strongReads[tabId] })
         .catch(failed);
       if (tabOf(tabId, "query")?.run.runId !== runId) return;
       if (out.kind === "ask") {
@@ -442,6 +448,11 @@ export const useStore = create<State>()((set, get) => {
       dropEdits(tabId);
       // a new run starts on the first page; a page keeps the columns of the last page that had rows
       patchTab(tabId, "query", { run: { status: "done", runId, outcome: out, sql }, offset: opts.offset ?? 0, ...(opts.page ? {} : { pageCols: undefined }) });
+      // paged by state: the rows this page came back with, beside the pages before it (a new run starts the count over)
+      if (out.kind === "done" && caps(engineOf(connId)).paging === "state") {
+        const rows = out.sets[out.sets.length - 1]?.rows.length ?? 0;
+        set((st) => ({ pageRows: { ...st.pageRows, [tabId]: { ...(opts.page ? st.pageRows[tabId] : {}), [opts.offset ?? 0]: rows } } }));
+      }
       if (out.kind === "done" && out.ddl) get().refreshTree(connId);
       if (lostRun(out)) patchSession(connId, lostRunLink);
       if (out.kind === "done") patchSession(connId, (s) => (s.link && s.link !== "connected" ? { link: "connected", downAt: undefined } : {}));

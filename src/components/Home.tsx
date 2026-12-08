@@ -22,6 +22,8 @@ function address(c: Conn): [string, string] {
     return [f.slice(0, f.length - name.length), name];
   }
   const spec = connSpec(c.engine);
+  // an engine with its own line (DynamoDB: the region and who signs in, or DynamoDB Local's endpoint)
+  if (spec.address) return spec.address(c);
   // Elastic Cloud: the deployment's name, from the Cloud ID
   if (spec.cloud && c.cloudId?.trim()) return [c.cloudId.trim().split(":")[0] || "Elastic Cloud", " (Cloud ID)"];
   // without a port, the server's line alone, then the database: MongoDB's SRV name or seed list has no single port to

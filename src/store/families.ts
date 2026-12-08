@@ -191,6 +191,12 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       const last = outcome.kind === "done" ? outcome.sets[outcome.sets.length - 1] : undefined;
       const cols = last ? (table.columns?.(last) ?? last.columns) : [];
       patchTab(tabId, "table", { ...update?.(landed), run: { status: "done", runId, outcome, sql: page.sql ?? page.text }, ...(cols.length ? { pageCols: cols } : {}) });
+      // paged by state: the rows this page came back with, beside the pages before it (the first page starts over), so
+      // the range on screen can add them up where a page comes back short (DynamoDB: its limit counts items read)
+      if (outcome.kind === "done" && caps(conn.engine).paging === "state") {
+        const rows = last?.rows.length ?? 0;
+        ctx.set((st) => ({ pageRows: { ...st.pageRows, [tabId]: { ...(page.offset ? st.pageRows[tabId] : {}), [page.offset]: rows } } }));
+      }
     },
 
     async loadTableInfo(tabId) {

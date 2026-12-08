@@ -6,11 +6,11 @@ import { connSpec } from "../lib/connSpec";
 import { family, queryWords } from "../lib/engines";
 import { heartbeatOn } from "../lib/heartbeat";
 import type { Conn, Engine } from "../types";
-import { ConsistencyItem, QueryLimits, SecuritySection, SetItem, TriSelect } from "./ConnFields";
+import { ConsistencyItem, QueryLimits, ReadsItem, SecuritySection, SetItem, TriSelect } from "./ConnFields";
 
 /**
  * A connection's Options rows: Security (the level, what it asks about, the SQL warnings) and Queries (the row limit
- * and statement timeout, the heartbeat, Cassandra's consistency, history). The connection dialog shows both in its
+ * and statement timeout, the heartbeat, Cassandra's consistency, DynamoDB's reads, history). The connection dialog shows both in its
  * Options tab and keeps them in its draft; Settings › Connection shows each as a pane and saves them as they change.
  */
 export function ConnOptions({
@@ -73,6 +73,7 @@ export function ConnOptions({
               </SetItem>
             )}
             {connSpec(engine).consistency && <ConsistencyItem id={`${id}-cl`} value={value.consistency} onChange={(consistency) => onChange({ consistency })} />}
+            {connSpec(engine).reads && <ReadsItem id={`${id}-reads`} value={value.strongReads} onChange={(strongReads) => onChange({ strongReads })} />}
             <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor={`${id}-hist`}>
               <TriSelect id={`${id}-hist`} value={value.keepHistory} onChange={(keepHistory) => onChange({ keepHistory })} on={settings.keepHistory !== false} />
             </SetItem>

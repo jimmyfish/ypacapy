@@ -6,8 +6,9 @@
 // The readers are in import/readers.ts, the key words in import/vocab.ts, a group as a candidate in import/group.ts.
 
 import type { Conn, Engine, SecurityLevel } from "../types";
-import { PORTS, isFile } from "./caps";
+import { PORTS, caps, isFile } from "./caps";
 import { buildConn, draftTls, newDraft } from "./connDraft";
+import { connSpec } from "./connSpec";
 import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
 import { keyInfo, type KeyInfo } from "./import/vocab";
 import { buildGroup, nameOf } from "./import/group";
@@ -166,7 +167,65 @@ function read(norm: string, r: ImportResult) {
     groups.set(g, [...(groups.get(g) ?? []), i]);
   });
   for (const idx of groups.values()) addGroup(r, idx.map((i) => entries[i]), idx.map((i) => infos[i]));
+  awsKeys(r, entries);
   finish(r, entries);
+}
+
+/** The AWS keys a DynamoDB connection takes, by the key's last words: [what the form calls it, the words] */
+const AWS_FIELDS = [
+  ["Region", /(^|_)(DEFAULT_)?REGION$/],
+  ["Profile", /(^|_)PROFILE$/],
+  ["Access key ID", /(^|_)ACCESS_KEY_ID$/],
+  ["Secret access key", /(^|_)SECRET_ACCESS_KEY$/],
+  ["Session token", /(^|_)SESSION_TOKEN$/],
+] as const;
+
+/**
+ * DynamoDB: its region, profile and access key are AWS's keys (AWS_REGION, AWS_PROFILE, AWS_ACCESS_KEY_ID…), not its
+ * group's, so each DynamoDB candidate takes them from the whole text: its own prefix's first (DYNAMODB_REGION), then
+ * AWS_'s, then any engine word's (DYNAMO_, DDB_). Both halves of an access key make it sign in with the key; a
+ * profile, with the profile.
+ */
+function awsKeys(r: ImportResult, entries: Entry[]) {
+  const words = caps("dynamodb").aliases.map((a) => a.toUpperCase());
+  r.candidates.forEach((c, n) => {
+    if (!c.engine || !connSpec(c.engine).aws) return;
+    const own = c.prefix.toUpperCase();
+    const rank = (k: string) => (own && k.startsWith(own) ? 0 : k.startsWith("AWS_") ? 1 : words.some((w) => k.startsWith(`${w}_`)) ? 2 : 3);
+    const found = new Map<(typeof AWS_FIELDS)[number][0], Entry>();
+    for (const [to, re] of AWS_FIELDS) {
+      const e = entries
+        .filter((x) => !x.nullish && x.value && re.test(x.key.toUpperCase()) && rank(x.key.toUpperCase()) < 3)
+        .sort((a, b) => rank(a.key.toUpperCase()) - rank(b.key.toUpperCase()))[0];
+      if (e) found.set(to, e);
+    }
+    const id = found.get("Access key ID");
+    const secret = found.get("Secret access key");
+    const keys = !!id && !!secret;
+    if (!keys) {
+      found.delete("Access key ID");
+      found.delete("Secret access key");
+      found.delete("Session token");
+    } else found.delete("Profile");
+    if (!found.size) return;
+    const region = found.get("Region");
+    const profile = found.get("Profile");
+    if (region) c.conn.region = region.value.trim();
+    if (profile) c.conn.awsProfile = profile.value.trim();
+    if (keys) {
+      c.conn.awsAuth = "keys";
+      c.conn.user = id.value.trim();
+      c.password = secret.value;
+      const token = found.get("Session token");
+      if (token) c.conn.sessionToken = token.value.trim();
+    }
+    for (const [to, e] of found) {
+      if (c.keys.some((k) => k.key === e.key)) continue;
+      c.keys.push({ key: e.key, to });
+      c.lines = [...new Set([...c.lines, ...e.lines])].sort((a, b) => a - b);
+      for (const li of e.lines) if (r.lineTo[li] === -1) r.lineTo[li] = n;
+    }
+  });
 }
 
 /** a group as a candidate, when it is one; the lines it used point at it */
@@ -232,6 +291,11 @@ export function dupeOf(c: ImportCandidate, conns: Conn[]): Conn | undefined {
   if (isFile(e)) {
     const f = (c.conn.file ?? "").trim();
     return f ? conns.find((x) => x.engine === e && (x.file ?? "").trim() === f) : undefined;
+  }
+  // DynamoDB has no host: the same endpoint, region, profile and access key
+  if (connSpec(e).aws) {
+    const t = (s?: string) => (s ?? "").trim();
+    return conns.find((x) => x.engine === e && t(x.endpoint) === t(c.conn.endpoint) && t(x.region) === t(c.conn.region) && t(x.awsProfile) === t(c.conn.awsProfile) && t(x.user) === t(c.conn.user));
   }
   const port = c.conn.port ?? PORTS[e];
   return conns.find(

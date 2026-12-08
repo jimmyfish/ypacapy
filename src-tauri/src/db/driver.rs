@@ -81,9 +81,10 @@ struct Mssql;
 struct Clickhouse;
 struct Cassandra;
 struct Duckdb;
+struct Dynamodb;
 
 /// Every driver once, for what goes over all of them: the heartbeat and closing. `driver` below names each engine's.
-pub(super) const ALL: [&dyn Driver; 9] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra, &Duckdb];
+pub(super) const ALL: [&dyn Driver; 10] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra, &Duckdb, &Dynamodb];
 const ELASTIC: Rest<elastic::EOpen> = Rest(PhantomData);
 const QDRANT: Rest<qdrant::QOpen> = Rest(PhantomData);
 
@@ -99,6 +100,7 @@ pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
         Engine::Clickhouse => &Clickhouse,
         Engine::Cassandra => &Cassandra,
         Engine::Duckdb => &Duckdb,
+        Engine::Dynamodb => &Dynamodb,
     }
 }
 
@@ -368,5 +370,38 @@ impl Driver for Duckdb {
     async fn links(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
         let open = state.open::<duckdb::DkOpen>(conn, "").await?;
         erd::duckdb::links(&open, schema).await
+    }
+}
+
+/// DynamoDB: one SDK client per connection, on one region; the region is the tree's only schema, and there are no
+/// databases. PartiQL pages by NextToken; the grid's edits go as one ExecuteTransaction. No foreign keys: no diagram.
+#[async_trait]
+impl Driver for Dynamodb {
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<dynamodb::DyOpen>::NEW
+    }
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        dynamodb::test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        dynamodb::open_info(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        dynamodb::run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        dynamodb::schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        dynamodb::table_columns(state, conn, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: &str) -> Result<TableInfo, String> {
+        dynamodb::table_info(state, conn, table).await
+    }
+    fn info_label(&self) -> &'static str {
+        "Keys and indexes"
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        dynamodb::apply_edits(req, conn, cx).await
     }
 }

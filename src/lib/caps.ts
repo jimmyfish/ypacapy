@@ -43,6 +43,8 @@ export interface EngineCaps {
   readOnly: string | null;
   /** ER diagrams: it declares foreign keys */
   diagram: boolean;
+  /** the column editor changes its tables' columns (ALTER TABLE); false: there's no column editor */
+  alter: boolean;
   /** a database is the schema, with no schemas inside it: the query line's database picks the tree's schema, and
    *  an unqualified name means the database's */
   dbIsSchema: boolean;
@@ -93,9 +95,9 @@ export interface EngineCaps {
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [] } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, alter: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [] } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
-const OWN = { ...SQL, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
+const OWN = { ...SQL, diagram: false, alter: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
 const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
 const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
@@ -106,7 +108,7 @@ const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up wait
 export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = [
   ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach"]],
   ["Document", ["mongo"]],
-  ["Key-value", ["redis"]],
+  ["Key-value", ["redis", "dynamodb"]],
   ["Search", ["elasticsearch", "opensearch"]],
   ["Vector", ["qdrant"]],
   ["Columnar", ["clickhouse", "duckdb"]],
@@ -234,6 +236,35 @@ const CAPS: Record<Engine, EngineCaps> = {
     write: /^(copy|export|import|install|force\s+install|load|attach|detach|checkpoint)\b/i,
     cancelled: "Capy interrupted the query and DuckDB stopped it right away. Anything it had changed is rolled back.",
     timedOut: "Capy interrupted the query at the statement timeout. Anything it had changed is rolled back.",
+  },
+  // Amazon DynamoDB over its HTTPS API: PartiQL in PostgreSQL's query tab. One region per connection, which the tree
+  // shows as its one schema with the tables under it; items have no columns to alter, only the key and what they carry
+  dynamodb: {
+    ...SQL, stop: { write: "DynamoDB can't take back a write it already got, so this one may land after you stop it." },
+    name: "DynamoDB",
+    fullName: "Amazon DynamoDB",
+    label: "DDB",
+    words: "dynamodb dynamo ddb aws amazon partiql key value",
+    aliases: ["dynamodb", "dynamo", "ddb"],
+    drivers: /dynamo/,
+    // HTTPS: never asked about, but not a file either (isFile stays false)
+    port: 443,
+    dialect: "sql",
+    lang: "PartiQL",
+    columnTypes: [],
+    queries: ["Row limit", "Sent as DynamoDB's Limit: how many items it reads per page, not how many it returns. Next page sends NextToken back", "Statement timeout", "0 lets a statement run as long as it takes. ypacapy stops waiting then. A write DynamoDB already took still lands", "Keeps idle connections open with ListTables"],
+    diagram: false,
+    alter: false,
+    functions: null,
+    treeWords: { objects: "tables", names: "table names" },
+    paging: "state",
+    tlsTab: "TLS",
+    // its sign-in's help lines are the AWS fields' own (ConnBlocks' AwsFields): it has no Host, Password or database
+    help: {},
+    // the region comes from open_info, as the tree's one schema
+    defaultSchema: "",
+    cancelled: "DynamoDB answers each page in one request, so ypacapy stopped before asking for the next one. A write that was already sent has landed.",
+    timedOut: "DynamoDB answers each page in one request, so ypacapy stopped waiting at the statement timeout. A write that was already sent has landed.",
   },
   mongo: { ...OWN, stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: ["mongodb", "mongodb+srv"], port: 27017, lang: "mongosh", tree: "db", system: ["admin", "config", "local"], functions: null, leaf: "collection", treeWords: { objects: "collections and views", names: "collection and view names" } },
   redis: { ...OWN, family: "redis", name: "Redis", label: "REDIS", words: "redis valkey cache", aliases: ["redis", "valkey"], drivers: /redis|valkey/, schemes: ["redis", "rediss", "valkey", "valkeys"], port: 6379, lang: "Redis", cancelled: REDIS_STOP, timedOut: REDIS_STOP, help: { db: "A number, 0 to 15. Empty uses 0. Capy only peeks at this one." } },

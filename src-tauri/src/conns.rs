@@ -30,6 +30,8 @@ pub enum Engine {
     Cassandra,
     /// A .duckdb file on this Mac, opened in-process through the bundled duckdb crate: its own module
     Duckdb,
+    /// Amazon DynamoDB (or DynamoDB Local) over HTTPS through the AWS SDK, PartiQL for queries: its own module
+    Dynamodb,
 }
 
 impl Engine {
@@ -49,13 +51,14 @@ impl Engine {
             Engine::Clickhouse => "ClickHouse",
             Engine::Cassandra => "Cassandra",
             Engine::Duckdb => "DuckDB",
+            Engine::Dynamodb => "DynamoDB",
         }
     }
     /// A database file on this Mac, not a server: SQLite and DuckDB
     pub fn file_based(self) -> bool {
         match self {
             Engine::Sqlite | Engine::Duckdb => true,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra => false,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Dynamodb => false,
         }
     }
     /// Its kinds of write (What to protect's list) and how the guard reads them
@@ -65,7 +68,7 @@ impl Engine {
             Engine::Redis => &crate::redis_cli::VOCAB,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::VOCAB,
             Engine::Qdrant => &crate::qd_req::VOCAB,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => &crate::guard::SQL_VOCAB,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb => &crate::guard::SQL_VOCAB,
         }
     }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
@@ -79,7 +82,7 @@ impl Engine {
             Engine::Mysql | Engine::Mariadb => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb => None,
         }
     }
     /// The port a connection without one goes to (ClickHouse with TLS: 8443, clickhouse.rs). SQLite and DuckDB have none;
@@ -96,6 +99,8 @@ impl Engine {
             Engine::Cockroach => 26257,
             Engine::Clickhouse => 8123,
             Engine::Cassandra => 9042,
+            // an HTTPS endpoint, never dialled by port: aws-config picks the region's endpoint (or the connection's own)
+            Engine::Dynamodb => 443,
         }
     }
 }
@@ -137,6 +142,17 @@ pub enum SearchAuth {
     /// an API key, as Elasticsearch gives it encoded (base64 of id:key); kept in the keychain like a password
     Key,
     None,
+}
+
+/// DynamoDB: how ypacapy signs in to AWS. Missing = profile.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum AwsAuth {
+    /// a profile in ~/.aws (SSO, assume-role and credential_process all come from aws-config)
+    #[default]
+    Profile,
+    /// an access key ID (`user`) and secret access key (the keychain password), and a session token when there is one
+    Keys,
 }
 
 /// A connection's TLS: off, on, or on without checking the certificate. Missing: Conn::tls_mode.
@@ -334,6 +350,25 @@ pub struct Conn {
     /// known extensions); off = an INSTALL or LOAD typed and asked about by the guard, nothing else
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub extensions: bool,
+    /// DynamoDB: sign in with a profile in ~/.aws or with access keys; missing = profile
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aws_auth: Option<AwsAuth>,
+    /// DynamoDB: the profile's name in ~/.aws; missing or empty = "default"
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aws_profile: Option<String>,
+    /// DynamoDB: the AWS region; missing or empty with a profile = the profile's own region (keys need one)
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
+    /// DynamoDB: DynamoDB Local's or LocalStack's URL (http://localhost:8000); missing = AWS itself
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub endpoint: Option<String>,
+    /// DynamoDB: reads are strongly consistent unless the query line says otherwise; missing = eventually consistent
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strong_reads: Option<bool>,
+    /// DynamoDB with keys: the session token of temporary credentials. It only travels from the app to here (Test,
+    /// Save); Save moves it into the keychain (session_account), so it is never written to connections.toml.
+    #[serde(default, skip_serializing)]
+    pub session_token: Option<String>,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_opened: Option<i64>,
@@ -394,6 +429,18 @@ impl Conn {
     pub fn warns_update_all(&self, settings: &crate::settings::SettingsState) -> bool {
         self.warn_update_all.unwrap_or_else(|| settings.enforced().warn_update_all)
     }
+}
+
+/// DynamoDB with keys: the session token to sign in with. The one the dialog sent (Test, before Save) when it isn't
+/// empty, else the one Save put in the keychain; None when there is neither (long-term keys need none).
+pub async fn session_token_for(conn: &Conn) -> Result<Option<String>, String> {
+    if let Some(t) = conn.session_token.as_deref().filter(|t| !t.is_empty()) {
+        return Ok(Some(t.to_string()));
+    }
+    if conn.id.is_empty() {
+        return Ok(None);
+    }
+    Ok(keychain::get_string(&keychain::session_account(&conn.id)).await?.filter(|t| !t.is_empty()))
 }
 
 /// Whether going from `old` to `new` weakens a Strict connection: a lower level, dropping a statement,
@@ -532,7 +579,8 @@ pub fn list_connections() -> Result<Vec<Conn>, String> {
 }
 
 /// Adds or updates a connection. `password`: Some(non-empty) is stored in the keychain; Some("") on a
-/// new connection means none; None keeps what the keychain has.
+/// new connection means none; None keeps what the keychain has. A DynamoDB connection's session token
+/// (conn.session_token) goes the same way into its own keychain item, never into connections.toml.
 #[tauri::command]
 pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: State<'_, ConnLock>, guard: State<'_, crate::guard::GuardState>) -> Result<Conn, String> {
     conn.name = conn.name.trim().to_string();
@@ -568,6 +616,16 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
             keychain::set(&account, pw.as_bytes()).await?;
         }
     }
+    // taken out of the connection either way: it is skipped when written, and only DynamoDB's is kept
+    let session = conn.session_token.take();
+    let session_account = keychain::session_account(&conn.id);
+    if let (Engine::Dynamodb, Some(token)) = (conn.engine, session) {
+        if token.is_empty() {
+            keychain::delete(&session_account).await?;
+        } else {
+            keychain::set(&session_account, token.as_bytes()).await?;
+        }
+    }
     let saved = conn.clone();
     let stored = update(&lock, move |all| {
         match all.iter_mut().find(|c| c.id == conn.id) {
@@ -583,9 +641,10 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
         Ok(())
     });
     if let Err(e) = stored {
-        // a new connection was never listed, so its password must not linger
+        // a new connection was never listed, so its password and session token must not linger
         if is_new {
             let _ = keychain::delete(&account).await;
+            let _ = keychain::delete(&session_account).await;
         }
         return Err(e);
     }
@@ -595,6 +654,7 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
 #[tauri::command]
 pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: State<'_, crate::store::LocalStore>) -> Result<(), String> {
     keychain::delete(&keychain::conn_account(&id)).await?;
+    keychain::delete(&keychain::session_account(&id)).await?;
     update(&lock, |all| {
         all.retain(|c| c.id != id);
         Ok(())
@@ -604,13 +664,17 @@ pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: Sta
 }
 
 /// Copies a connection under a new id, named "<name> copy" (or "copy 2", "copy 3"…), in the same
-/// group, never opened yet. Its keychain password is copied too, so the copy connects as it is.
+/// group, never opened yet. Its keychain password (and a DynamoDB session token) is copied too, so the copy
+/// connects as it is.
 #[tauri::command]
 pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Result<Conn, String> {
     let src = find(&id)?;
     let new_id = new_id();
     if let Some(pw) = keychain::get(&keychain::conn_account(&id)).await? {
         keychain::set(&keychain::conn_account(&new_id), &pw).await?;
+    }
+    if let Some(token) = keychain::get(&keychain::session_account(&id)).await? {
+        keychain::set(&keychain::session_account(&new_id), &token).await?;
     }
     let mut copy = Conn { id: new_id, created_at: Some(now_ms()), last_opened: None, pinned: false, ..src };
     let saved = update(&lock, |all| {
@@ -619,8 +683,9 @@ pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Resu
         Ok(())
     });
     if let Err(e) = saved {
-        // the copy was never listed, so its password must not linger
+        // the copy was never listed, so its password and session token must not linger
         let _ = keychain::delete(&keychain::conn_account(&copy.id)).await;
+        let _ = keychain::delete(&keychain::session_account(&copy.id)).await;
         return Err(e);
     }
     Ok(copy)

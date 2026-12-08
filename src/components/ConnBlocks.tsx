@@ -1,7 +1,7 @@
 import type { ConnDraft } from "../lib/connDraft";
-import type { ConnBlock } from "../lib/connSpec";
+import { AWS_REGIONS, type ConnBlock } from "../lib/connSpec";
 import { READ_PREFS } from "../lib/connUrl";
-import type { ReadPref } from "../types";
+import type { AwsAuth, Conn, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";
 
@@ -12,7 +12,7 @@ export interface BlockProps {
   draft: ConnDraft;
   set: (patch: Partial<ConnDraft>) => void;
   /** an import's mark on a field it filled, or found missing */
-  mark: (f: "instance" | "authSource") => Record<string, string>;
+  mark: (f: "instance" | "authSource" | "user" | "password") => Record<string, string>;
   /** what a test said no longer holds: the line goes */
   untest: () => void;
 }
@@ -176,6 +176,105 @@ function RedisKeys({ draft, set }: BlockProps) {
         <OptUnit id="c-scan" unit="keys" placeholder="1000" value={draft.scanCount} onChange={(v) => set({ scanCount: v })} />
       </span>
       <span className="help cx-full cx-under">The tree reads keys with SCAN, about this many per call, and only when you ask for more. It never sends KEYS.</span>
+    </>
+  );
+}
+
+/**
+ * DynamoDB's sign-in, in place of Host, User, Password and the database: an AWS profile from ~/.aws (SSO, assume-role
+ * and credential_process come with it, and ypacapy keeps no secret) or an access key, whose ID is the user and whose
+ * secret is the password (the keychain); then the region and an endpoint for DynamoDB Local or LocalStack. The
+ * session token goes to Rust inside the connection on Test and Save, and Save moves it into the keychain.
+ */
+export function AwsFields({ draft, set, mark, untest, password, setPassword, conn }: BlockProps & { password: string; setPassword: (v: string) => void; conn?: Conn }) {
+  const keys = draft.awsAuth === "keys";
+  // editing a connection saved with an access key: its secret and token are in the keychain, never shown
+  const keptKeys = conn?.awsAuth === "keys";
+  const pick = (a: AwsAuth) => {
+    // an access key carries no region of its own, so the profile's choice goes
+    set({ awsAuth: a, ...(a === "keys" && !draft.region ? { region: AWS_REGIONS[0][0] } : {}) });
+    untest();
+  };
+  const region = draft.region.trim();
+  // a region the list doesn't have (typed into connections.toml, or imported) still shows as itself
+  const extra = region && !AWS_REGIONS.some(([r]) => r === region) ? region : null;
+  return (
+    <>
+      <span className="cx-label" id="c-dyauth-l">
+        Sign in with
+      </span>
+      <span className="cx-full">
+        <span className="seg seg--lg" role="group" aria-labelledby="c-dyauth-l">
+          <button type="button" aria-pressed={!keys} onClick={() => pick("profile")}>
+            AWS profile
+          </button>
+          <button type="button" aria-pressed={keys} onClick={() => pick("keys")}>
+            Access key
+          </button>
+        </span>
+      </span>
+      {keys ? (
+        <>
+          <label htmlFor="c-dyakid">Access key ID</label>
+          <input className="field mono cx-full" id="c-dyakid" placeholder="AKIA…" autoComplete="off" spellCheck={false} value={draft.user} {...mark("user")} onChange={(e) => set({ user: e.target.value })} />
+          <label htmlFor="c-dysecret">Secret access key</label>
+          <span className="cx-full cx-pw">
+            <input className="field" id="c-dysecret" type="password" autoComplete="off" spellCheck={false} aria-describedby="c-pass-h" placeholder={keptKeys ? "Unchanged" : ""} value={password} {...mark("password")} onChange={(e) => setPassword(e.target.value)} />
+          </span>
+          <label htmlFor="c-dytoken">Session token</label>
+          <input
+            className="field mono cx-full"
+            id="c-dytoken"
+            type="password"
+            placeholder={keptKeys ? "Unchanged" : "Only for temporary keys"}
+            autoComplete="off"
+            spellCheck={false}
+            aria-describedby="c-dytoken-h"
+            value={draft.sessionToken}
+            onChange={(e) => set({ sessionToken: e.target.value })}
+          />
+          <span className="help cx-full cx-under" id="c-dytoken-h">
+            Temporary keys (ASIA…) stop working when their session ends. A profile renews itself.
+          </span>
+        </>
+      ) : (
+        <>
+          <label htmlFor="c-dyprof">Profile</label>
+          <input className="field mono cx-full" id="c-dyprof" placeholder="default" autoComplete="off" spellCheck={false} aria-describedby="c-dyprof-h" value={draft.awsProfile} onChange={(e) => set({ awsProfile: e.target.value })} />
+          <span className="help cx-full cx-under" id="c-dyprof-h">
+            The profiles in ~/.aws/config and credentials. SSO and assume-role profiles work too, and ypacapy keeps no AWS secret for them: it reads the profile each time it connects.
+          </span>
+        </>
+      )}
+      <label htmlFor="c-dyregion">Region</label>
+      <span className="cx-full">
+        <Select id="c-dyregion" className="field" aria-describedby="c-dyregion-h" value={region} onChange={(e) => set({ region: e.target.value })}>
+          {/* a profile has a region of its own; an access key needs one picked */}
+          {keys ? (
+            !region && (
+              <option value="" disabled>
+                Pick a region
+              </option>
+            )
+          ) : (
+            <option value="">The profile's own</option>
+          )}
+          {extra && <option value={extra}>{extra}</option>}
+          {AWS_REGIONS.map(([r, where]) => (
+            <option key={r} value={r}>
+              {r}, {where}
+            </option>
+          ))}
+        </Select>
+      </span>
+      <span className="help cx-full cx-under" id="c-dyregion-h">
+        A connection shows one region's tables. For another region, add another connection.
+      </span>
+      <label htmlFor="c-dyend">Endpoint</label>
+      <input className="field mono cx-full" id="c-dyend" placeholder="AWS's own, for the region" autoComplete="off" spellCheck={false} aria-describedby="c-dyend-h" value={draft.endpoint} onChange={(e) => set({ endpoint: e.target.value })} />
+      <span className="help cx-full cx-under" id="c-dyend-h">
+        Only for DynamoDB Local or LocalStack, like http://localhost:8000. Empty talks to AWS.
+      </span>
     </>
   );
 }

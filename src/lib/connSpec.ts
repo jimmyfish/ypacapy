@@ -19,12 +19,13 @@ export interface TlsInputs {
 /** an engine's own fields in the connection dialog, as components/ConnBlocks.tsx draws them */
 export type ConnBlock = "instance" | "datacenter" | "mongoAuth" | "duckReadOnly" | "duckExtensions" | "readIntent" | "pathPrefix" | "mongoReads" | "redisKeys";
 
-/** The dialog's TLS (or SSL) tab. file: nothing to secure. rest: a REST engine's, in its form's words. sslMode:
+/** The dialog's TLS (or SSL) tab. file: nothing to secure. none: nothing to pick, and why (DynamoDB). rest: a REST engine's, in its form's words. sslMode:
  *  PostgreSQL's and MySQL's modes with a CA file (CockroachDB adds its client certificate and key). tls: off and on,
  *  with its help, the CA file's placeholder (off while caOff says so), the client certificate's help where the
  *  server can ask for one, and the two ports TLS picks between (ClickHouse's HTTP and HTTPS) */
 export type TlsPanel =
   | { kind: "file" }
+  | { kind: "none"; text: string }
   | { kind: "rest" }
   | { kind: "sslMode"; clientKey?: boolean }
   | {
@@ -58,8 +59,8 @@ export interface ConnSpec {
   own?: (d: ConnDraft, tls: TlsMode) => Partial<Conn>;
   /** a file on this Mac: the File field's placeholder and its Choose dialog's title */
   file?: { placeholder: string; title: string };
-  /** User's and the database field's placeholders */
-  placeholder?: { user?: string; db?: string };
+  /** User's, the database field's and Name's placeholders */
+  placeholder?: { user?: string; db?: string; name?: string };
   /** the database field takes digits only (Redis's numbered databases) */
   dbDigits?: boolean;
   /** Host can be a DNS seed list name (MongoDB's SRV record), with no port */
@@ -68,6 +69,16 @@ export interface ConnSpec {
   cloud?: boolean;
   /** Options has its consistency level (Cassandra) */
   consistency?: boolean;
+  /** Options has Reads, eventually or strongly consistent (DynamoDB) */
+  reads?: boolean;
+  /** an UPDATE can't change every row, so there's no warning about one without WHERE (a PartiQL update names one
+   *  item by its whole key) */
+  noUpdateAll?: boolean;
+  /** AWS signs it in: the dialog shows a profile or an access key, a region and an endpoint in place of Host, Port,
+   *  User, Password and the database (DynamoDB) */
+  aws?: boolean;
+  /** Home's card: where it is and what follows, where that isn't host:port (DynamoDB's region and profile) */
+  address?: (c: Conn) => [string, string];
   /** its own fields: after Host and Port, after the database, after the file, and in Advanced */
   blocks?: { host?: ConnBlock; db?: ConnBlock; file?: ConnBlock; advanced?: ConnBlock };
   /** the TLS (or SSL) tab */
@@ -132,6 +143,46 @@ const rest = (e: Engine): ConnSpec => ({
 
 /** a file on this Mac (SQLite, DuckDB): no network, so no TLS; never asked about a port */
 const FILE = { tlsDefault: certTls, appName: false, tail: portDb, tlsPanel: { kind: "file" } } as const satisfies Partial<ConnSpec>;
+
+/** AWS's regions, as the Region field lists them: [code, where]. The first ones are the preview's; a saved region
+ *  that isn't here still shows: the field adds it */
+export const AWS_REGIONS: readonly (readonly [string, string])[] = [
+  ["ap-southeast-1", "Singapore"],
+  ["ap-southeast-3", "Jakarta"],
+  ["ap-southeast-2", "Sydney"],
+  ["ap-northeast-1", "Tokyo"],
+  ["us-east-1", "N. Virginia"],
+  ["us-west-2", "Oregon"],
+  ["eu-west-1", "Ireland"],
+  ["eu-central-1", "Frankfurt"],
+  ["ap-southeast-5", "Malaysia"],
+  ["ap-southeast-7", "Thailand"],
+  ["ap-southeast-4", "Melbourne"],
+  ["ap-east-1", "Hong Kong"],
+  ["ap-northeast-2", "Seoul"],
+  ["ap-northeast-3", "Osaka"],
+  ["ap-south-1", "Mumbai"],
+  ["ap-south-2", "Hyderabad"],
+  ["us-east-2", "Ohio"],
+  ["us-west-1", "N. California"],
+  ["ca-central-1", "Canada"],
+  ["ca-west-1", "Calgary"],
+  ["mx-central-1", "Mexico"],
+  ["sa-east-1", "São Paulo"],
+  ["eu-west-2", "London"],
+  ["eu-west-3", "Paris"],
+  ["eu-central-2", "Zurich"],
+  ["eu-north-1", "Stockholm"],
+  ["eu-south-1", "Milan"],
+  ["eu-south-2", "Spain"],
+  ["il-central-1", "Tel Aviv"],
+  ["me-central-1", "UAE"],
+  ["me-south-1", "Bahrain"],
+  ["af-south-1", "Cape Town"],
+];
+
+/** DynamoDB's region as a line says it: the field's, else the profile's own (an access key has none of its own) */
+export const awsRegion = (c: Pick<Conn, "region" | "awsAuth">) => c.region?.trim() || (c.awsAuth === "keys" ? "no region" : "the profile's region");
 
 const SPEC: Record<Engine, ConnSpec> = {
   postgres: { ...SQL_NET, appName: true },
@@ -213,6 +264,36 @@ const SPEC: Record<Engine, ConnSpec> = {
       caOff: TLS_OFF,
       cert: "A file with the certificate and its key. Needed only when the cluster asks for one.",
     },
+  },
+  // DynamoDB: AWS signs it in, with a profile from ~/.aws or an access key; one region per connection, an endpoint only
+  // for DynamoDB Local or LocalStack. Always HTTPS on AWS, so nothing to pick on the TLS tab; no URL of its own
+  dynamodb: {
+    tlsDefault: () => "on",
+    appName: false,
+    url: null,
+    // the endpoint it talks to, or the region on AWS
+    noPort: (c) => c.endpoint?.trim() || `DynamoDB in ${awsRegion(c)}`,
+    tail: () => "",
+    own: (d) => {
+      const keys = d.awsAuth === "keys";
+      return {
+        awsAuth: keys ? "keys" : undefined,
+        awsProfile: keys ? undefined : optStr(d.awsProfile),
+        // the access key ID is the user; its secret is the password, in the keychain
+        user: keys ? optStr(d.user) : undefined,
+        // only travels to Rust (Test, Save), which keeps it in the keychain
+        sessionToken: keys ? optStr(d.sessionToken) : undefined,
+        region: optStr(d.region),
+        endpoint: optStr(d.endpoint),
+      };
+    },
+    placeholder: { name: "shop_dynamo" },
+    reads: true,
+    noUpdateAll: true,
+    aws: true,
+    // the endpoint (DynamoDB Local), or the region and who signs in: a profile's name, or an access key
+    address: (c) => (c.endpoint?.trim() ? [c.endpoint.trim(), ""] : [c.region?.trim() || "Profile's region", c.awsAuth === "keys" ? " / access key" : ` / ${c.awsProfile?.trim() || "default"}`]),
+    tlsPanel: { kind: "none", text: "DynamoDB on AWS is always HTTPS, checked against the system's certificates. An http:// Endpoint, like DynamoDB Local's, has no TLS." },
   },
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
   mongo: {

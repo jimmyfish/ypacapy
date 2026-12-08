@@ -4,7 +4,17 @@ import type { ColMeta } from "../types";
 /** oid, doc and arr: MongoDB objectId, object and array (lib/bson.ts draws them) */
 export type Kind = "num" | "bool" | "ts" | "json" | "bytes" | "text" | "oid" | "doc" | "arr";
 
+/** DynamoDB's type tags; a column whose items differ joins them: "S, NULL" */
+const DY_TAG = /^(?:S|N|B|BOOL|NULL|M|L|SS|NS|BS)(?:, (?:S|N|B|BOOL|NULL|M|L|SS|NS|BS))*$/;
+const DY_KIND: Record<string, Kind> = { S: "text", N: "num", B: "bytes", BOOL: "bool", NULL: "text", M: "json", L: "json", SS: "json", NS: "json", BS: "json" };
+
+/** a DynamoDB column type: its tags, as the driver writes them (case as sent) */
+export const isDyType = (type: string) => DY_TAG.test(type);
+
 export function kindOf(type: string): Kind {
+  // DynamoDB, by its tags before any other name: a column of more than one type reads as its first that isn't NULL
+  // (a NULL cell is null whatever its column)
+  if (DY_TAG.test(type)) return DY_KIND[type.split(", ").find((t) => t !== "NULL") ?? "NULL"];
   const t = type.toLowerCase();
   // MongoDB's BSON names, before the SQL ones: objectId is not an object, int32 is a number
   if (/^objectid/.test(t)) return "oid";

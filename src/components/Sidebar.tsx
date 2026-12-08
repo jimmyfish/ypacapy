@@ -84,16 +84,24 @@ function SchemaSide() {
     SEP,
     { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, `Drop ${name}`) },
   ];
+  // DynamoDB: the tree's one schema is the connection's region, with only tables in it, counted by DynamoDB itself
+  const region = engine === "dynamodb";
+  const est = region ? "DynamoDB's own count, updated about every six hours" : leaf.est;
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
     { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(engine, schema, name)}\n`) },
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
-    SEP,
-    // never run on the person's behalf: the statement opens in a query tab, behind the write guard
-    ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, `Truncate ${name}`) }]),
-    { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, `Drop ${name}`) },
+    // never run on the person's behalf: the statement opens in a query tab, behind the write guard. An engine with no
+    // DDL (DynamoDB's PartiQL has no truncate or drop) offers neither
+    ...(!can.alter
+      ? []
+      : [
+          SEP,
+          ...(!isTable(kind) ? [] : [{ label: "Truncate", danger: true, run: () => st.newQueryTab(`truncate table ${qualified(engine, schema, name)};\n`, `Truncate ${name}`) }]),
+          { label: "Drop", danger: true, run: () => st.newQueryTab(`drop ${dropWord(engine, kind)} ${qualified(engine, schema, name)};\n`, `Drop ${name}`) },
+        ]),
   ];
 
   // MongoDB: admin, config and local go last, under System databases, folded until opened; Cassandra's system_*
@@ -112,7 +120,8 @@ function SchemaSide() {
     const procs = node?.data?.procedures;
     const groups: Group[] = [
       ["tables", leaf.group, tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
-      ["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))],
+      // DynamoDB has no views
+      ...(region ? [] : [["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))] as Group]),
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
       ...(can.functions ? [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group] : []),
@@ -135,7 +144,7 @@ function SchemaSide() {
           indent={base || undefined}
           name={schema}
           items={[
-            { label: dbs ? `Refresh ${top}` : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
+            { label: dbs ? `Refresh ${top}` : region ? "Refresh tables" : "Refresh schema", icon: <RefreshCw {...ico} />, run: () => void st.loadSchema(schema) },
             { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(schema) },
             // ER diagram: engines with foreign keys
             ...(can.diagram ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }] : []),
@@ -194,7 +203,7 @@ function SchemaSide() {
                           <Kind {...icoC("kind")} />
                           <span className="name">{it.name}</span>
                           {it.est !== undefined && it.est !== null && (
-                            <span className="count est" title={leaf.est}>
+                            <span className="count est" title={est}>
                               {estimate(it.est)}
                             </span>
                           )}
@@ -208,6 +217,7 @@ function SchemaSide() {
       </div>
     );
   };
+  const refreshAll = dbs ? `Refresh ${top}s` : region ? "Refresh tables" : "Refresh schema";
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
   const body = (
@@ -227,7 +237,7 @@ function SchemaSide() {
   return (
     <>
       <div className="side-head">
-        <h2>{dbs ? `${can.db}s` : "Schema"}</h2>
+        <h2>{dbs ? `${can.db}s` : region ? "Tables" : "Schema"}</h2>
       </div>
       <div className="side-tools">
         <div className="search">
@@ -242,7 +252,7 @@ function SchemaSide() {
             onChange={(e) => setFilter(e.target.value)}
           />
         </div>
-        <button type="button" className="icon-btn icon-btn--outline" title={dbs ? `Refresh ${top}s` : "Refresh schema"} aria-label={dbs ? `Refresh ${top}s` : "Refresh schema"} onClick={() => st.refreshTree()}>
+        <button type="button" className="icon-btn icon-btn--outline" title={refreshAll} aria-label={refreshAll} onClick={() => st.refreshTree()}>
           <RefreshCw {...ico} />
         </button>
       </div>
@@ -259,7 +269,7 @@ function SchemaSide() {
                 Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
               </>
             }
-            line={`Searches ${names} in the ${dbs ? `${top}s` : "schemas"} loaded so far.`}
+            line={region ? `Searches the ${names} in this region.` : `Searches ${names} in the ${dbs ? `${top}s` : "schemas"} loaded so far.`}
           />
         )}
       </div>
@@ -547,6 +557,8 @@ function HistorySide() {
 
   const name = conn?.name ?? "";
   const picked = session?.database ?? "";
+  // DynamoDB has no databases: a run's place is the connection's region
+  const place = (database: string) => database || (conn?.engine === "dynamodb" ? session?.schema || session?.info?.defaultSchema || "" : "");
   // opens on this connection, on the database it ran on
   const openEntry = async (sql: string, database: string) => {
     const s = useStore.getState();
@@ -618,7 +630,7 @@ function HistorySide() {
             <div className="day">{dayLabel(d)}</div>
             {items.map((h) => (
               <div className="row" key={h.id}>
-                <button type="button" className="row-main" title={`${name}${h.database ? ` / ${h.database}` : ""}\n${h.sql}`} onClick={() => void openEntry(h.sql, h.database)}>
+                <button type="button" className="row-main" title={`${name}${place(h.database) ? ` / ${place(h.database)}` : ""}\n${h.sql}`} onClick={() => void openEntry(h.sql, h.database)}>
                   {h.database && h.database !== picked && <span className="hdb">{h.database}</span>}
                   <span className="name hq">{h.sql.replace(/\s+/g, " ").trim()}</span>
                   <span className="htime">{clockOf(h.startedAt)}</span>

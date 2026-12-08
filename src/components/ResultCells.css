@@ -12,3 +12,11 @@
 .grid tbody tr.row-fail td, .grid tbody tr.row-fail:is(:hover, [aria-selected]) td { background: color-mix(in srgb, var(--color-error) 7%, var(--color-paper)); }
 .grid tbody tr.row-fail td.cell-edit { background: color-mix(in srgb, var(--color-error) 18%, var(--color-paper)); color: var(--color-ink); }
 .grid tbody tr.row-fail td.cell-sel { box-shadow: inset 0 0 0 2px var(--color-error); }
+/* DynamoDB: an attribute an item doesn't have, hatched apart from NULL's pill. The hatch is an image over whatever
+   colour the row has (hovered, selected, deleted, failed), so it outranks those rules' background shorthands. Marked
+   to remove, it keeps the hatch on the green of a change waiting to save. */
+.grid tbody tr td.dy-absent, .grid tbody tr:is(:hover, [aria-selected], .row-del, .row-fail) td.dy-absent, .grid tbody tr.row-fail:is(:hover, [aria-selected]) td.dy-absent { background-image: repeating-linear-gradient(135deg, transparent 0 5px, color-mix(in srgb, var(--color-rule) 70%, transparent) 5px 6px); }
+.grid tbody tr td.dy-absent.cell-edit { background-color: color-mix(in srgb, var(--color-ok) 18%, var(--color-paper)); }
+/* the frozen key columns keep their own paper, so a deleted or failed item's row tint has to reach them too */
+.grid.pin tbody tr.row-del td:where(.pin-0, .pin-1, .pin-2, .pin-3):not(.cell-sel) { background: color-mix(in srgb, var(--color-error) 14%, var(--color-paper)); }
+.grid.pin tbody tr.row-fail td:where(.pin-0, .pin-1, .pin-2, .pin-3):not(.cell-sel, .cell-edit) { background: color-mix(in srgb, var(--color-error) 8%, var(--color-paper)); }

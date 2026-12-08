@@ -2,10 +2,11 @@ import "./RunKit.css";
 import { useEffect, useState, type ReactNode } from "react";
 import { shortCount } from "../lib/cells";
 import { duration } from "../lib/time";
-import { outcomeOf, runMs } from "../lib/runState";
-import { lostRun, type RunOutcome, type RunState } from "../types";
+import { capacityText, outcomeOf, runMs } from "../lib/runState";
+import { copyText } from "../lib/copyText";
+import { lostRun, type Engine, type RunOutcome, type RunState } from "../types";
 import { useDismiss } from "./useDismiss";
-import { ChevronDown, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
+import { ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
 import { LinkNote } from "./ConnStatus";
 
 /** The run kit the panes share: Refresh, Run, the elapsed timer, the results bar's chip and the error state. */
@@ -74,8 +75,9 @@ export function Elapsed({ since }: { since?: number }) {
   return <span>Started {((now - (since ?? now)) / 1000).toFixed(1)}&nbsp;s ago</span>;
 }
 
-/** The OK / Error / Running chip and the timing in the results bar. */
-export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
+/** The OK / Error / Running chip and the timing in the results bar. engine: DynamoDB says its read and write units
+ *  where the others say their limit (its limit is items read per page, which the pager's hint says) */
+export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNode; engine?: Engine }) {
   const o = outcomeOf(run);
   if (run.status === "running")
     return (
@@ -86,12 +88,19 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
     );
   if (!o) return <span className="push meta">{extra}</span>;
   const ms = runMs(o);
-  const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
+  const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : o.recover?.kind === "signIn" ? "Signed out" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
+  const dy = engine === "dynamodb";
   return (
     <span className="push meta">
       <span className={cls}>{text}</span>
       {ms !== null && <span className="dim">{duration(ms)}</span>}
-      {o.kind === "done" && o.limit !== null && <span className="dim">limit {o.limit}</span>}
+      {o.kind === "done" && o.limit !== null && !dy && <span className="dim">limit {o.limit}</span>}
+      {o.kind === "done" &&
+        capacityText(o.capacity).map((c) => (
+          <span className="dim" key={c}>
+            {c}
+          </span>
+        ))}
       {o.kind === "done" && o.read && <span className="dim">read {shortCount(o.read.rows)} rows</span>}
       {extra}
     </span>
@@ -101,6 +110,7 @@ export function RunMeta({ run, extra }: { run: RunState; extra?: ReactNode }) {
 /** Error states: the database's own words, or a lost connection with Reconnect. */
 /** actions: more buttons under the error (Qdrant: create the index an order needs) */
 export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Extract<RunOutcome, { kind: "error" }>; onReconnect: () => void; onFix?: (command: string) => void; onRetry?: () => void; actions?: ReactNode }) {
+  const [copied, setCopied] = useState(false);
   if (lostRun(o))
     return (
       <div className="state">
@@ -131,13 +141,30 @@ export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Ext
       <button type="button" className="btn" onClick={onRetry}>
         Run again
       </button>
+    ) : r?.kind === "signIn" ? (
+      // DynamoDB's expired SSO sign-in: the command that signs in again, for a terminal (ypacapy never runs it), then
+      // Run again once it's done; the profile is read from ~/.aws each time, so nothing changes here
+      <>
+        <button type="button" className="btn" onClick={() => void copyText(r.command, "the command").then((ok) => ok && setCopied(true))}>
+          <Copy {...ico} />
+          {copied ? "Copied" : "Copy the command"}
+        </button>
+        {onRetry && (
+          <button type="button" className="btn" onClick={onRetry}>
+            Run again
+          </button>
+        )}
+      </>
     ) : null;
   return (
     <div className="state">
       <div className="error-box">
         <strong>{o.title || "The query did not run"}</strong>
         {o.hint && <span className="hint-line">{o.hint}</span>}
-        {first && (
+        {/* a sign-in's says is the command to run, not an error from the server: plain */}
+        {first && r?.kind === "signIn" ? (
+          <pre className="db-says">{[first, ...rest].join("\n")}</pre>
+        ) : first && (
           <pre className="db-says">
             <span className="bad">{first}</span>
             {rest.length ? `\n${rest.join("\n")}` : ""}

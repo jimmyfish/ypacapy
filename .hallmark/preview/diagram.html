@@ -624,6 +624,7 @@
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
+      const sd = $("[data-scheme-desc]", row); if (sd) sd.textContent = auto ? `Used while your Mac is ${slot}` : `Any ${slot} scheme`;
       $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       $(".scheme-chip", row).outerHTML = dotsHtml(st[slot]);
     });
@@ -781,6 +782,8 @@
       });
     };
     sel.addEventListener("change", draw);
+    // a script that sets the value without a change (Settings restoring a level after Abort) asks for a redraw
+    sel.addEventListener("level-draw", draw);
     $$("[data-pick]", menu).forEach((b) => b.addEventListener("click", () => {
       menu.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus();
       if (sel.value === b.dataset.pick) return;
@@ -1206,7 +1209,7 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // ../../src/lib/diagram.ts
+  // src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
@@ -1526,7 +1529,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // ../../src/lib/diagramExport.ts
+  // src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {

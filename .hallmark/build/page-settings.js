@@ -6,7 +6,12 @@
   $$("[data-section]").forEach((b) => b.addEventListener("click", () => go(b.dataset.section)));
   window.pvShow = go;
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
-  const fromConn = (on) => { $$("[data-conn-group]").forEach((el) => { el.hidden = !on; }); };
+  const fromConn = (on) => {
+    $$("[data-conn-group]").forEach((el) => { el.hidden = !on; });
+    // the head's one line: from Home it's every connection; from a tab, that connection's own settings come first
+    $("[data-sub-all]").textContent = on ? "every connection" : "Applies to every connection";
+    const x = $(".set-dlg .sh-close"); x.dataset.base = on ? "./index.html" : "./home.html"; x.dataset.href = x.dataset.base;
+  };
   // Connection > Queries says what the connection's engine does: a Cassandra one (shop_cass) words the limit, the
   // timeout and the heartbeat its way, and sets its consistency here too, as in the Connect dialog's Options
   const connEngine = (e) => {
@@ -19,6 +24,7 @@
   let cnSaved = cnLevel.value, cnUnlocked = false;
   const renderCn = () => {
     const strict = cnLevel.value === "strict";
+    cnLevel.dispatchEvent(new Event("level-draw"));
     $("[data-pane=\"conn-security\"] .set-item .desc").textContent = { none: "Every statement runs", low: "Low asks to confirm before a write", strict: strict && !cnUnlocked ? "Locked. Lowering asks for the passphrase" : "Strict asks for the passphrase before a write" }[cnLevel.value];
     $("[data-cn-guarded]").hidden = cnLevel.value === "none";
     $("#cn-protect-toggle").hidden = !strict;

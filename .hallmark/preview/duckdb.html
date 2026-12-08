@@ -608,6 +608,7 @@ load httpfs;</pre></div>
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
+      const sd = $("[data-scheme-desc]", row); if (sd) sd.textContent = auto ? `Used while your Mac is ${slot}` : `Any ${slot} scheme`;
       $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       $(".scheme-chip", row).outerHTML = dotsHtml(st[slot]);
     });
@@ -765,6 +766,8 @@ load httpfs;</pre></div>
       });
     };
     sel.addEventListener("change", draw);
+    // a script that sets the value without a change (Settings restoring a level after Abort) asks for a redraw
+    sel.addEventListener("level-draw", draw);
     $$("[data-pick]", menu).forEach((b) => b.addEventListener("click", () => {
       menu.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus();
       if (sel.value === b.dataset.pick) return;

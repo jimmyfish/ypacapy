@@ -1,7 +1,7 @@
 import "./DocCards.css";
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useMemo, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "../store";
-import { fieldsOf, shellInline, shellPretty, typeOf } from "../lib/bson";
+import { fieldsOf, shellInline, shellKey, shellPretty, typeOf } from "../lib/bson";
 import {
   EDIT_TYPES,
   TYPE_LABEL,
@@ -250,6 +250,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
         <div
           className={`jv-row${changed ? " jv-chg" : ""}${editing && !f.orig && !fresh ? " jv-new" : ""}${folds ? " jv-folds" : ""}`}
           style={{ ["--d" as string]: depth }}
+          data-fid={f.id}
           onClick={(e) => {
             // a click anywhere on a foldable line folds it, but not on a control or after selecting text
             if ((e.target as HTMLElement).closest("input, select, button:not(.jv-caret)") || String(getSelection())) return;
@@ -370,6 +371,53 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     );
   }
 
+  // ⌘C over a selection. Inside one value: the text as selected (an ObjectId's hex). Over an object's or array's
+  // line, or over several lines: the fields themselves, as the Copy button writes them, each line's whole value even
+  // when it's folded; when the lines are all of one object's fields, that object. A card being edited copies as is.
+  function onCopy(e: ClipboardEvent<HTMLElement>, at: number, fields: Field[], editing: boolean) {
+    const sel = getSelection();
+    if (editing || !sel?.rangeCount || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    if (!e.currentTarget.contains(range.commonAncestorContainer)) return;
+    const rows = [...e.currentTarget.querySelectorAll<HTMLElement>(".jv-row[data-fid]")].filter((r) => range.intersectsNode(r));
+    if (!rows.length) return;
+    const nodeOf = (r: HTMLElement) => r.parentElement as HTMLElement;
+    const up = (n: HTMLElement) => n.parentElement?.closest<HTMLElement>(".jv-node") ?? null;
+    const rowOf = (n: HTMLElement) => n.querySelector<HTMLElement>(":scope > .jv-row");
+    const fieldOf = (r: HTMLElement | null) => (r ? origOf(fields, r.dataset.fid ?? "") : undefined);
+    const touched = new Set(rows.map(nodeOf));
+    // the lines whose own object or array isn't selected too: that one carries them
+    const top = rows.filter((r) => {
+      for (let p = up(nodeOf(r)); p; p = up(p)) if (touched.has(p)) return false;
+      return true;
+    });
+    const first = fieldOf(top[0]);
+    if (!first || (top.length === 1 && rows.length === 1 && !isContainer(first))) return;
+    const text = (v: unknown) => (json ? JSON.stringify(v, null, 2) : shellPretty(v));
+    const parentOf = (r: HTMLElement) => {
+      const p = up(nodeOf(r));
+      return p ? fieldOf(rowOf(p)) : null;
+    };
+    const named = (r: HTMLElement) => {
+      const f = fieldOf(r);
+      if (!f) return "";
+      return parentOf(r)?.type === "array" ? text(f.orig?.value) : `${json ? JSON.stringify(f.key) : shellKey(f.key)}: ${text(f.orig?.value)}`;
+    };
+    let out: string;
+    if (top.length === 1) {
+      const v = top[0].querySelector(".jv-v");
+      out = v?.contains(range.startContainer) && v.contains(range.endContainer) ? text(first.orig?.value) : named(top[0]);
+    } else {
+      const parents = new Set(top.map((r) => up(nodeOf(r))));
+      const [only] = parents;
+      const parent = parents.size === 1 ? (only ? fieldOf(rowOf(only)) : null) : undefined;
+      const all = parent === null ? live(fields).length : parent ? live(parent.kids).length : -1;
+      out = top.length === all ? text(parent ? parent.orig?.value : docs[at]) : top.map(named).join(",\n");
+    }
+    e.preventDefault();
+    e.clipboardData.setData("text/plain", out);
+  }
+
   // Example from fields: the paths and types the Fields tab lists (from the documents on this page; nothing is
   // read), as a document with an empty value of each field's type. An array of objects gets one object; _id is
   // left to the server. A field's first type seen wins, null only when it is all there was.
@@ -419,7 +467,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     const hasId = idOf(at) !== undefined;
     const noId = "The projection leaves _id out, so this document can't be picked out to change";
     return (
-      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`} onKeyDown={onKey}>
+      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`} onKeyDown={onKey} onCopy={(e) => onCopy(e, at, fields, editing)}>
         {!mine && (
           <div className="jv-acts" role="toolbar" aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`}>
             <button

@@ -7,6 +7,7 @@ import type { TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { Braces, ChevronRight, FileCode, RotateCcw, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
 import { keyLabel } from "../lib/platform";
+import { pairKey } from "../lib/autoPair";
 
 /**
  * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection; DocTabPane.tsx
@@ -36,6 +37,7 @@ export function Box({ id, label, icon, value, placeholder, invalid, onChange, cl
         aria-invalid={invalid || undefined}
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => pairKey(e, onChange)}
       />
     </label>
   );

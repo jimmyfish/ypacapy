@@ -21,7 +21,7 @@ import { Onsen } from "./Onsen";
 import { heartbeatOn } from "../lib/heartbeat";
 import { COPY } from "../lib/platform";
 import { CONSOLE_KEEP, validKeep } from "../lib/consoleLog";
-import { Check, ChevronDown, Search, Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, ShieldCheck, Terminal, TriangleAlert, Type, ico, RefreshCw } from "./Icon";
+import { Check, ChevronDown, Search, Info, SquareTerminal, CircleArrowDown, CircleCheck, ExternalLink, FolderOpen, LoaderCircle, Lock, RotateCcw, Settings2, ShieldCheck, Terminal, TriangleAlert, Type, X, ico, RefreshCw } from "./Icon";
 import { SetItem, WARNINGS, useProtectLock } from "./ConnFields";
 import { ConnOptions } from "./ConnOptions";
 import { optionsOf, savedOptions, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
@@ -60,8 +60,31 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
   );
   // a connection's section with no connection open (Settings opened from Home) falls back to Appearance
   const pane = PANES.find((p) => p.key === section && (!p.conn || conn)) ?? PANES.find((p) => p.key === "appearance")!;
+  // voidHTTP's Shell head: a tinted tile, the title over one line of context, close at the right
+  const head = (
+    <div className="sh-head">
+      <span className="sh-tile">
+        <Settings2 {...ico} />
+      </span>
+      <div className="sh-title">
+        <h2 id="set-t">Settings</h2>
+        <p className="sh-sub" id="set-s">
+          {conn ? (
+            <>
+              <b>{conn.name}</b> first, then every connection
+            </>
+          ) : (
+            "Applies to every connection"
+          )}
+        </p>
+      </div>
+      <button type="button" className="icon-btn sh-close" aria-label="Close" title="Close  Esc" onClick={onClose}>
+        <X {...ico} />
+      </button>
+    </div>
+  );
   return (
-    <Dialog className="wide" label="Settings" head={<h2>Settings</h2>} onClose={onClose}>
+    <Dialog className="wide set-dlg" labelledBy="set-t" head={head} onClose={onClose}>
       <div className="vars settings">
         <ul>
           {conn && (
@@ -242,7 +265,7 @@ function Hl({ name, q }: { name: string; q: string }) {
  * Enter or a click picks, Esc puts the saved one back. The highlighted scheme shows on the whole app until then
  * (themePeek); opening puts the highlight on the saved scheme and nothing previews until the highlight moves.
  */
-function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; value: string; onChange: (id: string) => void }) {
+function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; desc: string; value: string; onChange: (id: string) => void }) {
   const setPeek = useStore((s) => s.setThemePeek);
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -359,7 +382,7 @@ function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; value
   });
 
   return (
-    <SetItem label={p.label} htmlFor={p.id}>
+    <SetItem label={p.label} desc={p.desc} htmlFor={p.id}>
       <SchemeChip id={p.value} />
       <div className="ths" ref={wrap}>
         <button ref={trig} id={p.id} type="button" className="field ths-trigger" aria-haspopup="listbox" aria-expanded={open} onClick={() => (open ? close() : show())}>
@@ -428,9 +451,9 @@ function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; value
   );
 }
 
-function FontRow(p: { id: string; label: string; placeholder: string; fonts: string[]; font?: string; size: number; sizes: number[]; onFont: (v: string | undefined) => void; onSize: (n: number) => void }) {
+function FontRow(p: { id: string; label: string; desc: string; placeholder: string; fonts: string[]; font?: string; size: number; sizes: number[]; onFont: (v: string | undefined) => void; onSize: (n: number) => void }) {
   return (
-    <SetItem label={p.label} htmlFor={p.id}>
+    <SetItem label={p.label} desc={p.desc} htmlFor={p.id}>
       <input
         id={p.id}
         className="field set-font"
@@ -475,7 +498,7 @@ function AppearancePane() {
     <div className="set-pane">
       <h3>Appearance</h3>
       <div className="set-list">
-        <SetItem label="Theme">
+        <SetItem label="Theme" desc="Auto follows your Mac's appearance">
           <div className="seg seg--lg" role="group" aria-label="Theme">
             {(["auto", "light", "dark"] as const).map((t) => (
               <button key={t} type="button" aria-pressed={theme === t} onClick={() => void set({ theme: t === "auto" ? undefined : t })}>
@@ -486,24 +509,25 @@ function AppearancePane() {
         </SetItem>
         {theme === "auto" ? (
           <>
-            <SchemeRow id="set-scheme-light" slot="light" label="Light theme" value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
-            <SchemeRow id="set-scheme-dark" slot="dark" label="Dark theme" value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
+            <SchemeRow id="set-scheme-light" slot="light" label="Light theme" desc="Used while your Mac is light" value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
+            <SchemeRow id="set-scheme-dark" slot="dark" label="Dark theme" desc="Used while your Mac is dark" value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
           </>
         ) : (
           <SchemeRow
             id="set-scheme"
             slot={theme}
             label="Color scheme"
+            desc={`Any ${theme} scheme`}
             value={(theme === "dark" ? settings.darkScheme : settings.lightScheme) ?? DEFAULT_SCHEME[theme]}
             onChange={(v) => void set(theme === "dark" ? { darkScheme: v } : { lightScheme: v })}
           />
         )}
-        <SetItem label="Compact mode" htmlFor="set-compact">
+        <SetItem label="Compact mode" desc="UI elements take up less screen space" htmlFor="set-compact">
           <input id="set-compact" className="switch" type="checkbox" role="switch" checked={settings.compact === true} onChange={(e) => void set({ compact: e.target.checked || undefined })} />
         </SetItem>
-        <FontRow id="set-ui-font" label="Interface font" placeholder="System default" fonts={fonts.all} font={settings.fontUi} size={settings.fontSizeUi ?? 14} sizes={[12, 13, 14, 15, 16]} onFont={(fontUi) => void set({ fontUi })} onSize={size(14, "fontSizeUi")} />
-        <FontRow id="set-table-font" label="Table font" placeholder="System monospace" fonts={fonts.all} font={settings.fontTable} size={settings.fontSizeTable ?? 13} sizes={[11, 12, 13, 14, 15, 16]} onFont={(fontTable) => void set({ fontTable })} onSize={size(13, "fontSizeTable")} />
-        <FontRow id="set-console-font" label="Editor font" placeholder="System monospace" fonts={fonts.mono} font={settings.fontMono} size={settings.fontSizeCode ?? 13} sizes={[11, 12, 13, 14, 15, 16, 18]} onFont={(fontMono) => void set({ fontMono })} onSize={size(13, "fontSizeCode")} />
+        <FontRow id="set-ui-font" label="Interface font" desc="Menus, tabs and dialogs" placeholder="System default" fonts={fonts.all} font={settings.fontUi} size={settings.fontSizeUi ?? 14} sizes={[12, 13, 14, 15, 16]} onFont={(fontUi) => void set({ fontUi })} onSize={size(14, "fontSizeUi")} />
+        <FontRow id="set-table-font" label="Table font" desc="Result grids and row details" placeholder="System monospace" fonts={fonts.all} font={settings.fontTable} size={settings.fontSizeTable ?? 13} sizes={[11, 12, 13, 14, 15, 16]} onFont={(fontTable) => void set({ fontTable })} onSize={size(13, "fontSizeTable")} />
+        <FontRow id="set-console-font" label="Editor font" desc="The query editor and console" placeholder="System monospace" fonts={fonts.mono} font={settings.fontMono} size={settings.fontSizeCode ?? 13} sizes={[11, 12, 13, 14, 15, 16, 18]} onFont={(fontMono) => void set({ fontMono })} onSize={size(13, "fontSizeCode")} />
         <div className="set-sample" aria-label="Sample">
           <span className="set-sample-ui">
             Refunds by customer <span className="muted">Saved queries / Reports</span>
@@ -514,11 +538,12 @@ function AppearancePane() {
       </div>
       <button
         type="button"
-        className="link set-reset"
+        className="btn set-reset"
         onClick={() =>
           void set({ theme: undefined, lightScheme: undefined, darkScheme: undefined, compact: undefined, fontUi: undefined, fontTable: undefined, fontMono: undefined, fontSizeUi: undefined, fontSizeTable: undefined, fontSizeCode: undefined })
         }
       >
+        <RotateCcw {...ico} />
         Reset to defaults
       </button>
     </div>
@@ -538,7 +563,7 @@ function QueriesPane() {
         <SetItem label="Statement timeout" htmlFor="set-timeout" desc="0 lets a statement run as long as it takes">
           <NumField id="set-timeout" value={s.statementTimeout ?? 30} unit="s" clean={digits} accept={inRange(0, 86400)} onCommit={(n) => void set({ statementTimeout: n === 30 ? undefined : n })} />
         </SetItem>
-        <SetItem label="Keep query history" htmlFor="set-hist">
+        <SetItem label="Keep query history" desc="Every statement you run, in the History rail" htmlFor="set-hist">
           <input id="set-hist" className="switch" type="checkbox" role="switch" checked={s.keepHistory !== false} onChange={(e) => void set({ keepHistory: e.target.checked ? undefined : false })} />
         </SetItem>
         <SetItem label="Connection heartbeat" desc="Keeps idle connections open, for servers that drop them" htmlFor="set-beat">

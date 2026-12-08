@@ -1335,7 +1335,7 @@ const sw = (id, on) => `<input id="${id}" class="switch" type="checkbox" role="s
 // one colour scheme slot: the scheme's chip and a trigger; common.js opens the searchable menu (voidHTTP's theme picker)
 const schemeRow = (slot) => `
               <div class="set-item" data-scheme-row="${slot}">
-                <div class="set-text"><span class="set-label" id="set-scheme-${slot}-label" data-scheme-label></span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-${slot}-label" data-scheme-label></span><span class="desc" data-scheme-desc></span></div>
                 <div class="set-ctl"><span class="scheme-chip" aria-hidden="true"></span><div class="ths" data-ths="${slot}">
                   <button type="button" class="field ths-trigger" data-ths-open="${slot}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-${slot}-label"><span class="name"></span>${ic("chevron-down")}</button>
                 </div></div>
@@ -1390,7 +1390,7 @@ const warnRows = (p, follow, h = "h4", attrs = "") => `<${h} class="cx-h"${attrs
 const connSecurityPane = () => `
       <div class="set-pane" data-pane="conn-security">
         <h3>Security <span class="cx-h-note">shop_prod only</span></h3>
-        <div class="set-list">${setItem("Security level", "Low asks to confirm before a write", choice("cn-level", [["none", "None"], ["low", "Low"], ["strict", "Strict"]], "low"), "cn-level")}
+        <div class="set-list">${setItem("Security level", "Low asks to confirm before a write", levelPick("cn-level", "low"), "cn-level-btn")}
         </div>
         <div data-cn-guarded>
         <div class="protect-head cx-protect-head">
@@ -1424,8 +1424,12 @@ pages["settings.html"] = page({
   barHtml: bar("settings", [["conn-security", "Connection: Security"], ["conn-strict", "Connection: Strict"], ["lower-ask", "Lower from Strict"], ["lower-low", "Lower to Low, Touch ID"], ["lower-wrong", "Lower, wrong passphrase"], ["unlock-ask", "Unlock protection"], ["conn-queries", "Connection: Queries"], ["conn-queries-ca", "Connection: Queries, Cassandra"], ["home", "Opened from Home"], ["appearance", "Appearance"], ["queries", "Queries"], ["console", "Console history"], ["console-bad", "Console: invalid number"], ["console-none", "Console: keep none"], ["console-one", "Console: one at a time"], ["security", "Security"], ["pass-set", "Passphrase set"], ["pass-new", "Set passphrase"], ["pass-new-differ", "Set, they differ"], ["pass-change", "Change passphrase"], ["pass-disable", "Disable passphrase"], ["pass-disable-wrong", "Disable, wrong passphrase"], ["pass-reset", "Forgot passphrase"], ["data", "Data on this Mac"], ["updates", "Updates"], ["upd-idle", "Not checked yet"], ["upd-checking", "Checking"], ["upd-available", "Update available"], ["upd-downloading", "Downloading"], ["upd-installing", "Installing"], ["upd-ready", "Ready to restart"], ["upd-error", "Check failed"], ["upd-dev", "Dev build"]]),
   body: app({ current: "shop_prod", side: schemaSide("") + historySide + savedSide, work: queryWork, overlay: `
 <div class="backdrop" data-close="./index.html">
-  <div class="dialog wide" role="dialog" aria-modal="true" aria-label="Settings">
-    <h2>Settings</h2>
+  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t" aria-describedby="set-s">
+    <div class="sh-head">
+      <span class="sh-tile">${ic("settings-2")}</span>
+      <div class="sh-title"><h2 id="set-t">Settings</h2><p class="sh-sub" id="set-s"><span data-conn-group><b data-cn-name>shop_prod</b> first, then</span><span data-sub-all>every connection</span></p></div>
+      <button type="button" class="icon-btn sh-close" aria-label="Close" title="Close  Esc" data-href="./index.html">${ic("x")}</button>
+    </div>
     <div class="vars settings">
       <ul>
         <li class="group" data-conn-group><span>Connection</span><span class="cx-h-note" data-cn-name>shop_prod</span></li>
@@ -1443,18 +1447,18 @@ ${connSecurityPane()}
 ${connQueriesPane()}
       <div class="set-pane" data-pane="appearance" hidden>
         <h3>Appearance</h3>
-        <div class="set-list">${setItem("Theme", "", `<div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div>`)}${schemeRow("light")}${schemeRow("dark")}${setItem("Compact mode", "", sw("set-compact", false), "set-compact")}${fontRow("set-ui-font", "Interface font", "", "System default", "--font-ui", "--font-size-ui", [12, 13, 14, 15, 16], 14)}${fontRow("set-table-font", "Table font", "", "System monospace", "--font-table", "--font-size-table", [11, 12, 13, 14, 15, 16], 13)}${fontRow("set-console-font", "Editor font", "", "System monospace", "--font-mono", "--font-size-code", [11, 12, 13, 14, 15, 16, 18], 13)}
+        <div class="set-list">${setItem("Theme", "Auto follows your Mac's appearance", `<div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div>`)}${schemeRow("light")}${schemeRow("dark")}${setItem("Compact mode", "UI elements take up less screen space", sw("set-compact", false), "set-compact")}${fontRow("set-ui-font", "Interface font", "Menus, tabs and dialogs", "System default", "--font-ui", "--font-size-ui", [12, 13, 14, 15, 16], 14)}${fontRow("set-table-font", "Table font", "Result grids and row details", "System monospace", "--font-table", "--font-size-table", [11, 12, 13, 14, 15, 16], 13)}${fontRow("set-console-font", "Editor font", "The query editor and console", "System monospace", "--font-mono", "--font-size-code", [11, 12, 13, 14, 15, 16, 18], 13)}
           <div class="set-sample" aria-label="Sample">
             <span class="set-sample-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
             <code><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
             <code style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
           </div>
         </div>
-        <button type="button" class="link set-reset" id="set-reset">Reset to defaults</button>
+        <button type="button" class="btn set-reset" id="set-reset">${ic("rotate-ccw")}Reset to defaults</button>
       </div>
       <div class="set-pane" data-pane="queries" hidden>
         <h3>Queries</h3>
-        <div class="set-list">${setItem("Row limit", "Added to a select that has no limit of its own", unit("set-limit", "100", "rows"), "set-limit")}${setItem("Statement timeout", "", unit("set-timeout", "30", "s"), "set-timeout")}${setItem("Keep query history", "", sw("set-hist", true), "set-hist")}${setItem("Connection heartbeat", "Sends select 1 on every open connection, for servers that drop idle ones", sw("set-beat", true), "set-beat")}${setItem("Every", "Below the server idle timeout", unit("set-beat-every", "30", "s"), "set-beat-every").replace("class=\"set-item\"", "class=\"set-item set-item--sub\" data-when-beat")}
+        <div class="set-list">${setItem("Row limit", "Added to a select that has no limit of its own", unit("set-limit", "100", "rows"), "set-limit")}${setItem("Statement timeout", "0 lets a statement run as long as it takes", unit("set-timeout", "30", "s"), "set-timeout")}${setItem("Keep query history", "Every statement you run, in the History rail", sw("set-hist", true), "set-hist")}${setItem("Connection heartbeat", "Sends select 1 on every open connection, for servers that drop idle ones", sw("set-beat", true), "set-beat")}${setItem("Every", "Below the server idle timeout", unit("set-beat-every", "30", "s"), "set-beat-every").replace("class=\"set-item\"", "class=\"set-item set-item--sub\" data-when-beat")}
         </div>
       </div>
 ${consolePane()}

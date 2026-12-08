@@ -541,8 +541,12 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
   </div>
 </div>
 <div class="backdrop" data-close="./index.html">
-  <div class="dialog wide" role="dialog" aria-modal="true" aria-label="Settings">
-    <h2>Settings</h2>
+  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t" aria-describedby="set-s">
+    <div class="sh-head">
+      <span class="sh-tile"><svg aria-hidden="true" class="ico"><use href="#i-settings-2"/></svg></span>
+      <div class="sh-title"><h2 id="set-t">Settings</h2><p class="sh-sub" id="set-s"><span data-conn-group><b data-cn-name>shop_prod</b> first, then</span><span data-sub-all>every connection</span></p></div>
+      <button type="button" class="icon-btn sh-close" aria-label="Close" title="Close  Esc" data-href="./index.html"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
+    </div>
     <div class="vars settings">
       <ul>
         <li class="group" data-conn-group><span>Connection</span><span class="cx-h-note" data-cn-name>shop_prod</span></li>
@@ -561,8 +565,14 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
         <h3>Security <span class="cx-h-note">shop_prod only</span></h3>
         <div class="set-list">
               <div class="set-item">
-                <div class="set-text"><label for="cn-level">Security level</label><span class="desc">Low asks to confirm before a write</span></div>
-                <div class="set-ctl"><span class="select-wrap"><select id="cn-level" class="field set-choice"><option value="none">None</option><option value="low" selected>Low</option><option value="strict">Strict</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span></div>
+                <div class="set-text"><label for="cn-level-btn">Security level</label><span class="desc">Low asks to confirm before a write</span></div>
+                <div class="set-ctl"><div class="menu-anchor level-pick" data-level-pick="cn-level">
+                  <select id="cn-level" hidden aria-hidden="true" tabindex="-1"><option value="none">None</option><option value="low" selected>Low</option><option value="strict">Strict</option></select>
+                  <button type="button" class="field set-choice level-btn" id="cn-level-btn" data-menu="cn-level-menu" aria-haspopup="menu" aria-expanded="false"><svg aria-hidden="true" class="ico guard-ico"><use href="#i-shield-off"/></svg><span class="env-name">None</span><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></button>
+                  <div class="menu guard-menu" id="cn-level-menu" role="menu" aria-label="Security level" hidden>
+                    <button type="button" role="menuitemradio" aria-checked="false" data-pick="none" data-icon="shield-off"><svg aria-hidden="true" class="ico"><use href="#i-shield-off"/></svg><span class="gm-text"><span>None</span><small data-desc="Every statement runs">Every statement runs</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" role="menuitemradio" aria-checked="false" data-pick="low" data-icon="shield"><svg aria-hidden="true" class="ico"><use href="#i-shield"/></svg><span class="gm-text"><span>Low</span><small data-desc="Confirm the picked statements">Confirm the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button><button type="button" role="menuitemradio" aria-checked="false" data-pick="strict" data-icon="lock"><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><span class="gm-text"><span>Strict</span><small data-desc="Passphrase for the picked statements">Passphrase for the picked statements</small></span><svg aria-hidden="true" class="ico tick"><use href="#i-check"/></svg></button>
+                  </div>
+                </div></div>
               </div>
         </div>
         <div data-cn-guarded>
@@ -651,27 +661,27 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
         <h3>Appearance</h3>
         <div class="set-list">
               <div class="set-item">
-                <div class="set-text"><span class="set-label">Theme</span></div>
+                <div class="set-text"><span class="set-label">Theme</span><span class="desc">Auto follows your Mac's appearance</span></div>
                 <div class="set-ctl"><div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div></div>
               </div>
               <div class="set-item" data-scheme-row="light">
-                <div class="set-text"><span class="set-label" id="set-scheme-light-label" data-scheme-label></span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-light-label" data-scheme-label></span><span class="desc" data-scheme-desc></span></div>
                 <div class="set-ctl"><span class="scheme-chip" aria-hidden="true"></span><div class="ths" data-ths="light">
                   <button type="button" class="field ths-trigger" data-ths-open="light" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-light-label"><span class="name"></span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
                 </div></div>
               </div>
               <div class="set-item" data-scheme-row="dark">
-                <div class="set-text"><span class="set-label" id="set-scheme-dark-label" data-scheme-label></span></div>
+                <div class="set-text"><span class="set-label" id="set-scheme-dark-label" data-scheme-label></span><span class="desc" data-scheme-desc></span></div>
                 <div class="set-ctl"><span class="scheme-chip" aria-hidden="true"></span><div class="ths" data-ths="dark">
                   <button type="button" class="field ths-trigger" data-ths-open="dark" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-dark-label"><span class="name"></span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
                 </div></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-compact">Compact mode</label></div>
+                <div class="set-text"><label for="set-compact">Compact mode</label><span class="desc">UI elements take up less screen space</span></div>
                 <div class="set-ctl"><input id="set-compact" class="switch" type="checkbox" role="switch"></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-ui-font">Interface font</label></div>
+                <div class="set-text"><label for="set-ui-font">Interface font</label><span class="desc">Menus, tabs and dialogs</span></div>
                 <div class="set-ctl">
                   <input id="set-ui-font" class="field set-font" list="set-ui-font-list" placeholder="System default" spellcheck="false" data-font-name="--font-ui">
                   <datalist id="set-ui-font-list"><option value="SF Pro"></option><option value="Helvetica Neue"></option><option value="Avenir Next"></option><option value="Inter"></option><option value="Georgia"></option></datalist>
@@ -679,7 +689,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 </div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-table-font">Table font</label></div>
+                <div class="set-text"><label for="set-table-font">Table font</label><span class="desc">Result grids and row details</span></div>
                 <div class="set-ctl">
                   <input id="set-table-font" class="field set-font" list="set-table-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-table">
                   <datalist id="set-table-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
@@ -687,7 +697,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 </div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-console-font">Editor font</label></div>
+                <div class="set-text"><label for="set-console-font">Editor font</label><span class="desc">The query editor and console</span></div>
                 <div class="set-ctl">
                   <input id="set-console-font" class="field set-font" list="set-console-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-mono">
                   <datalist id="set-console-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
@@ -700,7 +710,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
             <code style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
           </div>
         </div>
-        <button type="button" class="link set-reset" id="set-reset">Reset to defaults</button>
+        <button type="button" class="btn set-reset" id="set-reset"><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Reset to defaults</button>
       </div>
       <div class="set-pane" data-pane="queries" hidden>
         <h3>Queries</h3>
@@ -710,11 +720,11 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
                 <div class="set-ctl"><span class="unit-field"><input id="set-limit" class="field" inputmode="numeric" value="100"><span class="unit">rows</span></span></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-timeout">Statement timeout</label></div>
+                <div class="set-text"><label for="set-timeout">Statement timeout</label><span class="desc">0 lets a statement run as long as it takes</span></div>
                 <div class="set-ctl"><span class="unit-field"><input id="set-timeout" class="field" inputmode="numeric" value="30"><span class="unit">s</span></span></div>
               </div>
               <div class="set-item">
-                <div class="set-text"><label for="set-hist">Keep query history</label></div>
+                <div class="set-text"><label for="set-hist">Keep query history</label><span class="desc">Every statement you run, in the History rail</span></div>
                 <div class="set-ctl"><input id="set-hist" class="switch" type="checkbox" role="switch" checked></div>
               </div>
               <div class="set-item">
@@ -1209,6 +1219,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       row.hidden = !auto && slot !== st.mode;
       if (row.hidden) return;
       $("[data-scheme-label]", row).textContent = auto ? (slot === "light" ? "Light theme" : "Dark theme") : "Color scheme";
+      const sd = $("[data-scheme-desc]", row); if (sd) sd.textContent = auto ? `Used while your Mac is ${slot}` : `Any ${slot} scheme`;
       $(".ths-trigger .name", row).textContent = byId(st[slot]).name;
       $(".scheme-chip", row).outerHTML = dotsHtml(st[slot]);
     });
@@ -1366,6 +1377,8 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
       });
     };
     sel.addEventListener("change", draw);
+    // a script that sets the value without a change (Settings restoring a level after Abort) asks for a redraw
+    sel.addEventListener("level-draw", draw);
     $$("[data-pick]", menu).forEach((b) => b.addEventListener("click", () => {
       menu.hidden = true; btn.setAttribute("aria-expanded", "false"); btn.focus();
       if (sel.value === b.dataset.pick) return;
@@ -1754,7 +1767,12 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
   $$("[data-section]").forEach((b) => b.addEventListener("click", () => go(b.dataset.section)));
   window.pvShow = go;
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
-  const fromConn = (on) => { $$("[data-conn-group]").forEach((el) => { el.hidden = !on; }); };
+  const fromConn = (on) => {
+    $$("[data-conn-group]").forEach((el) => { el.hidden = !on; });
+    // the head's one line: from Home it's every connection; from a tab, that connection's own settings come first
+    $("[data-sub-all]").textContent = on ? "every connection" : "Applies to every connection";
+    const x = $(".set-dlg .sh-close"); x.dataset.base = on ? "./index.html" : "./home.html"; x.dataset.href = x.dataset.base;
+  };
   // Connection > Queries says what the connection's engine does: a Cassandra one (shop_cass) words the limit, the
   // timeout and the heartbeat its way, and sets its consistency here too, as in the Connect dialog's Options
   const connEngine = (e) => {
@@ -1767,6 +1785,7 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
   let cnSaved = cnLevel.value, cnUnlocked = false;
   const renderCn = () => {
     const strict = cnLevel.value === "strict";
+    cnLevel.dispatchEvent(new Event("level-draw"));
     $("[data-pane=\"conn-security\"] .set-item .desc").textContent = { none: "Every statement runs", low: "Low asks to confirm before a write", strict: strict && !cnUnlocked ? "Locked. Lowering asks for the passphrase" : "Strict asks for the passphrase before a write" }[cnLevel.value];
     $("[data-cn-guarded]").hidden = cnLevel.value === "none";
     $("#cn-protect-toggle").hidden = !strict;

@@ -19,6 +19,7 @@ import { ColumnEditor } from "./ColumnEditor";
 import { ChevronDown, ChevronRight, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
+import { pairKey } from "../lib/autoPair";
 
 /**
  * Rows (or documents) per page on a table or collection tab: just the number. The default is the connection's row
@@ -403,7 +404,10 @@ export function TablePane({ tab }: { tab: TableTab }) {
             autoComplete="off"
             value={tab.where}
             onChange={(e) => st.updateTab(tab.id, "table", { where: e.target.value })}
-            onKeyDown={(e) => e.key === "Enter" && void st.readTable(tab.id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") void st.readTable(tab.id);
+              else pairKey(e, (where) => st.updateTab(tab.id, "table", { where }));
+            }}
           />
         </div>
         <RefreshBtn title="Read this page again" disabled={busy || session.status !== "open"} onClick={() => void st.readTable(tab.id, { offset: tab.offset })} />

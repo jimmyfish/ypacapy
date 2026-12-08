@@ -73,6 +73,8 @@ function numText(v: unknown): string {
 }
 
 const key = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : JSON.stringify(k));
+/** a field name as mongosh writes it: bare when it can be, quoted when not */
+export const shellKey = key;
 const q = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n")}'`;
 
 /** A scalar as mongosh prints it inside a document; null for objects and arrays */

@@ -71,3 +71,7 @@
 @media (prefers-reduced-motion: reduce) { .jv-kids, .jv-kids-in { transition: none; } }
 /* Example from fields, in a new document's foot */
 .jv-example .ico { width: 14px; height: 14px; margin-right: var(--space-3xs); }
+/* a card's text can be selected and copied (⌘C writes the fields when the selection covers more than one value);
+   its controls can't */
+.jv-doc { -webkit-user-select: text; user-select: text; }
+.jv-caret, .jv-caret-sp, .jv-acts, .jv-tools, .jv-kind, .jv-foot, .jv-add { -webkit-user-select: none; user-select: none; }

@@ -132,6 +132,9 @@ export interface EngineCaps {
    *  `write`, what a stopped write leaves behind; `any`, what it says before Stop of any run, write or not, and
    *  `line`, what it says while it stops (SQLite stops at the next row); null: nothing worth saying before Stop */
   stop: { via?: string; write?: string; any?: string; line?: string } | null;
+  /** `stop` for one connection, where its way in changes how Stop goes (Supabase's Transaction pooler can't cancel);
+   *  undefined: the engine's `stop` */
+  stopOn?: (c: Conn) => EngineCaps["stop"] | undefined;
   /** what the statement timeout did; null: Settings › Queries sets it */
   timedOut: string | null;
   /** the wire protocol and SQL of an engine it shares a driver with: "pg" (PostgreSQL, CockroachDB), "my" (MySQL,

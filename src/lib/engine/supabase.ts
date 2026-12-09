@@ -85,6 +85,12 @@ export const supabase: EngineDef = {
   group: "SQL",
   caps: {
     ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
+    // the Transaction pooler: no session id to cancel by, since the server connection behind it changes, so Stop only
+    // closes the connection (db/pools/run.rs)
+    stopOn: (c) =>
+      supabaseWay(c.host, c.port) === "Transaction pooler"
+        ? { line: "Closing the connection: the Transaction pooler can't cancel", write: "The Transaction pooler can't cancel, so ypacapy closes the connection. This write may still finish on the server." }
+        : undefined,
     wire: "pg",
     sql: PG_SQL,
     schemaPick: true,

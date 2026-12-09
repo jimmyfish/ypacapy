@@ -32,6 +32,8 @@ export const ENGINE_LABEL = byEngine((c) => c.label);
 /** Why a connection's rows and columns don't change here; null: they do. The engine's reason, or a file it opens read only. */
 export const editLock = (c: Conn | undefined): string | null =>
   caps(c?.engine).readOnly ?? (c?.readOnly ? "This connection opens the file read only. Turn off Read only in its settings to change rows or columns here." : null);
+/** How Stop goes on this connection: its own way where it has one (stopOn), else its engine's */
+export const stopOf = (c: Conn): EngineCaps["stop"] => caps(c.engine).stopOn?.(c) ?? caps(c.engine).stop;
 /** each engine's default port */
 export const PORTS = byEngine((c) => c.port);
 /** every URL scheme an engine reads, and the ones other clients write for it, as the engine */

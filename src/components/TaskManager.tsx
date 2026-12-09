@@ -2,7 +2,7 @@ import "./TaskManager.css";
 import { useEffect, useMemo, useState } from "react";
 import { topModal, useStore } from "../store";
 import type { Conn } from "../types";
-import { caps } from "../lib/caps";
+import { stopOf } from "../lib/caps";
 import { isWrite } from "../lib/writeTag";
 import { useDismiss } from "../lib/usePopover";
 import { useStopping } from "../store/taskManager";
@@ -36,13 +36,13 @@ export interface RunItem {
 
 /** what Stop does, said while it happens */
 function stoppingLine(c: Conn): string {
-  const stop = caps(c.engine).stop;
+  const stop = stopOf(c);
   if (stop?.via) return `Asked ${c.name} to stop it, with ${stop.via}`;
   return stop?.line ?? "Stopping it…";
 }
 /** the one thing worth knowing before Stop, when there is one */
 function note(r: RunItem): string | null {
-  const stop = caps(r.conn.engine).stop;
+  const stop = stopOf(r.conn);
   return stop?.any ?? (r.write ? (stop?.write ?? null) : null);
 }
 

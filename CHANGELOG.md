@@ -13,7 +13,7 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **Pick a colour scheme from a searchable menu.** Each scheme has a chip with three lines of code in its own colours. Type to filter by name or family; the highlighted scheme previews on the whole app until `Enter`, a click or `Esc`. In Auto, the Light slot lists light schemes and the Dark slot dark ones.
 - **Brackets and quotes pair up in the query boxes.** In a document tab's Filter, Project and Sort boxes and a table tab's where box, typing `(`, `[`, `{` or a quote adds the closing mark. Typing the closing mark steps over it, and `Backspace` in an empty pair removes both. A mark typed over a selection wraps it. One `⌘Z` undoes it.
 - **Copy part of a document card.** The cards' text can be selected now, on MongoDB, Elasticsearch and Qdrant. `⌘C` inside one value copies the text you selected. Over whole lines, it copies those fields as Copy writes them, with folded values written out in full.
-- **`MERGE` asks as itself.** The write guard names `MERGE` with only the `INSERT`, `UPDATE` and `DELETE` its `WHEN` clauses do, where every `MERGE` used to count as all three.
+- **`MERGE` asks as itself.** The write guard names `MERGE` with only the `INSERT`, `UPDATE` and `DELETE` its `WHEN` clauses do, where every `MERGE` used to count as all three. What to protect lists it only where the engine has `MERGE`: PostgreSQL, Supabase, SQL Server, Oracle and DuckDB.
 
 ### Changed
 

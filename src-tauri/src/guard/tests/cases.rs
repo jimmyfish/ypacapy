@@ -248,7 +248,14 @@ fn each_engine_lists_its_kinds() {
     assert!(names(MS).contains(&"EXEC"));
     assert!(names(CH).contains(&"OPTIMIZE") && names(CH).contains(&"SYSTEM"));
     assert!(names(DK).contains(&"COPY … TO") && names(DK).contains(&"INSTALL") && names(DK).contains(&"LOAD"));
-    assert_eq!(names(DY), ["INSERT", "UPDATE", "DELETE", "MERGE"]);
+    assert_eq!(names(DY), ["INSERT", "UPDATE", "DELETE"]);
+    // MERGE only where the engine has it
+    for e in [PG, MS, OR, DK] {
+        assert!(names(e).contains(&"MERGE"), "{e:?}");
+    }
+    for e in [MY, Engine::Mariadb, LITE, CR, CH, CS, DY] {
+        assert!(!names(e).contains(&"MERGE"), "{e:?}");
+    }
     assert!(names(OR).contains(&"PL/SQL block") && names(OR).contains(&"PURGE") && names(OR).contains(&"FLASHBACK"));
     // in What to protect's order, each a kind the guard knows
     for e in shared::SQL_ENGINES {

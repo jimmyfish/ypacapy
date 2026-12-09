@@ -543,18 +543,21 @@ impl Cuts {
 mod lists {
     use super::Kind::{self, *};
 
-    /// The kinds every SQL engine's What to protect lists: what the shared reading can give
+    /// The kinds every SQL engine's What to protect lists: what the shared reading can give. MERGE only where the
+    /// engine has it (PostgreSQL 15+, SQL Server, Oracle, DuckDB); MySQL, MariaDB, SQLite, CockroachDB, ClickHouse,
+    /// CQL and PartiQL don't
     pub(super) const SQL: &[Kind] = &[Insert, Update, Delete, Merge, Alter, Drop, Truncate, Create, Grant, Revoke];
-    pub(super) const MYSQL: &[Kind] = &[Insert, Update, Delete, Replace, Merge, Alter, Drop, Truncate, Create, Grant, Revoke];
+    pub(super) const MYSQL: &[Kind] = &[Insert, Update, Delete, Replace, Alter, Drop, Truncate, Create, Grant, Revoke];
     /// SQLite empties a table with DELETE (no TRUNCATE), and a file has no users to grant to
-    pub(super) const SQLITE: &[Kind] = &[Insert, Update, Delete, Merge, Alter, Drop, Create];
-    pub(super) const COCKROACH: &[Kind] = &[Insert, Update, Delete, Merge, ClusterSetting, Alter, Drop, Truncate, Create, Grant, Revoke];
+    pub(super) const SQLITE: &[Kind] = &[Insert, Update, Delete, Alter, Drop, Create];
+    pub(super) const COCKROACH: &[Kind] = &[Insert, Update, Delete, ClusterSetting, Alter, Drop, Truncate, Create, Grant, Revoke];
     pub(super) const MSSQL: &[Kind] = &[Insert, Update, Delete, Exec, Merge, Alter, Drop, Truncate, Create, Grant, Revoke];
-    pub(super) const CLICKHOUSE: &[Kind] = &[Insert, Update, Delete, Replace, Merge, Optimize, System, Alter, Drop, Truncate, Create, Grant, Revoke];
+    pub(super) const CLICKHOUSE: &[Kind] = &[Insert, Update, Delete, Replace, Optimize, System, Alter, Drop, Truncate, Create, Grant, Revoke];
     /// a file has no users to grant to
     pub(super) const DUCKDB: &[Kind] = &[Insert, Update, Delete, Merge, CopyTo, Install, Load, Alter, Drop, Truncate, Create];
     /// PartiQL only reads and writes items (IAM grants, not SQL)
-    pub(super) const DYNAMODB: &[Kind] = &[Insert, Update, Delete, Merge];
+    pub(super) const DYNAMODB: &[Kind] = &[Insert, Update, Delete];
+    pub(super) const CASSANDRA: &[Kind] = &[Insert, Update, Delete, Alter, Drop, Truncate, Create, Grant, Revoke];
     pub(super) const ORACLE: &[Kind] = &[Insert, Update, Delete, PlSql, Merge, Purge, Flashback, Alter, Drop, Truncate, Create, Grant, Revoke];
 }
 
@@ -588,7 +591,7 @@ static CASSANDRA: EngineGuard = EngineGuard {
     cut: cassandra::cut,
     lead: cassandra::LEAD,
     sql: SqlGuard { parse: false, own_limit: Some(cassandra::limit), words_fit: true, update_all: false, ..PLAIN },
-    ..plain(&GenericDialect, lists::SQL)
+    ..plain(&GenericDialect, lists::CASSANDRA)
 };
 // DynamoDB: PartiQL is read by its words (guard/dynamodb.rs); the generic dialect only tokenizes it and cuts the run
 static DYNAMODB: EngineGuard = EngineGuard {

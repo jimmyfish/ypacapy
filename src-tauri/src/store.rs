@@ -99,6 +99,7 @@ impl LocalStore {
 }
 
 #[derive(Serialize, Deserialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryEntry {
     pub id: i64,
@@ -110,6 +111,7 @@ pub struct HistoryEntry {
     pub started_at: i64,
     pub ms: i64,
     pub rows: Option<i64>,
+    #[cfg_attr(test, ts(type = "\"ok\" | \"error\" | \"cancelled\""))]
     pub status: String,
     pub error: Option<String>,
 }
@@ -155,6 +157,7 @@ pub async fn clear_history(conn_id: String, store: State<'_, LocalStore>) -> Res
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Saved {
     #[serde(default)]
@@ -164,6 +167,7 @@ pub struct Saved {
     pub name: String,
     pub sql: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub conn_id: Option<String>,
     #[serde(default)]
     pub created_at: i64,

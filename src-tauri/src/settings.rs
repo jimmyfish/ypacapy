@@ -2,7 +2,7 @@
 //! for what it enforces itself: the statement timeout, the row limit, history and the heartbeat.
 //! Passphrase protection is per connection (connections.toml); only the passphrase itself is app-wide.
 
-use std::sync::RwLock;
+use std::sync::{Arc, RwLock};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -11,8 +11,14 @@ use tauri::State;
 use crate::conns::SecurityLevel;
 use crate::paths::{config_dir, write_atomic};
 
+/// Rust's copy of settings.toml: the settings it enforces, parsed once when the file is loaded or saved (enforced()
+/// runs several times per query). `saving` holds one save from its "lowering from Strict" check through its write, so
+/// two saves can't both pass the check against the same old value.
 #[derive(Default)]
-pub struct SettingsState(pub RwLock<Value>);
+pub struct SettingsState {
+    now: RwLock<Arc<Enforced>>,
+    saving: tokio::sync::Mutex<()>,
+}
 
 /// The settings Rust enforces itself, typed. A key that's missing, or of the wrong type in a hand-edited file, is its
 /// default; every other key is the frontend's, kept as it is in `rest`.
@@ -69,9 +75,21 @@ impl Enforced {
 }
 
 impl SettingsState {
+    /// Settings as `v` gives them (settings.toml as read, or as the app saves it); the app starts from default() and
+    /// set(), so only tests build one this way
+    #[cfg(test)]
+    pub fn new(v: Value) -> SettingsState {
+        SettingsState { now: RwLock::new(Arc::new(Enforced::from_value(&v))), saving: Default::default() }
+    }
+
     /// The settings Rust enforces, as they are now
-    pub fn enforced(&self) -> Enforced {
-        self.0.read().map(|v| Enforced::from_value(&v)).unwrap_or_default()
+    pub fn enforced(&self) -> Arc<Enforced> {
+        Arc::clone(&self.now.read().unwrap_or_else(|p| p.into_inner()))
+    }
+
+    /// Takes `v` as the settings now
+    pub fn set(&self, v: &Value) {
+        *self.now.write().unwrap_or_else(|p| p.into_inner()) = Arc::new(Enforced::from_value(v));
     }
 }
 
@@ -96,9 +114,11 @@ pub fn read_file() -> Result<Value, String> {
 }
 
 #[tauri::command]
-pub fn load_settings(state: State<SettingsState>) -> Result<Value, String> {
+pub async fn load_settings(state: State<'_, SettingsState>) -> Result<Value, String> {
+    // after any save in flight, so the file read is the one it wrote
+    let _saving = state.saving.lock().await;
     let v = read_file()?;
-    *state.0.write().map_err(|e| e.to_string())? = v.clone();
+    state.set(&v);
     Ok(v)
 }
 
@@ -110,9 +130,10 @@ pub async fn save_settings(state: State<'_, SettingsState>, settings: Value, app
     if !settings.is_object() {
         return Err("Settings must be a table".into());
     }
-    let strict = |e: Enforced| e.default_level == SecurityLevel::Strict;
-    let old = Enforced::from_value(&*state.0.read().map_err(|e| e.to_string())?);
-    let lowers = strict(old) && !strict(Enforced::from_value(&settings));
+    let strict = |e: &Enforced| e.default_level == SecurityLevel::Strict;
+    // held through the write: the old value checked is the one this save replaces
+    let _saving = state.saving.lock().await;
+    let lowers = strict(&state.enforced()) && !strict(&Enforced::from_value(&settings));
     if lowers && crate::keychain::has_passphrase().await? {
         crate::auth::approve_default_lowering(approval).await?;
     }
@@ -123,6 +144,6 @@ pub async fn save_settings(state: State<'_, SettingsState>, settings: Value, app
         let _ = std::fs::copy(&path, path.with_extension("toml.unreadable"));
     }
     write_atomic(&path, &text)?;
-    *state.0.write().map_err(|e| e.to_string())? = settings;
+    state.set(&settings);
     Ok(())
 }

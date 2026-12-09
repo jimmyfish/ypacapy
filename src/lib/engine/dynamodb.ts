@@ -93,11 +93,65 @@ const dyWriteType = (type: string): string | null => {
   return t.length > 1 ? null : (t[0] ?? "S");
 };
 
-/** a JSON value as PartiQL writes it (a string as SQL's, quotes doubled): strings S, numbers N, objects maps, arrays lists */
+/** A JSON number as written: DynamoDB keeps 38 digits, and JSON.parse would round one past 2^53 */
+class DyNum {
+  constructor(readonly text: string) {}
+}
+
+/** `text`, valid JSON (JSON.parse said so), read as JSON.parse does except its numbers stay DyNum, exact */
+function exactJson(text: string): unknown {
+  let i = 0;
+  const skip = () => {
+    while (i < text.length && " \t\n\r".includes(text[i])) i++;
+  };
+  const token = (re: RegExp) => {
+    const t = (re.exec(text.slice(i)) as RegExpExecArray)[0];
+    i += t.length;
+    return t;
+  };
+  // items up to `close`, each read by `item`, after the opening bracket
+  const items = (close: string, item: () => void) => {
+    i++;
+    skip();
+    if (text[i] === close) return void i++;
+    do {
+      item();
+      skip();
+    } while (text[i++] === ",");
+  };
+  const value = (): unknown => {
+    skip();
+    const c = text[i];
+    if (c === "{") {
+      // no prototype: a "__proto__" key is an own key, as JSON.parse makes it
+      const o: Record<string, unknown> = Object.create(null);
+      items("}", () => {
+        const k = value() as string;
+        skip();
+        i++; // the colon
+        o[k] = value();
+      });
+      return o;
+    }
+    if (c === "[") {
+      const a: unknown[] = [];
+      items("]", () => a.push(value()));
+      return a;
+    }
+    if (c === '"') return JSON.parse(token(/^"(?:[^"\\]|\\.)*"/));
+    const t = token(/^(?:true|false|null|-?[\d.eE+-]+)/);
+    return t === "true" ? true : t === "false" ? false : t === "null" ? null : new DyNum(t);
+  };
+  return value();
+}
+
+/** a JSON value as PartiQL writes it (a string as SQL's, quotes doubled): strings S, numbers N as written, objects
+ *  maps, arrays lists */
 function dyJson(v: unknown): string {
   if (v === null) return "null";
   if (typeof v === "string") return sqlStr(v);
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  if (v instanceof DyNum) return v.text;
+  if (typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return `[${v.map(dyJson).join(", ")}]`;
   return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${sqlStr(k)}: ${dyJson(x)}`).join(", ")}}`;
 }
@@ -109,10 +163,11 @@ function dyLit(col: string, ty: string, v: string | null): string {
   if (v === null) return "null";
   const parse = (what: string): unknown => {
     try {
-      return JSON.parse(v);
+      JSON.parse(v);
     } catch {
       throw new Error(`${col} takes ${what}, written as JSON.`);
     }
+    return exactJson(v);
   };
   switch (ty) {
     case "N":
@@ -137,10 +192,10 @@ function dyLit(col: string, ty: string, v: string | null): string {
     case "NS": {
       const a = parse("a set");
       const num = ty === "NS";
-      if (!Array.isArray(a) || !a.every((x) => (num ? (typeof x === "number" || (typeof x === "string" && NUM.test(x))) : typeof x === "string")))
+      if (!Array.isArray(a) || !a.every((x) => (num ? x instanceof DyNum || (typeof x === "string" && NUM.test(x)) : typeof x === "string")))
         throw new Error(`${col} takes a set of ${num ? "numbers" : "strings"}, written as a JSON array.`);
       if (!a.length) throw new Error(`${col} needs at least one value: DynamoDB has no empty set.`);
-      return `<<${a.map((x) => (num ? String(x) : sqlStr(x as string))).join(", ")}>>`;
+      return `<<${a.map((x) => (x instanceof DyNum ? x.text : num ? (x as string) : sqlStr(x as string))).join(", ")}>>`;
     }
     case "B":
     case "BS":

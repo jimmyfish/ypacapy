@@ -3,6 +3,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { useStore } from "../../store";
 import { highlightInline } from "../../lib/dialect";
 import { MONO_FALLBACK, UI_FALLBACK, stack, systemFonts } from "../../lib/fonts";
+import { COPY } from "../../lib/platform";
 import { BUILTIN, DEFAULT_SCHEME, SCHEMES, isDark, schemeInk, schemeSwatch, type BuiltinId } from "../../lib/themes";
 import type { Settings } from "../../types";
 import { SetItem } from "../ConnFields";
@@ -206,7 +207,7 @@ export function AppearancePane() {
     <div className="set-pane">
       <h3>Appearance</h3>
       <div className="set-list">
-        <SetItem label="Theme" desc="Auto follows your Mac's appearance">
+        <SetItem label="Theme" desc={`Auto follows ${COPY.here}'s appearance`}>
           <div className="seg seg--lg" role="group" aria-label="Theme">
             {(["auto", "light", "dark"] as const).map((t) => (
               <button key={t} type="button" aria-pressed={theme === t} onClick={() => void set({ theme: t === "auto" ? undefined : t })}>
@@ -217,8 +218,8 @@ export function AppearancePane() {
         </SetItem>
         {theme === "auto" ? (
           <>
-            <SchemeRow id="set-scheme-light" slot="light" label="Light theme" desc="Used while your Mac is light" value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
-            <SchemeRow id="set-scheme-dark" slot="dark" label="Dark theme" desc="Used while your Mac is dark" value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
+            <SchemeRow id="set-scheme-light" slot="light" label="Light theme" desc={`Used while ${COPY.here} is light`} value={settings.lightScheme ?? DEFAULT_SCHEME.light} onChange={(lightScheme) => void set({ lightScheme })} />
+            <SchemeRow id="set-scheme-dark" slot="dark" label="Dark theme" desc={`Used while ${COPY.here} is dark`} value={settings.darkScheme ?? DEFAULT_SCHEME.dark} onChange={(darkScheme) => void set({ darkScheme })} />
           </>
         ) : (
           <SchemeRow

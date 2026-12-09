@@ -1,8 +1,9 @@
 /** How a value reads, from its column type (the result set's own metadata). */
 import type { ColMeta } from "../types";
 
-/** oid, doc and arr: MongoDB objectId, object and array (lib/bson.ts draws them) */
-export type Kind = "num" | "bool" | "ts" | "json" | "bytes" | "text" | "oid" | "doc" | "arr";
+/** oid, doc and arr: MongoDB objectId, object and array (lib/bson.ts draws them). bytes aren't edited in the grid;
+ *  hex is bytes that come and go as hex text (Oracle's RAW), so they are */
+export type Kind = "num" | "bool" | "ts" | "json" | "bytes" | "hex" | "text" | "oid" | "doc" | "arr";
 
 /** DynamoDB's type tags; a column whose items differ joins them: "S, NULL" */
 const DY_TAG = /^(?:S|N|B|BOOL|NULL|M|L|SS|NS|BS)(?:, (?:S|N|B|BOOL|NULL|M|L|SS|NS|BS))*$/;
@@ -22,11 +23,17 @@ export function kindOf(type: string): Kind {
   if (/^array/.test(t)) return "arr";
   if (/^(int32|int64|decimal128)/.test(t)) return "num";
   if (/^bool/.test(t)) return "bool";
+  // an interval (PostgreSQL's, Oracle's INTERVAL DAY TO SECOND) is text, not the int its name starts with; ClickHouse's
+  // IntervalSecond (one word) is a count, so a number
+  if (/^interval\b/.test(t)) return "text";
   if (/^(int|integer|smallint|bigint|tinyint|mediumint|serial|bigserial|smallserial|numeric|decimal|real|float|double|money|oid|year)/.test(t)) return "num";
+  // Oracle, upper case as it spells them: NUMBER(14,2), BINARY_FLOAT, BINARY_DOUBLE (FLOAT is above); and
+  // Elasticsearch's _cat column of numbers, number
+  if (/^(number|binary_float|binary_double)\b/.test(t)) return "num";
+  // Oracle: RAW(16) and LONG RAW are bytes as hex text both ways (hextoraw), so the grid edits them; BLOB is below
+  if (/^(raw|long raw)\b/.test(t)) return "hex";
   // DuckDB: 128-bit and unsigned integers (its lists, structs and maps come as DuckDB writes them, not JSON: text)
   if (/^(u?hugeint|utinyint|usmallint|uinteger|ubigint|bignum)$/.test(t)) return "num";
-  // Elasticsearch: a _cat column of numbers
-  if (t === "number") return "num";
   // Cassandra: varint and counter are numbers; its collections and tuples come as JSON
   if (/^(varint|counter)$/.test(t)) return "num";
   if (/^(map|set|list|frozen|tuple|vector)</.test(t)) return "json";

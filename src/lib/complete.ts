@@ -7,7 +7,9 @@
  */
 import type { ColumnsEntry, Engine, TreeTable } from "../types";
 import { estimate } from "./cells";
-import { KEYWORDS, pgWire, quoteIdent, runs } from "./sql";
+import { quoteIdent } from "./sql";
+import { KEYWORDS, runs } from "./dialect";
+import { caps } from "./caps";
 
 /** a table the statement names, with its alias; `known` once it matches a loaded schema's table */
 export interface Ref {
@@ -88,11 +90,11 @@ interface Tok {
 
 const PIECE = /"(?:[^"]|"")*"|`[^`]*`|[A-Za-z_][\w$]*|\d[\w.]*|\S/g;
 
-/** words and punctuation outside strings and comments */
-function tokens(src: string): Tok[] {
+/** words and punctuation outside strings and comments; keywords: the dialect's (its own count too) */
+function tokens(src: string, keywords?: ReadonlySet<string>): Tok[] {
   const out: Tok[] = [];
   let pos = 0;
-  for (const [cls, t] of runs(src)) {
+  for (const [cls, t] of runs(src, keywords)) {
     if (cls !== "q-c" && cls !== "q-s") {
       PIECE.lastIndex = 0;
       for (let m = PIECE.exec(t); m; m = PIECE.exec(t)) out.push({ t: m[0], lo: m[0].toLowerCase(), pos: pos + m.index, end: pos + m.index + m[0].length });
@@ -103,7 +105,7 @@ function tokens(src: string): Tok[] {
 }
 
 const unquote = (t: string) => (t[0] === '"' ? t.slice(1, -1).replace(/""/g, '"') : t[0] === "`" ? t.slice(1, -1).replace(/``/g, "`") : t);
-const isName = (k: Tok | undefined): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (/^[A-Za-z_]/.test(k.t) && !KEYWORDS.has(k.lo)));
+const isName = (k: Tok | undefined, keywords: ReadonlySet<string> = KEYWORDS): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (/^[A-Za-z_]/.test(k.t) && !keywords.has(k.lo)));
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 function findSchema(src: Source, name: string): string | null {
@@ -118,11 +120,13 @@ function findTable(src: Pick<Source, "tables">, schema: string, name: string): s
 
 /** What fits at the caret, or null when nothing should come up (a string, a comment, an alias, a selection). */
 export function completeContext(text: string, at: number, src: Source): Ctx | null {
+  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
+  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
   // the statement around the caret; nothing inside a string or a comment
   let pos = 0;
   let start = 0;
   let end = text.length;
-  for (const [cls, t] of runs(text)) {
+  for (const [cls, t] of runs(text, keywords)) {
     const next = pos + t.length;
     if (!cls) {
       for (let i = t.indexOf(";"); i >= 0; i = t.indexOf(";", i + 1)) {
@@ -145,7 +149,7 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
   const qual = m[1] ? unquote(m[1]) : null;
   const from = rel - m[0].length;
   if (from > 0 && /[\w$."`]/.test(before[from - 1])) return null; // 12abc, a.b.c
-  const toks = tokens(stmt);
+  const toks = tokens(stmt, keywords);
   const prior = toks.filter((k) => k.end <= from);
   const prev = prior[prior.length - 1];
 
@@ -156,12 +160,12 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
     let j = i + 1;
     for (;;) {
       const a = toks[j];
-      if (!isName(a)) break;
+      if (!named(a)) break;
       let schema = src.schema;
       let table = unquote(a.t);
       let last = a;
       const b = toks[j + 2];
-      if (toks[j + 1]?.t === "." && isName(b)) {
+      if (toks[j + 1]?.t === "." && named(b)) {
         schema = findSchema(src, table) ?? table;
         table = unquote(b.t);
         last = b;
@@ -171,7 +175,7 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
       let alias: string | null = null;
       if (toks[j]?.lo === "as") j++;
       const c = toks[j];
-      if (isName(c) && c.end !== rel) {
+      if (named(c) && c.end !== rel) {
         alias = unquote(c.t);
         j++;
       }
@@ -203,15 +207,22 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
   }
   if (!prev) return null;
   if (TABLE_KW.has(prev.lo) || (prev.t === "," && clause === "from")) return { ...base, mode: "tables", schema: src.schema };
-  if (prev.lo === "as" || (clause && TABLE_KW.has(clause) && isName(prev))) return null; // naming an alias
+  if (prev.lo === "as" || (clause && TABLE_KW.has(clause) && named(prev))) return null; // naming an alias
   if (!clause || NO_COLUMNS.has(clause)) return null;
   return { ...base, mode: "columns", tables: refs };
 }
 
-/** a name as it must be written: bare when it can be, quoted otherwise */
+/** a name as it must be written: bare when it can be, quoted otherwise. Where unquoted names fold (its dialect's fold) only a
+ *  name already in the folded case goes bare: PostgreSQL's orders, but "Orders" quoted. Oracle keeps an unquoted name
+ *  in capitals, so INVOICES goes in as invoices (the way people write it, and the same name); invoices, stored as
+ *  typed, is quoted */
 export function sqlName(engine: Engine, name: string): string {
-  const bare = pgWire(engine) ? /^[a-z_][a-z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_$]*$/;
-  return bare.test(name) && !KEYWORDS.has(name.toLowerCase()) ? name : quoteIdent(engine, name);
+  const sql = caps(engine).sql;
+  const fold = sql?.fold;
+  const keyword = (sql?.keywords ?? KEYWORDS).has(name.toLowerCase());
+  if (fold === "upper") return /^[A-Z][A-Z0-9_$#]*$/.test(name) && !keyword ? name.toLowerCase() : quoteIdent(engine, name);
+  const bare = fold === "lower" ? /^[a-z_][a-z0-9_$]*$/ : /^[A-Za-z_][A-Za-z0-9_$]*$/;
+  return bare.test(name) && !keyword ? name : quoteIdent(engine, name);
 }
 
 /** The names that fit the context and match the word: names that start with it first, then names that contain it. */

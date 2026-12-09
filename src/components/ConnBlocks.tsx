@@ -2,7 +2,8 @@ import type { ConnDraft } from "../lib/connDraft";
 import { AWS_REGIONS, type ConnBlock } from "../lib/connSpec";
 import { READ_PREFS } from "../lib/connUrl";
 import { supabaseHostHelp } from "../lib/supabase";
-import type { AwsAuth, Conn, ReadPref } from "../types";
+import { ORACLE_PRIV_HELP } from "../lib/oracle";
+import type { AwsAuth, Conn, OraclePrivilege, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";
 
@@ -122,6 +123,59 @@ function ReadIntent({ draft, set }: BlockProps) {
 /** Supabase, after Host and Port: which way in they are (a pooler or the direct host), as they're typed */
 function SupabaseHost({ draft }: BlockProps) {
   return <span className="help cx-full cx-under">{supabaseHostHelp(draft.host, draft.port)}</span>;
+}
+
+/** Oracle, before the service: whether it's a service name or (on an older database) a SID */
+function OracleBy({ draft, set, untest }: BlockProps) {
+  const by = (sid: boolean) => {
+    set({ oracleSid: sid });
+    untest();
+  };
+  return (
+    <>
+      <span className="cx-label" id="c-orby-l">
+        Connect by
+      </span>
+      <span className="cx-full">
+        <span className="seg seg--lg" role="group" aria-labelledby="c-orby-l">
+          <button type="button" aria-pressed={!draft.oracleSid} onClick={() => by(false)}>
+            Service name
+          </button>
+          <button type="button" aria-pressed={draft.oracleSid} onClick={() => by(true)}>
+            SID
+          </button>
+        </span>
+      </span>
+    </>
+  );
+}
+
+/** Oracle's Advanced: Sign in as a normal user, SYSDBA or SYSOPER */
+function OraclePriv({ draft, set, untest }: BlockProps) {
+  return (
+    <>
+      <label htmlFor="c-orpriv">Sign in as</label>
+      <span className="cx-full">
+        <Select
+          id="c-orpriv"
+          className="field"
+          aria-describedby="c-orpriv-h"
+          value={draft.privilege || "normal"}
+          onChange={(e) => {
+            set({ privilege: e.target.value === "normal" ? "" : (e.target.value as OraclePrivilege) });
+            untest();
+          }}
+        >
+          <option value="normal">Normal user</option>
+          <option value="sysdba">SYSDBA</option>
+          <option value="sysoper">SYSOPER</option>
+        </Select>
+      </span>
+      <span className="help cx-full cx-under" id="c-orpriv-h">
+        {ORACLE_PRIV_HELP}
+      </span>
+    </>
+  );
 }
 
 /** A REST engine's Advanced: the path prefix every request goes under */
@@ -296,6 +350,8 @@ const BLOCKS: Record<ConnBlock, (p: BlockProps) => React.JSX.Element> = {
   mongoReads: MongoReads,
   redisKeys: RedisKeys,
   supabaseHost: SupabaseHost,
+  oracleBy: OracleBy,
+  oraclePriv: OraclePriv,
 };
 
 /** an engine's block by its name in lib/connSpec.ts; nothing for none */

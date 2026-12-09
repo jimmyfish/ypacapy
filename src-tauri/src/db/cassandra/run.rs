@@ -105,6 +105,10 @@ pub(super) type Gathered = sql_run::Gathered;
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Cassandra);
+    // only comments: nothing to send
+    if stmts.is_empty() {
+        return Err("Nothing to run.".into());
+    }
     // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state
     let paged = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
     let notes: Vec<Note> = if paged { vec![] } else { sql_run::as_written(run.rows.adds(), &run.c, "limit").into_iter().collect() };
@@ -133,7 +137,7 @@ async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, toke
         if let Some(to) = use_of(sql) {
             match race(o.session(&to), &token, run.timeout_s).await {
                 Ok(r) => r?,
-                Err(timeout) => return Ok(Some(timeout)),
+                Err(stop) => return Ok(Some(stop)),
             };
             g.notes.push(Note::new(NoteKind::Note, format!("Now in keyspace {to}, for the rest of this run. The query line's keyspace is unchanged.")));
             ks = to;
@@ -152,7 +156,7 @@ async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, toke
         };
         let (r, more, note) = match race(work, &token, run.timeout_s).await {
             Ok(r) => r?,
-            Err(timeout) => return Ok(Some(timeout)),
+            Err(stop) => return Ok(Some(stop)),
         };
         g.notes.extend(note);
         for w in r.warnings() {

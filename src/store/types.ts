@@ -280,6 +280,7 @@ export interface State {
    * key follows. Resolves to the error to show, null when it was written, undefined when the ask was cancelled.
    */
   writeKey(tabId: string, cmd: string, what: WriteWhat): Promise<string | null | undefined>;
+  /** a table tab's Info, read again; a call while a read is out waits on that one (one read per tab at a time) */
   loadTableInfo(tabId: string): Promise<void>;
   /** a read a table tab makes on its own (a count, a point's vectors): a lost connection marks the session lost, as
    *  a page's read does; the error still goes back to the tab */

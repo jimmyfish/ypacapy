@@ -147,7 +147,7 @@ function messageLines(o: RunOutcome, name: string, fam: FamilySpec, engine: Engi
     case "done":
       // DynamoDB's own first line says the time, the connection and the region already: its notes go as Rust wrote them
       if (engine === "dynamodb") return o.messages;
-      return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.server})` }];
+      return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.at ? `${o.server}, ${o.at}` : o.server})` }];
     case "error":
       return o.messages?.length ? o.messages : (o.says ?? o.message).split("\n").map((text) => ({ kind: "info", text }));
     case "cancelled":
@@ -618,7 +618,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
           </span>
         }
         cancelledLine={
-          o?.kind === "cancelled" && (rest ? rest.cancelled : o.timeout ? (caps(conn.engine).timedOut ?? "Settings › Queries sets how long a statement may run.") : (caps(conn.engine).cancelled ?? "Capy asked the database to stop the statement."))
+          o?.kind === "cancelled" && (rest ? rest.cancelled : o.closed ? (caps(conn.engine).closed ?? "ypacapy closed the query's connection to stop it. The next run opens a new connection.") : o.timeout ? (caps(conn.engine).timedOut ?? "Settings › Queries sets how long a statement may run.") : (caps(conn.engine).cancelled ?? "Capy asked the database to stop the statement."))
         }
         onRetry={again}
         // Redis WRONGTYPE: the line that failed becomes the command that reads the key's type, and runs.

@@ -35,6 +35,9 @@ pub enum Engine {
     /// PostgreSQL behind Supabase's poolers (or straight to the project's database), so the same sqlx driver and
     /// catalog reads; its own name and glyph, SSL on by default, and the Transaction pooler's limits (Conn::supabase_way)
     Supabase,
+    /// Oracle Database over its own wire protocol (TNS, 1521; TCPS for TLS) through Oracle's pure-Rust thin driver,
+    /// oracledb: its own module. A connection goes to one service (a pluggable database), and a schema is a user.
+    Oracle,
 }
 
 impl Engine {
@@ -56,13 +59,14 @@ impl Engine {
             Engine::Duckdb => "DuckDB",
             Engine::Dynamodb => "DynamoDB",
             Engine::Supabase => "Supabase",
+            Engine::Oracle => "Oracle",
         }
     }
     /// A database file on this Mac, not a server: SQLite and DuckDB
     pub fn file_based(self) -> bool {
         match self {
             Engine::Sqlite | Engine::Duckdb => true,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Dynamodb | Engine::Supabase => false,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Dynamodb | Engine::Supabase | Engine::Oracle => false,
         }
     }
     /// Its kinds of write (What to protect's list) and how the guard reads them
@@ -72,7 +76,7 @@ impl Engine {
             Engine::Redis => &crate::redis_cli::VOCAB,
             Engine::Elasticsearch | Engine::Opensearch => &crate::es_req::VOCAB,
             Engine::Qdrant => &crate::qd_req::VOCAB,
-            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb | Engine::Supabase => &crate::guard::SQL_VOCAB,
+            Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Mssql | Engine::Cockroach | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb | Engine::Supabase | Engine::Oracle => &crate::guard::SQL_VOCAB,
         }
     }
     /// MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver
@@ -86,7 +90,7 @@ impl Engine {
             Engine::Mysql | Engine::Mariadb => Some(Sqlx::Mysql),
             Engine::Sqlite => Some(Sqlx::Sqlite),
             Engine::Cockroach => Some(Sqlx::Cockroach),
-            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb => None,
+            Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Mssql | Engine::Qdrant | Engine::Clickhouse | Engine::Cassandra | Engine::Duckdb | Engine::Dynamodb | Engine::Oracle => None,
         }
     }
     /// The port a connection without one goes to (ClickHouse with TLS: 8443, clickhouse.rs). SQLite and DuckDB have none;
@@ -105,6 +109,8 @@ impl Engine {
             Engine::Cassandra => 9042,
             // an HTTPS endpoint, never dialled by port: aws-config picks the region's endpoint (or the connection's own)
             Engine::Dynamodb => 443,
+            // TCPS listeners are usually on 2484: the connection says its own port (Conn::port), New connection fills it
+            Engine::Oracle => 1521,
         }
     }
 }
@@ -157,6 +163,14 @@ pub enum AwsAuth {
     Profile,
     /// an access key ID (`user`) and secret access key (the keychain password), and a session token when there is one
     Keys,
+}
+
+/// Oracle's Sign in as: SYSDBA or SYSOPER, for a user granted it. Missing = a normal user.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "lowercase")]
+pub enum OraclePrivilege {
+    Sysdba,
+    Sysoper,
 }
 
 /// A connection's TLS: off, on, or on without checking the certificate. Missing: Conn::tls_mode.
@@ -373,6 +387,16 @@ pub struct Conn {
     /// DuckDB: open the file read only (access_mode=read_only), so another process may hold it too
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub read_only: bool,
+    /// Oracle: `database` is a SID, not a service name (older databases; a pluggable database has a service name)
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub oracle_sid: bool,
+    /// Oracle: a TNS descriptor pasted whole, "(DESCRIPTION=…)". Connecting uses it as written (its retry and security
+    /// settings stay); host, port and the service are read from it for the dialog. Missing = host, port and service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub descriptor: Option<String>,
+    /// Oracle: Sign in as; missing = a normal user
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub privilege: Option<OraclePrivilege>,
     /// DuckDB: let DuckDB download and load the extensions a query needs on its own (autoinstall and autoload of
     /// known extensions); off = an INSTALL or LOAD typed and asked about by the guard, nothing else
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

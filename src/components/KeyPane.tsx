@@ -11,7 +11,7 @@ import { RedisType } from "./RedisType";
 import { Select } from "./Select";
 import { useDismiss } from "./useDismiss";
 import { CodeEditor } from "./CodeEditor";
-import { esc } from "../lib/sql";
+import { esc } from "../lib/dialect";
 import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { RunBody } from "./RunBody";
@@ -274,7 +274,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const hashEdit: GridEdit | undefined =
     type === "hash" && set
       ? {
-          target: { engine: "redis", from: tab.key, table: tab.key, cols: [null, "value"], pk: [0] },
+          target: { engine: "redis", from: tab.key, table: tab.key, cols: [null, "value"], by: { kind: "pk", cols: [0] } },
           connId: conn.id,
           connName: conn.name,
           database: session.database,

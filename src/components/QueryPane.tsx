@@ -6,6 +6,7 @@ import { caps, ENGINE_LABEL, ENGINE_NAME, isFile, PORTS } from "../lib/caps";
 import { supabaseWay } from "../lib/supabase";
 import { applyEdit } from "../lib/textEdit";
 import { scanHint } from "../lib/complete";
+import { api, errText } from "../lib/api";
 import { pagesOn } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
@@ -54,6 +55,7 @@ export function QueryContext({ tabId }: { tabId?: string }) {
   const st = useStore.getState();
   if (!conn || !session) return null;
   const info = session.info;
+  // the engine's own chip over its family's (Oracle: the service or SID, titled from the connection): family() has it
   const ctx = family(conn.engine).ctx;
   const way = conn.engine === "supabase" ? supabaseWay(conn.host, conn.port ?? PORTS.supabase) : null;
   const sbPool = way === "direct" ? null : way;
@@ -79,15 +81,16 @@ export function QueryContext({ tabId }: { tabId?: string }) {
       {/* Supabase: which pooler the connection goes through (a SET lasts only on the Session one); nothing for the
           direct host */}
       {sbPool && (
-        <span className="sb-pool" title={`${conn.host ?? "localhost"}:${conn.port ?? PORTS.supabase}`}>
+        <span className="ctx-chip" title={`${conn.host ?? "localhost"}:${conn.port ?? PORTS.supabase}`}>
           {sbPool}
         </span>
       )}
-      {/* Redis: the connection's own database; Elasticsearch: the cluster's name; Qdrant: its version. None to pick */}
-      {ctx && info && (
+      {/* Redis: the connection's own database; Elasticsearch: the cluster's name; Qdrant: its version; Oracle: the
+          service (or SID) it goes to, as a chip, then the schema picker. None to pick */}
+      {ctx && info && ctx.text(session.database) && (
         <>
-          <span className="sep">/</span>
-          <span className="ctx-db" title={ctx.title}>
+          {ctx.look === "slash" && <span className="sep">/</span>}
+          <span className={ctx.look === "pill" ? "ctx-chip ctx-db" : "ctx-db"} title={ctx.title(conn)}>
             {ctx.text(session.database)}
           </span>
         </>
@@ -169,15 +172,40 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     return el && el.selectionEnd > el.selectionStart ? tab.sql.slice(el.selectionStart, el.selectionEnd) : "";
   };
   const runAll = () => void st.run(tab.id);
+  // ⌘↵ while the statement at the cursor is still being looked for does nothing: one run per press, and Run shows busy
+  const finding = useRef(false);
+  const [looking, setLooking] = useState(false);
   // the selection when there is one, else the statement the cursor is in
-  const runSel = () => {
+  const runSel = async () => {
+    if (finding.current || !engine) return;
     const at = editor.current?.selectionStart ?? tab.sql.length;
-    const s = selection().trim() ? selection() : fam.at(tab.sql, at);
-    if (s.trim()) void st.run(tab.id, { sql: s });
+    // the text as it is now: the statement runs as ⌘↵ found it, whatever is typed while Rust looks
+    const { id, sql } = tab;
+    let s = selection();
+    if (!s.trim()) {
+      // SQL asks the guard, which splits by the engine's own rules (Oracle: at a / line first, so a PL/SQL block runs
+      // whole; SQL Server: at GO lines); the other families find it in JS
+      finding.current = true;
+      setLooking(true);
+      try {
+        if (fam.at) s = fam.at(sql, at);
+        else {
+          const r = await api.statementAt(sql, at, engine);
+          s = r ? sql.slice(r[0], r[1]) : "";
+        }
+      } catch (e) {
+        st.showToast(`Couldn't find the statement at the cursor: ${errText(e)}`);
+        return;
+      } finally {
+        finding.current = false;
+        setLooking(false);
+      }
+    }
+    if (s.trim()) void st.run(id, { sql: s });
   };
 
   // ⌘↵ runs the selection or the statement at the cursor, ⇧⌘↵ everything, wherever the focus is in this tab
-  useRunKey((e) => (e.shiftKey ? runAll() : runSel()));
+  useRunKey((e) => (e.shiftKey ? runAll() : void runSel()));
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = e.currentTarget;
@@ -256,7 +284,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           {/* a paged run: Refresh runs the page on screen again */}
           {pagedRun && <RefreshBtn title="Run this page again" disabled={busy || session.status !== "open"} onClick={() => void st.page(tab.id, tab.offset ?? 0)} />}
           {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor */}
-          <RunGroup busy={busy} disabled={session.status !== "open"} onRun={runSel} kbd={keyLabel("⌘↵")} />
+          <RunGroup busy={busy || looking} disabled={session.status !== "open"} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
         </div>
         <div className="req-title">
           <button type="button" className="name" title="Rename" onClick={rename}>

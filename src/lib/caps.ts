@@ -1,12 +1,14 @@
 // Each engine in one place: what it is called, where it listens, how its SQL reads, and what it can do where engines
 // of a family differ. A new engine is one row here (plus its glyph in EngineIcon, which draws). lib/engines.ts holds
-// what a family shares (its editor, its guard's kinds, its words); this file imports types only, so lib/sql.ts and
-// lib/engines.ts can read it without a cycle.
+// what a family shares (its editor, its guard's kinds, its words), lib/dialect.ts each SQL dialect; this file imports
+// only those that import nothing back, so lib/sql.ts and lib/engines.ts can read it without a cycle.
 
 import type { SqlLanguage } from "sql-formatter";
-import type { Family, FamilySpec } from "./engines";
+import type { Ctx, Family, FamilySpec } from "./engines";
 import type { Conn, Engine } from "../types";
+import { CH_SQL, CQL, MY_SQL, PG_SQL, PLAIN_SQL, TSQL, type SqlDialect } from "./dialect";
 import { SUPABASE_SCHEMAS, SUPABASE_USER_HELP } from "./supabase";
+import { ORACLE_CLOSED, ORACLE_GROUP_TITLE, ORACLE_PASSWORD_HELP, ORACLE_SCHEMAS, ORACLE_SQL, oracleCtxTitle } from "./oracle";
 
 export interface EngineCaps {
   /** "PostgreSQL": the query line, the empty states, the engine list on Home */
@@ -31,6 +33,9 @@ export interface EngineCaps {
   family: Family;
   /** Format's dialect (sql-formatter); "sql" where the text isn't SQL */
   dialect: SqlLanguage;
+  /** its SQL dialect (lib/dialect.ts): how it folds and quotes names, its keywords and colouring, a table page's text,
+   *  rowids and typed literals. Every SQL engine has one; undefined: the engine's text isn't SQL */
+  sql?: SqlDialect;
   /** what the console history calls its text, and who says it where that isn't the name */
   lang: string;
   says?: string;
@@ -52,7 +57,8 @@ export interface EngineCaps {
   /** what the tree's top level is: the database's schemas, or the databases (keyspaces) themselves. The sidebar's
    *  heading, its Refresh and its filter's words follow it, in `db`'s words */
   tree: "schema" | "db";
-  /** a database, in its own words: the tree's Refresh, the query line's picker, the connection's field */
+  /** a database, in its own words: the tree's Refresh, the query line's picker, the connection's field (where the
+   *  engine words its field its own way, connSpec's dbField: Oracle's Service name or SID) */
   db: "Database" | "Keyspace";
   /** its own databases or keyspaces: listed last in the tree, folded under System databases (or keyspaces) */
   system: readonly string[];
@@ -74,14 +80,16 @@ export interface EngineCaps {
   /** what the connection dialog's encryption tab is called */
   tlsTab: "SSL" | "TLS";
   /** the connection dialog's help under Host, User, Password (not with URL only) and the database field, where the
-   *  engine has something to say there */
+   *  engine has something to say there (the database field's is read through connSpec's dbField, which can word it
+   *  apart) */
   help: { host?: string; user?: string; password?: string; db?: string };
-  /** how it quotes a name */
-  quote: "double" | "backtick" | "bracket";
   /** what DROP calls a materialized view */
   matview: "materialized view" | "view";
   /** what Cancel did, under Cancelled; null: the database was asked to stop the statement */
   cancelled: string | null;
+  /** what happened, under "Stopped by closing the connection": ypacapy closed the query's connection because the
+   *  database didn't stop the statement when asked (RunOutcome's cancelled `closed`); null: the generic line */
+  closed: string | null;
   /** how Stop goes, for the task manager: `via`, when the server stops the statement itself (how ypacapy asks);
    *  `write`, what a stopped write leaves behind; `any`, what it says before Stop of any run, write or not, and
    *  `line`, what it says while it stops (SQLite stops at the next row); null: nothing worth saying before Stop */
@@ -93,12 +101,18 @@ export interface EngineCaps {
   wire: "pg" | "my" | null;
   /** the schema an unqualified name means when the session names none (and the database isn't the schema) */
   defaultSchema: string;
+  /** the query line's chip for the database, where the engine's says more than its family's (FamilySpec.ctx): Oracle's
+   *  service or SID, titled from the connection, as a pill */
+  ctx?: Ctx;
+  /** the tooltip of the tree's group its own schemas fold into, under its name and glyph (`system`); missing: they
+   *  fold under System databases (or keyspaces) */
+  systemGroup?: string;
 }
 
 /** what a SQL engine is unless it says otherwise */
-const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, alter: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, quote: "double", matview: "view", cancelled: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [] } as const;
+const SQL = { family: "sql", lang: "SQL", readOnly: null, diagram: true, alter: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, matview: "view", cancelled: null, closed: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [], sql: PLAIN_SQL } as const;
 /** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
-const OWN = { ...SQL, diagram: false, alter: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
+const OWN = { ...SQL, sql: undefined, diagram: false, alter: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
 
 const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
 const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
@@ -107,7 +121,7 @@ const REDIS_STOP = "Redis can't stop a command once it starts. Capy gave up wait
 
 /** The engines by group, in list order: the engine field's groups, and the order engines are listed anywhere */
 export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = [
-  ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "cockroach", "supabase"]],
+  ["SQL", ["postgres", "mysql", "mariadb", "sqlite", "mssql", "oracle", "cockroach", "supabase"]],
   ["Document", ["mongo"]],
   ["Key-value", ["redis", "dynamodb"]],
   ["Search", ["elasticsearch", "opensearch"]],
@@ -118,10 +132,10 @@ export const ENGINE_GROUPS: readonly (readonly [string, readonly Engine[]])[] = 
 export const ENGINES: readonly Engine[] = ENGINE_GROUPS.flatMap(([, list]) => list);
 
 const CAPS: Record<Engine, EngineCaps> = {
-  postgres: { ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, wire: "pg", schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", aliases: ["pg", "postgres", "postgresql"], drivers: /postgres|pgsql|psycopg|asyncpg|^pg$/, schemes: ["postgresql", "postgres"], schemeAliases: ["postgis", "pgsql"], port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
-  mysql: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", aliases: ["mysql"], drivers: /mysql/, schemes: ["mysql"], port: 3306, dialect: "mysql", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  postgres: { ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, wire: "pg", sql: PG_SQL, schemaPick: true, name: "PostgreSQL", label: "PG", words: "postgresql postgres pg", aliases: ["pg", "postgres", "postgresql"], drivers: /postgres|pgsql|psycopg|asyncpg|^pg$/, schemes: ["postgresql", "postgres"], schemeAliases: ["postgis", "pgsql"], port: 5432, dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, matview: "materialized view" },
+  mysql: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MySQL", label: "MYSQL", words: "mysql", aliases: ["mysql"], drivers: /mysql/, schemes: ["mysql"], port: 3306, dialect: "mysql", sql: MY_SQL, columnTypes: MY_TYPES, dbIsSchema: true },
   // MySQL's wire protocol, so the same driver and the same SQL; its own name and glyph, so it's found by name
-  mariadb: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", aliases: ["mariadb"], drivers: /mariadb/, schemes: ["mariadb"], port: 3306, dialect: "mariadb", columnTypes: MY_TYPES, dbIsSchema: true, quote: "backtick" },
+  mariadb: { ...SQL, stop: { via: "KILL QUERY", write: ROLLS_BACK }, wire: "my", name: "MariaDB", label: "MARIA", words: "mariadb maria mysql", aliases: ["mariadb"], drivers: /mariadb/, schemes: ["mariadb"], port: 3306, dialect: "mariadb", sql: MY_SQL, columnTypes: MY_TYPES, dbIsSchema: true },
   sqlite: { ...SQL, defaultSchema: "main", functions: null, stop: { line: "Stopping at the next row", any: "SQLite stops at the next row it reads." }, name: "SQLite", label: "SQLITE", words: "sqlite file", aliases: ["sqlite"], drivers: /sqlite/, schemes: ["sqlite"], port: undefined, dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   mssql: {
     ...SQL, stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
@@ -134,6 +148,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     treeWords: { objects: "tables, views, procedures and functions", names: "table, view, procedure and function names" },
     port: 1433,
     dialect: "transactsql",
+    sql: TSQL,
     lang: "T-SQL",
     tlsTab: "TLS",
     help: {
@@ -142,13 +157,45 @@ const CAPS: Record<Engine, EngineCaps> = {
     },
    
     columnTypes: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
-    quote: "bracket",
     defaultSchema: "dbo",
     queries: ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"],
+    closed: "SQL Server didn't answer the attention signal within 5 s, so ypacapy closed the query's connection. Anything the statement wrote is rolled back.",
+  },
+  // Oracle over its own wire (the oracledb crate): one service (or SID) per connection, its schemas in the tree with the
+  // user's own first and Oracle's own folded in one group (lib/oracle.ts). Cancel is alter system cancel sql from a
+  // second session; without that privilege the query's connection is closed instead
+  oracle: {
+    ...SQL, stop: { via: "alter system cancel sql", write: ROLLS_BACK },
+    cancelled: "ypacapy sent alter system cancel sql from a second session, and Oracle stopped the statement with ORA-01013. Anything it wrote is rolled back. The connection stays open.",
+    name: "Oracle",
+    label: "OR",
+    words: "oracle ora pl/sql plsql tns sid service name pdb",
+    aliases: ["oracle"],
+    drivers: /oracle|oci8/,
+    schemes: ["oracle"],
+    port: 1521,
+    dialect: "plsql",
+    sql: ORACLE_SQL,
+    schemaPick: true,
+    columnTypes: ["number(10)", "number(19)", "number(12,2)", "binary_double", "varchar2(255)", "nvarchar2(255)", "char(3)", "clob", "blob", "raw(16)", "date", "timestamp", "timestamp with time zone", "interval day to second"],
+    queries: ["Row limit", "Added to a select that has no limit of its own. On Oracle it goes in as fetch first n rows only", "Statement timeout", "0 lets a statement run as long as it takes. Then ypacapy cancels it the way Cancel does", "Keeps idle connections open with select 1 from dual"],
+    write: /^(begin|declare|purge|flashback|comment|analyze)\b/i,
+    system: ORACLE_SCHEMAS,
+    treeWords: { objects: "tables, views, packages, procedures and functions", names: "table, view, package, procedure and function names" },
+    tlsTab: "TLS",
+    help: { password: ORACLE_PASSWORD_HELP },
+    matview: "materialized view",
+    // the user's own schema, from the server (open_info's defaultSchema)
+    defaultSchema: "",
+    closed: ORACLE_CLOSED,
+    // one service (or SID) per connection: a chip, nothing to pick
+    ctx: { title: oracleCtxTitle, text: (db) => db, look: "pill" },
+    systemGroup: ORACLE_GROUP_TITLE,
   },
   cockroach: {
     ...SQL, stop: { via: "CANCEL QUERIES", write: ROLLS_BACK },
     wire: "pg",
+    sql: PG_SQL,
     schemaPick: true,
     name: "CockroachDB",
     label: "CR",
@@ -168,6 +215,7 @@ const CAPS: Record<Engine, EngineCaps> = {
   supabase: {
     ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
     wire: "pg",
+    sql: PG_SQL,
     schemaPick: true,
     name: "Supabase",
     label: "SB",
@@ -180,6 +228,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     columnTypes: PG_TYPES,
     matview: "materialized view",
     system: SUPABASE_SCHEMAS,
+    systemGroup: "Schemas Supabase makes and manages: auth, storage, realtime and the rest",
     help: { user: SUPABASE_USER_HELP },
   },
   clickhouse: {
@@ -192,6 +241,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     schemes: ["clickhouse", "clickhouses", "ch"],
     port: 8123,
     dialect: "clickhouse",
+    sql: CH_SQL,
    
     columnTypes: [],
     queries: ["Row limit", "Sent as ClickHouse's limit setting to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes. ClickHouse gets it as max_execution_time and stops the query itself", "Keeps idle connections open with GET /ping"],
@@ -202,7 +252,6 @@ const CAPS: Record<Engine, EngineCaps> = {
     tree: "db",
     tlsTab: "TLS",
     help: { db: "Empty uses default. Switch databases from the query line." },
-    quote: "backtick",
     cancelled: "Capy sent KILL QUERY for this query's id on a second request. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.",
   },
   cassandra: {
@@ -217,6 +266,7 @@ const CAPS: Record<Engine, EngineCaps> = {
     port: 9042,
     dialect: "sql",
     lang: "CQL",
+    sql: CQL,
     columnTypes: [],
     queries: ["Row limit", "Added to a select that has no limit of its own. On Cassandra it's the page size: Next page sends the paging state", "Statement timeout", "0 lets a statement run as long as it takes. ypacapy stops waiting then. Cassandra's own read and write timeouts apply first", "Keeps idle connections open with select release_version from system.local"],
     readOnly: "Cassandra tables are read only here: an update is an upsert, so an edit could bring a deleted row back. Write the UPDATE or INSERT in a query, where the guard reads it.",

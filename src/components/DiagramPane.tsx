@@ -9,7 +9,8 @@
  */
 import "./DiagramPane.css";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { kindOf, type Kind } from "../lib/cells";
+import { kindOf } from "../lib/cells";
+import { TYPE_ICON } from "../lib/typeIcons";
 import { qualified as qualifiedIn } from "../lib/sql";
 import { cardinality, edgeGeometry, edgeLabel, linkedColumns, visibleColumns, type DiagramDetail, type DiagramLayout, type DiagramTable, type EdgeEnd } from "../lib/diagram";
 import { toDrawio } from "../lib/diagramExport";
@@ -21,16 +22,11 @@ import { useDismiss } from "./useDismiss";
 import { PointerMenu, SEP } from "./PointerMenu";
 import { saveText } from "../lib/saveText";
 import {
-  Braces,
-  Brackets,
-  CalendarClock,
   ChevronDown,
   Download,
   EyeOff,
   FileCode,
   FileDown,
-  Hash,
-  IdCard,
   ImageIcon,
   KeyRound,
   Link,
@@ -44,9 +40,7 @@ import {
   Save,
   SquareCode,
   Table2,
-  ToggleLeft,
   TriangleAlert,
-  Type,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -69,7 +63,6 @@ const GRID = 16;
 const MARK_GAP = 5;
 const ARROW_GAP = 12;
 const clampZoom = (k: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, k));
-const TYPE_ICON: Record<Kind, typeof Hash> = { num: Hash, ts: CalendarClock, bool: ToggleLeft, json: Braces, bytes: Type, text: Type, oid: IdCard, doc: Braces, arr: Brackets };
 
 type View = { x: number; y: number; k: number };
 

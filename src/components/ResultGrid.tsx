@@ -1,10 +1,11 @@
 import "./ResultGrid.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isDyType, kindOf, type Kind } from "../lib/cells";
+import { isDyType, kindOf } from "../lib/cells";
+import { TYPE_ICON } from "../lib/typeIcons";
 import { api, errText } from "../lib/api";
 import { copyText } from "../lib/copyText";
 import { useModKey } from "../lib/useRunKey";
-import { NO_EDITS, applied, dyCheck, dyKeyNote, dyLock, editCount, editPlan, editSummary, type CellDone, type EditTarget, type Edits } from "../lib/edit";
+import { NO_EDITS, applied, dyCheck, dyKeyNote, dyLock, editCount, editPlan, editSummary, keyCols, type CellDone, type EditTarget, type Edits } from "../lib/edit";
 import { editsAt, useStore } from "../store";
 import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet, RunOutcome } from "../types";
 import { CellEditor, GridRow } from "./ResultCells";
@@ -13,7 +14,7 @@ import { PointerMenu, SEP, type MenuItem } from "./PointerMenu";
 import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
-import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CalendarClock, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, IdCard, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
+import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
 
 export interface ColKey {
@@ -26,7 +27,6 @@ const MAX_PINNED = 4;
 /** narrowest a frozen column gets in a small window; below it nothing is frozen */
 const MIN_PIN_W = 80;
 
-const TYPE_ICON: Record<Kind, typeof Hash> = { num: Hash, ts: CalendarClock, bool: ToggleLeft, json: Braces, bytes: Type, text: Type, oid: IdCard, doc: Braces, arr: Brackets };
 /** DynamoDB's types read as the other engines' do: N a number, M braces, L and the sets brackets, BOOL the toggle */
 const dyIcon = (t: string): typeof Hash => (/^N\b/.test(t) ? Hash : /^M\b/.test(t) ? Braces : /^(L|SS|NS|BS)\b/.test(t) ? Brackets : /^BOOL\b/.test(t) ? ToggleLeft : /^NULL\b/.test(t) ? CircleSlash : Type);
 /** without one key; an emptied inner record goes too */
@@ -91,7 +91,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   // The primary key's columns, in SELECT order, are drawn first and stay on screen while the rest scrolls.
   // Only the drawing order changes: a column keeps its index everywhere else (selection, edits, copy, export).
   // No known key (a join, a group by, a table without one, the key not selected): nothing is frozen.
-  const pk = useMemo(() => set.columns.map((c, i) => (keys?.[c.name]?.primary || target?.pk.includes(i) ? i : -1)).filter((i) => i >= 0), [set.columns, keys, target]);
+  const pk = useMemo(() => set.columns.map((c, i) => (keys?.[c.name]?.primary || keyCols(target).includes(i) ? i : -1)).filter((i) => i >= 0), [set.columns, keys, target]);
   const view = useMemo(() => [...pk, ...set.columns.map((_, i) => i).filter((i) => !pk.includes(i))], [set.columns, pk]);
   const pins = useMemo(() => {
     const m: Record<number, string> = {};
@@ -255,7 +255,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     const e = latest();
     const added = [...(e.added ?? []), {}];
     putEdits({ ...e, added });
-    const c = target.pk[0] ?? view[0];
+    const c = keyCols(target)[0] ?? view[0];
     setSel({ r: order.length, c });
     setEditing({ r: set.rows.length + added.length - 1, c, draft: "", orig: null });
   };
@@ -516,7 +516,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   };
   // the failed row by its key's values, else its number
   // DynamoDB: the item's number, as the edit summary says it
-  const failName = failRow === null ? "" : dy ? String(failRow + 1) : target?.pk.map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
+  const failName = failRow === null ? "" : dy ? String(failRow + 1) : keyCols(target).map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
   const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} item={dy} />;
 
   /**
@@ -624,9 +624,9 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                 const c = set.columns[i];
                 // an enum's type is its own name: the one-of glyph says what it is
                 const TI = c.enumValues ? CircleDot : dyLook ? dyIcon(c.type) : TYPE_ICON[kinds[i]];
-                const k = keys?.[c.name] ?? (target?.pk.includes(i) ? { primary: true } : undefined);
+                const k = keys?.[c.name] ?? (keyCols(target).includes(i) ? { primary: true } : undefined);
                 // DynamoDB: the partition key (a key) and the sort key (the order items come in under it)
-                const dk = c.key ?? (dy && target ? (target.pk.indexOf(i) === 0 ? "partition" : target.pk.indexOf(i) === 1 ? "sort" : undefined) : undefined);
+                const dk = c.key ?? (dy && target ? (keyCols(target).indexOf(i) === 0 ? "partition" : keyCols(target).indexOf(i) === 1 ? "sort" : undefined) : undefined);
                 const dir = onOrderBy ? (orderBy?.col === c.name ? (orderBy.desc ? -1 : 1) : 0) : sort?.col === i ? sort.dir : 0;
                 return (
                   <th key={i} scope="col" data-c={i} data-enum={c.enumValues ? "" : undefined} className={[kinds[i] === "num" ? "num" : "", pins[i] ?? ""].join(" ").trim() || undefined} aria-sort={dir === 1 ? "ascending" : dir === -1 ? "descending" : "none"}>

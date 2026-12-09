@@ -5,7 +5,7 @@ import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
 import { buildConn, draftTls, newDraft, restForm, urlPatch, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
-import { connSpec } from "../lib/connSpec";
+import { connSpec, dbField as dbFieldOf } from "../lib/connSpec";
 import { caps, isFile, PORTS } from "../lib/caps";
 import type { Conn, Engine, TlsMode } from "../types";
 import { family, kindsOf } from "../lib/engines";
@@ -20,7 +20,7 @@ import { OptUnit, useProtectLock } from "./ConnFields";
 import { AwsFields, Block } from "./ConnBlocks";
 import { ConnOptions } from "./ConnOptions";
 import { ConnImportNote } from "./ConnImportNote";
-import { ConnTestLine, awsTesting, useConnTest } from "./ConnTest";
+import { ConnTestLine, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/supabase";
@@ -93,8 +93,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const [form, setForm] = useState<{ draft: ConnDraft; url: string | null }>(() => ({ draft: start, url: null }));
   const { draft, url: urlDraft } = form;
   // each change is a patch merged into the fields as they are by then, so several in one event all land; any change
-  // to the fields builds the URL from them again
-  const set = (patch: Partial<ConnDraft>) => setForm((f) => ({ draft: { ...f.draft, ...patch }, url: null }));
+  // to the fields builds the URL from them again. What the engine changes besides goes with it (Oracle: an edited Host
+  // drops a pasted descriptor)
+  const withEdits = (d: ConnDraft, patch: Partial<ConnDraft>): ConnDraft => {
+    const next = { ...d, ...patch };
+    return { ...next, ...connSpec(next.engine).edited?.(d, next) };
+  };
+  const set = (patch: Partial<ConnDraft>) => setForm((f) => ({ draft: withEdits(f.draft, patch), url: null }));
   const setOpts = (patch: Partial<ConnOptionsT>) => setForm((f) => ({ draft: { ...f.draft, opts: { ...f.draft.opts, ...patch } }, url: null }));
   const { engine, name } = draft;
   const [touched, setTouched] = useState(false);
@@ -136,8 +141,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const can = caps(engine);
   // what the engine has of its own: its URL, its blocks of fields, its placeholders
   const spec = connSpec(engine);
-  // the help under Host, User, Password and the database field, where the engine has some
+  // the help under Host, User and Password, where the engine has some
   const { help } = can;
+  // the database field's label, help and placeholder (Oracle: Service name or SID, as the fields are)
+  const dbField = dbFieldOf(draft);
   // the engine's blocks of its own fields, drawn with the dialog's fields and marks
   const bp = { draft, set, mark, untest: () => setLine(null) };
   const urlOnly = mode === "url";
@@ -145,8 +152,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const cloudOn = mode === "cloud" && !!spec.cloud;
   // MongoDB's SRV record: Host is a seed list name, with no port
   const srvOn = !!spec.srv && draft.srv;
-  // TLS as it will be, when it wasn't set (draftTls)
-  const tlsNow: TlsMode = draftTls(draft, !!conn && !!restForm(conn.engine));
+  // TLS as it will be, when it wasn't set (draftTls); tlsNow: the fields' as they are in this render
+  const tlsOf = (d: ConnDraft): TlsMode => draftTls(d, !!conn && !!restForm(conn.engine));
+  const tlsNow = tlsOf(draft);
   // only an engine with a URL shows one (CQL's native protocol has none)
   const url = !spec.url
     ? ""
@@ -169,6 +177,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
         tlsMode: tlsNow,
         readIntent: draft.readIntent,
         readOnly: draft.readOnly,
+        oracleSid: draft.oracleSid,
+        descriptor: draft.descriptor,
       });
 
   const pickEngine = (e: Engine) => {
@@ -202,12 +212,31 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     if (placeholder) setLine({ kind: "mismatch", text: `The URL still says ${SUPABASE_PASSWORD_PLACEHOLDER}. Type the database password in Password, and ypacapy keeps it in the keychain.` });
   };
 
-  const build = (): Conn => {
-    const c = buildConn(draft, { id: conn?.id ?? "", tls: tlsNow, cloud: cloudOn });
+  // d: the fields to build from, when they're newer than this render's (a test line's fix, then a test)
+  const build = (d: ConnDraft = draft): Conn => {
+    const c = buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn });
     // DynamoDB's session token, on an edit (Rust keeps it in the keychain: missing keeps it, "" deletes it). A profile
     // has none, so one kept from an access key goes; a new secret typed without a token drops the old secret's token
-    if (spec.aws && conn) c.sessionToken = draft.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : draft.sessionToken.trim() || (password ? "" : undefined);
+    if (spec.aws && conn) c.sessionToken = d.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined);
     return c;
+  };
+
+  /** Tests the fields as d has them */
+  const runTest = (d: ConnDraft = draft) => {
+    const c = build(d);
+    // a SQL Server named instance has no port: host\instance
+    // a DynamoDB profile signs in with no secret of ypacapy's
+    const server = serverOf(c);
+    // a file opens, DynamoDB signs in, Elastic Cloud's Cloud ID, Oracle's service: the engine's own words (connSpec)
+    const text = spec.test?.testing?.(c, server) ?? `Connecting to ${server}`;
+    return void test.run(c, spec.aws && d.awsAuth !== "keys" ? null : password || null, text);
+  };
+
+  // a test line's fix (Oracle's Connect by SID after ORA-12514): the fields change, and the test runs again on them
+  const fixAndTest = (patch: Partial<ConnDraft>) => {
+    const next = withEdits(draft, patch);
+    setForm({ draft: next, url: null });
+    runTest(next);
   };
 
   const chooseFile = async () => {
@@ -226,12 +255,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     }
     // Stop test: the same button while a test runs; nothing was saved
     if (action === "test" && test.stop()) return;
+    if (action === "test") return runTest();
     const c = build();
-    if (action === "test") {
-      // a SQL Server named instance has no port: host\instance
-      // a DynamoDB profile signs in with no secret of ypacapy's
-      return void test.run(c, spec.aws && draft.awsAuth !== "keys" ? null : password || null, lite ? `Opening ${draft.file}` : spec.aws ? awsTesting(c) : cloudOn ? "Connecting to Elastic Cloud" : `Connecting to ${serverOf(c)}`);
-    }
     try {
       // a new connection without a password stores none; an edit keeps the keychain's when the field is empty.
       // Save & connect opens it (reconnecting a live session so it picks up the change);
@@ -425,7 +450,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                     <Block name={spec.blocks?.host} {...bp} />
                   </>
                 )}
-                {!urlOnly && (!rest || draft.auth === "basic") && (
+                {(!urlOnly || spec.url?.noUser) && (!rest || draft.auth === "basic") && (
                   <>
                     <label htmlFor="c-user">User</label>
                     <input className="field mono cx-full" id="c-user" autoComplete="username" spellCheck={false} placeholder={spec.placeholder?.user} value={draft.user} {...mark("user")} onChange={(e) => set({ user: e.target.value })} />
@@ -457,9 +482,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 )}
                 {!urlOnly && !rest && (
                   <>
-                    <label htmlFor="c-db">{can.db}</label>
-                    <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={spec.placeholder?.db} inputMode={spec.dbDigits ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => set({ database: spec.dbDigits ? e.target.value.replace(/\D/g, "") : e.target.value })} />
-                    {help.db && <span className="help cx-full cx-under">{help.db}</span>}
+                    <Block name={spec.blocks?.beforeDb} {...bp} />
+                    <label htmlFor="c-db">{dbField.label}</label>
+                    <input className="field mono cx-full" id="c-db" autoComplete="off" spellCheck={false} placeholder={dbField.placeholder} inputMode={spec.dbDigits ? "numeric" : undefined} value={draft.database} {...mark("database")} onChange={(e) => set({ database: spec.dbDigits ? e.target.value.replace(/\D/g, "") : e.target.value })} />
+                    {dbField.help && <span className="help cx-full cx-under">{dbField.help}</span>}
                     <Block name={spec.blocks?.db} {...bp} />
                   </>
                 )}
@@ -483,7 +509,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
               <label htmlFor="c-url">{spec.url.word[0].toUpperCase() + spec.url.word.slice(1)}</label>
               <input className="field mono cx-full" id="c-url" autoComplete="off" spellCheck={false} aria-describedby="c-url-h" value={url} onChange={(e) => typeUrl(e.target.value)} onBlur={() => setForm((f) => ({ ...f, url: null }))} />
               <span className="help cx-full cx-under" id="c-url-h">
-                {urlOnly ? `Paste the whole ${spec.url.word}. A password in it moves to the field above.` : `Editing the ${spec.url.word} fills in the settings above.`}
+                {spec.url.note?.(draft, urlOnly) ?? (urlOnly ? `Paste the whole ${spec.url.word}. A password in it moves to the field above.` : `Editing the ${spec.url.word} fills in the settings above.`)}
               </span>
             </div>
           )}
@@ -526,7 +552,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
           )}
         </div>
 
-        {line && <ConnTestLine line={line} setLine={setLine} pickEngine={pickEngine} />}
+        {line && <ConnTestLine line={line} setLine={setLine} pickEngine={pickEngine} onFix={fixAndTest} />}
         <footer className="cx-foot">
           <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
             {testing ? "Stop test" : "Test connection"}

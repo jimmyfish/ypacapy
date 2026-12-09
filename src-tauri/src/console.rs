@@ -337,6 +337,8 @@ pub enum Binds {
     Question,
     /// SQL Server (tiberius): @P1, @P2, values as N'…'
     AtP,
+    /// Oracle: :1, :2
+    Colon,
 }
 
 /// A catalog statement with its binds as a trailing comment, the way the console shows it:
@@ -349,6 +351,7 @@ pub fn with_binds(sql: &str, binds: &[&str], style: Binds) -> String {
         Binds::Dollar => ("$", ""),
         Binds::Question => ("?", ""),
         Binds::AtP => ("@P", "N"),
+        Binds::Colon => (":", ""),
     };
     let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{mark}{} = {n}'{}'", i + 1, quoted(b))).collect();
     format!("{sql}  -- {}", list.join(", "))
@@ -383,6 +386,7 @@ mod tests {
         assert_eq!(with_binds("select $1, $2", &["a", "it's"], Binds::Dollar), "select $1, $2  -- $1 = 'a', $2 = 'it''s'");
         assert_eq!(with_binds("select ?", &["x"], Binds::Question), "select ?  -- ?1 = 'x'");
         assert_eq!(with_binds("select @P1", &["it's"], Binds::AtP), "select @P1  -- @P1 = N'it''s'");
+        assert_eq!(with_binds("select :1, :2", &["a", "it's"], Binds::Colon), "select :1, :2  -- :1 = 'a', :2 = 'it''s'");
         assert_eq!(thousands(1204331u32), "1,204,331");
         assert_eq!(thousands(-1000i64), "-1,000");
     }

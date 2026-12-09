@@ -11,6 +11,7 @@ One capybara sanctuary, seeded into every engine ypacapy talks to. Each script i
 | CockroachDB 24.1+ | `cockroach.sql` | schemas `sanctuary`, `shop` and the enum `public.capy_mood` in the database you pick |
 | ClickHouse 24.8+ | `clickhouse.sql` | databases `capy_sanctuary` (2M sightings, a dictionary, a materialized view) and `capy_lab` |
 | Cassandra 4.1+ / ScyllaDB | `cassandra.cql` | keyspaces `capy_sanctuary` (a user type, collections, a static column, a counter table, 24 sightings in one partition for paging) and `capy_lab` |
+| Oracle 19c+ / Oracle Free 23ai | `oracle.sql` | users (schemas) `FINANCE` (the preview's ERP: invoices, the ledger, a package, views, sequences), `HR` and `AUDIT`, password `capy` |
 | MongoDB 6.0+ | `mongo.js` | databases `capy` and `capy_archive` |
 | Redis 6.2+ | `redis.sh` | keys `capy:*` (plus `capy/…`, `capy.…`) in databases 0 and 1 |
 | Elasticsearch 8+ / OpenSearch 2+ | `elastic.sh` | indices `capy_*`, `capy-logs-2026.12.*`, `.capy-hidden`, data stream `capy-metrics` |
@@ -45,6 +46,10 @@ docker exec -i capy-ch clickhouse-client --password capy --multiquery < dev/seed
 # Cassandra (a local one: docker run -d --name capy-cass -p 9042:9042 cassandra:5.0; sign-in is off unless
 # cassandra.yaml sets authenticator: PasswordAuthenticator, then the role is cassandra / cassandra)
 docker exec -i capy-cass cqlsh -u cassandra -p cassandra < dev/seed/cassandra.cql
+
+# Oracle, as SYSTEM in the pluggable database (a local one: docker run -d --name capy-oracle -p 1521:1521
+# -e ORACLE_PASSWORD=capy gvenzl/oracle-free:23-slim; it takes a minute or two to say DATABASE IS READY TO USE)
+docker exec -i capy-oracle sqlplus -s system/capy@FREEPDB1 < dev/seed/oracle.sql
 
 # MongoDB
 mongosh "mongodb://localhost:27017" dev/seed/mongo.js
@@ -183,6 +188,33 @@ Names below use the Postgres layout. MySQL uses `capy_<schema>.<table>`, SQLite 
 | Every type the grid reads | `select * from lab.type_zoo;` |
 | `N'…'` edits, no primary key, column editor | `lab.type_zoo`, `lab.no_pk`, `lab.alter_me` |
 | ER diagram across schemas | `shop` (`shop.adoptions` points at `sanctuary.capybaras`), self link on `sanctuary.capybaras` |
+
+### Oracle (`FINANCE` on `FREEPDB1`)
+
+Connect as `finance` / `capy` to `localhost:1521`, service `FREEPDB1`. The names are the preview's, not the sanctuary's.
+
+| Feature | Try |
+| --- | --- |
+| `fetch first` added, Next with `offset … fetch next` | `select * from invoices order by issued_on desc;` (1,200 rows) |
+| A `fetch first` of its own runs as written | `select * from vendor_notes order by id fetch first 5 rows only;` |
+| Script split at `/`, DBMS_OUTPUT in Messages | `begin pkg_month_end.preview_close(p_period => '2026-11'); end;`, a `/` line, then `select * from month_end_preview;` |
+| Guard: PL/SQL block, `MERGE`, `PURGE`, `FLASHBACK` | `exec rebuild_aging`; `merge into month_end_preview …`; `drop table x`, `flashback table x to before drop`, `purge recyclebin` |
+| ORA-00942 on a quoted name, Drop the quotes and run | `select * from "invoices";` |
+| CLOB, RAW, NUMBER to the digit, DATE with a time | `vendor_notes` (9004's credit limit is 18446744073709.551615; 9006 is a CLOB past 4,000 characters) |
+| Cancel by `alter system cancel sql` | `begin dbms_session.sleep(60); end;` as `finance` |
+| Cancel by closing the connection (no `alter system`) | the same as `hr` / `capy` |
+| Estimates, and one missing | `gl_entries` (5,000), `month_end_preview` (no statistics, locked) |
+| Edits by primary key, by ROWID | `invoices`, `invoice_lines` (composite key); `month_end_preview` (no key) |
+| ER diagram | `FINANCE`: `invoices` → `vendors`, `invoice_lines`, `payments`, `gl_entries` → `invoices`, `vendor_notes` → `vendors` |
+| Packages, procedures, functions, sequences in the tree | `PKG_MONTH_END`, `REBUILD_AGING`, `FN_NET_AMOUNT`, `INVOICES_SEQ`, `PAYMENTS_SEQ` |
+| A reserved word as a schema | `AUDIT` (always quoted), identity columns in `AUDIT.EVENTS` and `AUDIT.LOGINS` |
+| Oracle's own schemas folded | `SYS`, `SYSTEM`, `XDB` and the rest under one Oracle group |
+
+The live tests in `src-tauri/src/db/oracle/tests.rs` make and drop their own tables:
+
+```sh
+YPACAPY_TEST_ORACLE='finance/capy@localhost:1521/FREEPDB1' cargo test --lib oracle -- --ignored
+```
 
 ### MongoDB (`capy`)
 

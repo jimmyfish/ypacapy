@@ -6,6 +6,39 @@ use super::ResultSet;
 use crate::conns::Conn;
 use crate::guard::Ask;
 
+/// Which stopped a run: Cancel or the statement timeout
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::db) enum Why {
+    Cancel,
+    Timeout,
+}
+
+/// What stopped a run before it ended, and `closed`: the engine couldn't stop the statement on its connection, so
+/// ypacapy closed the connection to stop it. The race hands it over with `closed` false (`Stop::new`); an engine
+/// that closed the connection says so with `closing()`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::db) struct Stop {
+    pub why: Why,
+    pub closed: bool,
+}
+
+impl Stop {
+    /// Stopped by `why`, the connection still open
+    pub fn new(why: Why) -> Stop {
+        Stop { why, closed: false }
+    }
+
+    /// The same stop, the engine having closed the connection to get it
+    pub fn closing(self) -> Stop {
+        Stop { closed: true, ..self }
+    }
+
+    /// The statement timeout stopped it, not Cancel
+    pub fn timed_out(&self) -> bool {
+        self.why == Why::Timeout
+    }
+}
+
 /// One Messages line and what it is: info (what the server says), print (a SQL Server batch's PRINT), note
 /// (ypacapy's own), err (the server's error)
 #[derive(Serialize, Debug, Clone)]
@@ -84,6 +117,12 @@ pub struct RunDone {
     pub ddl: bool,
     pub last_is_query: bool,
     pub server: String,
+    /// where it ran, when the engine says more than the server: "service ERPPDB1, schema FINANCE"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<String>,
+    /// how the row limit ypacapy added reads, when it isn't "limit n": "fetch first 20", "offset 20"
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit_says: Option<String>,
     /// why Next has no page after this one (SQL Server without an order by)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub no_paging: Option<String>,
@@ -109,11 +148,23 @@ pub enum RunOutcome {
     /// The write guard asks first; call again with an approval.
     Ask(Ask),
     Error(RunError),
+    /// `closed`: Cancel couldn't stop the statement on its connection (Oracle without the privilege, SQL Server's
+    /// unacknowledged attention), so ypacapy closed the run's connection. Build it with RunOutcome::cancelled.
     #[serde(rename_all = "camelCase")]
-    Cancelled { ms: u64, timeout: bool },
+    Cancelled {
+        ms: u64,
+        timeout: bool,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        closed: bool,
+    },
 }
 
 impl RunOutcome {
+    /// Cancel or the timeout stopped the run after `ms`
+    pub(in crate::db) fn cancelled(ms: u64, stop: Stop) -> RunOutcome {
+        RunOutcome::Cancelled { ms, timeout: stop.timed_out(), closed: stop.closed }
+    }
+
     /// The connection is gone: the session drops it and the app offers Reconnect
     pub fn lost(&self) -> bool {
         matches!(self, RunOutcome::Error(e) if e.lost())
@@ -197,11 +248,11 @@ impl RunError {
 }
 
 /// How a run of one request or command after another ended: every reply (the item, its reply, its ms); the replies
-/// before the one that failed, its index and why; or Cancel or the timeout (true) stopped it
+/// before the one that failed, its index and why; or Cancel or the timeout stopped it
 pub(in crate::db) enum Step<I, R, E> {
     Done(Vec<(I, R, u64)>),
     Failed(Vec<(I, R, u64)>, usize, E),
-    Cancelled(bool),
+    Cancelled(Stop),
 }
 
 /// The one way on the app offers under an error

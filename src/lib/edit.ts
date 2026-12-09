@@ -6,8 +6,8 @@
 import type { Conn, Engine, ResultSet, TableColumn } from "../types";
 import { boolOf, kindOf } from "./cells";
 import { qualified, quoteIdent } from "./sql";
-import { editLock } from "./caps";
-import { alterDialect } from "./alter";
+import { caps, editLock } from "./caps";
+import { PLAIN_SQL } from "./dialect";
 
 /** Pending changes of one result set, by its row index (the database's order) and column. */
 export interface Edits {
@@ -43,9 +43,14 @@ export interface EditTarget {
   table: string;
   /** the table column behind each result column; null: not editable (an expression, a rename, bytes) */
   cols: (string | null)[];
-  /** result column indexes of the primary key */
-  pk: number[];
+  /** how a row is picked out: by the result columns of its primary key (DynamoDB's key attributes), or, for a table
+   *  with no primary key whose page read each row's rowid (the set's rowids), by that: `where` is its dialect's
+   *  rowid where, taken once here */
+  by: { kind: "pk"; cols: number[] } | { kind: "rowid"; where: (id: string) => string };
 }
+
+/** the result columns of a target's key; none when its rows go by rowid */
+export const keyCols = (t: EditTarget | null | undefined): number[] => (t?.by.kind === "pk" ? t.by.cols : []);
 
 // ---------- reading the statement ----------
 
@@ -84,14 +89,15 @@ const kw = (t: Tok | undefined, ...w: string[]) => t?.t === "id" && w.includes(t
 /** a statement that returns rows (one result set each), in run order */
 export const returnsRows = (s: Tok[]) => kw(s[0], "select", "with", "table", "values", "show", "explain", "describe", "desc", "pragma") || (s[0]?.t === "p" && s[0].v === "(");
 
-/** an identifier as the database stores it: quoted as written; unquoted lower case in PostgreSQL */
+/** an identifier as the database stores it: quoted as written; unquoted as the engine folds it (its dialect's fold) */
 function ident(t: Tok, engine: Engine): string {
   if (t.t === "qid") {
     const q = t.v[0];
     const close = q === "[" ? "]" : q;
     return t.v.slice(1, t.v.endsWith(close) ? -1 : undefined).replaceAll(close + close, close);
   }
-  return alterDialect(engine).foldsLower ? t.v.toLowerCase() : t.v;
+  const fold = caps(engine).sql?.fold;
+  return fold === "lower" ? t.v.toLowerCase() : fold === "upper" ? t.v.toUpperCase() : t.v;
 }
 
 const isName = (t: Tok | undefined) => t?.t === "id" || t?.t === "qid";
@@ -128,7 +134,7 @@ export function sourceOf(s: Tok[], engine: Engine): Source | string {
   let i = 1;
   if (kw(s[i], "all")) i++;
   if (kw(s[i], "distinct")) return "A select distinct has no row to change.";
-  if (alterDialect(engine).top) i = afterTop(s, i);
+  if (caps(engine).sql?.top) i = afterTop(s, i);
   // the select list, to the top-level from
   const items: Tok[][] = [[]];
   let depth = 0;
@@ -208,42 +214,53 @@ export function targetOf(conn: Conn, schema: string, table: string, items: Sourc
   if (!columns.length) return `Could not read the columns of ${table}.`;
   const pkCols = columns.filter((c) => c.primary);
   if (engine === "dynamodb") return dyTarget(table, items, set, pkCols);
-  if (!pkCols.length) return `${table} has no primary key, so a row cannot be picked out to change.`;
+  // a table with no primary key: its page read each row's rowid, where the engine has them (Oracle)
+  const byRowid = caps(engine).sql?.rowid;
+  const rowid = !pkCols.length && !!byRowid && set.rowids?.length === set.rows.length;
+  if (!pkCols.length && !rowid) return `${table} has no primary key, so a row cannot be picked out to change.`;
   if (items !== "*" && items.length !== set.columns.length) return "The result's columns do not line up with the select list.";
   const cols = set.columns.map((rc, i) => {
     const name = items === "*" ? rc.name : items[i];
     if (name === null) return null;
     const c = column(columns, name);
+    // bytes aren't edited (hex is: Oracle's RAW, as text both ways)
     return c && kindOf(rc.type) !== "bytes" ? c.name : null;
   });
+  if (rowid && byRowid) return { engine, from: qualified(engine, schema, table), table, cols, by: { kind: "rowid", where: byRowid.where } };
   const pk: number[] = [];
   for (const k of pkCols) {
     const at = cols.indexOf(k.name);
     if (at < 0) return `Add the primary key column ${k.name} to the select to edit these rows.`;
     pk.push(at);
   }
-  return { engine, from: qualified(engine, schema, table), table, cols, pk };
+  return { engine, from: qualified(engine, schema, table), table, cols, by: { kind: "pk", cols: pk } };
 }
 
 // ---------- writing the changes ----------
-
-/** a value as its dialect writes a string (alterDialect's str: MySQL's backslashes, SQL Server's N'…') */
-export const literal = (engine: Engine, v: string | null): string => (v === null ? "null" : alterDialect(engine).str(v));
 
 /** One UPDATE or DELETE per changed row, keyed by the row's primary key values as read, each with the row it
  * changes (an index into set.rows), in the order they run. A failed save names its statement; this names the row. */
 export function editPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: number }[] | string {
   if (t.engine === "dynamodb") return dyPlan(t, set, e);
   const q = (i: number) => quoteIdent(t.engine, t.cols[i]!);
-  const where = (row: (string | null)[]) => t.pk.map((i) => `${q(i)} = ${literal(t.engine, row[i])}`).join(" and ");
+  const sql = caps(t.engine).sql ?? PLAIN_SQL;
+  // a value as its column's type takes it (Oracle's dates, numbers and RAW), else as the dialect writes a string
+  // (MySQL's backslashes, SQL Server's N'…')
+  const lit = (i: number, v: string | null) => (v === null ? "null" : sql.literal(set.columns[i].type, v));
+  const by = t.by;
+  /** the row's where; null: its rowid didn't come with the page */
+  const where = (r: number): string | null => {
+    if (by.kind === "pk") return by.cols.map((i) => `${q(i)} = ${lit(i, set.rows[r][i])}`).join(" and ");
+    const rowid = set.rowids?.[r];
+    return rowid ? by.where(rowid) : null;
+  };
   const out: { sql: string; row: number }[] = [];
-  for (const r of Object.keys(e.deleted).map(Number).sort((a, b) => a - b)) out.push({ sql: `delete from ${t.from} where ${where(set.rows[r])}`, row: r });
-  for (const [rs, cells] of Object.entries(e.cells)) {
-    const r = Number(rs);
-    const cs = Object.entries(cells);
-    if (e.deleted[r] || !cs.length) continue;
-    const sets = cs.map(([c, v]) => `${q(Number(c))} = ${literal(t.engine, v)}`).join(", ");
-    out.push({ sql: `update ${t.from} set ${sets} where ${where(set.rows[r])}`, row: r });
+  const rows = [...Object.keys(e.deleted).map(Number).sort((a, b) => a - b), ...Object.keys(e.cells).map(Number).filter((r) => !e.deleted[r] && Object.keys(e.cells[r]).length)];
+  for (const r of rows) {
+    const w = where(r);
+    if (w === null) return `Row ${r + 1} came without its rowid, so it can't be picked out to change. Read the page again.`;
+    if (e.deleted[r]) out.push({ sql: `delete from ${t.from} where ${w}`, row: r });
+    else out.push({ sql: `update ${t.from} set ${Object.entries(e.cells[r]).map(([c, v]) => `${q(Number(c))} = ${lit(Number(c), v)}`).join(", ")} where ${w}`, row: r });
   }
   return out;
 }
@@ -277,7 +294,9 @@ export function applied(set: ResultSet, e: Edits): ResultSet {
     missing.push(Array.from({ length: width }, (_, i) => !(i in rec)));
   }
   const keepMissing = !!set.missing || !!e.removed || !!e.added?.length;
-  return { ...set, rows, missing: keepMissing ? missing : undefined };
+  // rowids go with their rows; a set that has them (Oracle) adds none
+  const rowids = set.rowids?.filter((_, r) => !e.deleted[r]);
+  return { ...set, rows, missing: keepMissing ? missing : undefined, rowids };
 }
 
 // ---------- DynamoDB: grid edits as PartiQL ----------
@@ -367,11 +386,11 @@ export function dyCheck(set: ResultSet, c: number, v: string | null): string | n
 }
 
 /** a key attribute's place: the first key is the partition key, the second the sort key */
-const keyWord = (t: EditTarget, set: ResultSet, c: number) => set.columns[c].key ?? (t.pk.indexOf(c) === 0 ? "partition" : "sort");
+const keyWord = (t: EditTarget, set: ResultSet, c: number) => set.columns[c].key ?? (keyCols(t).indexOf(c) === 0 ? "partition" : "sort");
 
 /** The inspector's note on a key cell of an item read from the table; null: not a key. */
 export function dyKeyNote(t: EditTarget, set: ResultSet, r: number, c: number): string | null {
-  if (t.engine !== "dynamodb" || r >= set.rows.length || !t.pk.includes(c)) return null;
+  if (t.engine !== "dynamodb" || r >= set.rows.length || !keyCols(t).includes(c)) return null;
   return `${set.columns[c].name} is the ${keyWord(t, set, c)} key. A key can't change in place: DynamoDB would need a new item. Duplicate the item with the new key, then delete this one.`;
 }
 
@@ -401,7 +420,7 @@ function dyTarget(table: string, items: Source["items"], set: ResultSet, pkCols:
     if (cols[at] === null) return `${k.name} is a binary key, so these items can't be edited here.`;
     pk.push(at);
   }
-  return { engine: "dynamodb", from: dq(table), table, cols, pk };
+  return { engine: "dynamodb", from: dq(table), table, cols, by: { kind: "pk", cols: pk } };
 }
 
 /**
@@ -410,6 +429,7 @@ function dyTarget(table: string, items: Source["items"], set: ResultSet, pkCols:
  */
 function dyPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: number }[] | string {
   const n = set.rows.length;
+  const pk = keyCols(t);
   const name = (c: number) => t.cols[c] ?? set.columns[c].name;
   const ty = (c: number) => {
     const w = dyWriteType(set.columns[c].type);
@@ -420,7 +440,7 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: nu
   const absent = (r: number, c: number) => !!set.missing?.[r]?.[c];
   /** the attribute as the page read it */
   const was = (r: number, c: number) => (absent(r, c) ? `${dq(name(c))} is missing` : set.rows[r][c] === null ? `${dq(name(c))} is null` : `${dq(name(c))} = ${lit(c, set.rows[r][c])}`);
-  const key = (r: number) => t.pk.map((c) => `${dq(name(c))} = ${lit(c, set.rows[r][c])}`).join(" and ");
+  const key = (r: number) => pk.map((c) => `${dq(name(c))} = ${lit(c, set.rows[r][c])}`).join(" and ");
   const out: { sql: string; row: number }[] = [];
   try {
     const changed = [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
@@ -441,13 +461,13 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): { sql: string; row: nu
       // bytes (no PartiQL literal) are left out of the check
       const conds = set.columns
         .map((_, c) => c)
-        .filter((c) => !t.pk.includes(c) && !absent(r, c) && t.cols[c] !== null && dyWriteType(set.columns[c].type) !== null)
+        .filter((c) => !pk.includes(c) && !absent(r, c) && t.cols[c] !== null && dyWriteType(set.columns[c].type) !== null)
         .map((c) => was(r, c));
       out.push({ sql: `delete from ${t.from} where ${[key(r), ...conds].join(" and ")}`, row: r });
     }
     (e.added ?? []).forEach((rec, k) => {
-      const keys = t.pk.map((c) => name(c));
-      if (t.pk.some((c) => rec[c] === undefined || rec[c] === null || rec[c] === "")) throw new Error(`Add item needs ${keys.join(" and ")}.`);
+      const keys = pk.map((c) => name(c));
+      if (pk.some((c) => rec[c] === undefined || rec[c] === null || rec[c] === "")) throw new Error(`Add item needs ${keys.join(" and ")}.`);
       const attrs = set.columns
         .map((_, c) => c)
         .filter((c) => c in rec)

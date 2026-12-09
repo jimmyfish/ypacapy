@@ -31,7 +31,7 @@
 .rttl .ico { width: 13px; height: 13px; }
 .ttl-only[aria-pressed="true"] { color: var(--color-warn); border-color: var(--color-warn); background: var(--color-paper-2); }
 .rk-id .rtype { margin-right: var(--space-3xs); }
-/* Supabase: the folded group of the schemas Supabase makes, with its own glyph in place of a folder and a hairline
-   above it, so the project's own schemas read as one block */
-.tree .row.collection.sb-group { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
-.tree .row.collection.sb-group .engine-ico { flex-shrink: 0; }
+/* an engine's own schemas (Supabase's, Oracle's: caps' systemGroup), folded in one group with its glyph in place of a
+   folder and a hairline above it, so the person's own schemas read as one block */
+.tree .row.collection.tree-owngroup { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
+.tree .row.collection.tree-owngroup .engine-ico { flex-shrink: 0; }

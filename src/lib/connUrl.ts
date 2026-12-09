@@ -45,7 +45,7 @@ const login = (x: RegExpMatchArray, i: number) => ({ user: dec(x[i]), password: 
 export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
 
 /** SQL Server's connection string read back: Server (or Data Source) as host\instance,port, and the keys ypacapy has fields for */
-function parseAdo(t: string): Partial<UrlParts> & { password?: string } {
+function parseAdo(t: string): ParsedUrl {
   const kv: Record<string, string> = {};
   for (const part of t.split(";")) {
     const i = part.indexOf("=");
@@ -90,7 +90,14 @@ export interface UrlParts {
   readIntent?: boolean;
   /** DuckDB: ?access_mode=read_only */
   readOnly?: boolean;
+  /** Oracle: the database is a SID, not a service name; a TNS descriptor pasted whole, used as written */
+  oracleSid?: boolean;
+  descriptor?: string;
 }
+
+/** A URL read back into fields: the password apart (it goes to the keychain field), and note: what the reading changed,
+ *  to tell the user (ClickHouse's native port read as its HTTP one) */
+export type ParsedUrl = Partial<UrlParts> & { password?: string; note?: string };
 
 const SSL_ALIASES: Record<string, SslMode> = {
   disable: "disable", disabled: "disable", prefer: "prefer", preferred: "prefer", require: "require", required: "require",
@@ -157,6 +164,9 @@ export function normUrl(raw: string): { url: string; jdbc: boolean; scheme: stri
 /** Whether a URL (as normUrl gives it) wrote its port, which parseUrl fills in when it didn't: after the host (or in a
  *  seed list), after a SQL Server JDBC URL's host or instance, after a connection string's server */
 export function portWritten(url: string, hier: boolean, engine: Engine | undefined): boolean {
+  // an engine that reads its own strings (Oracle: Easy Connect, a descriptor's (PORT=…) or JDBC's host:port:SID)
+  const own = engine && connSpec(engine).url?.portWritten;
+  if (own) return own(url);
   // SQL Server, JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
   const ss = MSSQL_JDBC.exec(url);
   if (ss) return !!ss[3];
@@ -169,8 +179,13 @@ export function portWritten(url: string, hier: boolean, engine: Engine | undefin
  *  It reads what other clients write too (normUrl: jdbc:, a +driver, postgis://, pgsql://, crdb://).
  *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked.
  *  note: what the reading changed, to tell the user (ClickHouse's native port read as its HTTP one). */
-export function parseUrl(v: string, current: Engine): (Partial<UrlParts> & { password?: string; note?: string }) | null {
+export function parseUrl(v: string, current: Engine): ParsedUrl | null {
   const t = normUrl(v).url;
+  // an engine's own strings first, the ones the readers below don't know (Oracle's descriptor and Easy Connect)
+  for (const e of ENGINES) {
+    const own = connSpec(e).url?.parse?.(t, e === current);
+    if (own) return own;
+  }
   // SQL Server, JDBC's way: read as the connection string it says
   const ss = MSSQL_JDBC.exec(t);
   if (ss) {

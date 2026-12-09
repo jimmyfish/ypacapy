@@ -16,6 +16,8 @@ use super::*;
 pub(in crate::db) mod sqlserver;
 /// DuckDB's catalog reads for a diagram
 pub(in crate::db) mod duckdb;
+/// Oracle's catalog reads for a diagram (all_constraints, all_cons_columns)
+pub(in crate::db) mod oracle;
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]

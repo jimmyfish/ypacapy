@@ -17,7 +17,7 @@ import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
 import { EsSide, QdSide } from "./RestSide";
 import { SideLink } from "./ConnStatus";
-import { Bookmark, Braces, Copy, Database, Eye, Folder, HistoryIcon, Info, Key, KeyRound, Layers, Network, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
+import { Bookmark, Braces, Copy, Database, Eye, Folder, Hash, HistoryIcon, Info, Key, KeyRound, Layers, Network, Package, RefreshCw, Search, SearchX, Shredder, SquareCode, SquareFunction, SquareTerminal, Table2, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 type TreeKind = TreeTable["kind"];
@@ -53,7 +53,25 @@ const LEAF = {
   collection: { group: "Collections", icon: Braces, open: "documents", est: "Estimated from collection metadata", noDbs: "A database shows here once something writes to it." },
 } as const;
 
-type Group = [string, string, { name: string; est?: number | null; kind: TreeKind | "function" | "procedure" }[]];
+type CodeKind = "function" | "procedure" | "package" | "sequence";
+type ItemKind = TreeKind | CodeKind;
+type Group = [string, string, { name: string; est?: number | null; kind: ItemKind }[]];
+
+/** the kinds that are code or a counter (a function, procedure, package, sequence) and their icons: a row of one is a
+ *  name to copy, nothing to open */
+const CODE_ICON: Record<CodeKind, typeof Table2> = {
+  procedure: SquareTerminal,
+  package: Package,
+  sequence: Hash,
+  function: SquareFunction,
+};
+
+/** a tree item's icon by its kind, where it isn't the leaf's (a table's, a collection's). A materialized view listed
+ *  as a view (Cassandra's) is Layers; listed with the tables, it's the leaf's */
+const KIND_ICON: Partial<Record<ItemKind, typeof Table2>> = { ...CODE_ICON, view: Eye };
+
+/** a function, procedure, package or sequence (CODE_ICON's kinds) */
+const isCode = (k: ItemKind): k is CodeKind => k in CODE_ICON;
 
 function SchemaSide() {
   const { id, conn, session } = useCurrent();
@@ -119,16 +137,22 @@ function SchemaSide() {
     const views = node?.data?.tables.filter((t) => isView(t.kind)) ?? [];
     const fns = node?.data?.functions ?? [];
     const procs = node?.data?.procedures;
+    // packages and sequences, from engines that list them (Oracle)
+    const pkgs = node?.data?.packages;
+    const seqs = node?.data?.sequences;
     const groups: Group[] = [
       ["tables", leaf.group, tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
       // DynamoDB has no views
       ...(region ? [] : [["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))] as Group]),
+      // Oracle's packages, before its procedures and functions, as SQL Developer has them
+      ...(pkgs ? [["packages", "Packages", pkgs.map((p) => ({ name: p, kind: "package" }))] as Group] : []),
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
       ...(can.functions ? [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group] : []),
+      ...(seqs ? [["sequences", "Sequences", seqs.map((q) => ({ name: q, kind: "sequence" }))] as Group] : []),
     ];
     const matching = groups.map(([k, l, items]) => [k, l, items.filter((i) => hits(i.name))] as const);
-    const count = node?.data ? node.data.tables.length + node.data.functions.length + (procs?.length ?? 0) : null;
+    const count = node?.data ? node.data.tables.length + node.data.functions.length + (procs?.length ?? 0) + (pkgs?.length ?? 0) + (seqs?.length ?? 0) : null;
     return { node, groups, matching, count, found: node?.state === "loaded" && matching.some(([, , items]) => items.length > 0) };
   };
   const shapes = new Map(schemas.map((s) => [s, shape(s)]));
@@ -187,11 +211,11 @@ function SchemaSide() {
                 <FolderRow indent={base + 16} open={gOpen} onToggle={() => st.toggle(path)} label={label} icon={<Folder {...icoC("folder")} />} count={items.length} />
                 {gOpen &&
                   items.map((it) => {
-                    // a function or procedure: its name to copy, nothing to open
+                    // a function, procedure, package or sequence: its name to copy, nothing to open
                     const kind = it.kind;
-                    const isFn = kind === "function" || kind === "procedure";
+                    const isFn = isCode(kind);
                     const cur = activeTab?.kind === "table" && activeTab.schema === schema && activeTab.table === it.name;
-                    const Kind = kind === "procedure" ? SquareTerminal : isFn ? SquareFunction : kind === "view" ? Eye : isView(kind) ? Layers : leaf.icon;
+                    const Kind = KIND_ICON[kind] ?? (!isFn && isView(kind) ? Layers : leaf.icon);
                     return (
                       <Row
                         key={it.name}
@@ -221,6 +245,9 @@ function SchemaSide() {
   const refreshAll = dbs ? `Refresh ${top}s` : region ? "Refresh tables" : "Refresh schema";
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
+  // an engine's own schemas fold in one group under its name and glyph (Supabase's, Oracle's): caps' systemGroup is
+  // its tooltip. Any other engine's fold under System databases (or keyspaces)
+  const ownGroup = can.systemGroup;
   const body = (
     <>
       {/* no schema (database, keyspace) of the person's own: MongoDB still lists admin, config and local below */}
@@ -228,10 +255,10 @@ function SchemaSide() {
       {userDbs.map(renderSchema)}
       {sysDbs.length > 0 && (
         <>
-          {/* Supabase: the schemas it makes and manages, under its own name and glyph, a hairline above so the
-              project's own schemas read as one block */}
-          {engine === "supabase" ? (
-            <FolderRow className="collection sb-group" title="Schemas Supabase makes and manages: auth, storage, realtime and the rest" open={sysOpen} onToggle={() => st.toggle("~system/")} label="Supabase" icon={<EngineIcon engine="supabase" size={14} />} count={sysDbs.length} />
+          {/* Supabase, Oracle: the schemas it makes and manages, under its own name and glyph, a hairline above so the
+              person's own schemas read as one block */}
+          {ownGroup ? (
+            <FolderRow className="collection tree-owngroup" title={ownGroup} open={sysOpen} onToggle={() => st.toggle("~system/")} label={can.name} icon={<EngineIcon engine={engine} size={14} />} count={sysDbs.length} />
           ) : (
             <FolderRow className="collection" open={sysOpen} onToggle={() => st.toggle("~system/")} label={`System ${top}s`} icon={<Database {...icoC("folder")} />} count={sysDbs.length} />
           )}

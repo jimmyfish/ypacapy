@@ -248,6 +248,7 @@ async fn cassandra_runs() {
         history: false,
         label: None,
         strong: None,
+        rowids: false,
     };
     let go = |r: RunRequest| run(r, c.clone(), Ctx { db: &state, settings: &settings, guard: &guard, store: &store });
     let RunOutcome::Done(d) = go(req(sql, 0)).await.unwrap() else { panic!() };

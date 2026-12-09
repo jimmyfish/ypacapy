@@ -13,7 +13,7 @@ enum Got {
     Refused(String),
     Failed(MError),
     NoConn(String),
-    Cancelled(bool),
+    Cancelled(Stop),
 }
 
 /// The console's run: parse, ask the guard, run with maxTimeMS, record it in history.
@@ -48,7 +48,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
                 Ok(Ok(out)) => Got::Done(out, open.server.clone()),
                 Ok(Err(ExecErr::Usage(msg))) => Got::Refused(msg),
                 Ok(Err(ExecErr::Mongo(e))) => Got::Failed(e),
-                Err(timeout) => Got::Cancelled(timeout),
+                Err(stop) => Got::Cancelled(stop),
             }
         }
         Err(e) => Got::NoConn(e),
@@ -58,7 +58,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     // nothing reached the server: no console history entry
     let refused = matches!(res, Got::Refused(_) | Got::NoConn(_));
     let outcome = match res {
-        Got::Cancelled(timeout) => RunOutcome::Cancelled { ms, timeout },
+        Got::Cancelled(stop) => RunOutcome::cancelled(ms, stop),
         Got::Failed(e) => failed(state, &conn, &e, ms).await,
         Got::NoConn(msg) => RunOutcome::Error(RunError::no_connect(&conn, msg, ms)),
         Got::Refused(msg) => RunOutcome::Error(RunError { title: msg.clone(), message: msg, hint: Some(format!("Nothing was sent to {}.", conn.name)), ms, ..Default::default() }),
@@ -131,14 +131,14 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
     if let Some(text) = text {
         let l = console::log(&st, text);
         match &res {
-            Err(timeout) => l.cancelled(*timeout).send(),
+            Err(stop) => l.cancelled(stop.timed_out()).send(),
             Ok(Err(e)) if code_name(e) == Some("MaxTimeMSExpired") => l.cancelled(true).send(),
             Ok(Err(e)) => l.err(err_text(e)).send(),
             Ok(Ok((docs, cut))) => l.result(format!("{}{}", console::count(docs.len(), "doc"), if *cut { "+" } else { "" })).send(),
         }
     }
     Ok(match res {
-        Err(timeout) => RunOutcome::Cancelled { ms, timeout },
+        Err(stop) => RunOutcome::cancelled(ms, stop),
         Ok(Err(e)) => failed(&state, &conn, &e, ms).await,
         Ok(Ok((docs, cut))) => RunOutcome::Done(RunDone {
             messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],

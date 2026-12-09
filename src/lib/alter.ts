@@ -13,10 +13,14 @@
  *   CREATE INDEX only takes new columns; a key's column keeps its type and stays, and so does any column before it;
  *   a foreign key's column keeps its name. A table another table's key points at refuses renames and drops, which
  *   the catalog read here can't see, so DuckDB's own error says so and nothing is kept.
+ * Oracle: renames first, then one ALTER TABLE per column (MODIFY says all of a column's changes at once), then drops,
+ *   then adds. Oracle commits each ALTER on its own, so there's no transaction: a failed one leaves those before it done.
+ * CockroachDB: PostgreSQL's statements, but each runs as a schema change job, so they land one by one too.
  */
 import type { Conn, Engine, TableColumn, TableInfo } from "../types";
 import { qualified, quoteIdent } from "./sql";
 import { caps, editLock } from "./caps";
+import { MY_SQL } from "./dialect";
 
 export interface ColDraft {
   /** the column as the catalog has it; null: a new column */
@@ -87,7 +91,9 @@ export interface Problem {
 export function problems(engine: Engine, ds: ColDraft[]): Problem[] {
   const out: Problem[] = [];
   const dialect = alterDialect(engine);
-  const key = (n: string) => (dialect.foldsLower ? n.trim() : n.trim().toLowerCase());
+  // the editor quotes every name: where unquoted names fold, a quoted one is exact (a and A are two columns);
+  // elsewhere names compare in any case
+  const key = (n: string) => (caps(engine).sql?.fold ? n.trim() : n.trim().toLowerCase());
   const live = ds.map((d, index) => ({ d, index })).filter(({ d }) => !d.drop);
   for (const { d, index } of live) {
     const label = d.name.trim() || "the new column";
@@ -124,7 +130,7 @@ function myColDef(q: Quote, d: ColDraft): string {
     (onUpdate ? ` ON UPDATE ${onUpdate.toUpperCase()}` : "") +
     (/\binvisible\b/.test(extra) ? " INVISIBLE" : "") +
     (/\bauto_increment\b/.test(extra) ? " AUTO_INCREMENT" : "") +
-    (my?.comment ? ` COMMENT ${ALTER.my.str(my.comment)}` : "")
+    (my?.comment ? ` COMMENT ${MY_SQL.str(my.comment)}` : "")
   );
 }
 
@@ -208,12 +214,36 @@ function myStatements(t: string, q: Quote, live: ColDraft[]): string[] {
 const sqliteStatements = (t: string, q: Quote, live: ColDraft[]) =>
   live.map((d) => `ALTER TABLE ${t} ${d.drop ? `DROP COLUMN ${q(d.from!.name)}` : !d.from ? `ADD COLUMN ${colDef(q, d)}` : `RENAME COLUMN ${q(d.from.name)} TO ${q(d.name.trim())}`}`);
 
+/** Oracle: a column as ADD says it. DEFAULT comes before NOT NULL there */
+const oraColDef = (q: Quote, d: ColDraft) => {
+  const type = d.type.trim(), def = d.def.trim();
+  return `${q(d.name.trim())} ${type}${def ? ` DEFAULT ${def}` : ""}${d.nullable ? "" : " NOT NULL"}`;
+};
+
+function oracleStatements(t: string, q: Quote, live: ColDraft[]): string[] {
+  const out = renames(t, q, live);
+  for (const d of live.filter((d) => d.from && !d.drop)) {
+    // one MODIFY with whatever changed: saying NULL or NOT NULL again when it didn't change is an error (ORA-01451/01442)
+    const parts = [
+      changed(d, "type") ? d.type.trim() : "",
+      // a default can't be dropped, only set back to null
+      changed(d, "def") ? `DEFAULT ${d.def.trim() || "NULL"}` : "",
+      changed(d, "nullable") ? (d.nullable ? "NULL" : "NOT NULL") : "",
+    ].filter(Boolean);
+    if (parts.length) out.push(`ALTER TABLE ${t} MODIFY (${q(d.name.trim())} ${parts.join(" ")})`);
+  }
+  for (const d of live.filter((d) => d.drop)) out.push(`ALTER TABLE ${t} DROP COLUMN ${q(d.from!.name)}`);
+  const adds = live.filter((d) => !d.from && !d.drop);
+  if (adds.length) out.push(`ALTER TABLE ${t} ADD (${adds.map((d) => oraColDef(q, d)).join(", ")})`);
+  return out;
+}
+
 // ---------- each dialect ----------
 
 /**
- * What each SQL dialect does its own way when ypacapy writes for you: a table's columns here (locks, drops, the
- * ALTER statements, Review's warnings) and a result's rows in lib/edit.ts (names, literals). One record each, so a
- * function asks its dialect instead of asking which engine it is.
+ * What each SQL dialect does its own way when ypacapy changes a table's columns: locks, drops, the ALTER statements,
+ * Review's warnings. DDL only: one record each, so a function asks its dialect instead of asking which engine it is.
+ * A grid edit's strings, typed literals and SQL Server's top are the SQL dialect's (lib/dialect.ts).
  */
 export interface AlterDialect {
   /** why a field of an existing column can't change; null: it can */
@@ -222,8 +252,13 @@ export interface AlterDialect {
   noDrop: (c: TableColumn, info: TableInfo, name: string) => string | null;
   /** the statements that make the table match, in the order they run. t: the table, qualified; q quotes a name */
   statements: (t: string, q: Quote, live: ColDraft[]) => string[];
-  /** the statements as Review shows them: the transaction spelled out where there is one */
-  wrap: (body: string) => string;
+  /** how the statements land: as one statement (MySQL's one ALTER, which it commits on its own), each on its own
+   *  (Oracle commits each ALTER; CockroachDB runs each as a schema change job that a transaction doesn't take back),
+   *  so one that fails leaves those before it done, or in one transaction (all or nothing), in the transaction's own
+   *  words around the statements, as Review shows them */
+  atomic: "statement" | "each" | { tx: (body: string) => string };
+  /** atomic "each": what it does with each ALTER, after its name, where it isn't "commits each ALTER on its own" */
+  lands?: string;
   /** what a column's type change does to the table, after "x changes type." name: the engine's */
   typeChange: (table: string, name: string) => string;
   /** a new NOT NULL column without a default: refused before Review (SQLite won't add one), warned of (it fails on
@@ -233,29 +268,20 @@ export interface AlterDialect {
   dropsKeys: boolean;
   /** dropping a column changes or drops the indexes on it: Review says so */
   dropsIndexes: boolean;
-  /** an unquoted name folds to lower case and names compare exactly (PostgreSQL); else as written, any case */
-  foldsLower: boolean;
-  /** select top (n) … still reads the rows of one table (SQL Server) */
-  top: boolean;
-  /** a string literal: MySQL doubles backslashes (unless NO_BACKSLASH_ESCAPES is set); SQL Server's N'…' keeps text
-   *  outside the database's code page */
-  str: (s: string) => string;
 }
 
-const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
-const inTx = (body: string) => `BEGIN;\n${body}\nCOMMIT;`;
+const inTx = { tx: (body: string) => `BEGIN;\n${body}\nCOMMIT;` };
 const copies = (table: string, name: string) => `${name} copies ${table} for that and blocks writes till it's done.`;
 const free = () => null;
-const SQL_DIALECT = { lock: free, noDrop: free, wrap: inTx, typeChange: copies, needsDefault: "warn", dropsKeys: false, dropsIndexes: true, foldsLower: false, top: false, str: sqlStr } as const;
+const SQL_DIALECT = { lock: free, noDrop: free, atomic: inTx, typeChange: copies, needsDefault: "warn", dropsKeys: false, dropsIndexes: true } as const;
 
-export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDialect> = {
+export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb" | "oracle", AlterDialect> = {
   // renames first, then one ALTER TABLE with every other change, all in one transaction
   pg: {
     ...SQL_DIALECT,
     statements: pgStatements,
     typeChange: (table) => `Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`,
     dropsKeys: true,
-    foldsLower: true,
   },
   // one ALTER TABLE: MySQL commits DDL on its own, so one statement is what keeps it all-or-nothing
   my: {
@@ -263,9 +289,8 @@ export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDia
     lock: (_f, c) => (generated(c) ? "It's a generated column. Change it in a console." : null),
     noDrop: (c, info, name) => (c.references ? `${name} won't drop it while ${fkOf(info, c.name) ?? "a foreign key"} uses it. Drop the key first.` : null),
     statements: myStatements,
-    wrap: (body) => body,
+    atomic: "statement",
     needsDefault: null,
-    str: (s) => sqlStr(s.replace(/\\/g, "\\\\")),
   },
   // one ALTER TABLE per change in one transaction; sp_rename renames, last
   mssql: {
@@ -276,10 +301,8 @@ export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDia
       return `SQL Server won't drop it while ${by ?? "an index or key"} uses it. Drop that first, in a console.`;
     },
     statements: mssqlStatements,
-    wrap: (body) => `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;`,
+    atomic: { tx: (body) => `SET XACT_ABORT ON;\nBEGIN TRAN;\n${body}\nCOMMIT;` },
     typeChange: (table) => `SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`,
-    top: true,
-    str: nstr,
   },
   // one ALTER TABLE per change, in one transaction: it can only add, rename and drop columns
   sqlite: {
@@ -314,20 +337,29 @@ export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb", AlterDia
     statements: duckdbStatements,
     typeChange: () => "DuckDB rewrites the column for that. Values that don't cast make it fail.",
   },
+  // renames, then a MODIFY per column, drops and one ADD; each ALTER commits on its own, so no transaction to show
+  oracle: {
+    ...SQL_DIALECT,
+    statements: oracleStatements,
+    atomic: "each",
+    typeChange: (table) => `Oracle checks every row of ${table} for that. A change to another kind of type (NUMBER to VARCHAR2) only goes through while the column is empty.`,
+    dropsKeys: true,
+  },
 };
 
 /** Each SQL engine's dialect. CockroachDB is PostgreSQL's, but runs schema changes as jobs and won't take some of
- *  them (ALTER COLUMN TYPE) inside a transaction. ClickHouse and Cassandra are read only here (editLock says so
+ *  them (ALTER COLUMN TYPE) inside a transaction, so its ALTERs land each on its own. ClickHouse and Cassandra are read only here (editLock says so
  *  first) and read as SQLite's, the plainest. */
 const DIALECTS: Partial<Record<Engine, AlterDialect>> = {
   postgres: ALTER.pg,
   supabase: ALTER.pg,
-  cockroach: { ...ALTER.pg, wrap: (body) => body, typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.", dropsKeys: false },
+  cockroach: { ...ALTER.pg, atomic: "each", lands: "runs each ALTER as its own schema change", typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.", dropsKeys: false },
   mysql: ALTER.my,
   mariadb: ALTER.my,
   mssql: ALTER.mssql,
   sqlite: ALTER.sqlite,
   duckdb: ALTER.duckdb,
+  oracle: ALTER.oracle,
 };
 export const alterDialect = (engine: Engine): AlterDialect => DIALECTS[engine] ?? ALTER.sqlite;
 
@@ -338,7 +370,34 @@ export function alterStatements(engine: Engine, schema: string, table: string, d
 
 /** The SQL as Review shows it and Open in a console writes it: the transaction spelled out where there is one. */
 export function alterText(engine: Engine, statements: string[]): string {
-  return alterDialect(engine).wrap(statements.map((s) => `${s};`).join("\n"));
+  const d = alterDialect(engine);
+  const body = statements.map((s) => `${s};`).join("\n");
+  return typeof d.atomic === "object" ? d.atomic.tx(body) : body;
+}
+
+/** Several ALTERs that land each on its own: one that fails or is stopped may leave some done, so the drafts no
+ *  longer match the table (a rename that ran would run again): the Columns tab reads the columns again and clears them */
+export const landsPartly = (d: AlterDialect, n: number) => d.atomic === "each" && n > 1;
+
+/**
+ * How Apply's statements land, in words: Review's line before Apply (`help`), and what the toasts add after a timeout
+ * (`cancelled`) or a failed statement (`failed`). n: how many statements; name: the engine's.
+ */
+export function atomicLine(d: AlterDialect, n: number, name: string, when: "help" | "cancelled" | "failed"): string {
+  const tx = typeof d.atomic === "object";
+  const several = landsPartly(d, n);
+  switch (when) {
+    case "help":
+      return n === 1 || d.atomic === "statement" ? "One ALTER, so it all goes in or none of it does." : several ? `${name} ${d.lands ?? "commits each ALTER on its own"}, so if one fails, the ones before it stay done.` : "They run in one transaction: all or nothing.";
+    case "cancelled":
+      return tx
+        ? "It was rolled back, so nothing changed."
+        : several
+          ? `The ALTERs before it stay done and ${name} may still finish the one it was on, so your edits are cleared and the columns read again. Refresh them in a bit to see where it ended up.`
+          : `${name} may still finish the ALTER, so refresh the columns to see where it ended up.`;
+    case "failed":
+      return several ? "The ALTERs before it stay done, so your edits are cleared and the columns read again. Redo what's left from there." : "Nothing changed.";
+  }
 }
 
 /** What may go wrong or take a while: amber rows in Review. Drops get the shredder line there instead. */

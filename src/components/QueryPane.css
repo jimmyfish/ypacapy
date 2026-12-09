@@ -44,5 +44,6 @@ body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-sel
 .dy-hint[hidden] { display: none; }
 .editor-bar .dy-hint { padding-inline: var(--space-2xs); background: var(--color-paper); border-radius: var(--radius-sm, 4px); }
 .req-title .dy-hint { margin-left: var(--space-xs); color: var(--color-muted); }
-/* Supabase: the pooler the connection goes through, named after it on the query line */
-.ctx .sb-pool { padding: 0 var(--space-2xs); border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+/* a chip on the query line after the connection's name: Supabase's pooler (words), an engine's ctx with look "pill"
+ * (Oracle's service, also .ctx-db above, so mono) */
+.ctx .ctx-chip { padding: 0 var(--space-2xs); border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }

@@ -232,3 +232,250 @@ fn plain_select_classified_as_before() {
         assert!(!c.ddl(), "{e:?}");
     }
 }
+
+// ---------- OFFSET … FETCH: the FETCH is the limit ----------
+
+/// A FETCH after an OFFSET bounds the rows (it used to read as the OFFSET alone: unbounded); WITH TIES may return more
+#[test]
+fn offset_then_fetch_is_a_bounded_limit() {
+    let pg = Engine::Postgres;
+    let c = classify("select * from orders offset 10 rows fetch next 5 rows only", pg);
+    assert!(!c.limitable);
+    assert_eq!(c.limits, [Some(5)]);
+    let c = classify("select * from orders order by id fetch first 5 rows with ties", pg);
+    assert!(!c.limitable);
+    assert_eq!(c.limits, [None]);
+    // OFFSET alone still bounds nothing
+    assert_eq!(classify("select * from orders offset 10", pg).limits, [None]);
+    // and 5 rows is no big limit
+    assert!(warned("select * from orders offset 10 rows fetch next 5 rows only", pg, false, false).is_empty());
+
+    let ms = Engine::Mssql;
+    let c = classify("select * from orders order by id offset 10 rows fetch next 5 rows only", ms);
+    assert!(!c.limitable);
+    assert_eq!(c.limits, [Some(5)]);
+    let c = classify("select * from orders order by id offset 0 rows fetch first 1 row only", ms);
+    assert_eq!(c.limits, [Some(1)]);
+}
+
+// ---------- statement_at: the statement ⌘↵ runs, in UTF-16 offsets ----------
+
+#[test]
+fn statement_at_on_postgres() {
+    let u16 = |s: &str| s.encode_utf16().count();
+    let text = "select 'Café 🦫';\nupdate t set x = 1 where id = 2;";
+    let start = u16("select 'Café 🦫';\n");
+    let at = start + u16("update t");
+    assert_eq!(statement_at(text, at, Engine::Postgres), Some((start, start + u16("update t set x = 1 where id = 2"))));
+    assert_eq!(statement_at(text, u16("sel"), Engine::Postgres), Some((0, u16("select 'Café 🦫'"))));
+}
+
+// ---------- statement_at: the space between two statements ----------
+// Only the gap's own text on the cursor's line decides: past the end of a statement on its line, or on a line holding a
+// `;` (`/`, GO), it's the one before; on a blank line, or in the spaces before the next one on its line, the one after.
+// Text that belongs to the next statement never counts.
+
+fn u16(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// The text `statement_at` picks
+fn picked(text: &str, cursor: usize, e: Engine) -> Option<String> {
+    statement_at(text, cursor, e).map(|(from, to)| String::from_utf16(&text.encode_utf16().collect::<Vec<_>>()[from..to]).unwrap())
+}
+
+#[test]
+fn statement_at_in_the_gap_on_postgres() {
+    let pg = Engine::Postgres;
+    let text = "delete from t where id=1;\n  select 2 from dual";
+    // column 0 of line 2, before the select's indent: the select, not the delete (the select's words on that line
+    // aren't the gap's)
+    assert_eq!(picked(text, u16("delete from t where id=1;\n"), pg).as_deref(), Some("select 2 from dual"));
+    assert_eq!(picked(text, u16("delete from t where id=1;\n "), pg).as_deref(), Some("select 2 from dual"));
+    // right after the ; on line 1: still the delete
+    assert_eq!(picked(text, u16("delete from t where id=1;"), pg).as_deref(), Some("delete from t where id=1"));
+    // a blank line between: the next one
+    let text = "select 1;\n\nselect 2";
+    assert_eq!(picked(text, u16("select 1;\n"), pg).as_deref(), Some("select 2"));
+    // a line holding only the ; : the one it ends
+    let text = "select 1\n;\nselect 2";
+    assert_eq!(picked(text, u16("select 1\n"), pg).as_deref(), Some("select 1"));
+    assert_eq!(picked(text, u16("select 1\n;"), pg).as_deref(), Some("select 1"));
+}
+
+#[test]
+fn statement_at_on_sql_server_never_takes_go() {
+    let ms = Engine::Mssql;
+    let text = "select 1\nGO\nselect 2";
+    assert_eq!(split(text, ms), ["select 1", "select 2"]);
+    // line 3: select 2, GO left out
+    for at in [u16("select 1\nGO\n"), u16("select 1\nGO\nsel"), u16(text)] {
+        let got = picked(text, at, ms).unwrap();
+        assert_eq!(got, "select 2", "{at}");
+        assert!(!got.contains("GO"), "{got:?}");
+    }
+    // line 1: select 1, GO left out
+    assert_eq!(picked(text, u16("sel"), ms).as_deref(), Some("select 1"));
+    // GO in any case, with a count, and a statement indented after it
+    let text = "update t set a = 1 where id = 2;\ngo 2\n  select * from t";
+    assert_eq!(split(text, ms), ["update t set a = 1 where id = 2", "select * from t"]);
+    assert_eq!(picked(text, u16("update t set a = 1 where id = 2;\ngo 2\n"), ms).as_deref(), Some("select * from t"));
+    assert!(!picked(text, u16("upd"), ms).unwrap().to_lowercase().contains("go"));
+}
+
+#[test]
+fn statement_at_keeps_a_cassandra_batch_whole() {
+    let cs = Engine::Cassandra;
+    let batch = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch";
+    let text = format!("{batch};\nselect * from orders");
+    // anywhere in the batch, its own lines included: the whole batch
+    for at in [u16("begin"), u16("begin batch\n  delete"), u16("begin batch\n  delete from orders where id = 1;\n  upd"), u16("begin batch\n")] {
+        assert_eq!(picked(&text, at, cs).as_deref(), Some(batch), "{at}");
+    }
+    assert_eq!(picked(&text, u16(&text), cs).as_deref(), Some("select * from orders"));
+}
+
+// ---------- MERGE: MERGE plus what its WHEN clauses do, on every engine ----------
+
+fn kind_set(sql: &str, e: Engine) -> std::collections::BTreeSet<&'static str> {
+    kinds(sql, e).into_iter().collect()
+}
+
+fn set(v: &[&'static str]) -> std::collections::BTreeSet<&'static str> {
+    v.iter().copied().collect()
+}
+
+#[test]
+fn merge_asks_as_merge_and_its_when_clauses() {
+    let pg = Engine::Postgres;
+    let all = "merge into orders o using incoming i on o.id = i.id \
+               when matched and i.gone then delete \
+               when matched then update set total = i.total \
+               when not matched then insert (id, total) values (i.id, i.total)";
+    assert_eq!(kind_set(all, pg), set(&["MERGE", "INSERT", "UPDATE", "DELETE"]));
+    // only what its clauses do: whoever guards DELETE isn't asked about an update-only MERGE, but is about one that
+    // deletes
+    assert_eq!(kind_set("merge into orders o using incoming i on o.id = i.id when matched then update set total = i.total", pg), set(&["MERGE", "UPDATE"]));
+    assert_eq!(kind_set("merge into orders o using incoming i on o.id = i.id when not matched then insert (id, total) values (i.id, i.total)", pg), set(&["MERGE", "INSERT"]));
+    assert_eq!(kind_set("merge into orders o using incoming i on o.id = i.id when matched then delete", pg), set(&["MERGE", "DELETE"]));
+
+    let ms = Engine::Mssql;
+    let all = "merge into orders as o using incoming as i on o.id = i.id \
+               when matched then update set total = i.total \
+               when not matched by target then insert (id, total) values (i.id, i.total) \
+               when not matched by source then delete;";
+    assert_eq!(kind_set(all, ms), set(&["MERGE", "INSERT", "UPDATE", "DELETE"]));
+    assert_eq!(kind_set("merge into orders as o using incoming as i on o.id = i.id when matched then update set total = i.total;", ms), set(&["MERGE", "UPDATE"]));
+}
+
+// ---------- a long one-line text: positions are O(n) ----------
+
+/// A 20 000-value insert on one line reads well within a second (positions used to be found per token, from the
+/// line's start)
+#[test]
+fn a_long_one_line_insert_classifies_fast() {
+    let values: Vec<String> = (1..=20_000).map(|n| format!("({n})")).collect();
+    let sql = format!("insert into t (a) values {}", values.join(", "));
+    for e in [Engine::Postgres, Engine::Mssql, Engine::Oracle] {
+        let started = std::time::Instant::now();
+        let c = classify(&sql, e);
+        let at = statement_at(&sql, u16(&sql) / 2, e);
+        let took = started.elapsed();
+        assert!(c.names().contains(&"INSERT"), "{e:?}: {:?}", c.names());
+        assert_eq!(at, Some((0, u16(&sql))), "{e:?}");
+        assert!(took < std::time::Duration::from_secs(1), "{e:?}: {took:?}");
+    }
+}
+
+#[test]
+fn a_comment_after_a_statement_belongs_to_its_line() {
+    // the splitter gives the trailing note to the delete's range; on the select's line the cursor means the select
+    let text = "select 1; -- note\ndelete from t where id = 1";
+    let at = text.find("note").unwrap();
+    assert_eq!(super::statement_at(text, at, Engine::Postgres), Some((0, 8)));
+    let at = text.find("delete").unwrap();
+    let (from, _) = super::statement_at(text, at, Engine::Postgres).unwrap();
+    assert!(text[from..].trim_start_matches(|c: char| c != 'd').starts_with("delete"));
+    // a block comment closed on the same line, too
+    let text = "select 1; /* why */\ndelete from t";
+    assert_eq!(super::statement_at(text, text.find("why").unwrap(), Engine::Postgres), Some((0, 8)));
+}
+
+// ---------- statement_at: a trailing comment in each engine's own comment syntax ----------
+
+#[test]
+fn a_hash_comment_after_a_statement_belongs_to_its_line_on_mysql() {
+    let text = "select 1; # note\nselect 2";
+    for e in [Engine::Mysql, Engine::Mariadb] {
+        assert_eq!(picked(text, u16("select 1; # no"), e).as_deref(), Some("select 1"), "{e:?}");
+        assert_eq!(picked(text, u16("select 1; # note"), e).as_deref(), Some("select 1"), "{e:?}");
+        // the next statement's range starts where its leading comments do, as everywhere
+        assert!(picked(text, u16(text), e).is_some_and(|p| p.ends_with("select 2") && !p.contains("select 1")), "{e:?}");
+    }
+}
+
+#[test]
+fn a_nested_block_comment_after_a_statement_belongs_to_its_line_on_postgres() {
+    // PostgreSQL nests block comments: the note runs to the outer */, so " c " is still in it
+    let text = "select 1; /* a /* b */ c */\nselect 2";
+    for at in [u16("select 1; /* a"), u16("select 1; /* a /* b */ c"), u16("select 1; /* a /* b */ c */")] {
+        assert_eq!(picked(text, at, Engine::Postgres).as_deref(), Some("select 1"), "{at}");
+    }
+    assert!(picked(text, u16(text), Engine::Postgres).is_some_and(|p| p.ends_with("select 2") && !p.contains("select 1")));
+}
+
+// ---------- SQL Server: a procedure's body is one statement ----------
+
+#[test]
+fn a_sql_server_procedure_is_one_statement() {
+    let ms = Engine::Mssql;
+    let text = "create procedure p as\n update t set a = 1;\n delete from u;";
+    let pieces = split(text, ms);
+    assert_eq!(pieces.len(), 1, "{pieces:?}");
+    assert!(pieces[0].starts_with("create procedure p as") && pieces[0].contains("delete from u"), "{pieces:?}");
+    // ⌘↵ on the delete's line runs the whole create, not the delete alone
+    for at in [u16("create procedure p as\n update t set a = 1;\n del"), u16("create procedure p as\n up"), u16(text)] {
+        let got = picked(text, at, ms).unwrap();
+        assert!(got.starts_with("create procedure p as") && got.contains("delete from u"), "{at}: {got:?}");
+    }
+}
+
+// ---------- nothing to run: comments only, GO lines only ----------
+
+/// Every engine the guard reads as SQL
+const SQL_ENGINES: [Engine; 12] = [
+    Engine::Postgres,
+    Engine::Mysql,
+    Engine::Mariadb,
+    Engine::Sqlite,
+    Engine::Mssql,
+    Engine::Cockroach,
+    Engine::Clickhouse,
+    Engine::Cassandra,
+    Engine::Duckdb,
+    Engine::Dynamodb,
+    Engine::Supabase,
+    Engine::Oracle,
+];
+
+#[test]
+fn a_comment_alone_is_nothing_to_run() {
+    let text = "-- hi";
+    for e in SQL_ENGINES {
+        assert!(split(text, e).is_empty(), "{e:?}: {:?}", split(text, e));
+        for at in [0, 2, u16(text)] {
+            assert_eq!(statement_at(text, at, e), None, "{e:?} at {at}");
+        }
+    }
+}
+
+#[test]
+fn go_lines_alone_are_nothing_to_run_on_sql_server() {
+    let ms = Engine::Mssql;
+    for text in ["go\ngo", "GO\n\nGO\n", "go\n-- hi\ngo"] {
+        assert!(split(text, ms).is_empty(), "{text:?}: {:?}", split(text, ms));
+        for at in [0, 3, u16(text)] {
+            assert_eq!(statement_at(text, at, ms), None, "{text:?} at {at}");
+        }
+    }
+}

@@ -4,13 +4,13 @@
 //! leading words: OPTIMIZE and SYSTEM are kinds of their own; ALTER TABLE … DELETE and … UPDATE are mutations,
 //! asked about as DELETE and UPDATE besides ALTER; DETACH counts as DROP, ATTACH as CREATE, EXCHANGE as ALTER.
 //! The row limit goes in as ClickHouse's `limit` setting, so any one query without a LIMIT of its own takes it,
-//! whether or not the dialect could parse it.
+//! whether or not the dialect could parse it (`limit_rule`).
 
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::tokens::top_words;
-use super::{lead, Classified, Kind, Lead, Rows};
+use super::tokens::{has_words, limit_word, top_words};
+use super::{lead, Classified, Kind, Lead, LimitVerdict, Read, Rows};
 
 /// ClickHouse's own statements, by their leading words, parsed or not. The words win on purpose: the dialect can't
 /// read SYSTEM or ALTER … DELETE.
@@ -37,10 +37,11 @@ fn mutation(s: &[Token], c: &mut Classified) {
     c.kinds.extend(delete.then_some(Kind::Delete).into_iter().chain(update.then_some(Kind::Update)));
 }
 
-/// The dialect reads LIMIT n BY as the query's limit: it caps rows per group, not the result, so it doesn't count
-/// (SqlGuard::limit_by_words)
-pub(super) fn per_group(_: Option<&Token>, after: Option<&Token>) -> bool {
-    matches!(after, Some(Token::Word(b)) if b.keyword == Keyword::BY)
+/// ClickHouse's limit rule (SqlGuard::limit_rule), for one plain query, parsed or not. Its own LIMIT is read by its
+/// words either way: the dialect reads LIMIT n BY as the query's limit, but it caps rows per group, not the result, so
+/// it doesn't count. INTO OUTFILE writes a file on the server's side: no result to limit.
+pub(super) fn limit_rule(s: &[Token], _: Read<'_>) -> LimitVerdict {
+    LimitVerdict { own: limit_word(s, |_, after| matches!(after, Some(Token::Word(b)) if b.keyword == Keyword::BY)), veto: has_words(s, &["INTO", "OUTFILE"]) }
 }
 
 #[cfg(test)]

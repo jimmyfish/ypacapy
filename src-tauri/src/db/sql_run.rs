@@ -8,9 +8,9 @@ use std::future::Future;
 use super::*;
 use crate::guard::{Ask, Classified};
 
-/// How a run's statements ended: Ok(None) all ran; Ok(Some(timeout)) Cancel (false) or the timeout (true)
-/// stopped them; Err the engine's error
-pub(in crate::db) type Ran<E> = Result<Option<bool>, E>;
+/// How a run's statements ended: Ok(None) all ran; Ok(Some(stop)) Cancel or the timeout stopped them; Err the
+/// engine's error
+pub(in crate::db) type Ran<E> = Result<Option<Stop>, E>;
 
 /// Why a run failed: it couldn't open the connection, or the engine's error once it was open
 pub(in crate::db) enum Failed<E> {
@@ -126,8 +126,10 @@ pub(in crate::db) struct Finish {
     /// whether a page follows, when the engine knows
     pub more: Option<bool>,
     pub read: Option<ReadStats>,
-    /// the server's version; None: the engine's name (it never connected)
-    pub server: Option<String>,
+    /// where it ran, beside the server: "service ERPPDB1, schema FINANCE"
+    pub at: Option<String>,
+    /// how the row limit added reads, when it isn't "limit n": "fetch first 20", "offset 20"
+    pub limit_says: Option<String>,
     /// whether the last statement is a query; None: the guard reads it as one, or it gave a result set
     pub last_is_query: Option<bool>,
 }
@@ -142,6 +144,12 @@ pub(in crate::db) fn adds_limit(adds: bool, c: &Classified, row_limit: usize) ->
 pub(in crate::db) fn limited(sql: &str, c: &Classified, row_limit: usize, offset: u64) -> String {
     let tail = if offset > 0 { format!(" offset {offset}") } else { String::new() };
     format!("{}\nlimit {row_limit}{tail}", &sql[..c.end])
+}
+
+/// A later page through `offset … fetch`, after the query's own order by (`body`, its end cut): SQL Server's and
+/// Oracle's way. "… \noffset 200 rows fetch next 100 rows only"
+pub(in crate::db) fn offset_fetch(body: &str, offset: usize, rows: usize) -> String {
+    format!("{body}\noffset {offset} rows fetch next {rows} rows only")
 }
 
 /// The note for a later page: "Page 3: ypacapy ran it again with …". `how`: what it ran it with, in the engine's
@@ -171,6 +179,30 @@ pub(in crate::db) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, ro
     (true, note.map(|n| Note::new(NoteKind::Note, n)).into_iter().collect())
 }
 
+/// A later page asked of a query without an order by: offset … fetch needs one. The text is the engine's why, as
+/// Next's tooltip gives it (Finish.no_paging).
+#[derive(Debug)]
+pub(in crate::db) struct NoNextPage(pub &'static str);
+
+impl From<NoNextPage> for RunOutcome {
+    fn from(NoNextPage(why): NoNextPage) -> Self {
+        RunOutcome::Error(RunError { title: "No next page without an order by".into(), message: format!("{why}."), hint: Some("Add an order by to page past the first rows.".into()), ms: 0, ..Default::default() })
+    }
+}
+
+/// What the row limit does to a run, on an engine that writes it in itself (SQL Server, Oracle)
+#[derive(Debug, Default)]
+pub(in crate::db) struct Page {
+    /// the row limit applies: the guard reads it as the run's limit
+    pub adds: bool,
+    /// the limit ypacapy wrote into the text, if it did
+    pub limit: Option<usize>,
+    /// why Next has no page after this one
+    pub no_paging: Option<String>,
+    /// ypacapy's notes on it, for Messages
+    pub notes: Vec<Note>,
+}
+
 pub(in crate::db) struct SqlRun<'a> {
     pub engine: Engine,
     pub conn: &'a Conn,
@@ -195,11 +227,17 @@ pub(in crate::db) struct SqlRun<'a> {
 
 impl<'a> SqlRun<'a> {
     pub fn new(req: RunRequest, engine: Engine, conn: &'a Conn, cx: Ctx<'a>) -> Self {
+        let c = guard::classify(&req.sql, engine);
+        Self::classified(req, engine, conn, cx, c)
+    }
+
+    /// The same, with the guard's reading already made (Oracle cuts its script once and folds the pieces itself)
+    pub fn classified(req: RunRequest, engine: Engine, conn: &'a Conn, cx: Ctx<'a>, c: Classified) -> Self {
         let RunRequest { run_id, sql: text, rows, approval, history, database, .. } = req;
         SqlRun {
             engine,
             conn,
-            c: guard::classify(&text, engine),
+            c,
             text,
             rows,
             database: database.unwrap_or_default(),
@@ -234,8 +272,9 @@ impl<'a> SqlRun<'a> {
 
     /// The run once the guard let it through: its cancel token and clock, the connection (`open`; one that doesn't
     /// open is Failed::Connect), the statements on it (`run_on`, under the token), then `finish`. `then` reads what
-    /// the engine adds to the outcome off the run; the server's version is the open connection's. `word` words the
-    /// server's errors, given the engine's own part of what the run gathered.
+    /// the engine adds to the outcome off the run; the server's version is always the open connection's (the
+    /// engine's name when it never opened). `word` words the server's errors, given the engine's own part of what
+    /// the run gathered.
     #[allow(clippy::too_many_arguments)]
     pub async fn execute<O: Served, E: RunErr, X>(
         mut self,
@@ -253,20 +292,23 @@ impl<'a> SqlRun<'a> {
             Err(e) => Err(Failed::Connect(e.clone())),
         };
         drop(running);
-        let f = Finish { server: open.ok().map(|o| o.server().to_string()), ..then(&ran, &mut g) };
-        self.finish(sent, ran, g, f, word).await
+        let f = then(&ran, &mut g);
+        let server = open.ok().map(|o| o.server().to_string());
+        self.finish(sent, ran, g, f, server, word).await
     }
 
     /// After the statements (the guard from `start` dropped): the console history of what was `sent` (None: the
-    /// text as written), the outcome and History. A failed connect and a lost connection are worded here, and
-    /// Messages gets the lines the run gave before an error; `word` words the server's errors.
-    pub async fn finish<E: RunErr, X>(self, sent: Option<&str>, ran: Ran<Failed<E>>, g: Gathered<X>, f: Finish, word: impl FnOnce(&E, &X) -> RunError) -> RunOutcome {
+    /// text as written), the outcome and History. `server`: what the open connection says it is (None: it never
+    /// opened, the engine's name). A failed connect and a lost connection are worded here, and Messages gets the
+    /// lines the run gave before an error; `word` words the server's errors.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn finish<E: RunErr, X>(self, sent: Option<&str>, ran: Ran<Failed<E>>, g: Gathered<X>, f: Finish, server: Option<String>, word: impl FnOnce(&E, &X) -> RunError) -> RunOutcome {
         let ms = self.t.elapsed().as_millis() as u64;
         let Gathered { col, notes, own } = g;
         if console::on() {
             let end = match &ran {
                 Ok(None) => End::Done,
-                Ok(Some(timeout)) => End::Cancelled { timeout: *timeout },
+                Ok(Some(stop)) => End::Cancelled { timeout: stop.timed_out() },
                 Err(Failed::Connect(e)) => End::Failed(e.message.clone()),
                 Err(Failed::Run(e)) => End::Failed(e.text()),
             };
@@ -283,13 +325,15 @@ impl<'a> SqlRun<'a> {
                 ms,
                 limit: f.limit,
                 ddl: self.c.ddl(),
-                server: f.server.unwrap_or_else(|| self.engine.label().into()),
+                server: server.unwrap_or_else(|| self.engine.label().into()),
                 no_paging: f.no_paging,
                 more: f.more,
                 read: f.read,
+                at: f.at,
+                limit_says: f.limit_says,
                 ..Default::default()
             }),
-            Ok(Some(timeout)) => RunOutcome::Cancelled { ms, timeout },
+            Ok(Some(stop)) => RunOutcome::cancelled(ms, stop),
             Err(e) => {
                 let out = match e {
                     Failed::Connect(e) => RunError::couldnt_connect(self.conn, e.message, ms, e.lost),

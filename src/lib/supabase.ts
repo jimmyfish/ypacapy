@@ -1,5 +1,8 @@
 /** Supabase: PostgreSQL behind Supabase's poolers. Its three ways in, read from Host and Port, and the schemas Supabase
- *  makes and manages, which the tree folds into one Supabase group under the project's own. */
+ *  makes and manages, which the tree folds into one Supabase group under the project's own, and Test's line when it
+ *  fails. */
+import type { Conn } from "../types";
+import type { TestLine } from "./testLine";
 
 /** a Supabase pooler host (Supavisor): aws-0-<region>.pooler.supabase.com */
 export const isSupabasePooler = (host: string | null | undefined): boolean => /\.pooler\.supabase\.com$/i.test((host ?? "").trim());
@@ -60,3 +63,15 @@ export const SUPABASE_SCHEMAS: readonly string[] = [
   "_realtime",
   "_analytics",
 ];
+
+/** No route to the host: what a network without IPv6 says of Supabase's direct host (IPv6 only without the add-on) */
+const NO_ROUTE = /unreachable|no route to host|os error (51|65)|failed to lookup address|nodename nor servname/i;
+
+/** Supabase's line for a test that failed: the direct host this network can't reach points to the Session pooler, and
+ *  a password refused is the database's, not the Supabase sign-in. Anything else shows as it came */
+export function supabaseFail(c: Conn, raw: string): TestLine {
+  if (isSupabaseDirect(c.host) && NO_ROUTE.test(raw))
+    return { kind: "fail", text: `${c.host?.trim()} has only an IPv6 address, and this network can't reach IPv6. Use the Session pooler: copy its string from the project's Connect button and paste it in URL.`, title: raw };
+  if (/password authentication failed/i.test(raw)) return { kind: "fail", text: `${raw.trim().replace(/\.?$/, ".")} It's the database password, set under the project's Database settings, not your Supabase sign-in.` };
+  return { kind: "fail", text: raw };
+}

@@ -2,9 +2,10 @@ import "./CodeEditor.css";
 import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { kindOf, type Kind } from "../lib/cells";
+import { TYPE_ICON as SHARED_TYPE_ICON, type TypeIcon } from "../lib/typeIcons";
 import { completeContext, suggest, type Ctx, type Item, type Source } from "../lib/complete";
 import { INDENT, applyEdit, insertAt, shiftLines, toggleComment, wrapSelection, type Edit } from "../lib/textEdit";
-import { Braces, CalendarClock, Eye, Folder, Hash, KeyRound, Table2, ToggleLeft, Type, ico, icoC } from "./Icon";
+import { Braces, Eye, Folder, KeyRound, Table2, Type, ico, icoC } from "./Icon";
 import { isMod } from "../lib/platform";
 import { placePopup } from "../lib/popup";
 
@@ -30,7 +31,9 @@ interface Props {
 
 const QUOTES = ["'", '"', "`"];
 
-const TYPE_ICON: Record<Kind, typeof Hash> = { num: Hash, ts: CalendarClock, bool: ToggleLeft, json: Braces, bytes: Type, text: Type, oid: Type, doc: Braces, arr: Braces };
+/** the shared type icons, but completions keep their own two: text for an objectId, and braces for an array (a
+ *  ClickHouse Array(…) column), as the list has always drawn them */
+const TYPE_ICON: Record<Kind, TypeIcon> = { ...SHARED_TYPE_ICON, oid: Type, arr: Braces };
 
 function ItemIcon({ it }: { it: Item }) {
   if (it.kind === "table") return <Table2 {...ico} />;

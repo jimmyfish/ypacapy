@@ -92,7 +92,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Result<Sc
         functions.sort();
         functions.dedup();
     }
-    Ok(SchemaObjects { tables, functions, procedures: None })
+    Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
 /// One column of system_schema.columns
@@ -170,5 +170,5 @@ pub async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> 
         let class = opts.get("class_name").and_then(Value::as_str).map(|c| c.rsplit('.').next().unwrap_or(c).to_string());
         indexes.push(TableIndex::new(col(&r, 0), vec![target], class.unwrap_or_else(|| col(&r, 1).to_lowercase()), false, false));
     }
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![] })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
 }

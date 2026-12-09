@@ -76,7 +76,7 @@ async fn duckdb_runs() {
 
     let state = DbState::default();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
-    let req = |sql: &str, rows: Rows| RunRequest { run_id: "dk-run".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None };
+    let req = |sql: &str, rows: Rows| RunRequest { run_id: "dk-run".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None, rowids: false };
     let console = Rows::Console { offset: 0 };
     let go = |r: RunRequest, c: Conn| {
         let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
@@ -238,7 +238,7 @@ async fn duckdb_edits_and_diagram() {
     let state = DbState::default();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
-    let req = |sql: &str| RunRequest { run_id: "dk-ed".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows: Rows::AsWritten, approval: None, history: false, label: None, strong: None };
+    let req = |sql: &str| RunRequest { run_id: "dk-ed".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows: Rows::AsWritten, approval: None, history: false, label: None, strong: None, rowids: false };
     let RunOutcome::Done(_) = run(
         req(
             "create table habitats (code varchar primary key, name varchar);\n\

@@ -105,7 +105,7 @@ pub(in crate::db) async fn timed<E>(timeout_s: u64, work: impl std::future::Futu
         Ok(r) => r,
         Err(_) => {
             stop();
-            Ok(Applied::TimedOut)
+            Ok(Applied::TimedOut { closed: false })
         }
     }
 }
@@ -164,7 +164,8 @@ pub(in crate::db) enum Applied<E> {
     /// statement `index` changed `n` rows, not one: rolled back
     Miss { index: usize, n: u64 },
     Failed { index: usize, err: E },
-    TimedOut,
+    /// the statement timeout stopped it; `closed`: ypacapy closed the connection to stop it
+    TimedOut { closed: bool },
 }
 
 /// A grid save's rule for one statement: it must change exactly one row; DDL only has to run. None: it counts
@@ -237,7 +238,7 @@ where
             }
             out
         }
-        Ok((Applied::TimedOut, _)) => RunOutcome::Cancelled { ms, timeout: true },
+        Ok((Applied::TimedOut { closed }, _)) => RunOutcome::cancelled(ms, if closed { Stop::new(Why::Timeout).closing() } else { Stop::new(Why::Timeout) }),
         Err(Failed::Connect(e)) => RunOutcome::Error(RunError::couldnt_connect(conn, e.message, ms, e.lost)),
         Err(Failed::Run(e)) => failed(&e, &sql, ms),
     };

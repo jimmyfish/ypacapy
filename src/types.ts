@@ -1,6 +1,8 @@
 import type { Format as TableFormat } from "./lib/cells";
 
-export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "supabase" | "clickhouse" | "cassandra" | "duckdb" | "dynamodb";
+export type Engine = "postgres" | "mysql" | "mariadb" | "sqlite" | "mongo" | "redis" | "elasticsearch" | "opensearch" | "mssql" | "qdrant" | "cockroach" | "supabase" | "clickhouse" | "cassandra" | "duckdb" | "dynamodb" | "oracle";
+/** Oracle's Sign in as, for a user granted it */
+export type OraclePrivilege = "sysdba" | "sysoper";
 /** Elasticsearch and OpenSearch: how ypacapy signs in. Missing = basic, or none without a user. Qdrant: key or none */
 export type SearchAuth = "basic" | "key" | "none";
 /**
@@ -118,6 +120,12 @@ export interface Conn {
   readOnly?: boolean;
   /** DuckDB: let it download and load the extensions a query needs on its own; missing = never */
   extensions?: boolean;
+  /** Oracle: `database` is a SID, not a service name; missing = a service name */
+  oracleSid?: boolean;
+  /** Oracle: a TNS descriptor pasted whole, "(DESCRIPTION=…)", used as written to connect; missing = host, port and service */
+  descriptor?: string;
+  /** Oracle: Sign in as SYSDBA or SYSOPER; missing = a normal user */
+  privilege?: OraclePrivilege;
   /** DynamoDB: a profile in ~/.aws or an access key (user, with the secret access key as the password); missing = profile */
   awsAuth?: AwsAuth;
   /** DynamoDB: the profile's name in ~/.aws; missing or empty = default */
@@ -188,6 +196,13 @@ export const STATEMENTS: [string, { only?: Engine[]; not?: Engine[] }?][] = [
   // MySQL and MariaDB's REPLACE INTO, ClickHouse's REPLACE TABLE
   ["REPLACE", { only: ["mysql", "mariadb", "clickhouse"] }],
   ["EXEC", { only: ["mssql"] }],
+  // Oracle's: a block (begin, declare, call) runs whatever it holds; PURGE empties the recycle bin for good;
+  // FLASHBACK turns a table back in time
+  ["PL/SQL block", { only: ["oracle"] }],
+  // any engine's: a MERGE also asks as the INSERT, UPDATE and DELETE its WHEN clauses do
+  ["MERGE"],
+  ["PURGE", { only: ["oracle"] }],
+  ["FLASHBACK", { only: ["oracle"] }],
   ["SET CLUSTER SETTING", { only: ["cockroach"] }],
   ["OPTIMIZE", { only: ["clickhouse"] }],
   ["SYSTEM", { only: ["clickhouse"] }],
@@ -478,6 +493,10 @@ export interface SchemaObjects {
   functions: string[];
   /** stored procedures, when the engine lists them (SQL Server); missing for the others */
   procedures?: string[];
+  /** packages, when the engine has them (Oracle); missing for the others */
+  packages?: string[];
+  /** sequences, when the engine lists them (Oracle); missing for the others */
+  sequences?: string[];
 }
 
 export interface TableColumn {
@@ -502,6 +521,8 @@ export interface ColumnBrief {
 export type ColumnsEntry = { state: "loading"; req: string } | { state: "loaded"; cols: ColumnBrief[] } | { state: "error" };
 
 export interface TableInfo {
+  /** what it is, where the engine says (Oracle): a view or materialized view has no rowid to read */
+  kind?: "table" | "view" | "matview";
   columns: TableColumn[];
   indexes: { name: string; columns: string; method: string; unique: boolean; primary: boolean }[];
   foreignKeys: { name: string; column: string; references: string; onDelete: string }[];
@@ -559,6 +580,10 @@ export interface ResultSet {
   /** MongoDB: a cell whose document has no such field; DynamoDB: an attribute this item doesn't have. By row then
    *  column (not null: absent) */
   missing?: boolean[][];
+  /** Oracle, a table page that read its rowid (lib/sql.ts tableSelect, run with `rowids`): each row's rowid, by row.
+   *  Rust moves the select's ROWID column here, so the grid never draws it and copy never takes it; an edit of a table
+   *  with no primary key picks its row out by it */
+  rowids?: string[];
   /** Redis: the reply as redis-cli prints it. Elasticsearch: the response body as the server sent it */
   raw?: string;
   /** Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets, _cat without ?v) */
@@ -615,6 +640,10 @@ export type RunOutcome =
       ddl: boolean;
       lastIsQuery: boolean;
       server: string;
+      /** where it ran, beside the server (Oracle: service ERPPDB1, schema FINANCE) */
+      at?: string;
+      /** how the added limit reads, where it isn't `limit n` (Oracle: fetch first 20, offset 20) */
+      limitSays?: string;
       /** why Next has no page after this one (SQL Server without an order by) */
       noPaging?: string;
       /** whether a page follows, when the engine knows (Cassandra's paging state); missing: Next goes by the page's rows */
@@ -630,7 +659,7 @@ export type RunOutcome =
     }
   | Ask
   | { kind: "error"; title: string; says: string | null; message: string; hint: string | null; ms: number; /** what the app offers under the error */ recover?: Recover; /** SQL Server: Messages as the run left them, the error's lines last */ messages?: Note[]; /** a table tab's page that didn't come, beyond its words (lib/tabPages.ts) */ page?: PageNote }
-  | { kind: "cancelled"; ms: number; timeout: boolean };
+  | { kind: "cancelled"; ms: number; timeout: boolean; closed?: true };
 
 /** The one way on the app offers under an error: Reconnect when the connection is gone, Run again after CockroachDB's
  * 40001 (rolled back, safe to run again by hand), or a command that does what was meant on a button worded by Rust
@@ -714,6 +743,9 @@ export interface TableTab {
   kind: "table";
   schema: string;
   table: string;
+  /** what the tree says it is (a table, a view…), when the tree had it at open: an engine that reads rowids (Oracle)
+   *  reads them for a table only, without waiting for the Info. Missing: the Info's kind says, once it's read */
+  treeKind?: TreeTable["kind"];
   where: string;
   offset: number;
   /** MongoDB's query bar: Filter is `where`; these are the other boxes. Limit empty = the row limit.

@@ -109,7 +109,18 @@ mod menu {
     }
 }
 
+/// rustls's process-wide crypto provider (ring), once for the whole app: reqwest is built with rustls-no-provider (it
+/// panics building a client without one) and the Oracle driver's TCPS takes it too. Harmless to call again:
+/// `rest::client` and Oracle's TLS setup call it too, for callers that never went through `run()` (the live tests).
+pub(crate) fn tls_provider() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+    });
+}
+
 pub fn run() {
+    tls_provider();
     // before the builder: config windows open their webview (and its data store) ahead of setup()
     migrate::run();
     let builder = tauri::Builder::default();
@@ -168,6 +179,7 @@ pub fn run() {
             db::cancel_query,
             db::edits::apply_edits,
             db::edits::guard_ask,
+            guard::commands::statement_at,
             db::mongo::mongo_find,
             db::mongo::mongo_stats,
             db::mongo::mongo_count,

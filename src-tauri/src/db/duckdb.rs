@@ -288,7 +288,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, schema: &str) -> Resul
     let mut out: Vec<TreeTable> = tables.iter().map(|r| TreeTable { name: col(r, 0), kind: "table".into(), estimate: col(r, 1).parse().ok() }).collect();
     out.extend(views.iter().map(|r| TreeTable { name: col(r, 0), kind: "view".into(), estimate: None }));
     out.sort_by(|a, b| a.name.cmp(&b.name));
-    Ok(SchemaObjects { tables: out, functions: macros.iter().map(|r| col(r, 0)).collect(), procedures: None })
+    Ok(SchemaObjects { tables: out, functions: macros.iter().map(|r| col(r, 0)).collect(), ..Default::default() })
 }
 
 /// The table's primary key columns, from duckdb_constraints()

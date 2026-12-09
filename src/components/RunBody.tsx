@@ -3,7 +3,7 @@ import { useStore } from "../store";
 import { family } from "../lib/engines";
 import type { Conn, RunOutcome } from "../types";
 import { ErrorState } from "./RunKit";
-import { CircleStop, RotateCcw, TimerOff, ico } from "./Icon";
+import { CircleStop, RotateCcw, TimerOff, Unplug, ico } from "./Icon";
 import { EmptyState, ReadingState } from "./EmptyState";
 
 type Err = Extract<RunOutcome, { kind: "error" }>;
@@ -59,8 +59,8 @@ export function RunBody({
       <div className="state">
         <EmptyState
           tone="stop"
-          icon={o.timeout ? TimerOff : CircleStop}
-          title={o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
+          icon={o.closed ? Unplug : o.timeout ? TimerOff : CircleStop}
+          title={o.closed ? "Stopped by closing the connection" : o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
           line={cancelledLine}
           actions={
             <>

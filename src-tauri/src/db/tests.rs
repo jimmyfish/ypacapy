@@ -11,9 +11,50 @@ fn edit_outcome_names_the_statement() {
     assert_eq!(v["kind"], "error");
     assert_eq!(v["title"], "t");
     assert_eq!(v["statement"], 2);
-    let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::Cancelled { ms: 1, timeout: true }, statement: None }).unwrap();
+    let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::cancelled(1, Stop::new(Why::Timeout)), statement: None }).unwrap();
     assert_eq!(v["kind"], "cancelled");
     assert!(v.get("statement").is_none());
+}
+
+/// A stop goes to the app as Cancelled with what stopped it: Cancel or the timeout, and whether the engine closed the
+/// connection to stop it
+#[test]
+fn a_stop_says_why_and_whether_it_closed() {
+    let v = serde_json::to_value(RunOutcome::cancelled(1, Stop::new(Why::Cancel).closing())).unwrap();
+    assert_eq!(v["kind"], "cancelled");
+    assert_eq!(v["closed"], true);
+    assert_eq!(v["timeout"], false);
+    let v = serde_json::to_value(RunOutcome::cancelled(1, Stop::new(Why::Timeout))).unwrap();
+    // closed goes out only when it's true
+    assert!(v.get("closed").is_none());
+    assert_eq!(v["timeout"], true);
+    // the race hands a stop over open; closing keeps why
+    let s = Stop::new(Why::Timeout);
+    assert!(!s.closed && s.timed_out());
+    let s = s.closing();
+    assert!(s.closed && s.timed_out() && s.why == Why::Timeout);
+    assert!(!Stop::new(Why::Cancel).timed_out());
+}
+
+/// Where it ran and how the limit reads go to the app in camelCase, and only when the engine says
+#[test]
+fn run_done_says_where_and_how_only_when_set() {
+    let v = serde_json::to_value(RunOutcome::Done(RunDone { at: Some("service ERPPDB1, schema FINANCE".into()), limit_says: Some("fetch first 20".into()), ..Default::default() })).unwrap();
+    assert_eq!(v["at"], "service ERPPDB1, schema FINANCE");
+    assert_eq!(v["limitSays"], "fetch first 20");
+    let v = serde_json::to_value(RunOutcome::Done(RunDone::default())).unwrap();
+    assert!(v.get("at").is_none() && v.get("limitSays").is_none());
+    let v = serde_json::to_value(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None }).unwrap();
+    assert!(v.get("kind").is_none());
+}
+
+/// A request without rowids reads none
+#[test]
+fn run_request_rowids_default_off() {
+    let r: RunRequest = serde_json::from_value(serde_json::json!({ "runId": "r", "connId": "c", "sql": "select 1", "history": false })).unwrap();
+    assert!(!r.rowids);
+    let r: RunRequest = serde_json::from_value(serde_json::json!({ "runId": "r", "connId": "c", "sql": "select 1", "history": false, "rowids": true })).unwrap();
+    assert!(r.rowids);
 }
 
 #[test]
@@ -78,6 +119,9 @@ pub(super) fn conn(engine: Engine) -> Conn {
         consistency: None,
         read_only: false,
         extensions: false,
+        oracle_sid: false,
+        descriptor: None,
+        privilege: None,
         aws_auth: None,
         aws_profile: None,
         region: None,
@@ -174,7 +218,7 @@ async fn postgres_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
     // and a save: the transaction is dropped, nothing kept
     let t = Instant::now();
-    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut));
+    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut { .. }));
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // catalog
@@ -416,7 +460,7 @@ fn elasticsearch_parse_errors_keep_its_examples() {
     assert!(!es("hello").contains("GET collections"));
 }
 
-const ENGINES: [Engine; 16] = [
+const ENGINES: [Engine; 17] = [
     Engine::Postgres,
     Engine::Mysql,
     Engine::Mariadb,
@@ -433,6 +477,7 @@ const ENGINES: [Engine; 16] = [
     Engine::Duckdb,
     Engine::Dynamodb,
     Engine::Supabase,
+    Engine::Oracle,
 ];
 
 #[test]
@@ -458,6 +503,7 @@ fn sql_engines() {
         Engine::Duckdb,
         Engine::Dynamodb,
         Engine::Supabase,
+        Engine::Oracle,
     ];
     for e in ENGINES {
         assert_eq!(is_sql(e), sql.contains(&e), "{}", e.label());
@@ -554,6 +600,7 @@ fn engine_slot(e: Engine) -> usize {
         Engine::Duckdb => 13,
         Engine::Dynamodb => 14,
         Engine::Supabase => 15,
+        Engine::Oracle => 16,
     }
 }
 

@@ -426,7 +426,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                   },
                 ]
               : []),
-            { label: "Open as a query", run: () => st.newQueryTab(`${tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, tab.offset, tab.order, tableKey(tab.info))}\n`, tab.table) },
+            { label: "Open as a query", run: () => st.newQueryTab(`${tableSelect(conn.engine, tab.schema, tab.table, { where: tab.where, limit, offset: tab.offset, order: tab.order, key: tableKey(tab.info) })}\n`, tab.table) },
             { label: dy ? "Refresh keys and indexes" : "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
           ]}
         />

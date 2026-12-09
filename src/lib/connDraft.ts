@@ -2,7 +2,7 @@
 // saves. Pure: no React, no store. ConnectModal edits a draft; the clipboard import (connImport's toConn) saves one
 // built the same way, so an import keeps every field the dialog keeps.
 
-import type { Conn, Consistency, Engine, SecurityLevel, TlsMode } from "../types";
+import type { Conn, Consistency, Engine, OraclePrivilege, SecurityLevel, TlsMode } from "../types";
 import type { MissingField } from "./connImport";
 import type { UrlParts } from "./connUrl";
 import { PORTS, isFile } from "./caps";
@@ -12,9 +12,9 @@ import { connSpec, optNum, portless, tlsDefault } from "./connSpec";
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
 export type ConnDraft = Required<
-  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken">
+  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
 > &
-  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions };
+  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
 
 /** A REST engine's form; null for any other */
 export const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
@@ -174,6 +174,10 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
     region: seed.region ?? "",
     endpoint: seed.endpoint ?? "",
     sessionToken: seed.sessionToken ?? "",
+    // Oracle: a SID, not a service name; a pasted descriptor, used as written; Sign in as ("" a normal user)
+    oracleSid: !!seed.oracleSid,
+    descriptor: seed.descriptor ?? "",
+    privilege: seed.privilege ?? "",
     // what the guard asks about, the limits and switches: the edited connection's, else a new one's
     opts: optionsOf(conn, engine, o.level),
   };
@@ -193,7 +197,7 @@ export const draftTls = (d: ConnDraft, savedRest: boolean): TlsMode =>
  */
 export function urlPatch(p: Partial<UrlParts>, d: ConnDraft): Partial<ConnDraft> | null {
   // the engine's own fields, then what every server URL has; a file (SQLite, DuckDB) has only its own
-  const f: Partial<ConnDraft> = { ...(p.engine && connSpec(p.engine).fromUrl?.(p)) };
+  const f: Partial<ConnDraft> = { ...(p.engine && connSpec(p.engine).url?.fields?.(p)) };
   if (isFile(p.engine)) return f;
   // http(s)://: Elasticsearch, OpenSearch or Qdrant's address with its path prefix; on another engine it is not one
   if (p.prefix !== undefined) {
@@ -203,7 +207,9 @@ export function urlPatch(p: Partial<UrlParts>, d: ConnDraft): Partial<ConnDraft>
   // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
   // scheme agrees
   if (p.tls !== undefined && !p.tlsMode) f.tls = p.tls ? (d.tls === "insecure" ? "insecure" : "on") : "off";
-  return { ...f, user: p.user ?? "", host: p.host ?? "", port: p.port ?? "", database: p.database ?? "", ...(p.sslMode ? { sslMode: p.sslMode } : {}) };
+  // a connection string that carries no user (Oracle's Easy Connect) keeps the User typed
+  const user = p.user ?? (connSpec(p.engine ?? d.engine).url?.noUser ? d.user : "");
+  return { ...f, user, host: p.host ?? "", port: p.port ?? "", database: p.database ?? "", ...(p.sslMode ? { sslMode: p.sslMode } : {}) };
 }
 
 /** The form as the Conn it saves. id: "" for a new one. tls: TLS as it will be (draftTls). cloud: the Cloud ID stands

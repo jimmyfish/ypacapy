@@ -76,7 +76,8 @@ export function Elapsed({ since }: { since?: number }) {
 }
 
 /** The OK / Error / Running chip and the timing in the results bar. engine: DynamoDB says its read and write units
- *  where the others say their limit (its limit is items read per page, which the pager's hint says) */
+ *  where the others say their limit (its limit is items read per page, which the pager's hint says). Rust may say the
+ *  added limit in the engine's own words (limitSays; Oracle: fetch first n on the first page, offset o after it) */
 export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNode; engine?: Engine }) {
   const o = outcomeOf(run);
   if (run.status === "running")
@@ -94,7 +95,7 @@ export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNo
     <span className="push meta">
       <span className={cls}>{text}</span>
       {ms !== null && <span className="dim">{duration(ms)}</span>}
-      {o.kind === "done" && o.limit !== null && !dy && <span className="dim">limit {o.limit}</span>}
+      {o.kind === "done" && o.limit !== null && !dy && <span className="dim">{o.limitSays ?? `limit ${o.limit}`}</span>}
       {o.kind === "done" &&
         capacityText(o.capacity).map((c) => (
           <span className="dim" key={c}>

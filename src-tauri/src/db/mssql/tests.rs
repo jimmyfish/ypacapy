@@ -162,11 +162,12 @@ async fn seed_script_runs() {
     assert!(g.notes.iter().any(|n| n.text.starts_with("capy is ready")));
 }
 /// The tree, Columns, autocomplete, the context picker and the diagram, on the seed (run seed_script_runs first)
-#[tokio::test]
+#[test]
 #[ignore]
-async fn catalog_reads_the_seed() {
-    // in a debug build the whole check is too big a future for the test thread's stack
-    Box::pin(catalog_checks()).await
+fn catalog_reads_the_seed() {
+    // in a debug build the whole check's poll frame is too big for the test thread's 2 MB stack: its own thread, 16 MB
+    let rt = || tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(catalog_checks());
+    std::thread::Builder::new().stack_size(16 << 20).spawn(rt).unwrap().join().unwrap()
 }
 
 async fn catalog_checks() {
@@ -176,7 +177,7 @@ async fn catalog_checks() {
     // the test has no keychain: put the pool in place with the password
     let cfg = config(&c, "capy", pw());
     let first = dial(&cfg, false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
-    let open = Arc::new(SOpen { cfg, named: false, wait: Duration::from_secs(5), idle: std::sync::Mutex::new(vec![(first, Instant::now())]), slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)), server: "SQL Server".into(), heartbeat: None });
+    let open = Arc::new(SOpen::new(cfg, false, Duration::from_secs(5), first, "SQL Server".into(), None));
     state.mssql.lock().await.insert(("t".into(), "capy".into()), open.clone());
 
     let info = open_info(&state, &c, "capy").await.unwrap();

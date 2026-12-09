@@ -403,7 +403,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<Sc
         .collect();
     // origin came in ClickHouse 22.x: before it, no UDFs to list
     let functions = unless_missing(o.rows("select name from system.functions where origin = 'SQLUserDefined' order by name", &[]).await)?.into_iter().filter_map(|x| x.into_iter().next().flatten()).collect();
-    Ok(SchemaObjects { tables, functions, procedures: None })
+    Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
 pub async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
@@ -476,7 +476,7 @@ pub async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &str) -> 
     // system.data_skipping_indices came in ClickHouse 21.x: before it, none to list
     let skips = unless_missing(o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await)?;
     indexes.extend(skips.iter().map(|r| TableIndex::new(col(r, 0), vec![col(r, 1)], col(r, 2), false, false)));
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![] })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
 }
 
 // ---------- the console's run ----------
@@ -557,6 +557,10 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx);
     let stmts = guard::split(&run.text, Engine::Clickhouse);
+    // only comments: nothing to send
+    if stmts.is_empty() {
+        return Err("Nothing to run.".into());
+    }
     let (limit, notes) = plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit);
     if let Some(ask) = run.ask(limit.is_some()).await? {
         return Ok(RunOutcome::Ask(ask));
@@ -594,10 +598,10 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(u
         let opts = Opts { database: &run.database, query_id: Some(&query_id), session: Some(&session), limit: if i == last { limit } else { None }, timeout_s: run.timeout_s, params: &[] };
         let a = match race(o.send(sql, &opts, cap, &progress), &token, backstop).await {
             Ok(a) => a?,
-            Err(timeout) => {
+            Err(stop) => {
                 // the request ends when this returns; KILL QUERY stops the query on the server meanwhile
                 o.kill(&query_id).await;
-                return Ok(Some(timeout));
+                return Ok(Some(stop));
             }
         };
         if let Some(r) = a.read.filter(|r| r.rows > 0) {

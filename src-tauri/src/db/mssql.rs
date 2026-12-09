@@ -18,6 +18,7 @@ use tiberius::{AuthMethod, Client, ColumnData, ColumnType, Config, EncryptionLev
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
+use super::idle::{self, Idle, Shut};
 use super::*;
 use crate::conns::TlsMode;
 use crate::guard::Batch;
@@ -38,54 +39,39 @@ pub struct SOpen {
     named: bool,
     wait: Duration,
     /// last used last: a run picks up the client the previous run left (its session, its open transaction)
-    idle: std::sync::Mutex<Vec<(MsClient, Instant)>>,
-    slots: Arc<tokio::sync::Semaphore>,
+    idle: Idle<MsClient>,
     /// "SQL Server 2022 (16.0.4135.4)"
     pub server: String,
     pub heartbeat: Option<bool>,
 }
 
-/// One client taken from a connection's pool; it goes back when the lease ends, unless it was spoiled
-pub(super) struct Lease<'a> {
-    open: &'a SOpen,
-    client: Option<MsClient>,
-    _slot: tokio::sync::OwnedSemaphorePermit,
-    /// false: close it instead of keeping it (lost, cut off mid-reply, or switched database with USE)
-    keep: bool,
-}
-
-impl Lease<'_> {
-    fn client(&mut self) -> &mut MsClient {
-        self.client.as_mut().expect("a leased client")
-    }
-}
-
-impl Drop for Lease<'_> {
-    fn drop(&mut self) {
-        if let (true, Some(c)) = (self.keep, self.client.take()) {
-            if let Ok(mut idle) = self.open.idle.lock() {
-                idle.push((c, Instant::now()));
-            }
-        }
-    }
-}
+/// One client taken from a connection's pool; it goes back when the lease ends, unless it was spoiled (lost, cut off
+/// mid-reply, or switched database with USE). Its client is `&mut *lease`.
+pub(super) type Lease = idle::Lease<MsClient>;
 
 impl SOpen {
-    pub(super) async fn lease(&self) -> Result<Lease<'_>, TError> {
-        let slot = tokio::time::timeout(self.wait, self.slots.clone().acquire_owned())
-            .await
+    /// A pool for one database, its first client (the one that read the version) idle in it. A client that closes is
+    /// dropped (on a blocking thread), which closes its socket; its slot frees as it does.
+    pub(super) fn new(cfg: Config, named: bool, wait: Duration, first: MsClient, server: String, heartbeat: Option<bool>) -> SOpen {
+        let idle = Idle::new(CLIENTS, CLIENTS, STALE);
+        idle.seed(first);
+        SOpen { cfg, named, wait, idle, server, heartbeat }
+    }
+
+    pub(super) async fn lease(&self) -> Result<Lease, TError> {
+        let permit = self.idle.permit(self.wait).await.map_err(|shut| match shut {
+            Shut::Closed => io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into()),
             // every slot busy is not a lost connection: not Io, so is_lost keeps the pool and the runs on it
-            .map_err(|_| TError::Conversion(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs()).into()))?
-            .map_err(|_| io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into()))?;
-        loop {
-            let next = self.idle.lock().ok().and_then(|mut i| i.pop());
-            let Some((mut c, at)) = next else { break };
-            if at.elapsed() < STALE || ping(&mut c, Duration::from_secs(5)).await {
-                return Ok(Lease { open: self, client: Some(c), _slot: slot, keep: true });
+            Shut::Busy => TError::Conversion(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs()).into()),
+        })?;
+        // one that doesn't answer is dropped, which closes it
+        while let Some((mut c, stale)) = self.idle.take() {
+            if !stale || ping(&mut c, Duration::from_secs(5)).await {
+                return Ok(self.idle.lease(permit, c));
             }
         }
         let c = dial(&self.cfg, self.named, self.wait).await?;
-        Ok(Lease { open: self, client: Some(c), _slot: slot, keep: true })
+        Ok(self.idle.lease(permit, c))
     }
 }
 
@@ -208,7 +194,7 @@ impl Kept for SOpen {
         let wait = conn.connect_wait();
         let mut client = dial(&cfg, named, wait).await.map_err(|e| open_err(&e))?;
         let server = version(&mut client).await.map_err(|e| open_err(&e))?.0;
-        Ok(SOpen { cfg, named, wait, idle: std::sync::Mutex::new(vec![(client, Instant::now())]), slots: Arc::new(tokio::sync::Semaphore::new(CLIENTS)), server, heartbeat: conn.heartbeat })
+        Ok(SOpen::new(cfg, named, wait, client, server, conn.heartbeat))
     }
     fn heartbeat(&self) -> Option<bool> {
         self.heartbeat
@@ -216,15 +202,17 @@ impl Kept for SOpen {
     /// `select 1` on one idle client. One that doesn't answer is dropped and a fresh one tried, to tell a stale
     /// session from a server that's gone. A pool with every client busy says nothing.
     async fn beat(&self) -> Option<bool> {
-        let slot = self.slots.clone().try_acquire_owned().ok()?;
-        let idle = self.idle.lock().ok().and_then(|mut i| i.pop());
-        let mut lease = Lease { open: self, client: idle.map(|(c, _)| c), _slot: slot, keep: true };
-        if lease.client.is_some() {
-            let ok = console::ping("select 1", BEAT_WAIT, async { if ping(lease.client(), BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
+        // None after close, too
+        let slot = self.idle.try_permit()?;
+        if let Some((mut c, _)) = self.idle.take() {
+            let ok = console::ping("select 1", BEAT_WAIT, async { if ping(&mut c, BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
             if ok {
+                // back idle as the lease ends
+                drop(self.idle.lease(slot, c));
                 return Some(true);
             }
-            lease.client = None;
+            // dropped, which closes it; the fresh one below is tried under the same slot
+            drop(c);
         }
         let fresh = async {
             let mut c = dial(&self.cfg, self.named, BEAT_WAIT).await?;
@@ -237,10 +225,7 @@ impl Kept for SOpen {
     /// a run still holding a client keeps it until it ends; the idle ones close now
     fn closed(gone: Vec<Arc<Self>>) {
         for o in gone {
-            o.slots.close();
-            if let Ok(mut idle) = o.idle.lock() {
-                idle.clear();
-            }
+            o.idle.close();
         }
     }
 }

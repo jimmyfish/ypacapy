@@ -59,12 +59,12 @@ fn no_keys(conn: &Conn) -> String {
 
 /// The tree's schema on an engine whose sidebar lists something else (Redis's keys, a REST engine's indexes)
 fn no_objects() -> SchemaObjects {
-    SchemaObjects { tables: vec![], functions: vec![], procedures: None }
+    SchemaObjects::default()
 }
 
 /// A table's details on an engine with no declared columns (keys, documents)
 fn no_info() -> TableInfo {
-    TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![] }
+    TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None }
 }
 
 /// ClickHouse's and Cassandra's grids stay read only
@@ -82,9 +82,10 @@ struct Clickhouse;
 struct Cassandra;
 struct Duckdb;
 struct Dynamodb;
+struct Oracle;
 
 /// Every driver once, for what goes over all of them: the heartbeat and closing. `driver` below names each engine's.
-pub(super) const ALL: [&dyn Driver; 10] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra, &Duckdb, &Dynamodb];
+pub(super) const ALL: [&dyn Driver; 11] = [&Sqlx, &Mongo, &Redis, &ELASTIC, &QDRANT, &Mssql, &Clickhouse, &Cassandra, &Duckdb, &Dynamodb, &Oracle];
 const ELASTIC: Rest<elastic::EOpen> = Rest(PhantomData);
 const QDRANT: Rest<qdrant::QOpen> = Rest(PhantomData);
 
@@ -101,6 +102,7 @@ pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
         Engine::Cassandra => &Cassandra,
         Engine::Duckdb => &Duckdb,
         Engine::Dynamodb => &Dynamodb,
+        Engine::Oracle => &Oracle,
     }
 }
 
@@ -403,5 +405,44 @@ impl Driver for Dynamodb {
     }
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         dynamodb::apply_edits(req, conn, cx).await
+    }
+}
+
+/// Oracle: one service (a pluggable database) per connection, so there are no databases to pick; a schema is a user.
+/// fetch first for the row limit, a script split at /, DBMS_OUTPUT in Messages; Cancel is ALTER SYSTEM CANCEL SQL from
+/// a second session, or closing the run's connection when the user may not.
+#[async_trait]
+impl Driver for Oracle {
+    fn kept(&self) -> &'static dyn Lifecycle {
+        &Life::<oracle::OrOpen>::NEW
+    }
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        oracle::test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+        oracle::open_info(state, conn, database).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        oracle::run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        oracle::schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        oracle::table_columns(state, conn, schema, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        oracle::table_info(state, conn, schema, table).await
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        oracle::apply_edits(req, conn, cx).await
+    }
+    async fn diagram(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        let open = state.open::<oracle::OrOpen>(conn, "").await?;
+        erd::oracle::diagram(&open, schema, picked).await
+    }
+    async fn links(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        let open = state.open::<oracle::OrOpen>(conn, "").await?;
+        erd::oracle::links(&open, schema).await
     }
 }

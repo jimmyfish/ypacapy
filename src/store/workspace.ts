@@ -8,7 +8,7 @@ import { uid } from "./kit";
  * A table entry has `kind: "table"` and no `sql`, so a build that knows only query tabs skips it.
  */
 type KeptQuery = { kind?: "query"; id: string; title: string; sql: string; savedId?: string; savedFolder?: string; savedSql?: string; pinned?: boolean; fold?: QueryTab["fold"] };
-type KeptTable = { kind: "table"; id: string; schema: string; table: string; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"] };
+type KeptTable = { kind: "table"; id: string; schema: string; table: string; treeKind?: TableTab["treeKind"]; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"] };
 /** Redis: a pinned key tab */
 type KeptKey = { kind: "key"; id: string; key: string; pattern?: string; ascending?: boolean; as?: KeyTab["as"]; pinned?: boolean };
 interface Workspace {
@@ -37,7 +37,7 @@ function workspaceOf(s: Session): string {
         : t.kind === "key"
           ? { kind: "key", id: t.id, key: t.key, pattern: t.pattern || undefined, ascending: t.ascending || undefined, as: t.as, pinned: true }
           : t.kind === "table"
-            ? { kind: "table", id: t.id, schema: t.schema, table: t.table, where: t.where, order: t.order, view: t.view, pinned: true, project: t.project || undefined, sort: t.sort || undefined, limit: t.limit || undefined, as: t.as === "json" ? "json" : undefined }
+            ? { kind: "table", id: t.id, schema: t.schema, table: t.table, treeKind: t.treeKind, where: t.where, order: t.order, view: t.view, pinned: true, project: t.project || undefined, sort: t.sort || undefined, limit: t.limit || undefined, as: t.as === "json" ? "json" : undefined }
             : null,
     ).filter((t): t is KeptQuery | KeptTable | KeptKey => t !== null),
     ...(s.diagrams && Object.keys(s.diagrams).length ? { diagrams: s.diagrams } : {}),
@@ -93,6 +93,7 @@ export async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: 
           kind: "table",
           schema: t.schema,
           table: t.table,
+          ...(typeof t.treeKind === "string" && t.treeKind ? { treeKind: t.treeKind } : {}),
           where: typeof t.where === "string" ? t.where : "",
           ...(t.order && typeof t.order.col === "string" && t.order.col ? { order: { col: t.order.col, ...(t.order.desc ? { desc: true } : {}) } } : {}),
           offset: 0,

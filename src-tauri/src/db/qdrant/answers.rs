@@ -27,7 +27,7 @@ pub(super) fn shown(r: &Resp) -> ResultSet {
             Some(n) => Some(format!("More points follow: send the same scroll with \"offset\": {n}.")),
             None => None,
         };
-        return ResultSet { columns, rows, truncated: false, docs: Some(points.clone()), raw: Some(raw), note, missing: None };
+        return ResultSet { columns, rows, truncated: false, docs: Some(points.clone()), raw: Some(raw), note, ..Default::default() };
     }
     let res = v.get("result").unwrap_or(v);
     // { "collections": [ … ] }: the list is the table
@@ -36,7 +36,7 @@ pub(super) fn shown(r: &Resp) -> ResultSet {
         r => r,
     };
     let (_, (columns, rows)) = rows_or_one(res, "result");
-    ResultSet { columns, rows, truncated: false, docs: None, raw: Some(raw), note: None, missing: None }
+    ResultSet { columns, rows, truncated: false, docs: None, raw: Some(raw), ..Default::default() }
 }
 
 /// An error's title. A vector of the wrong size says both sizes; anything else is Qdrant's reason, capitalised.

@@ -9,30 +9,55 @@ use sqlparser::dialect::MsSqlDialect;
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
 
-use super::tokens::{line_starts, locator};
-use super::{classify_one, keywords, scan_keyword, Classified, EngineGuard, Kind};
+use super::split::split_plain;
+use super::tokens::{alone_on_line, line_starts, pieces, starts};
+use super::{classify_one, fold, keywords, scan_every_keyword, Classified, Cut, EngineGuard, Kind};
+use crate::conns::Engine;
 
 /// SQL Server: each GO batch on its own (GO is the client's separator, not T-SQL), then the run as a whole.
 /// The row limit can go only into a run of one batch.
 pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
     let batches = go_batches(sql);
-    if let [b] = batches.as_slice() {
-        let mut c = one_batch(b, g);
-        c.end += b.start;
-        return c;
+    let read: Vec<Classified> = batches.iter().map(|b| one_batch(b, g)).collect();
+    let parts: Vec<(usize, &Classified)> = batches.iter().map(|b| b.start).zip(&read).collect();
+    let end = match parts.as_slice() {
+        [(start, c)] => start + c.end,
+        _ => sql.trim_end().len(),
+    };
+    fold(&parts, end, |p| (p.len() == 1).then_some(0)).0
+}
+
+/// Where each statement of the script sits (`guard::split`, and the piece ⌘↵ runs): each GO batch cut at its
+/// top-level semicolons, except a batch that defines a procedure, function, trigger or view (`module`): that's the
+/// batch's one statement, semicolons and all. A GO line is always a cut, so no statement ever spans one; T-SQL seldom
+/// ends a statement with a semicolon, so a batch is often one piece. A batch that doesn't tokenize is one statement.
+pub(super) fn split(sql: &str) -> Vec<Cut> {
+    go_batches(sql)
+        .iter()
+        .flat_map(|b| {
+            let shift = |c: Cut| Cut { text: b.start + c.text.start..b.start + c.text.end, first: b.start + c.first };
+            let cuts = match pieces(&b.text, Engine::Mssql) {
+                Some(p) if p.first().is_some_and(|p| module(&p.tokens).is_some()) => {
+                    vec![Cut { text: p[0].text.start..p[p.len() - 1].text.end, ..Cut::of(&p[0]) }]
+                }
+                _ => split_plain(&b.text, Engine::Mssql),
+            };
+            cuts.into_iter().map(shift).collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// CREATE [OR ALTER] or ALTER of a procedure, function, trigger or view, by the batch's first words: it has its batch
+/// to itself (T-SQL's rule), and none of its body runs now. The kinds it asks about.
+fn module(tokens: &[Token]) -> Option<&'static [Kind]> {
+    let lead: Vec<Keyword> = tokens.iter().filter_map(|t| if let Token::Word(w) = t { Some(w.keyword) } else { None }).take(4).collect();
+    let module = |k: &Keyword| matches!(k, Keyword::PROCEDURE | Keyword::PROC | Keyword::FUNCTION | Keyword::TRIGGER | Keyword::VIEW);
+    match lead.as_slice() {
+        [Keyword::CREATE, Keyword::OR, Keyword::ALTER, k, ..] if module(k) => Some(&[Kind::Create, Kind::Alter]),
+        [Keyword::CREATE, k, ..] if module(k) => Some(&[Kind::Create]),
+        [Keyword::ALTER, k, ..] if module(k) => Some(&[Kind::Alter]),
+        _ => None,
     }
-    let mut c = Classified { end: sql.trim_end().len(), ..Default::default() };
-    for b in &batches {
-        let one = one_batch(b, g);
-        c.kinds.extend(one.kinds);
-        c.count += one.count;
-        c.unreadable |= one.unreadable;
-        c.update_all |= one.update_all;
-        c.limits.extend(one.limits);
-        c.unlimited += one.unlimited;
-        c.last_is_query = one.last_is_query;
-    }
-    c
 }
 
 /// One GO batch, and the procedure it calls when it opens with a bare name
@@ -109,42 +134,26 @@ fn local_target(s: &Statement) -> bool {
 }
 
 /// SQL Server text sqlparser could not read: T-SQL seldom ends statements with a semicolon, so one piece can hold
-/// many statements, and a write can sit anywhere in it (inside IF, after DECLARE). Every keyword counts, not
-/// only the first; asking once too often beats missing a write.
+/// many statements, and a write can sit anywhere in it (inside IF, after DECLARE): every keyword counts
+/// (`scan_every_keyword`), EXEC and DENY with them. A batch defining a procedure, function, trigger or view (`module`)
+/// runs none of its body now.
 pub(super) fn scan(stmts: &[Vec<Token>], c: &mut Classified) {
-    // CREATE or ALTER of a procedure, function, trigger or view has its batch to itself (T-SQL's rule), and
-    // none of its body runs now
-    let lead: Vec<Keyword> = stmts.first().into_iter().flatten().filter_map(|t| if let Token::Word(w) = t { Some(w.keyword) } else { None }).take(4).collect();
-    let module = |k: &Keyword| matches!(k, Keyword::PROCEDURE | Keyword::PROC | Keyword::FUNCTION | Keyword::TRIGGER | Keyword::VIEW);
-    match lead.as_slice() {
-        [Keyword::CREATE, Keyword::OR, Keyword::ALTER, k, ..] if module(k) => {
-            c.kinds.extend([Kind::Create, Kind::Alter]);
-            return;
-        }
-        [Keyword::CREATE, k, ..] if module(k) => {
-            c.kinds.insert(Kind::Create);
-            return;
-        }
-        [Keyword::ALTER, k, ..] if module(k) => {
-            c.kinds.insert(Kind::Alter);
-            return;
-        }
-        _ => {}
+    if let Some(kinds) = stmts.first().and_then(|s| module(s)) {
+        c.kinds.extend(kinds);
+        return;
     }
     for s in stmts {
-        let (words, first) = keywords(s);
-        for (i, &k) in words.iter().enumerate() {
-            match k {
-                Keyword::EXEC | Keyword::EXECUTE => {
-                    c.kinds.insert(Kind::Exec);
-                }
-                Keyword::DENY => {
-                    c.kinds.insert(Kind::Grant);
-                }
-                _ => scan_keyword(k, &words[i..], c),
-            }
-        }
-        c.last_is_query = matches!(first, Keyword::SELECT | Keyword::WITH);
+        scan_every_keyword(s, own_word, c);
+        c.last_is_query = matches!(keywords(s).1, Keyword::SELECT | Keyword::WITH);
+    }
+}
+
+/// SQL Server's own words in the every-keyword scan: EXEC runs a procedure, DENY changes permissions as GRANT does
+fn own_word(k: Keyword) -> &'static [Kind] {
+    match k {
+        Keyword::EXEC | Keyword::EXECUTE => &[Kind::Exec],
+        Keyword::DENY => &[Kind::Grant],
+        _ => &[],
     }
 }
 
@@ -177,9 +186,9 @@ impl Batch {
 /// split there before anything reaches the server; ypacapy does the same. A GO inside a string or a comment,
 /// or with anything else on its line, is not one. Batches with nothing but whitespace are dropped.
 pub fn go_batches(sql: &str) -> Vec<Batch> {
-    let line_of = |at: usize| sql[..at].matches('\n').count() + 1;
     let mut cuts: Vec<(usize, usize, u32)> = vec![]; // (line start, next line start, count)
     let line_starts = line_starts(sql);
+    let line_of = |at: usize| line_starts.partition_point(|&s| s <= at);
     let line_span = |line: usize| -> (usize, usize) {
         let start = line_starts.get(line - 1).copied().unwrap_or(sql.len());
         let next = line_starts.get(line).copied().unwrap_or(sql.len());
@@ -187,29 +196,21 @@ pub fn go_batches(sql: &str) -> Vec<Batch> {
     };
     match Tokenizer::new(&MsSqlDialect {}, sql).tokenize_with_location() {
         Ok(tokens) => {
-            let blank = |t: &Token| matches!(t, Token::Whitespace(Whitespace::Space | Whitespace::Tab));
             for (i, t) in tokens.iter().enumerate() {
                 let Token::Word(w) = &t.token else { continue };
                 if w.quote_style.is_some() || !w.value.eq_ignore_ascii_case("go") {
                     continue;
                 }
-                // nothing but spaces before it on its line
-                let before = tokens[..i].iter().rev().find(|x| !blank(&x.token));
-                if !matches!(before.map(|x| &x.token), None | Some(Token::Whitespace(Whitespace::Newline))) {
-                    continue;
-                }
-                // after it: spaces, maybe a count, then the line's end or a -- comment
-                let mut rest = tokens[i + 1..].iter().filter(|x| !blank(&x.token)).peekable();
-                let mut count = 1;
-                if let Some(Token::Number(n, _)) = rest.peek().map(|x| &x.token) {
-                    match n.parse::<u32>() {
-                        Ok(v) if v > 0 => count = v,
+                // nothing but spaces before it on its line; after it maybe a count, then the line's end or a -- comment
+                let Some(rest) = alone_on_line(&tokens, i) else { continue };
+                let (count, rest) = match rest.split_first() {
+                    Some((Token::Number(n, _), rest)) => match n.parse::<u32>() {
+                        Ok(v) if v > 0 => (v, rest),
                         _ => continue,
-                    }
-                    rest.next();
-                }
-                let ends = matches!(rest.next().map(|x| &x.token), None | Some(Token::EOF) | Some(Token::Whitespace(Whitespace::Newline | Whitespace::SingleLineComment { .. })));
-                if ends {
+                    },
+                    _ => (1, &rest[..]),
+                };
+                if matches!(rest, [] | [Token::Whitespace(Whitespace::SingleLineComment { .. })]) {
                     let (start, next) = line_span(t.span.start.line as usize);
                     cuts.push((start, next, count));
                 }
@@ -257,8 +258,8 @@ pub fn go_batches(sql: &str) -> Vec<Batch> {
 /// The first SELECT outside parentheses: a CTE's own selects are inside them.
 pub fn top_at(sql: &str) -> Option<usize> {
     let tokens = Tokenizer::new(&MsSqlDialect {}, sql).tokenize_with_location().ok()?;
-    let offset = locator(sql);
-    let end_of = |i: usize| tokens.get(i + 1).map_or(sql.len(), |n| offset(n.span.start.line, n.span.start.column));
+    let starts = starts(sql, &tokens);
+    let end_of = |i: usize| starts.get(i + 1).copied().unwrap_or(sql.len());
     let mut depth = 0i32;
     for (i, t) in tokens.iter().enumerate() {
         match &t.token {

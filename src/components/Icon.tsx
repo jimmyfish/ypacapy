@@ -134,6 +134,8 @@ export {
   SearchX,
   TimerOff,
   Unlink,
+  // the schema tree: Oracle's packages
+  Package,
 } from "lucide-react";
 
 /** Lucide 1.x dropped brand icons; GitHub's mark kept from Lucide's last brand set (ISC). */

@@ -410,8 +410,12 @@ export const useStore = create<State>()((set, get) => {
         patchSession(id, () => ({ activeTabId: hit.id }));
         return;
       }
-      const t: TableTab = { id: uid(), kind: "table", schema, table, where: "", offset: 0, view: "rows", run: { status: "idle" } };
+      // what the tree says it is, where its schema is read: an engine that reads rowids reads them for a table only,
+      // so its first page needn't wait for the Info to say
+      const treeKind = s.tree[schema]?.data?.tables.find((x) => x.name === table)?.kind;
+      const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: "", offset: 0, view: "rows", run: { status: "idle" } };
       patchSession(id, (x) => ({ tabs: [...x.tabs, t], activeTabId: t.id }));
+      // side by side: a page that needs the Info first (families.ts) waits on this same read, never a second one
       void get().readTable(t.id);
       void get().loadTableInfo(t.id);
     },
@@ -475,8 +479,12 @@ export const useStore = create<State>()((set, get) => {
       if (t?.run.status !== "running") return;
       const { runId, startedAt } = t.run;
       void api.cancelQuery(runId);
-      // a diagram's catalog read isn't a run Rust can stop: it ends here, and its answer is dropped when it lands
-      if (t.kind === "diagram") patchTab(tabId, "diagram", { run: { status: "done", runId, outcome: { kind: "cancelled", ms: Date.now() - startedAt, timeout: false } } });
+      // a diagram's catalog read isn't a run Rust can stop: it ends here, and its answer is dropped when it lands. Nor
+      // is a table page waiting for its Info (families.ts; the one run with no text yet): it ends here, and the page
+      // isn't read once the Info lands
+      const ended = { status: "done" as const, runId, outcome: { kind: "cancelled" as const, ms: Date.now() - startedAt, timeout: false } };
+      if (t.kind === "diagram") patchTab(tabId, "diagram", { run: ended });
+      else if (t.kind === "table" && !t.run.text) patchTab(tabId, "table", { run: ended });
     },
 
     async saveTab(tabId, name, folder) {

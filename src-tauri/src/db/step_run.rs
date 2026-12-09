@@ -173,9 +173,9 @@ pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'
     drop(running);
     let elapsed = begun.ms();
     let outcome = match step {
-        Step::Cancelled(timeout) => {
+        Step::Cancelled(stop) => {
             S::given_up(&open).await;
-            RunOutcome::Cancelled { ms: elapsed, timeout }
+            RunOutcome::cancelled(elapsed, stop)
         }
         Step::Failed(before, i, fault) => {
             let ran = ran_before(before.len(), S::NOUN);

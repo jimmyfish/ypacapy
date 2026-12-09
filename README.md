@@ -57,6 +57,7 @@ It updates itself after that, on every platform.
 | --- | --- |
 | **PostgreSQL, MySQL/MariaDB, SQLite** | Grid edits save in one transaction and roll back if any row's `UPDATE`/`DELETE` hits more or fewer than one row. Errors show `LINE n:` with a caret, like `psql`. |
 | **SQL Server** | Cancel uses a TDS attention signal: no second connection, no `KILL` permission. `GO 5` works. Errors read as SSMS prints them, line counted from the top of your script. |
+| **Oracle** | Service name, SID, Easy Connect or a pasted TNS descriptor (kept as written), TCPS and SYSDBA/SYSOPER. The row limit goes in as `fetch first n rows only`; scripts split at `/`, and `DBMS_OUTPUT` shows in Messages. Cancel sends `alter system cancel sql` from a second session. Oracle's own schemas fold into one group. |
 | **CockroachDB** | A `40001` retry error offers Run again; writes are never re-run on their own. Cancel sends `CANCEL QUERIES`. |
 | **ClickHouse** | Live read progress (rows read of rows expected). Row limit goes in as a setting, so it works on queries a SQL parser can't read. `UInt64`/`Int128` keep every digit. |
 | **DuckDB** | Extensions are never downloaded on their own. The guard asks about `COPY … TO`, `EXPORT DATABASE`, `INSTALL` and `LOAD`. A write-lock error names the program and PID holding it. |
@@ -66,7 +67,7 @@ It updates itself after that, on every platform.
 | **Elasticsearch / OpenSearch** | Console takes Kibana Dev Tools syntax. Daily indices fold into one row. Pages past 10,000 hits with `search_after`. |
 | **Qdrant** | A pasted vector's length is checked against the collection before sending. Delete and snapshot open a console with the request written, never sent on a click. |
 
-ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio) on PostgreSQL, CockroachDB, MySQL/MariaDB, SQLite, SQL Server and DuckDB.
+ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio) on PostgreSQL, CockroachDB, MySQL/MariaDB, SQLite, SQL Server, Oracle and DuckDB.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> Write guard
 
@@ -124,9 +125,9 @@ bun run typecheck
 
 ```
 src-tauri/src/db.rs           SQL pools, catalog reads, run_query, cancel, heartbeat
-src-tauri/src/db/             per-engine drivers (crdb, mssql, duckdb, clickhouse, cassandra, mongo, redis, elastic, qdrant), ERD, edits, history
+src-tauri/src/db/             per-engine drivers (crdb, mssql, oracle, duckdb, clickhouse, cassandra, mongo, redis, elastic, qdrant), ERD, edits, history
 src-tauri/vendor/tiberius     tiberius 0.13 with ypacapy's patches; see YPACAPY-PATCH.md
-src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, ClickHouse, Cassandra and DuckDB parts
+src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, Oracle, ClickHouse, Cassandra and DuckDB parts
 src-tauri/src/auth.rs         passphrase and Touch ID
 src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls
 src-tauri/src/redis_cli.rs    redis-cli parsing and command kinds

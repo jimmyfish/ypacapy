@@ -41,6 +41,9 @@ export const CAPY_GLYPH = {
   dynamodb: on(`<path d="M10.4 0.6L4.4 5.3H7.5L5.9 8.6L12.2 3.6H9Z" style="fill:${ld("#4053d6", "#8c9cff")}"/><path d="M10.4 0.6L7.5 5.3H4.4Z" style="fill:${ld("#7b8cff", "#c3cbff")}"/>`),
   // Supabase (proposed): an electric eel, a wavy body, a round head and a spark over it, Supabase green (darker in
   // light, so it holds on a pale tile). Full 16x16
+  // Oracle (proposed): a crystal ball on its stand, an oracle's own tool, in Oracle red with a glint. Full 16x16;
+  // ypacapy's own drawing, not Oracle's ring logo
+  oracle: `<path d="M4.4 12.6H11.6L12.8 15H3.2Z" style="fill:${ld("#8f2f22", "#c4503f")}"/><circle cx="8" cy="7.2" r="5.6" style="fill:${ld("#c74634", "#f06a55")}"/><path d="M4.9 6.6A3.4 3.4 0 0 1 7.4 3.9" style="stroke:${ld("#ffffff", "#2b0f0a")}" stroke-width="1.2" stroke-linecap="round"/><circle cx="10.6" cy="9.4" r="0.7" style="fill:${ld("#f6c9c1", "#2b0f0a")}"/>`,
   supabase: `<path d="M1.6 12.6C3.4 14.4 5.2 9.6 7.6 10C9.8 10.4 10.4 7.8 11.6 6.8" style="stroke:${ld("#1f9d62", "#3ecf8e")}" stroke-width="2.4" stroke-linecap="round"/><ellipse cx="12.9" cy="5.7" rx="2.6" ry="2.1" transform="rotate(-28 12.9 5.7)" style="fill:${ld("#1f9d62", "#3ecf8e")}"/><circle cx="13.7" cy="5" r="0.6" style="fill:${ld("#ffffff", "#0f2a1e")}"/><path d="M8.8 1.4L7.4 3.6H9.2L7.8 5.8" style="stroke:${ld("#1f9d62", "#3ecf8e")}" stroke-width="1" stroke-linecap="round" stroke-linejoin="round"/>`,
   // Qdrant: a vector between two points, crimson and navy
   qdrant: on(`<path d="M5.8 7.6L11.2 2.2" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.5" stroke-linecap="round"/><path d="M8 1.9H11.5V5.4" style="stroke:${ld("#dc244c", "#ff5c7c")}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="4.5" cy="3.4" r="1.3" style="fill:${ld("#24386c", "#8fa6e0")}"/><circle cx="12.6" cy="7" r="1.3" style="fill:${ld("#24386c", "#8fa6e0")}"/>`),

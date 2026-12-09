@@ -37,7 +37,7 @@ pub(in crate::db) async fn schema_objects(pool: &Pool, s: &str) -> Result<Schema
         })
         .collect();
     let functions = functions.map_err(|e| err_text(&e))?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
-    Ok(SchemaObjects { tables, functions, procedures: None })
+    Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
 /// The query line on PostgreSQL and CockroachDB: the server's databases (the connection's own when it is limited to

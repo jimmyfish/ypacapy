@@ -16,7 +16,7 @@ pub(in crate::db) enum Exec {
 pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
     let mut c = Collected::new();
     Ok(match execute_into(open, schema, sql, cap, token, timeout_s, &mut c).await? {
-        Some(timeout) => Exec::Cancelled { timeout },
+        Some(stop) => Exec::Cancelled { timeout: stop.timed_out() },
         None => Exec::Done(c),
     })
 }
@@ -100,9 +100,9 @@ pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: 
                 pc.close_on_drop();
                 (Err(e), None)
             }
-            Err(timeout) => {
+            Err(stop) => {
                 pc.close_on_drop();
-                (Ok(Some(timeout)), pid)
+                (Ok(Some(stop)), pid)
             }
         }
     });

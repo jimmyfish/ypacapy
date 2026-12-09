@@ -9,17 +9,18 @@
 
 use sqlparser::tokenizer::Token;
 
-use super::tokens::{own_limit, Piece};
-use super::{apply, lead, lead_rule, pieces, Classified, EngineGuard, Kind, Lead, Rows};
+use super::split::unreadable;
+use super::tokens::{limit_word, pieces, Piece};
+use super::{apply, lead, lead_rule, Bound, Classified, Cut, EngineGuard, Kind, Lead, Rows};
 use crate::conns::Engine;
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
 /// inside a BEGIN … APPLY BATCH, which goes to Cassandra as one statement, semicolons and all. Text that doesn't
-/// tokenize goes as one statement.
-pub(super) fn split(sql: &str) -> Vec<String> {
+/// tokenize goes as one statement (`split::unreadable`).
+pub(super) fn split(sql: &str) -> Vec<Cut> {
     match batches(sql) {
-        Some(b) if !b.is_empty() => b.iter().map(|b| sql[b[0].text.start..b[b.len() - 1].text.end].to_string()).collect(),
-        _ => vec![sql.trim().to_string()],
+        Some(b) => b.iter().map(|b| Cut { text: b[0].text.start..b[b.len() - 1].text.end, ..Cut::of(&b[0]) }).collect(),
+        None => unreadable(sql),
     }
 }
 
@@ -117,7 +118,7 @@ pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
         }
         if lead == "SELECT" {
             match select_limit(&group[0].tokens) {
-                Some(n) => c.limits.push(n),
+                Some(n) => c.limits.push(n.rows()),
                 None => c.unlimited += 1,
             }
         }
@@ -129,10 +130,10 @@ pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
     c
 }
 
-/// A SELECT's LIMIT of its own: Some(rows it may return, None when not a plain number). PER PARTITION LIMIT caps
-/// rows per partition, not the result: it doesn't count. `tokens` without whitespace, as `pieces` gives them.
-fn select_limit(tokens: &[Token]) -> Option<Option<u64>> {
-    own_limit(tokens, |before, _| matches!(before, Some(Token::Word(p)) if p.value.eq_ignore_ascii_case("PARTITION")))
+/// A SELECT's LIMIT of its own. PER PARTITION LIMIT caps rows per partition, not the result: it doesn't count.
+/// `tokens` without whitespace, as `pieces` gives them.
+fn select_limit(tokens: &[Token]) -> Option<Bound> {
+    limit_word(tokens, |before, _| matches!(before, Some(Token::Word(p)) if p.value.eq_ignore_ascii_case("PARTITION")))
 }
 
 #[cfg(test)]
@@ -164,7 +165,7 @@ mod tests {
     fn a_batch_is_one_statement_read_inside() {
         let sql = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch;";
         // one statement, sent as written but for the semicolon that ends it
-        assert_eq!(split(sql), [sql.trim_end_matches(';')]);
+        assert_eq!(split(sql).into_iter().map(|c| &sql[c.text]).collect::<Vec<_>>(), [sql.trim_end_matches(';')]);
         assert_eq!(names(sql), ["UPDATE", "DELETE"]);
         let c = classify(&format!("{sql}\nselect * from orders"), Engine::Cassandra);
         assert_eq!(c.count, 2);

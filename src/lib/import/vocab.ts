@@ -12,7 +12,7 @@ const WORDS: Record<string, Field> = {
   PORT: "port",
   USER: "user", USERNAME: "user", LOGIN: "user", UID: "user",
   PASSWORD: "password", PASS: "password", PWD: "password", SECRET: "password",
-  DATABASE: "database", DB: "database", DBNAME: "database", NAME: "database", SCHEMA: "database", KEYSPACE: "database",
+  DATABASE: "database", DB: "database", DBNAME: "database", NAME: "database", SCHEMA: "database", KEYSPACE: "database", SERVICE: "database", SID: "database",
   URL: "url", URI: "url", DSN: "url", CONNECTIONSTRING: "url",
   CONNECTION: "engine", DRIVER: "engine", DIALECT: "engine", ENGINE: "engine", TYPE: "engine", CLIENT: "engine", ADAPTER: "engine",
   FILE: "file", PATH: "file",

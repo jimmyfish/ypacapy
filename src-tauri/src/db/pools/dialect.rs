@@ -14,6 +14,8 @@ pub(in crate::db) enum Marks {
     Question,
     /// SQL Server (tiberius): @P1, @P2
     AtP,
+    /// Oracle: :1, :2
+    Colon,
 }
 
 impl Marks {
@@ -23,6 +25,7 @@ impl Marks {
             Marks::Dollar => console::Binds::Dollar,
             Marks::Numbered | Marks::Question => console::Binds::Question,
             Marks::AtP => console::Binds::AtP,
+            Marks::Colon => console::Binds::Colon,
         }
     }
     /// The mark for bind `i` (from 1)
@@ -32,12 +35,13 @@ impl Marks {
             Marks::Numbered => format!("?{i}"),
             Marks::Question => "?".into(),
             Marks::AtP => format!("@P{i}"),
+            Marks::Colon => format!(":{i}"),
         }
     }
-    /// What's always true in a where: T-SQL has no `true`
+    /// What's always true in a where: T-SQL has no `true`, nor has Oracle before 23ai
     pub fn always(self) -> &'static str {
         match self {
-            Marks::AtP => "1 = 1",
+            Marks::AtP | Marks::Colon => "1 = 1",
             Marks::Dollar | Marks::Numbered | Marks::Question => "true",
         }
     }

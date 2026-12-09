@@ -201,7 +201,7 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, str
         let shape = match &target {
             Some(t) if !t.table.is_empty() => match race(o.shape(&t.table), &token, run.timeout_s).await {
                 Ok(s) => s.ok(),
-                Err(timeout) => return Ok(Some(timeout)),
+                Err(stop) => return Ok(Some(stop)),
             },
             _ => None,
         };
@@ -223,7 +223,7 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, str
         };
         let (a, page) = match race(work, &token, run.timeout_s).await {
             Ok(r) => r?,
-            Err(timeout) => return Ok(Some(timeout)),
+            Err(stop) => return Ok(Some(stop)),
         };
         let ms = t0.elapsed().as_millis();
         g.own.read += a.read;

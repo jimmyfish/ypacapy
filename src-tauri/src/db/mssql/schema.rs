@@ -101,9 +101,9 @@ pub(super) async fn query_rows(c: &mut MsClient, sql: &str, binds: &[&str]) -> R
 pub(in crate::db) async fn catalog(open: &SOpen, sql: &str, binds: &[&str]) -> Result<Rows, String> {
     let fetch = async {
         let mut l = open.lease().await?;
-        let r = query_rows(l.client(), sql, binds).await;
-        if let Err(e) = &r {
-            l.keep = !is_lost(e);
+        let r = query_rows(&mut l, sql, binds).await;
+        if r.as_ref().is_err_and(is_lost) {
+            l.spoil();
         }
         r
     };
@@ -153,6 +153,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &st
             .collect(),
         functions: names(functions),
         procedures: Some(names(procedures)),
+        ..Default::default()
     })
 }
 

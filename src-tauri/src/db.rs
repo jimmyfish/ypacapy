@@ -46,17 +46,24 @@ pub mod cassandra;
 pub mod duckdb;
 /// Amazon DynamoDB, through the AWS SDK: one client per connection, PartiQL paged by NextToken, capacity and scan notes
 pub mod dynamodb;
+/// Oracle, through Oracle's pure-Rust thin driver (oracledb): one service per connection, a schema per run, fetch first
+/// for the row limit, scripts split at /, DBMS_OUTPUT in Messages, ALTER SYSTEM CANCEL SQL for Cancel
+pub mod oracle;
 /// Each engine's module behind one trait, so the commands never match on engines
 mod driver;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
 mod crdb;
 mod history;
+/// The idle connections an engine keeps between runs, under a cap on the live ones (SQL Server, Oracle)
+mod idle;
 /// What a driver keeps open per connection: one open per key, closing, the heartbeat
 mod kept;
 mod outcome;
 mod pg_types;
 mod run_log;
+/// What the commands hand the app and take from it: result sets, the tree, a table's info, a run's request
+mod shapes;
 mod sql_run;
 /// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
 mod supabase;
@@ -71,8 +78,9 @@ use history::{remember, sql_rows};
 use kept::kept;
 use kept::{Kept, Life, OpenErr};
 pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
-use outcome::{infos, Step};
+use outcome::{infos, Step, Stop, Why};
 use run_log::{Collected, End, Outcome};
+pub use shapes::*;
 use sql_run::{Finish, SqlRun};
 use driver::driver;
 use edits::{Applied, EditOutcome, EditRequest};
@@ -165,6 +173,8 @@ pub struct DbState {
     duckdb: tokio::sync::Mutex<HashMap<String, Arc<duckdb::DkOpen>>>,
     /// DynamoDB: one SDK client per connection, on its region (or its endpoint)
     dynamodb: tokio::sync::Mutex<HashMap<String, Arc<dynamodb::DyOpen>>>,
+    /// Oracle: one entry per connection, on its one service (a schema is picked per run, not per connection)
+    oracle: tokio::sync::Mutex<HashMap<String, Arc<oracle::OrOpen>>>,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -174,71 +184,6 @@ pub struct DbState {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
-}
-
-#[derive(Serialize, Clone, Debug)]
-pub struct ColMeta {
-    name: String,
-    /// lower case, from the result set's own metadata
-    #[serde(rename = "type")]
-    ty: String,
-    /// PostgreSQL enums: the labels in their declared order, for the cell editor's list
-    #[serde(rename = "enumValues", skip_serializing_if = "Option::is_none")]
-    enum_values: Option<Vec<String>>,
-    /// PostgreSQL: the type OID, kept only to name an unnamed ("?") type after the run
-    #[serde(skip)]
-    oid: Option<u32>,
-    /// DynamoDB: "partition" or "sort", the table's key attributes
-    #[serde(skip_serializing_if = "Option::is_none")]
-    key: Option<String>,
-}
-
-impl ColMeta {
-    pub fn new(name: impl Into<String>, ty: impl Into<String>) -> Self {
-        ColMeta { name: name.into(), ty: ty.into(), enum_values: None, oid: None, key: None }
-    }
-    /// The column as one of the table's key attributes: "partition" or "sort"
-    pub fn keyed(mut self, key: &str) -> Self {
-        self.key = Some(key.into());
-        self
-    }
-}
-
-#[derive(Serialize, Debug, Default)]
-pub struct ResultSet {
-    columns: Vec<ColMeta>,
-    rows: Vec<Vec<Option<String>>>,
-    truncated: bool,
-    /// MongoDB: the documents as canonical Extended JSON; columns and rows stay empty and the app draws them
-    #[serde(skip_serializing_if = "Option::is_none")]
-    docs: Option<Vec<serde_json::Value>>,
-    /// Redis: the reply as redis-cli prints it, for the Raw view
-    #[serde(skip_serializing_if = "Option::is_none")]
-    raw: Option<String>,
-    /// Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets, _cat without ?v)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
-    /// DynamoDB: an attribute this item doesn't have, by row then column (not NULL: absent)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    missing: Option<Vec<Vec<bool>>>,
-}
-
-impl ResultSet {
-    fn from_row<R: Row + Cells>(row: &R) -> Self {
-        let columns = row
-            .columns()
-            .iter()
-            .enumerate()
-            .map(|(i, c)| {
-                let ty = c.type_info().name().to_lowercase();
-                // SQLite expressions have no declared type: take the value's storage class
-                let ty = if ty == "null" { row.value_type(i).unwrap_or(ty) } else { ty };
-                let oid = if ty == "?" { row.type_oid(i) } else { None };
-                ColMeta { name: c.name().to_string(), ty, enum_values: None, oid, key: None }
-            })
-            .collect();
-        ResultSet { columns, ..Default::default() }
-    }
 }
 
 // ---------- connecting ----------
@@ -293,7 +238,8 @@ fn pinned(conn: &Conn) -> Option<&str> {
         | Engine::Clickhouse
         | Engine::Cassandra
         | Engine::Duckdb
-        | Engine::Dynamodb => None,
+        | Engine::Dynamodb
+        | Engine::Oracle => None,
     }
 }
 
@@ -333,11 +279,12 @@ impl Drop for Running<'_> {
     }
 }
 
-/// A run's work against Cancel and the statement timeout: Ok(what the work gave), Err(false) when Cancel stopped
-/// it, Err(true) when `timeout_s` passed first (0: as long as it takes). Dropping the work ends it here; what the
-/// server does with the statement is the engine's to settle. The console history's entries the work left waiting
-/// are told as cancelled or timed out (console::stopped, harmless when the caller tells them again).
-async fn race<F: std::future::Future>(work: F, token: &CancellationToken, timeout_s: u64) -> Result<F::Output, bool> {
+/// A run's work against Cancel and the statement timeout: Ok(what the work gave), Err(the stop) when Cancel or
+/// `timeout_s` (0: as long as it takes) ended it first, `closed` false. Dropping the work ends it here; what the
+/// server does with the statement is the engine's to settle (one that closes the connection says so:
+/// `stop.closing()`). The console history's entries the work left waiting are told as
+/// cancelled or timed out (console::stopped, harmless when the caller tells them again).
+async fn race<F: std::future::Future>(work: F, token: &CancellationToken, timeout_s: u64) -> Result<F::Output, Stop> {
     let sleep = async {
         if timeout_s > 0 {
             tokio::time::sleep(Duration::from_secs(timeout_s)).await
@@ -347,11 +294,11 @@ async fn race<F: std::future::Future>(work: F, token: &CancellationToken, timeou
     };
     let out = tokio::select! {
         r = work => Ok(r),
-        _ = token.cancelled() => Err(false),
-        _ = sleep => Err(true),
+        _ = token.cancelled() => Err(Stop::new(Why::Cancel)),
+        _ = sleep => Err(Stop::new(Why::Timeout)),
     };
-    if let Err(timeout) = out {
-        console::stopped(timeout);
+    if let Err(stop) = out {
+        console::stopped(stop.timed_out());
     }
     out
 }
@@ -393,29 +340,6 @@ impl DbState {
     }
 }
 
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct TestResult {
-    server: String,
-    ms: u64,
-    /// what else Test read, after the timing: "4 collections"
-    #[serde(skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
-    /// Test went through, but the dialog shows a mismatch line (the note is its text), not an ok one
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mismatch: Option<Mismatch>,
-}
-
-/// What a Test found that isn't quite the connection asked for
-#[derive(Serialize, Debug, PartialEq)]
-#[serde(rename_all = "camelCase", tag = "kind")]
-pub enum Mismatch {
-    /// a DuckDB file that isn't there yet: Connect makes it, Test never does
-    NoFile,
-    /// the file is another engine's (an SQLite file picked as DuckDB): the dialog offers Switch to
-    Engine { engine: Engine },
-}
-
 /// New connection > Test: one connection, the server's version, closed again. With `test_id`, Stop test
 /// (cancel_query on that id) drops the attempt: a host that never answers is given up on before the timeout.
 #[tauri::command]
@@ -441,18 +365,6 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
     out
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OpenInfo {
-    server: String,
-    /// PostgreSQL and MySQL: the databases on the server; empty for SQLite
-    databases: Vec<String>,
-    database: String,
-    /// PostgreSQL: schemas of the database; MySQL: its databases (a schema there); SQLite: main
-    schemas: Vec<String>,
-    default_schema: String,
-}
-
 /// Opens (or reuses) the pool for a connection and database and lists what the context picker shows.
 #[tauri::command]
 pub async fn open_connection(id: String, database: Option<String>, state: State<'_, DbState>) -> Result<OpenInfo, String> {
@@ -473,26 +385,6 @@ pub async fn close_connection(id: String, state: State<'_, DbState>) -> Result<(
 
 // ---------- commands: catalog ----------
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TreeTable {
-    name: String,
-    /// table, view, matview, foreign
-    kind: String,
-    /// Planner statistics (pg_class.reltuples, information_schema.TABLES.TABLE_ROWS, CockroachDB's table
-    /// statistics through SHOW TABLES); never counted
-    estimate: Option<i64>,
-}
-
-#[derive(Serialize)]
-pub struct SchemaObjects {
-    tables: Vec<TreeTable>,
-    functions: Vec<String>,
-    /// Stored procedures, their own group in the tree: None for engines that don't list them (SQL Server does)
-    #[serde(skip_serializing_if = "Option::is_none")]
-    procedures: Option<Vec<String>>,
-}
-
 fn quote_ident(engine: Engine, s: &str) -> String {
     match engine {
         Engine::Mysql | Engine::Mariadb => format!("`{}`", s.replace('`', "``")),
@@ -509,7 +401,8 @@ fn quote_ident(engine: Engine, s: &str) -> String {
         | Engine::Clickhouse
         | Engine::Cassandra
         | Engine::Duckdb
-        | Engine::Dynamodb => format!("\"{}\"", s.replace('"', "\"\"")),
+        | Engine::Dynamodb
+        | Engine::Oracle => format!("\"{}\"", s.replace('"', "\"\"")),
     }
 }
 
@@ -521,85 +414,12 @@ pub async fn load_schema(id: String, database: Option<String>, schema: String, s
     console::scope(&id, Who::App, format!("Schema tree · {schema}"), driver(conn.engine).schema_objects(&state, &conn, &database, &schema)).await
 }
 
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableColumn {
-    name: String,
-    #[serde(rename = "type")]
-    ty: String,
-    nullable: bool,
-    default: Option<String>,
-    primary: bool,
-    references: Option<String>,
-    /// MySQL/MariaDB: what MODIFY COLUMN has to say again, or the column loses it
-    #[serde(skip_serializing_if = "Option::is_none")]
-    mysql: Option<MysqlCol>,
-}
-
-/// A MySQL column's attributes beyond type, null and default. MODIFY / CHANGE COLUMN restate the whole column:
-/// whatever the statement leaves out (comment, charset, auto_increment, on update) is dropped.
-#[derive(Serialize, Clone, Debug, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub struct MysqlCol {
-    /// information_schema EXTRA, lower case: auto_increment, on update current_timestamp, virtual generated …
-    extra: String,
-    comment: String,
-    charset: Option<String>,
-    collation: Option<String>,
-}
-
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct TableIndex {
-    name: String,
-    /// in key order; the Indexes tab shows them as one text, "a, b desc"
-    #[serde(serialize_with = "joined")]
-    columns: Vec<String>,
-    method: String,
-    unique: bool,
-    primary: bool,
-}
-
-#[derive(Serialize, Debug)]
-#[serde(rename_all = "camelCase")]
-pub struct TableKey {
-    name: String,
-    /// the referencing columns, in key order; shown as one text, "a, b"
-    #[serde(serialize_with = "joined")]
-    column: Vec<String>,
-    /// "other.x, y", as the tab shows it
-    references: String,
-    on_delete: String,
-}
-
-/// A list as the app shows it: "a, b"
-fn joined<S: serde::Serializer>(v: &[String], s: S) -> Result<S::Ok, S::Error> {
-    s.serialize_str(&v.join(", "))
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct TableInfo {
-    columns: Vec<TableColumn>,
-    indexes: Vec<TableIndex>,
-    foreign_keys: Vec<TableKey>,
-}
-
 fn col(r: &[Option<String>], i: usize) -> String {
     r.get(i).cloned().flatten().unwrap_or_default()
 }
 
 fn truthy(s: &str) -> bool {
     matches!(s.to_lowercase().as_str(), "true" | "t" | "1" | "yes")
-}
-
-/// One column for the editor's autocomplete: name, type and whether it is in the primary key.
-#[derive(Serialize)]
-pub struct ColumnBrief {
-    name: String,
-    #[serde(rename = "type")]
-    ty: String,
-    primary: bool,
 }
 
 /// A table's columns only, for autocomplete: one catalog read, no indexes or keys. The editor asks once per
@@ -632,39 +452,6 @@ pub async fn table_info(
     console::scope(&id, Who::App, format!("{table} · {}", d.info_label()), d.table_info(&state, &conn, &database, &schema, &table)).await
 }
 
-type ColRow = (String, String, bool, Option<String>, Option<MysqlCol>);
-
-impl TableIndex {
-    fn new(name: impl Into<String>, columns: Vec<String>, method: impl Into<String>, unique: bool, primary: bool) -> Self {
-        TableIndex { name: name.into(), columns, method: method.into(), unique, primary }
-    }
-}
-
-impl TableKey {
-    fn new(name: impl Into<String>, column: Vec<String>, references: impl Into<String>, on_delete: impl Into<String>) -> Self {
-        TableKey { name: name.into(), column, references: references.into(), on_delete: on_delete.into() }
-    }
-}
-
-/// Columns (name, type, nullable, default, MySQL's extras), indexes and foreign keys as one TableInfo: a column's
-/// primary and references come from the indexes and keys.
-fn build_info(cols: Vec<ColRow>, indexes: Vec<TableIndex>, foreign_keys: Vec<TableKey>) -> TableInfo {
-    let columns = cols
-        .into_iter()
-        .map(|(name, ty, nullable, default, mysql)| TableColumn {
-            mysql,
-            primary: indexes.iter().any(|i| i.primary && i.columns.contains(&name)),
-            // a column in a composite key references it too
-            references: foreign_keys.iter().find(|f| f.column.contains(&name)).map(|f| f.references.clone()),
-            name,
-            ty,
-            nullable,
-            default,
-        })
-        .collect();
-    TableInfo { columns, indexes, foreign_keys }
-}
-
 /// Catalog rows that list one column each, grouped: consecutive rows with the same first `head` cells are one entry,
 /// its columns the cell at `at` of each, in row order
 fn grouped(rows: &[Vec<Option<String>>], head: usize, at: usize) -> Vec<(&[Option<String>], Vec<String>)> {
@@ -680,79 +467,6 @@ fn grouped(rows: &[Vec<Option<String>>], head: usize, at: usize) -> Vec<(&[Optio
 }
 
 // ---------- commands: running SQL ----------
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct RunRequest {
-    run_id: String,
-    conn_id: String,
-    database: Option<String>,
-    /// PostgreSQL: the schema picked in the query line (search_path for this run)
-    schema: Option<String>,
-    sql: String,
-    /// how the run reads rows; missing: as written
-    #[serde(default)]
-    rows: Rows,
-    approval: Option<Approval>,
-    /// record the run in history (the console does; table reads do not)
-    history: bool,
-    /// the console history's label for this run ("orders · Rows" from a table tab); "Console" or "Query" when absent
-    #[serde(default)]
-    label: Option<String>,
-    /// DynamoDB: the query line's Reads, strongly consistent or not; missing = the connection's own (strong_reads)
-    #[serde(default)]
-    strong: Option<bool>,
-}
-
-/// How a run reads rows. A later page is the same query run again: it neither warns about size again nor goes into
-/// history.
-#[derive(Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum Rows {
-    /// the text as written: a table tab's own select (its limit in the text), a delete, a count
-    #[default]
-    AsWritten,
-    /// the console: Settings > Queries > Row limit added to a query without a limit of its own, `offset` rows on
-    /// (its Next and Previous)
-    Console { offset: u64 },
-    /// a table tab whose text has no limit (Cassandra's, paged by paging state): `size` rows from `offset`
-    Page { offset: u64, size: u32 },
-}
-
-impl Rows {
-    /// ypacapy adds the row limit, where the query has none of its own
-    pub fn adds(self) -> bool {
-        self != Rows::AsWritten
-    }
-    /// rows to skip before the page
-    pub fn offset(self) -> u64 {
-        match self {
-            Rows::AsWritten => 0,
-            Rows::Console { offset } | Rows::Page { offset, .. } => offset,
-        }
-    }
-    /// the console's first page: the one run that warns about size
-    pub fn warns(self) -> bool {
-        self == Rows::Console { offset: 0 }
-    }
-    /// rows per page: a page's own size, else the connection's row limit
-    pub fn limit(self, conn: &Conn, settings: &SettingsState) -> usize {
-        match self {
-            Rows::Page { size, .. } if size > 0 => size as usize,
-            _ => conn.row_limit(settings) as usize,
-        }
-    }
-}
-
-impl RunRequest {
-    /// Who sent it and under what label, for the console history: a run kept in history is one the person
-    /// typed; the rest (table tabs reading a page) the app sends.
-    fn console_label(&self) -> (Who, String) {
-        let who = if self.history { Who::You } else { Who::App };
-        let what = self.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).map(String::from);
-        (who, what.unwrap_or_else(|| if who == Who::You { "Console".into() } else { "Query".into() }))
-    }
-}
 
 fn capitalise(s: &str) -> String {
     let mut c = s.chars();

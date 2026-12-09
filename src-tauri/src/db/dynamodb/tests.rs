@@ -504,6 +504,7 @@ async fn dynamodb_runs() {
         history: false,
         label: None,
         strong,
+        rowids: false,
     };
     let go = |sql: &str, rows: Rows, strong: Option<bool>| {
         let r = req(sql, rows, strong);

@@ -4,6 +4,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Oracle.** Connect with a host and port (1521, or 2484 with TLS), by service name or by SID, or paste an Easy Connect string (`[tcps://]host[:port]/service`) or a whole TNS descriptor, which is kept and connects as written while its host, port, service and protocol fill the fields. A `jdbc:oracle:thin:@…` or `oracle://` URL reads too. TLS is TCPS, with a CA file or without checking the certificate; Advanced signs in as SYSDBA or SYSOPER. When the listener doesn't know a service (ORA-12514), Test offers Connect by SID and tries again. It runs on Oracle's own pure-Rust driver, Oracle 12c to 26ai, with no Instant Client. The tree opens on the user's own schema, with tables, views, packages, procedures and functions, and folds the schemas Oracle maintains (SYS, SYSTEM, XDB and the rest) into one Oracle group. A select without a limit of its own gets the row limit as `fetch first n rows only`; table tabs page with `offset`. Scripts split at `/`, PL/SQL blocks run whole, and `DBMS_OUTPUT` shows in Messages. Cancel and the statement timeout send `alter system cancel sql` from a second session, or close the query's connection when the user can't run it. The write guard asks about PL/SQL blocks, `MERGE`, `PURGE` and `FLASHBACK` as kinds of their own. Its icon is a crystal ball.
+
 ## [0.1.5] - 2026-12-07
 
 ### Added

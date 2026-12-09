@@ -4,7 +4,7 @@ import { openUrl, revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore, type SettingsSection } from "../store";
 import { DEFAULT_ROW_LIMIT } from "../lib/connDefaults";
 import { api, errText } from "../lib/api";
-import { highlightInline } from "../lib/sql";
+import { highlightInline } from "../lib/dialect";
 import { systemFonts } from "../lib/fonts";
 import { BUILTIN, DEFAULT_SCHEME, SCHEMES, isDark, schemeInk, schemeSwatch, type BuiltinId } from "../lib/themes";
 import { DEFAULT_LEVEL, type Conn, type Settings } from "../types";

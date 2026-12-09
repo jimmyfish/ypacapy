@@ -3,7 +3,7 @@
 
 use super::schema::{refine, row_cells, type_name};
 use super::*;
-use crate::db::sql_run::{self, Failed, Fault, Ran, RunErr};
+use crate::db::sql_run::{self, Failed, Fault, NoNextPage, Page, Ran, RunErr};
 
 /// "(1 row affected)", as SQL Server's clients print a DONE count
 pub(super) fn affected_line(n: u64) -> String {
@@ -145,29 +145,6 @@ pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch
 /// Why Next has no page after this one
 const NO_ORDER: &str = "No order by, so there's no next page: SQL Server pages with offset, which needs one";
 
-/// A later page asked of a query without an order by: SQL Server's offset needs one
-#[derive(Debug)]
-pub(super) struct NoNextPage;
-
-impl From<NoNextPage> for RunOutcome {
-    fn from(_: NoNextPage) -> Self {
-        RunOutcome::Error(RunError { title: "No next page without an order by".into(), message: format!("{NO_ORDER}."), hint: Some("Add an order by to page past the first rows.".into()), ms: 0, ..Default::default() })
-    }
-}
-
-/// What the row limit does to a run
-#[derive(Debug, Default)]
-pub(super) struct Page {
-    /// the row limit applies: the guard reads it as the run's limit
-    pub(super) adds: bool,
-    /// the limit ypacapy wrote into the text, if it did
-    pub(super) limit: Option<usize>,
-    /// why Next has no page after this one
-    pub(super) no_paging: Option<String>,
-    /// ypacapy's notes on it, for Messages
-    pub(super) notes: Vec<Note>,
-}
-
 /// The row limit on SQL Server, written into the first batch. The first page adds `top (n)` after the query's
 /// own SELECT; a later page runs it again with `offset … fetch`, which needs the query's own ORDER BY (without
 /// one: Err, there's no next page). A query with a top of its own, or an EXEC, runs as written.
@@ -189,11 +166,11 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
             }
         } else if c.ordered {
             let end = c.end.saturating_sub(b.start).min(b.text.len());
-            b.text = format!("{}\noffset {offset} rows fetch next {row_limit} rows only", &b.text[..end]);
+            b.text = sql_run::offset_fetch(&b.text[..end], offset as usize, row_limit);
             p.limit = Some(row_limit);
             p.notes.push(note(sql_run::page_note(offset as usize, row_limit, &format!("offset {offset} rows fetch next {row_limit} rows only, after your order by"))));
         } else {
-            return Err(NoNextPage);
+            return Err(NoNextPage(NO_ORDER));
         }
     } else if p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
         p.notes.push(note(format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
@@ -230,41 +207,42 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     Ok(run.execute(Some(&sent), Gathered::new(notes), open, run_on, then, word).await)
 }
 
-/// Runs the batches on one leased client. Ok(None): done; Ok(Some(timeout)): Cancel (false) or the timeout
-/// (true) stopped it. A client that can't be leased is a failed connect: the run never sent a batch.
+/// Runs the batches on one leased client. Ok(None): done; Ok(Some(stop)): Cancel or the timeout stopped it, `closed`
+/// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be leased
+/// is a failed connect: the run never sent a batch.
 async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
     let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
     g.col.mark = console::start();
-    let outcome = race(run_batches(lease.client(), batches, cap, g), &token, timeout_s).await;
+    let outcome = race(run_batches(&mut lease, batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {
-        lease.keep = false;
+        lease.spoil();
     }
     match outcome {
         Ok(Ok(())) => {
             // rows left unread: attention stops the rest, so the client can run again
             if g.own.cut && !attention(&mut lease).await {
-                lease.keep = false;
+                lease.spoil();
             }
             Ok(None)
         }
         Ok(Err(e)) => {
             if is_lost(&e) {
-                lease.keep = false;
+                lease.spoil();
             }
             Err(Failed::Run(e))
         }
-        Err(timeout) => {
+        Err(stop) => {
             let stopped = console::again("Cancel", console::sent("-- attention (TDS cancel)").flag(Flag::Cancel).run_with(attention(&mut lease), |l, ok| if *ok { l } else { l.err("No answer: closed the connection, which ends the batch") })).await;
             if !stopped {
-                lease.keep = false;
+                lease.spoil();
             }
-            Ok(Some(timeout))
+            Ok(Some(if stopped { stop } else { stop.closing() }))
         }
     }
 }
 
 /// TDS attention: SQL Server stops the request and acknowledges. false when it didn't in time (the caller
 /// closes the connection, which ends the batch on the server and rolls back what it had open).
-async fn attention(lease: &mut Lease<'_>) -> bool {
-    matches!(tokio::time::timeout(ATTENTION_WAIT, lease.client().cancel_query()).await, Ok(Ok(())))
+async fn attention(lease: &mut Lease) -> bool {
+    matches!(tokio::time::timeout(ATTENTION_WAIT, lease.cancel_query()).await, Ok(Ok(())))
 }

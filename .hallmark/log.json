@@ -1,5 +1,27 @@
 [
  {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "brand (voidHTTP components and tokens, by owner request)",
+  "axes": "light/grotesk-sans/cool",
+  "nav": "title strip + rail + panel",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": ".hallmark/preview/oracle.html",
+  "fingerprint": "app/oracle",
+  "sections": [
+   "oracle query tab",
+   "connect or-* states",
+   "engine icon"
+  ],
+  "signature": "a PL/SQL block and a select split at / with DBMS_OUTPUT in Messages",
+  "waived": [],
+  "prompt": "Oracle engine proposal",
+  "date": "2026-12-08",
+  "mode": "build"
+ },
+ {
   "scope": "page",
   "shape": "Marquee Hero",
   "theme": "rim",

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo, TestResult } from "../types";
+import type { Approval, Ask, CollInfo, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo, TestResult } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -51,9 +51,14 @@ export const api = {
   schemaDiagram: (id: string, database: string, schema: string, tables: string[]) => invoke<SchemaDiagram>("schema_diagram", { id, database, schema, tables }),
   /** the diagram picker's Add linked tables: [referencing, referenced] table pairs within the schema, one catalog read */
   schemaLinks: (id: string, database: string, schema: string) => invoke<[string, string][]>("schema_links", { id, database, schema }),
-  /** strong: DynamoDB's Reads on the query line (strongly consistent); undefined: the connection's own default */
-  runQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; rows?: Rows; approval?: Approval; history: boolean; label?: string; strong?: boolean }) =>
+  /** strong: DynamoDB's Reads on the query line (strongly consistent); undefined: the connection's own default.
+   *  rowids: a table page whose first column is the hidden ROWID (its dialect's rowid select), which Rust moves into
+   *  the set's rowids */
+  runQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; rows?: Rows; approval?: Approval; history: boolean; label?: string; strong?: boolean; rowids?: boolean }) =>
     invoke<RunOutcome>("run_query", { req }),
+  /** the statement at the cursor, as the run splits the text (guard::statement_at): [from, to) in the text's own
+   *  (UTF-16) indices; null: there's none there */
+  statementAt: (text: string, cursor: number, engine: Engine) => invoke<[number, number] | null>("statement_at", { text, cursor, engine }),
   cancelQuery: (runId: string) => invoke<void>("cancel_query", { runId }),
   /** MongoDB's collection tab: find(filter, projection).sort().skip().limit(); boxes are read in Rust first */
   mongoFind: (req: { runId: string; connId: string; database?: string; collection: string; filter: string; projection: string; sort: string; skip?: number; limit?: number }) =>

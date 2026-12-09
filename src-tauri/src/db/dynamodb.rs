@@ -434,7 +434,7 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, _schema: &str) 
         }
     }
     let tables = names.into_iter().map(|name| TreeTable { estimate: counts.get(&name).copied(), name, kind: "table".into() }).collect();
-    Ok(SchemaObjects { tables, functions: vec![], procedures: None })
+    Ok(SchemaObjects { tables, ..Default::default() })
 }
 
 /// Autocomplete's columns: the partition key, the sort key, then the attributes the indexes key on. Every other
@@ -502,5 +502,5 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
         m.extend(i.status.clone());
         indexes.push(TableIndex::new(i.name.clone(), typed_keys(&s, &i.partition, i.sort.as_ref()), m.join(", "), false, false));
     }
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![] })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
 }

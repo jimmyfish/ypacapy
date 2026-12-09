@@ -2,7 +2,7 @@ import "./ConsoleHistory.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
-import { runs } from "../lib/sql";
+import { runs } from "../lib/dialect";
 import { duration, stamp } from "../lib/time";
 import { family, type FamilySpec } from "../lib/engines";
 import { caps } from "../lib/caps";
@@ -42,10 +42,10 @@ type Hist = FamilySpec["history"];
 
 /** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent.
  * One line (the row folds the newlines), so its runs are the opened statement's, end to end */
-function Stmt({ text, history }: { text: string; history: Hist }) {
+function Stmt({ text, history, engine }: { text: string; history: Hist; engine?: Engine }) {
   return (
     <>
-      {lineSegs(text, history)
+      {lineSegs(text, history, engine)
         .flat()
         .map(([c, t], i) =>
           c ? (
@@ -60,11 +60,12 @@ function Stmt({ text, history }: { text: string; history: Hist }) {
   );
 }
 
-/** the opened statement, one array of coloured runs per line: SQL is coloured whole, then cut at the newlines */
-function lineSegs(text: string, history: Hist): Seg[][] {
+/** the opened statement, one array of coloured runs per line: SQL is coloured whole, in the engine's dialect (its own
+ *  words too: Oracle's sysdate, rownum), then cut at the newlines */
+function lineSegs(text: string, history: Hist, engine?: Engine): Seg[][] {
   if (history === "sql") {
     const lines: Seg[][] = [[]];
-    for (const [c, t] of runs(text)) {
+    for (const [c, t] of runs(text, engine && caps(engine).sql?.keywords)) {
       t.split("\n").forEach((part, i) => {
         if (i) lines.push([]);
         if (part) lines[lines.length - 1].push([c, part]);
@@ -96,7 +97,7 @@ function markErr(lines: Seg[][], error?: string): Seg[][] {
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
 function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; history: Hist; engine: Engine; onCopy: () => void; onOpen: () => void }) {
-  const lines = useMemo(() => markErr(lineSegs(e.text, history), e.error), [e.text, e.error, history]);
+  const lines = useMemo(() => markErr(lineSegs(e.text, history, engine), e.error), [e.text, e.error, history, engine]);
   const { lang, says, name } = caps(engine);
   const [tone, Ico, head, sub] =
     e.flag === "err"
@@ -299,7 +300,7 @@ export function ConsoleHistory() {
               {last.who}
             </span>
             <code className="ch-sql">
-              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} history={history} />
+              <Stmt text={last.text.replace(/\s*\n\s*/g, " ")} history={history} engine={conn?.engine} />
             </code>
             <span className="ch-res" data-flag={last.flag}>
               {last.result}
@@ -402,7 +403,7 @@ export function ConsoleHistory() {
                       </span>
                       <span className="ch-what">{e.what}</span>
                       <code className="ch-sql">
-                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} history={history} />
+                        <Stmt text={e.text.replace(/\s*\n\s*/g, " ")} history={history} engine={conn?.engine} />
                       </code>
                       <span className="ch-tag-slot">{e.flag === "write" && <span className="ch-tag">write</span>}</span>
                       <span className="ch-res">{e.result}</span>

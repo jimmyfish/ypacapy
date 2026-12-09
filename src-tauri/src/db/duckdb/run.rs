@@ -6,11 +6,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ::duckdb::Connection;
 
 use super::super::run_log::Outcome;
-use super::super::sql_run::{self, Failed, Fault, Gathered, Ran, RunErr};
+use super::super::sql_run::{Failed, Fault, Gathered, Ran, RunErr};
 use super::*;
 
 /// How long a run waits for DuckDB to stop after the interrupt before it reports the stop anyway
 const STOP_WAIT: Duration = Duration::from_secs(3);
+/// How often the window gets a running statement's progress
+const TICK: Duration = Duration::from_millis(100);
 
 /// What went wrong, in DuckDB's words ("Catalog Error: Table with name x does not exist!")
 #[derive(Debug)]
@@ -130,6 +132,10 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx);
     let mut stmts = guard::split(&run.text, Engine::Duckdb);
+    // only comments: nothing to send
+    if stmts.is_empty() {
+        return Err("Nothing to run.".into());
+    }
     let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
     let (adds, notes) = sql_run::plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit, "limit", Some(first));
     if adds {
@@ -164,51 +170,60 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
     let stop = Arc::new(AtomicBool::new(false));
     let col = std::mem::replace(&mut g.col, Collected::new());
     let notes = std::mem::take(&mut g.notes);
-    let job = tokio::task::spawn_blocking({
+    let mut job = tokio::task::spawn_blocking({
         let stop = stop.clone();
         move || statements(&c, &stmts, cap, &stop, col, notes)
     });
-    tokio::pin!(job);
-    let mut tick = tokio::time::interval(Duration::from_millis(100));
-    // the statements, and their progress every tick while they run
-    let work = async {
+    // their progress every tick while they run
+    let ticking = async {
+        let mut every = tokio::time::interval(TICK);
         loop {
-            tokio::select! {
-                r = &mut job => break r,
-                _ = tick.tick() => {
-                    let p = progress.query_progress();
-                    if let Some(percent) = p.percentage() {
-                        console::emit("run:progress", Progress { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent });
-                    }
-                }
+            every.tick().await;
+            let p = progress.query_progress();
+            if let Some(percent) = p.percentage() {
+                console::emit("run:progress", Progress { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent });
             }
         }
     };
-    let timeout = match race(work, &token, run.timeout_s).await {
-        Ok(r) => {
-            let (col, notes, res) = r.map_err(|e| DkErr(e.to_string()))?;
+    let running = async {
+        tokio::select! {
+            r = &mut job => r,
+            _ = ticking => unreachable!("ticking never ends"),
+        }
+    };
+    let (stopped, back) = match race(running, &token, run.timeout_s).await {
+        Ok(back) => (None, Some(back)),
+        Err(s) => {
+            // the flag stops a run between statements; DuckDB checks the interrupt between chunks
+            stop.store(true, Ordering::SeqCst);
+            interrupt.interrupt();
+            (Some(s), tokio::time::timeout(STOP_WAIT, &mut job).await.ok())
+        }
+    };
+    match back {
+        Some(Ok((col, notes, res))) => {
             g.col = col;
             g.notes = notes;
-            return Ok(res.map(|_| None)?);
+            match res {
+                // every statement ran, even when the last one ended after the stop: a normal finish
+                Ok(true) => Ok(None),
+                Err(e) if stopped.is_none() => Err(Failed::Run(e)),
+                _ => Ok(stopped),
+            }
         }
-        Err(timeout) => timeout,
-    };
-    // DuckDB checks the interrupt between chunks; the flag stops a run between statements
-    stop.store(true, Ordering::Relaxed);
-    interrupt.interrupt();
-    if let Ok(Ok((col, notes, _))) = tokio::time::timeout(STOP_WAIT, &mut job).await {
-        g.col = col;
-        g.notes = notes;
+        Some(Err(e)) if stopped.is_none() => Err(Failed::Run(DkErr(e.to_string()))),
+        // not back within the wait, or gone (the thread panicked) after the stop
+        _ => Ok(stopped),
     }
-    Ok(Some(timeout))
 }
 
-/// Each statement in turn, until one fails or `stop` is set: what each gave to `col`, its line to `notes`. Blocking.
-fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, mut col: Collected, mut notes: Vec<Note>) -> (Collected, Vec<Note>, Result<(), DkErr>) {
+/// Each statement in turn, until one fails or `stop` is set: what each gave to `col`, its line to `notes`; Ok(false)
+/// when `stop` came before the last one. Blocking.
+fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, mut col: Collected, mut notes: Vec<Note>) -> (Collected, Vec<Note>, Result<bool, DkErr>) {
     col.mark = console::start();
     for sql in stmts {
         if stop.load(Ordering::Relaxed) {
-            break;
+            return (col, notes, Ok(false));
         }
         let kind = guard::classify(sql, Engine::Duckdb);
         let what = match one(c, sql, cap, kind.last_is_query) {
@@ -227,7 +242,7 @@ fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, m
         notes.push(Note::new(NoteKind::Info, what.message()));
         col.finish(what);
     }
-    (col, notes, Ok(()))
+    (col, notes, Ok(true))
 }
 
 /// One statement, read to its end or to `cap` rows. `query`: the guard reads it as one, so its rows are shown even

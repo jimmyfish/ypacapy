@@ -67,22 +67,38 @@ const schemaTree = ({ get, patchSession }: Ctx): TreeReads => ({
 /** SQL: a select of one page, with the tab's where, order and the page's limit and offset in its text */
 const sqlPager =
   ({ get, patchTab, tabOf }: Ctx): Pager =>
-  async ({ tabId, conn, s, tab, limit, offset, order: picked }) => {
-    // an order kept from before on a column the table no longer has (dropped, renamed) is dropped, not sent
-    const want = picked === undefined ? tab.order : (picked ?? undefined);
-    const order = want && tab.info && !tab.info.columns.some((c) => c.name === want.col) ? undefined : want;
-    if (order !== tab.order) patchTab(tabId, "table", { order });
-    // SQL Server pages with offset … fetch, which needs an order: with no column picked it's the primary key, so
-    // a later page waits for the table's info. Only a table without one (or whose info failed) goes in any order.
-    let info = tab.info;
-    if (conn.engine === "mssql" && offset > 0 && !order && !info) {
+  async ({ tabId, conn, s, tab: asked, limit, offset, order: picked }) => {
+    const dialect = caps(conn.engine).sql;
+    let tab = asked;
+    const want = () => (picked === undefined ? tab.order : (picked ?? undefined));
+    // a page that can't be written without the table's info waits for it: SQL Server pages with offset … fetch, which
+    // needs an order (with no column picked it's the primary key), so a later page with no order; an engine that reads
+    // rowids (Oracle) reads them for a table only, and a tab opened where the tree didn't say what it is (a pinned tab
+    // from before, the diagram's Open rows on an unread schema) has only the info to say. An info that failed isn't
+    // waited on again: the page goes in any order, or without its rowids
+    if (!tab.info && !tab.infoError && ((dialect?.ordersPages && offset > 0 && !want()) || (dialect?.rowid && !tab.treeKind))) {
+      const prev = tab.run;
+      const waitId = uid();
+      // the tab shows it's reading while it waits (no text yet: Cancel ends the wait, store.ts); Enter again meanwhile
+      // does nothing, as it does while a page reads
+      patchTab(tabId, "table", { run: { status: "running", runId: waitId, startedAt: Date.now() } });
       await get().loadTableInfo(tabId);
       const now = tabOf(tabId, "table");
-      // a read that started while the info loaded (a second click) goes on alone; this one stops
-      if (!now || now.run.status === "running") return null;
-      info = now.info;
+      // closed or cancelled meanwhile, or the run is someone else's now
+      if (now?.run.status !== "running" || now.run.runId !== waitId) return null;
+      patchTab(tabId, "table", { run: prev });
+      // the where and order as they are now: one typed while the info loaded is the one that reads
+      tab = { ...now, run: prev };
     }
-    const sql = tableSelect(conn.engine, tab.schema, tab.table, tab.where, limit, offset, order, tableKey(info));
+    // an order kept from before on a column the table no longer has (dropped, renamed) is dropped, not sent
+    const wanted = want();
+    const order = wanted && tab.info && !tab.info.columns.some((c) => c.name === wanted.col) ? undefined : wanted;
+    if (order !== tab.order) patchTab(tabId, "table", { order });
+    const key = tableKey(tab.info);
+    // a table's rowids, whatever its key (an edit goes by the key when there is one); never a view's, which may have
+    // no rowid to read
+    const rowid = !!dialect?.rowid && (tab.treeKind ?? tab.info?.kind) === "table";
+    const sql = tableSelect(conn.engine, tab.schema, tab.table, { where: tab.where, limit, offset, order, key, rowid });
     return {
       offset,
       text: sql,
@@ -101,6 +117,8 @@ const sqlPager =
             approval,
             history: false,
             label: `${tab.table} · Rows`,
+            // the select's first column is the hidden ROWID, which Rust moves into the set's rowids
+            rowids: rowid || undefined,
           })
           .catch(failed)
           .then((outcome) => ({ outcome })),
@@ -152,6 +170,8 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
     const t = tabOf(tabId, "table");
     if (t) patchTab(tabId, "table", update(t));
   };
+  /** each tab's Info read while it's out */
+  const infoReads = new Map<string, Promise<void>>();
   return {
     async readTable(tabId, opts = {}) {
       const hit = sessionOfTab(tabId);
@@ -199,20 +219,30 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       }
     },
 
-    async loadTableInfo(tabId) {
+    loadTableInfo(tabId) {
+      // one read per tab at a time: a call while one is out (a tab's open and its first page, side by side) waits on
+      // that one, never a second
+      const out = infoReads.get(tabId);
+      if (out) return out;
       const hit = sessionOfTab(tabId);
-      if (!hit) return;
+      if (!hit) return Promise.resolve();
       const [connId, s, tab] = hit;
       const info = readsOf(connId).table?.info;
-      if (!isKind(tab, "table") || !info) return;
-      try {
-        const got = await info.read(connId, s, tab);
-        if (got.session) patchSession(connId, got.session);
-        landOnTab(tabId, got.tab);
-      } catch (e) {
-        markLost(connId, e);
-        landOnTab(tabId, info.failed(errText(e)));
-      }
+      if (!isKind(tab, "table") || !info) return Promise.resolve();
+      const read = (async () => {
+        try {
+          const got = await info.read(connId, s, tab);
+          if (got.session) patchSession(connId, got.session);
+          landOnTab(tabId, got.tab);
+        } catch (e) {
+          markLost(connId, e);
+          landOnTab(tabId, info.failed(errText(e)));
+        } finally {
+          infoReads.delete(tabId);
+        }
+      })();
+      infoReads.set(tabId, read);
+      return read;
     },
 
     async tabRead(connId, read) {

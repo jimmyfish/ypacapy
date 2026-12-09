@@ -6,7 +6,7 @@
 //! The row limit is DynamoDB's Limit (items read per page), so any one SELECT takes it; the text goes as written.
 //! There's no UPDATE-without-WHERE warning: a PartiQL update names one item by its whole key, or DynamoDB refuses it.
 
-use super::tokens::{own_limit, pieces};
+use super::tokens::{limit_word, pieces};
 use super::{apply, lead, lead_rule, Classified, EngineGuard, Kind, Lead, Rows};
 use crate::conns::Engine;
 
@@ -47,8 +47,8 @@ pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
             None => c.unreadable = true,
         }
         if first == "SELECT" {
-            match own_limit(&s.tokens, |_, _| false) {
-                Some(n) => c.limits.push(n),
+            match limit_word(&s.tokens, |_, _| false) {
+                Some(n) => c.limits.push(n.rows()),
                 None => c.unlimited += 1,
             }
         }

@@ -17,12 +17,12 @@ pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Resu
     let apply = |database: String, timeout_s: u64| async move {
         let open = cx.db.open::<SOpen>(conn, &database).await.map_err(Failed::Connect)?;
         let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
-        let work = transaction(lease.client(), &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
+        let work = transaction(&mut lease, &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
         let out = timed(timeout_s, work, || {}).await;
         match &out {
             // stopped mid-statement: closing the connection rolls the transaction back on the server
-            Ok(Applied::TimedOut) => lease.keep = false,
-            Err(e) if is_lost(e) => lease.keep = false,
+            Ok(Applied::TimedOut { .. }) => lease.spoil(),
+            Err(e) if is_lost(e) => lease.spoil(),
             _ => {}
         }
         Ok::<_, Failed<TError>>(out.map(|a| (a, open.server.clone()))?)

@@ -187,7 +187,7 @@ pub async fn qd_points(req: PointsRequest, state: State<'_, DbState>) -> Result<
         let points = v.pointer("/result/points").and_then(Value::as_array).cloned().unwrap_or_default();
         let (columns, rows) = rows_of(&point_rows(&points));
         Ok(PointsPage {
-            set: ResultSet { columns, rows, truncated: false, docs: Some(points), raw: None, note: None, missing: None },
+            set: ResultSet { columns, rows, truncated: false, docs: Some(points), raw: None, ..Default::default() },
             next: v.pointer("/result/next_page_offset").cloned().filter(|n| !n.is_null()),
             time: v.get("time").and_then(Value::as_f64),
             ms: t.elapsed().as_millis() as u64,

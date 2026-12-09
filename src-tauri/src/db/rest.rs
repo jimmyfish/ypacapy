@@ -71,8 +71,9 @@ pub fn with_prefix(conn: &Conn, root: String) -> String {
 
 /// The HTTP client for a connection: its connect timeout, TLS, CA and client certificate
 pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
-    // reqwest's rustls-no-provider panics on build without one; an Err means another part of the app installed it first
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    // reqwest's rustls-no-provider panics on build without a provider: the app's one (lib.rs), installed at start;
+    // ensured here too for a caller that never went through run() (the live tests)
+    crate::tls_provider();
     let wait = conn.connect_wait();
     let mut b = Client::builder().connect_timeout(wait).user_agent(format!("ypacapy/{}", env!("CARGO_PKG_VERSION")));
     let tls = conn.tls_mode();

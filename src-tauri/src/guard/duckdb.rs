@@ -42,7 +42,7 @@ pub(super) fn returns_rows(s: &Statement) -> bool {
 }
 
 /// DuckDB's own statements by their leading words: the ones the dialect can't parse (a rule decides those), and the
-/// same words over what it can.
+/// same words in place of what it makes of the ones it can.
 pub(super) const LEAD: &[Lead] = &[
     // COPY t TO 'f' / COPY (select …) TO 'f': the first TO outside parentheses; COPY t FROM 'f' loads rows
     lead(&["COPY"], &[], Rows::No).then(copy_kind),

@@ -238,7 +238,7 @@ fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
 /// A run the server failed: MaxTimeMSExpired is the statement timeout; a lost connection is dropped (lose)
 async fn failed(state: &DbState, conn: &Conn, e: &MError, ms: u64) -> RunOutcome {
     if code_name(e) == Some("MaxTimeMSExpired") {
-        return RunOutcome::Cancelled { ms, timeout: true };
+        return RunOutcome::cancelled(ms, Stop::new(Why::Timeout));
     }
     if lost(e) {
         state.lose(conn).await;
@@ -361,7 +361,7 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
         }
     }
     let tables = specs.into_iter().zip(kinds).zip(estimates).map(|((s, k), e)| TreeTable { name: s.name, kind: k.into(), estimate: e }).collect();
-    Ok(SchemaObjects { tables, functions: vec![], procedures: None })
+    Ok(SchemaObjects { tables, ..Default::default() })
 }
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
@@ -407,7 +407,7 @@ pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &
             TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: vec![shell(&Bson::Document(m.keys))], method: notes.join(", "), name }
         })
         .collect();
-    Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![] })
+    Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![], kind: None })
 }
 
 // ---------- commands: the collection tab and Info ----------

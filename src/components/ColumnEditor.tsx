@@ -2,11 +2,11 @@ import "./ColumnEditor.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { alterLock, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
+import { alterDialect, alterLock, atomicLine, landsPartly, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
 import { ENGINE_NAME, caps } from "../lib/caps";
 import { family } from "../lib/engines";
 import { outcomeOf } from "../lib/runState";
-import { myWire, qualified } from "../lib/sql";
+import { qualified } from "../lib/sql";
 import { useModKey } from "../lib/useRunKey";
 import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type TableTab } from "../types";
 import { Info, Key, Link, Plus, Shredder, Undo2, X, ico } from "./Icon";
@@ -23,6 +23,9 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
  */
 export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
   const engine = conn.engine;
+  // one statement (MySQL), one transaction, or each ALTER on its own (Oracle, CockroachDB): a failed one leaves those
+  // before it done. How the statements land, in words (atomicLine)
+  const dialect = alterDialect(engine);
   const info = tab.info!;
   const saved = useStore((s) => s.colEdits[tab.id]);
   const base = useMemo(() => draftsOf(info.columns), [info]);
@@ -58,8 +61,9 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
     if (!statements.length) return;
     const text = alterText(engine, statements);
     const dropped = ds.filter((d) => d.drop && d.from).map((d) => d.from!.name);
+    const lands = (when: Parameters<typeof atomicLine>[3]) => atomicLine(dialect, statements.length, ENGINE_NAME[engine], when);
     const help = [
-      `${plural(n, "change")} to ${qualified(engine, tab.schema, tab.table)}. ${myWire(engine) ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing."}`,
+      `${plural(n, "change")} to ${qualified(engine, tab.schema, tab.table)}. ${lands("help")}`,
       ...alterWarnings(engine, tab.table, ds, info),
       dropped.length ? `Dropping ${dropped.join(" and ")} deletes ${dropped.length > 1 ? "their values" : "its value"} in every row.` : "",
     ].filter(Boolean).join(" ");
@@ -83,20 +87,32 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
       // Strict and locked (or a wrong passphrase): the ask opens again, with the reason
       if (out.kind === "ask") return open(out);
       const now = useStore.getState();
-      if (out.kind === "done") {
+      /** the table changed: the drafts go, its columns, the tree and the rows read before (with the old columns, so
+       *  row edits on them can't go anywhere now) are read again */
+      const reread = () => {
         now.setColEdits(tab.id, null);
         void now.loadTableInfo(tab.id);
         now.refreshTree(conn.id);
-        // rows read before have the old columns: read them again (row edits on them can't go anywhere now)
         const cur = now.sessions[conn.id]?.tabs.find((t) => t.id === tab.id);
         if (cur?.kind === "table" && outcomeOf(cur.run)) void now.readTable(tab.id, { discard: true });
+      };
+      if (out.kind === "done") {
+        reread();
         now.showToast(`${plural(n, "change")} applied to ${tab.table}`);
         return;
       }
+      // several ALTERs that each land on their own, failed or stopped part way: the drafts no longer match the table
+      // (Apply again would replay a rename that ran), so they go and the columns are read again (atomicLine says so)
+      const partly = (out.kind === "cancelled" || out.kind === "error") && landsPartly(dialect, statements.length);
+      if (partly) reread();
       const stop = `Stopped by the ${family(engine).timeout} timeout`;
-      if (out.kind === "cancelled")
-        now.showToast(myWire(engine) ? `${stop}. ${ENGINE_NAME[engine]} may still finish the ALTER, so refresh the columns to see where it ended up.` : `${stop}. It was rolled back, so nothing changed.`);
-      else if (out.kind === "error") now.showToast(lostRun(out) ? `${out.title}. Refresh the columns to see what's there now.` : `${out.title}. Nothing changed.`);
+      if (out.kind === "cancelled") now.showToast(`${stop}. ${lands("cancelled")}`);
+      else if (out.kind === "error")
+        now.showToast(
+          lostRun(out)
+            ? `${out.title}. ${partly ? "Some ALTERs may have run, so your edits are cleared. " : ""}Refresh the columns to see what's there now.`
+            : `${out.title}. ${lands("failed")}`,
+        );
     };
     open(await api.guardAsk(conn.id, text).catch(() => null));
   };

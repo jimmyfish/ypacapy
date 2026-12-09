@@ -2212,6 +2212,10 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* Supabase (proposed): its badge in Supabase green, the pooler named on the query line, and the folded Supabase group in
    the tree (its own glyph in place of a folder, a hairline above it so the project schemas read as one block) */
 .e-supabase { color: var(--e-supabase, var(--tag-emerald)); }
-.ctx .sb-pool { padding: 0 var(--space-2xs); border-radius: var(--radius-sm, 4px); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
-.tree .row.sb-group { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
-.tree .row.sb-group .engine-ico { flex-shrink: 0; }
+.ctx .ctx-chip { padding: 0 var(--space-2xs); border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.tree .row.collection.tree-owngroup { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
+.tree .row.collection.tree-owngroup .engine-ico { flex-shrink: 0; }
+
+/* Oracle (proposed): its badge in Oracle red, the service named on the query line, and the folded Oracle group in the
+   tree (the schemas Oracle maintains: SYS, SYSTEM, XDB and the rest), drawn the same way as Supabase's (.ctx-chip, .tree-owngroup above) */
+.e-oracle { color: var(--e-oracle, var(--tag-alizarin)); }

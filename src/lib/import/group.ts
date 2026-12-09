@@ -193,6 +193,8 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   if (p.readPref && p.readPref !== "primary") conn.readPref = p.readPref;
   if (p.instance) conn.instance = p.instance;
   if (p.readIntent) conn.readIntent = true;
+  if (p.oracleSid) conn.oracleSid = true;
+  if (p.descriptor) conn.descriptor = p.descriptor;
   if (p.prefix) conn.pathPrefix = p.prefix.replace(/^\/+|\/+$/g, "") || undefined;
   if (p.tlsMode) conn.tls = p.tlsMode;
   else if (p.tls !== undefined) conn.tls = p.tls ? "on" : "off";

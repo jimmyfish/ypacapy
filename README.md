@@ -46,7 +46,7 @@ It updates itself after that, on every platform.
 
 - **Never `count(*)` on its own.** Row counts are the engine's own estimates. ypacapy runs only catalog lookups and limited reads by itself; everything else is a query you typed.
 - **Console history** (`⌘J`) shows every statement sent, yours and ypacapy's own.
-- **Cancel stops the query on the server**, not just in the app. So does the statement timeout. (Cassandra can't: CQL has no cancel.)
+- **Cancel stops the query on the server**, not just in the app. So does the statement timeout. (Cassandra and DynamoDB can't: they have no cancel, so ypacapy stops waiting. On Supabase's Transaction pooler, cancelling closes the connection instead.)
 - **Write guard** asks before writes, per connection: a confirm, or your passphrase / Touch ID. [More](#write-guard)
 - **Local only.** No account, no sync, no telemetry. Passwords in the system keyring: the macOS Keychain, Windows Credential Manager or the Secret Service on Linux.
 - **Import from the clipboard.** Copy a `.env`, a YAML config, Infisical rows or JSON, or a URL, and press `⌘V` on Home. One connection fills the dialog; several open a list to pick from.
@@ -56,18 +56,20 @@ It updates itself after that, on every platform.
 | Engine | What stands out |
 | --- | --- |
 | **PostgreSQL, MySQL/MariaDB, SQLite** | Grid edits save in one transaction and roll back if any row's `UPDATE`/`DELETE` hits more or fewer than one row. Errors show `LINE n:` with a caret, like `psql`. |
+| **Supabase** | Picks Session pooler, Transaction pooler or Direct from the host. On the Transaction pooler, statements aren't cached and the tab's schema rides along as `set local search_path`. A missing table after `set search_path` offers `schema.table`. Supabase's own schemas fold into one group. SSL is Require from the start. |
 | **SQL Server** | Cancel uses a TDS attention signal: no second connection, no `KILL` permission. `GO 5` works. Errors read as SSMS prints them, line counted from the top of your script. |
 | **Oracle** | Service name, SID, Easy Connect or a pasted TNS descriptor (kept as written), TCPS and SYSDBA/SYSOPER. The row limit goes in as `fetch first n rows only`; scripts split at `/`, and `DBMS_OUTPUT` shows in Messages. Cancel sends `alter system cancel sql` from a second session. Oracle's own schemas fold into one group. |
 | **CockroachDB** | A `40001` retry error offers Run again; writes are never re-run on their own. Cancel sends `CANCEL QUERIES`. |
 | **ClickHouse** | Live read progress (rows read of rows expected). Row limit goes in as a setting, so it works on queries a SQL parser can't read. `UInt64`/`Int128` keep every digit. |
 | **DuckDB** | Extensions are never downloaded on their own. The guard asks about `COPY … TO`, `EXPORT DATABASE`, `INSTALL` and `LOAD`. A write-lock error names the program and PID holding it. |
 | **Cassandra / ScyllaDB** | Pages by paging state, not offset. `ALLOW FILTERING` is offered on the error, never added for you. Reaches nodes behind Docker or a tunnel through the one host you gave. |
+| **DynamoDB** | PartiQL, with an AWS profile (SSO and assume-role included) or keys, on AWS or DynamoDB Local / LocalStack. A select that would scan says so and offers `Query <index> instead`, never switching on its own. Grid edits save as one transaction, conditioned on the item as it was read. Each run shows the RCU/WCU it consumed. |
 | **MongoDB** | mongosh text is parsed, never run as JavaScript. Each query box is checked before anything is sent. Pager uses the collection's estimate; count only on click. |
 | **Redis** | `SCAN`, never `KEYS`; typing `KEYS` asks first and offers `SCAN`. String edits use `SET … KEEPTTL`. `WRONGTYPE` offers the command for the key's real type. |
 | **Elasticsearch / OpenSearch** | Console takes Kibana Dev Tools syntax. Daily indices fold into one row. Pages past 10,000 hits with `search_after`. |
 | **Qdrant** | A pasted vector's length is checked against the collection before sending. Delete and snapshot open a console with the request written, never sent on a click. |
 
-ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio) on PostgreSQL, CockroachDB, MySQL/MariaDB, SQLite, SQL Server, Oracle and DuckDB.
+ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio) on PostgreSQL, CockroachDB, Supabase, MySQL/MariaDB, SQLite, SQL Server, Oracle and DuckDB.
 
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> Write guard
 
@@ -116,7 +118,7 @@ bun tauri build      # this OS's bundles (.dmg, setup .exe, .deb/.rpm/.AppImage)
 bun run typecheck
 ```
 
-- Tests: `cargo test` in `src-tauri`. `cargo test -- --ignored` adds tests that need the keyring or live servers (`YPACAPY_TEST_MONGO`, `YPACAPY_TEST_REDIS`, `YPACAPY_TEST_CRDB`, `YPACAPY_TEST_MARIA`, `YPACAPY_TEST_CH` + `YPACAPY_TEST_CH_PASSWORD`, `YPACAPY_TEST_CASS` + `YPACAPY_TEST_CASS_PASSWORD`, `YPACAPY_TEST_MSSQL` + `YPACAPY_TEST_MSSQL_PW`; run SQL Server with `--test-threads=1`). Frontend tests: `bun test`.
+- Tests: `cargo test` in `src-tauri`. `cargo test -- --ignored` adds tests that need the keyring or live servers (`YPACAPY_TEST_MONGO`, `YPACAPY_TEST_REDIS`, `YPACAPY_TEST_CRDB`, `YPACAPY_TEST_MARIA`, `YPACAPY_TEST_CH` + `YPACAPY_TEST_CH_PASSWORD`, `YPACAPY_TEST_CASS` + `YPACAPY_TEST_CASS_PASSWORD`, `YPACAPY_TEST_MSSQL` + `YPACAPY_TEST_MSSQL_PW`, `YPACAPY_TEST_ORACLE` (+ `YPACAPY_TEST_ORACLE_NOPRIV` for the cancel tests), `YPACAPY_TEST_DYNAMO` for DynamoDB Local (default `http://localhost:8000`); run SQL Server with `--test-threads=1`). `cargo test` also rewrites `src/bindings/`; commit it with the Rust change, CI fails when they differ. Frontend tests: `bun test`.
 - Seed data for each engine: [dev/seed/README.md](dev/seed/README.md).
 - Agents start at [AGENTS.md](AGENTS.md).
 
@@ -125,24 +127,26 @@ bun run typecheck
 
 ```
 src-tauri/src/db.rs           SQL pools, catalog reads, run_query, cancel, heartbeat
-src-tauri/src/db/             per-engine drivers (crdb, mssql, oracle, duckdb, clickhouse, cassandra, mongo, redis, elastic, qdrant), ERD, edits, history
+src-tauri/src/db/             per-engine drivers (crdb, supabase, mssql, oracle, duckdb, clickhouse, cassandra, dynamodb, mongo, redis, elastic, qdrant), ERD, edits, history
+src-tauri/src/db/mongo/shell.rs   mongosh text parsed into driver calls
+src-tauri/src/db/redis/cli.rs     redis-cli parsing and command kinds
+src-tauri/src/db/rest/req.rs      Dev Tools / Qdrant request parsing (kinds in elastic/guard.rs, qdrant/guard.rs)
 src-tauri/vendor/tiberius     tiberius 0.13 with ypacapy's patches; see YPACAPY-PATCH.md
-src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, Oracle, ClickHouse, Cassandra and DuckDB parts
+src-tauri/vendor/oracledb     oracledb with ypacapy's Breaker patch (Cancel); see YPACAPY-PATCH.md
+src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, Oracle, ClickHouse, Cassandra, DuckDB and DynamoDB parts
 src-tauri/src/auth.rs         passphrase and Touch ID
-src-tauri/src/mongo_shell.rs  mongosh text parsed into driver calls
-src-tauri/src/redis_cli.rs    redis-cli parsing and command kinds
-src-tauri/src/es_req.rs       Dev Tools request parsing and kinds
-src-tauri/src/qd_req.rs       Qdrant request kinds
 src-tauri/src/console.rs      console history
-src-tauri/src/conns.rs        connections.toml
+src-tauri/src/conns.rs        connections.toml; conns/ holds the engines, the model, the file and the commands
 src-tauri/src/store.rs        ypacapy.db
 src-tauri/src/keychain.rs     Keychain, Credential Manager, Secret Service
 src-tauri/src/clipboard.rs    clipboard read for Import from clipboard
 src-tauri/src/settings.rs     settings.toml
 src/store.ts, src/store/      app state (zustand)
-src/types.ts                  shared types, mirrored by the Rust structs
+src/types.ts, src/types/      shared types: wire shapes, app state, guard vocabulary
+src/bindings/                 TypeScript of the Rust types, written by `cargo test` (ts-rs); don't edit by hand
+src/lib/engine/               one module per engine: its facts, fields and URL forms (registry.ts lists them)
 src/lib/                      SQL/mongosh/redis-cli helpers, autocomplete, grid edits, ERD layout, themes, updater
-src/components/               UI; each Foo.tsx has its Foo.css next to it
+src/components/               UI; each Foo.tsx has its Foo.css next to it; settings/ holds the Settings panes
 site/                         GitHub Pages site
 ```
 

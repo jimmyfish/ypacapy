@@ -27,7 +27,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
   "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open", "clipboard-paste", "clipboard-x", "clipboard-check", "package"];
+  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open", "clipboard-paste", "clipboard-x", "clipboard-check", "package", "code-xml"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
 // Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
@@ -1149,13 +1149,18 @@ pages["diagram.html"] = page({
 });
 
 // Settings: voidHTTP's one dialog, its .vars.settings layout
-const fontRow = (id, label, desc, ph, prop, sizeProp, sizes, def) => `
+// one font row, voidHTTP's SetPicker: a font trigger (glyph, the family in its own face) and a size trigger;
+// page-settings.js opens the searchable menus. list: "all" families or "mono" only
+const fontRow = (id, label, desc, ph, prop, sizeProp, sizes, def, lead, list) => `
               <div class="set-item">
                 <div class="set-text"><label for="${id}">${label}</label>${desc ? `<span class="desc">${desc}</span>` : ""}</div>
                 <div class="set-ctl">
-                  <input id="${id}" class="field set-font" list="${id}-list" placeholder="${ph}" spellcheck="false" data-font-name="${prop}">
-                  <datalist id="${id}-list">${(ph.includes("mono") ? ["SF Mono", "Menlo", "Monaco", "Courier New", "JetBrains Mono"] : ["SF Pro", "Helvetica Neue", "Avenir Next", "Inter", "Georgia"]).map((f) => `<option value="${f}"></option>`).join("")}</datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="${label} size" data-size="${sizeProp}">${sizes.map((n) => `<option value="${n === def ? "" : n + "px"}">${n}</option>`).join("")}</select>${ic("chevron-down", "select-chev")}</span>
+                  <div class="ths" data-fp data-prop="${prop}" data-ph="${ph}" data-list="${list}" data-label="${label}">
+                    <button id="${id}" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead">${ic(lead)}</span><span class="name unset">${ph}</span>${ic("chevron-down")}</button>
+                  </div>
+                  <div class="ths" data-fp data-prop="${sizeProp}" data-sizes="${sizes.join(",")}" data-def="${def}" data-label="${label} size">
+                    <button id="${id}-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="${label} size"><span class="name">${def}</span>${ic("chevron-down")}</button>
+                  </div>
                 </div>
               </div>`;
 const setItem = (label, desc, ctl, forId) => `
@@ -1422,13 +1427,13 @@ const consolePane = () => `
 pages["settings.html"] = page({
   title: "ypacapy preview, settings",
   desc: "Design preview of ypacapy Settings: theme and color scheme per appearance, compact mode, three fonts, query defaults and where data lives.",
-  barHtml: bar("settings", [["conn-security", "Connection: Security"], ["conn-strict", "Connection: Strict"], ["lower-ask", "Lower from Strict"], ["lower-low", "Lower to Low, Touch ID"], ["lower-wrong", "Lower, wrong passphrase"], ["unlock-ask", "Unlock protection"], ["conn-queries", "Connection: Queries"], ["conn-queries-ca", "Connection: Queries, Cassandra"], ["home", "Opened from Home"], ["appearance", "Appearance"], ["queries", "Queries"], ["console", "Console history"], ["console-bad", "Console: invalid number"], ["console-none", "Console: keep none"], ["console-one", "Console: one at a time"], ["security", "Security"], ["pass-set", "Passphrase set"], ["pass-new", "Set passphrase"], ["pass-new-differ", "Set, they differ"], ["pass-change", "Change passphrase"], ["pass-disable", "Disable passphrase"], ["pass-disable-wrong", "Disable, wrong passphrase"], ["pass-reset", "Forgot passphrase"], ["data", "Data on this Mac"], ["updates", "Updates"], ["upd-idle", "Not checked yet"], ["upd-checking", "Checking"], ["upd-available", "Update available"], ["upd-downloading", "Downloading"], ["upd-installing", "Installing"], ["upd-ready", "Ready to restart"], ["upd-error", "Check failed"], ["upd-dev", "Dev build"]]),
+  barHtml: bar("settings", [["conn-security", "Connection: Security"], ["conn-strict", "Connection: Strict"], ["lower-ask", "Lower from Strict"], ["lower-low", "Lower to Low, Touch ID"], ["lower-wrong", "Lower, wrong passphrase"], ["unlock-ask", "Unlock protection"], ["conn-queries", "Connection: Queries"], ["conn-queries-ca", "Connection: Queries, Cassandra"], ["home", "Opened from Home"], ["appearance", "Appearance"], ["fonts-menu", "Appearance: font menu"], ["fonts-search", "Appearance: font search"], ["fonts-size", "Appearance: size menu"], ["queries", "Queries"], ["console", "Console history"], ["console-bad", "Console: invalid number"], ["console-none", "Console: keep none"], ["console-one", "Console: one at a time"], ["security", "Security"], ["pass-set", "Passphrase set"], ["pass-new", "Set passphrase"], ["pass-new-differ", "Set, they differ"], ["pass-change", "Change passphrase"], ["pass-disable", "Disable passphrase"], ["pass-disable-wrong", "Disable, wrong passphrase"], ["pass-reset", "Forgot passphrase"], ["data", "Data on this Mac"], ["updates", "Updates"], ["upd-idle", "Not checked yet"], ["upd-checking", "Checking"], ["upd-available", "Update available"], ["upd-downloading", "Downloading"], ["upd-installing", "Installing"], ["upd-ready", "Ready to restart"], ["upd-error", "Check failed"], ["upd-dev", "Dev build"]]),
   body: app({ current: "shop_prod", side: schemaSide("") + historySide + savedSide, work: queryWork, overlay: `
 <div class="backdrop" data-close="./index.html">
-  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t" aria-describedby="set-s">
+  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t">
     <div class="sh-head">
       <span class="sh-tile">${ic("settings-2")}</span>
-      <div class="sh-title"><h2 id="set-t">Settings</h2><p class="sh-sub" id="set-s"><span data-conn-group><b data-cn-name>shop_prod</b> first, then</span><span data-sub-all>every connection</span></p></div>
+      <div class="sh-title"><h2 id="set-t">Settings</h2></div>
       <button type="button" class="icon-btn sh-close" aria-label="Close" title="Close  Esc" data-href="./index.html">${ic("x")}</button>
     </div>
     <div class="vars settings">
@@ -1448,11 +1453,11 @@ ${connSecurityPane()}
 ${connQueriesPane()}
       <div class="set-pane" data-pane="appearance" hidden>
         <h3>Appearance</h3>
-        <div class="set-list">${setItem("Theme", "Auto follows your Mac's appearance", `<div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div>`)}${schemeRow("light")}${schemeRow("dark")}${setItem("Compact mode", "UI elements take up less screen space", sw("set-compact", false), "set-compact")}${fontRow("set-ui-font", "Interface font", "Menus, tabs and dialogs", "System default", "--font-ui", "--font-size-ui", [12, 13, 14, 15, 16], 14)}${fontRow("set-table-font", "Table font", "Result grids and row details", "System monospace", "--font-table", "--font-size-table", [11, 12, 13, 14, 15, 16], 13)}${fontRow("set-console-font", "Editor font", "The query editor and console", "System monospace", "--font-mono", "--font-size-code", [11, 12, 13, 14, 15, 16, 18], 13)}
+        <div class="set-list">${setItem("Theme", "Auto follows your Mac's appearance", `<div class="seg seg--lg" role="group" aria-label="Theme"><button type="button" data-set-theme="auto" aria-pressed="true">Auto</button><button type="button" data-set-theme="light" aria-pressed="false">Light</button><button type="button" data-set-theme="dark" aria-pressed="false">Dark</button></div>`)}${schemeRow("light")}${schemeRow("dark")}${setItem("Compact mode", "UI elements take up less screen space", sw("set-compact", false), "set-compact")}${fontRow("set-ui-font", "Interface font", "Menus, tabs and dialogs", "System default", "--font-ui", "--font-size-ui", [12, 13, 14, 15, 16], 14, "type", "all")}${fontRow("set-table-font", "Table font", "Result grids and row details", "System monospace", "--font-table", "--font-size-table", [11, 12, 13, 14, 15, 16], 13, "table-2", "all")}${fontRow("set-console-font", "Editor font", "The query editor and console", "System monospace", "--font-mono", "--font-size-code", [11, 12, 13, 14, 15, 16, 18], 13, "code-xml", "mono")}
           <div class="set-sample" aria-label="Sample">
-            <span class="set-sample-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
-            <code><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
-            <code style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
+            <span class="set-sample-ui" data-peek="--font-ui --font-size-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
+            <code data-peek="--font-mono --font-size-code"><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
+            <code data-peek="--font-table --font-size-table" style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
           </div>
         </div>
         <button type="button" class="btn set-reset" id="set-reset">${ic("rotate-ccw")}Reset to defaults</button>

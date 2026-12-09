@@ -101,7 +101,7 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .side-tools { display: flex; gap: var(--space-xs); padding: var(--space-2xs) var(--space-md) var(--space-xs); }
 .search { position: relative; flex: 1; display: flex; min-width: 0; }
 .search .ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
-.search .field { flex: 1; padding-left: 32px; background: var(--color-paper-3); }
+.search .field { flex: 1; padding-left: 32px; background: var(--color-paper); }
 .tree { flex: 1; overflow: auto; padding: 0 var(--space-xs) var(--space-md); }
 .row { position: relative; display: flex; align-items: center; height: var(--control); padding-left: var(--indent, 0); border-radius: var(--radius-control); }
 .row:hover { background: var(--color-paper-3); }

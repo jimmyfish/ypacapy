@@ -137,6 +137,7 @@
   <symbol id="i-clipboard-x" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m14.5 11.5-5 5"/><path d="m9.5 11.5 5 5"/></symbol>
   <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
   <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+  <symbol id="i-code-xml" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -1044,10 +1045,10 @@
       <article class="mg-item mg-item--wide" id="m-settings">
         <header class="mg-cap"><h3><a href="#m-settings">Settings</a></h3><span class="mg-kind">SettingsModal</span><a class="mg-more" href="./settings.html">Every state<svg aria-hidden="true" class="ico"><use href="#i-arrow-right"/></svg></a><p class="mg-where">Title strip › ⚙  ⌘,</p></header>
         <div class="mg-stage"><div class="backdrop">
-  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t" aria-describedby="set-s">
+  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t">
     <div class="sh-head">
       <span class="sh-tile"><svg aria-hidden="true" class="ico"><use href="#i-settings-2"/></svg></span>
-      <div class="sh-title"><h2 id="set-t">Settings</h2><p class="sh-sub" id="set-s"><span data-conn-group><b data-cn-name>shop_prod</b> first, then</span><span data-sub-all>every connection</span></p></div>
+      <div class="sh-title"><h2 id="set-t">Settings</h2></div>
       <button type="button" class="icon-btn sh-close" aria-label="Close" title="Close  Esc" data-href="./index.html"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
     </div>
     <div class="vars settings">
@@ -1186,31 +1187,40 @@
               <div class="set-item">
                 <div class="set-text"><label for="set-ui-font">Interface font</label><span class="desc">Menus, tabs and dialogs</span></div>
                 <div class="set-ctl">
-                  <input id="set-ui-font" class="field set-font" list="set-ui-font-list" placeholder="System default" spellcheck="false" data-font-name="--font-ui">
-                  <datalist id="set-ui-font-list"><option value="SF Pro"></option><option value="Helvetica Neue"></option><option value="Avenir Next"></option><option value="Inter"></option><option value="Georgia"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Interface font size" data-size="--font-size-ui"><option value="12px">12</option><option value="13px">13</option><option value="">14</option><option value="15px">15</option><option value="16px">16</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-ui" data-ph="System default" data-list="all" data-label="Interface font">
+                    <button id="set-ui-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-type"/></svg></span><span class="name unset">System default</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-ui" data-sizes="12,13,14,15,16" data-def="14" data-label="Interface font size">
+                    <button id="set-ui-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Interface font size"><span class="name">14</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="set-table-font">Table font</label><span class="desc">Result grids and row details</span></div>
                 <div class="set-ctl">
-                  <input id="set-table-font" class="field set-font" list="set-table-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-table">
-                  <datalist id="set-table-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Table font size" data-size="--font-size-table"><option value="11px">11</option><option value="12px">12</option><option value="">13</option><option value="14px">14</option><option value="15px">15</option><option value="16px">16</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-table" data-ph="System monospace" data-list="all" data-label="Table font">
+                    <button id="set-table-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg></span><span class="name unset">System monospace</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-table" data-sizes="11,12,13,14,15,16" data-def="13" data-label="Table font size">
+                    <button id="set-table-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Table font size"><span class="name">13</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="set-console-font">Editor font</label><span class="desc">The query editor and console</span></div>
                 <div class="set-ctl">
-                  <input id="set-console-font" class="field set-font" list="set-console-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-mono">
-                  <datalist id="set-console-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Editor font size" data-size="--font-size-code"><option value="11px">11</option><option value="12px">12</option><option value="">13</option><option value="14px">14</option><option value="15px">15</option><option value="16px">16</option><option value="18px">18</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-mono" data-ph="System monospace" data-list="mono" data-label="Editor font">
+                    <button id="set-console-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-code-xml"/></svg></span><span class="name unset">System monospace</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-code" data-sizes="11,12,13,14,15,16,18" data-def="13" data-label="Editor font size">
+                    <button id="set-console-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Editor font size"><span class="name">13</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
           <div class="set-sample" aria-label="Sample">
-            <span class="set-sample-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
-            <code><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
-            <code style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
+            <span class="set-sample-ui" data-peek="--font-ui --font-size-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
+            <code data-peek="--font-mono --font-size-code"><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
+            <code data-peek="--font-table --font-size-table" style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
           </div>
         </div>
         <button type="button" class="btn set-reset" id="set-reset"><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Reset to defaults</button>

@@ -137,6 +137,7 @@
   <symbol id="i-clipboard-x" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m14.5 11.5-5 5"/><path d="m9.5 11.5 5 5"/></symbol>
   <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
   <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+  <symbol id="i-code-xml" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -186,6 +187,9 @@
       <option value="conn-queries-ca">Connection: Queries, Cassandra</option>
       <option value="home">Opened from Home</option>
       <option value="appearance">Appearance</option>
+      <option value="fonts-menu">Appearance: font menu</option>
+      <option value="fonts-search">Appearance: font search</option>
+      <option value="fonts-size">Appearance: size menu</option>
       <option value="queries">Queries</option>
       <option value="console">Console history</option>
       <option value="console-bad">Console: invalid number</option>
@@ -544,10 +548,10 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
   </div>
 </div>
 <div class="backdrop" data-close="./index.html">
-  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t" aria-describedby="set-s">
+  <div class="dialog wide set-dlg" role="dialog" aria-modal="true" aria-labelledby="set-t">
     <div class="sh-head">
       <span class="sh-tile"><svg aria-hidden="true" class="ico"><use href="#i-settings-2"/></svg></span>
-      <div class="sh-title"><h2 id="set-t">Settings</h2><p class="sh-sub" id="set-s"><span data-conn-group><b data-cn-name>shop_prod</b> first, then</span><span data-sub-all>every connection</span></p></div>
+      <div class="sh-title"><h2 id="set-t">Settings</h2></div>
       <button type="button" class="icon-btn sh-close" aria-label="Close" title="Close  Esc" data-href="./index.html"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button>
     </div>
     <div class="vars settings">
@@ -686,31 +690,40 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
               <div class="set-item">
                 <div class="set-text"><label for="set-ui-font">Interface font</label><span class="desc">Menus, tabs and dialogs</span></div>
                 <div class="set-ctl">
-                  <input id="set-ui-font" class="field set-font" list="set-ui-font-list" placeholder="System default" spellcheck="false" data-font-name="--font-ui">
-                  <datalist id="set-ui-font-list"><option value="SF Pro"></option><option value="Helvetica Neue"></option><option value="Avenir Next"></option><option value="Inter"></option><option value="Georgia"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Interface font size" data-size="--font-size-ui"><option value="12px">12</option><option value="13px">13</option><option value="">14</option><option value="15px">15</option><option value="16px">16</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-ui" data-ph="System default" data-list="all" data-label="Interface font">
+                    <button id="set-ui-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-type"/></svg></span><span class="name unset">System default</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-ui" data-sizes="12,13,14,15,16" data-def="14" data-label="Interface font size">
+                    <button id="set-ui-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Interface font size"><span class="name">14</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="set-table-font">Table font</label><span class="desc">Result grids and row details</span></div>
                 <div class="set-ctl">
-                  <input id="set-table-font" class="field set-font" list="set-table-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-table">
-                  <datalist id="set-table-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Table font size" data-size="--font-size-table"><option value="11px">11</option><option value="12px">12</option><option value="">13</option><option value="14px">14</option><option value="15px">15</option><option value="16px">16</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-table" data-ph="System monospace" data-list="all" data-label="Table font">
+                    <button id="set-table-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg></span><span class="name unset">System monospace</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-table" data-sizes="11,12,13,14,15,16" data-def="13" data-label="Table font size">
+                    <button id="set-table-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Table font size"><span class="name">13</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
               <div class="set-item">
                 <div class="set-text"><label for="set-console-font">Editor font</label><span class="desc">The query editor and console</span></div>
                 <div class="set-ctl">
-                  <input id="set-console-font" class="field set-font" list="set-console-font-list" placeholder="System monospace" spellcheck="false" data-font-name="--font-mono">
-                  <datalist id="set-console-font-list"><option value="SF Mono"></option><option value="Menlo"></option><option value="Monaco"></option><option value="Courier New"></option><option value="JetBrains Mono"></option></datalist>
-                  <span class="select-wrap"><select class="field set-size" aria-label="Editor font size" data-size="--font-size-code"><option value="11px">11</option><option value="12px">12</option><option value="">13</option><option value="14px">14</option><option value="15px">15</option><option value="16px">16</option><option value="18px">18</option></select><svg aria-hidden="true" class="ico select-chev"><use href="#i-chevron-down"/></svg></span>
+                  <div class="ths" data-fp data-prop="--font-mono" data-ph="System monospace" data-list="mono" data-label="Editor font">
+                    <button id="set-console-font" type="button" class="field ths-trigger set-font" data-fp-open aria-haspopup="dialog" aria-expanded="false"><span class="lead"><svg aria-hidden="true" class="ico"><use href="#i-code-xml"/></svg></span><span class="name unset">System monospace</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
+                  <div class="ths" data-fp data-prop="--font-size-code" data-sizes="11,12,13,14,15,16,18" data-def="13" data-label="Editor font size">
+                    <button id="set-console-font-size" type="button" class="field ths-trigger set-size" data-fp-open aria-haspopup="dialog" aria-expanded="false" aria-label="Editor font size"><span class="name">13</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></button>
+                  </div>
                 </div>
               </div>
           <div class="set-sample" aria-label="Sample">
-            <span class="set-sample-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
-            <code><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
-            <code style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
+            <span class="set-sample-ui" data-peek="--font-ui --font-size-ui">Refunds by customer <span class="muted">Saved queries / Reports</span></span>
+            <code data-peek="--font-mono --font-size-code"><span class="q-k">select</span> c.email, <span class="q-f">count</span>(*) <span class="q-k">from</span> <span class="q-tb">orders</span></code>
+            <code data-peek="--font-table --font-size-table" style="font-family: var(--font-table); font-size: var(--text-table)">10482   4,820.00   2026-11-14 09:41:07+07</code>
           </div>
         </div>
         <button type="button" class="btn set-reset" id="set-reset"><svg aria-hidden="true" class="ico"><use href="#i-rotate-ccw"/></svg>Reset to defaults</button>
@@ -1762,7 +1775,146 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     }
   }
 
-// Settings: the left list picks the pane
+// Font and size pickers, voidHTTP's SetPicker on the scheme picker's look: a trigger, a menu fixed under it. A font
+  // menu searches (every word must hit the family), lists the default first, then the families in their own face, and
+  // offers Use "…" for a family the scan missed. Arrows move, Enter or a click picks, Esc and Tab close the menu only.
+  // The highlighted font or size shows on the sample below until the menu closes.
+  const FP_ALL = ["American Typewriter", "Andale Mono", "Arial", "Avenir", "Avenir Next", "Baskerville", "Charter", "Courier New", "Didot", "Futura", "Georgia", "Gill Sans", "Helvetica Neue", "Hoefler Text", "Inter", "Iowan Old Style", "JetBrains Mono", "Menlo", "Monaco", "Optima", "Palatino", "PT Mono", "PT Sans", "PT Serif", "Rockwell", "SF Mono", "SF Pro", "Times New Roman", "Trebuchet MS", "Verdana"];
+  const FP_MONO = ["Andale Mono", "Courier New", "JetBrains Mono", "Menlo", "Monaco", "PT Mono", "SF Mono"];
+  const FP_MONO_PROPS = ["--font-table", "--font-mono"];
+  const fp = { w: null, q: "", active: 0 };
+  const fpFace = (f, prop) => `"${f.replace(/"/g, "")}", ${FP_MONO_PROPS.includes(prop) ? "monospace" : "sans-serif"}`;
+  const fpFamily = (prop) => (fonts[prop] || "").match(/^"([^"]+)"/)?.[1] ?? "";
+  const fpValue = (w) => (w.dataset.sizes ? String(parseInt(fonts[w.dataset.prop], 10) || w.dataset.def) : fpFamily(w.dataset.prop));
+  function fpItems(w) {
+    if (w.dataset.sizes) return w.dataset.sizes.split(",").map((n) => ({ value: n, label: n, meta: n === w.dataset.def ? "default" : "" }));
+    const prop = w.dataset.prop, words = fp.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = words.length ? [] : [{ value: "", label: w.dataset.ph, group: "Default", unset: true }];
+    const list = w.dataset.list === "mono" ? FP_MONO : FP_ALL;
+    for (const f of list) if (words.every((x) => f.toLowerCase().includes(x))) rows.push({ value: f, label: f, group: w.dataset.list === "mono" ? "Monospaced" : "Installed", face: fpFace(f, prop) });
+    const typed = fp.q.trim();
+    if (typed && !list.some((f) => f.toLowerCase() === typed.toLowerCase())) rows.push({ value: typed, label: typed, use: true });
+    return rows;
+  }
+  const fpHit = (name) => {
+    const w = fp.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  // the triggers show what is saved: the family in its own face, or the default muted; the size as a number
+  function fpFaces() {
+    $$("[data-fp]").forEach((w) => {
+      const n = $(".ths-trigger .name", w), v = fpValue(w);
+      if (w.dataset.sizes) { n.textContent = v; return; }
+      n.textContent = v || w.dataset.ph;
+      n.classList.toggle("unset", !v);
+      n.style.fontFamily = v ? fpFace(v, w.dataset.prop) : "";
+    });
+  }
+  // what the highlighted row would set, on the sample only
+  function fpPeek(v) {
+    $$("[data-peek]").forEach((el) => { if (el.dataset.base === undefined) el.dataset.base = el.getAttribute("style") ?? ""; el.setAttribute("style", el.dataset.base); });
+    if (!fp.w || v == null) return;
+    const prop = fp.w.dataset.prop, el = $$("[data-peek]").find((x) => x.dataset.peek.split(" ").includes(prop));
+    if (!el) return;
+    if (fp.w.dataset.sizes) el.style.fontSize = `${v}px`;
+    else el.style.fontFamily = v ? fpFace(v, prop) : FALLBACK[prop];
+  }
+  function fpRender() {
+    $$(".fp-menu").forEach((m) => m.remove());
+    $$("[data-fp] [data-fp-open]").forEach((b) => b.setAttribute("aria-expanded", String(!!fp.w && b.closest("[data-fp]") === fp.w)));
+    if (!fp.w) return;
+    const w = fp.w, sized = !!w.dataset.sizes, list = fpItems(w), cur = fpValue(w), label = w.dataset.label;
+    const search = sized ? "" : `<div class="search">${ico("search")}<input class="field" id="fp-q" placeholder="Search fonts" aria-label="Search fonts" aria-controls="fp-list" aria-activedescendant="fp-o${fp.active}" spellcheck="false" autocomplete="off" value="${esc(fp.q)}"></div>`;
+    let rows = "";
+    list.forEach((x, i) => {
+      if (x.group && x.group !== list[i - 1]?.group) rows += `<div class="ths-group">${esc(x.group)}</div>`;
+      const on = !x.use && x.value === cur;
+      rows += `<button type="button" role="option" id="fp-o${i}" data-fp-i="${i}" aria-selected="${on}" class="${i === fp.active ? "active" : ""}">${
+        x.use ? `${ico("plus")}<span class="name use">Use <q>${esc(x.label)}</q></span>`
+        : `${on ? ico("check") : '<span class="tick-gap"></span>'}<span class="name${x.unset ? " unset" : ""}"${x.face ? ` style="font-family:${esc(x.face)}"` : ""}>${sized ? esc(x.label) : fpHit(x.label)}</span>${x.meta ? `<span class="meta">${x.meta}</span>` : ""}`}</button>`;
+    });
+    const body = list.length ? `<div class="ths-list" id="fp-list" role="listbox" aria-label="${esc(label)}"${sized ? ` tabindex="-1" aria-activedescendant="fp-o${fp.active}"` : ""}>${rows}</div>` : '<div class="ths-empty">No font matches</div>';
+    w.insertAdjacentHTML("beforeend", `<div class="menu ths-menu fp-menu ${sized ? "set-size-menu" : "set-font-menu"}" role="dialog" aria-label="${esc(label)}">${search}${body}</div>`);
+    // below the trigger, right edges lined up; above it, pinned by its bottom edge, when only that side has room
+    const menu = $(".fp-menu", w), a = $("[data-fp-open]", w).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#fp-q");
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } else $("#fp-list")?.focus();
+    fpInView();
+  }
+  function fpInView() {
+    const l = $("#fp-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  function fpMove(i) {
+    fp.active = i;
+    $("#fp-list .active")?.classList.remove("active");
+    $(`#fp-o${i}`)?.classList.add("active");
+    ($("#fp-q") ?? $("#fp-list"))?.setAttribute("aria-activedescendant", `fp-o${i}`);
+    fpInView();
+    const x = fpItems(fp.w)[i];
+    fpPeek(x && !x.use ? x.value : null);
+  }
+  function fpOpen(w) {
+    fp.w = w; fp.q = "";
+    fp.active = Math.max(0, fpItems(w).findIndex((x) => !x.use && x.value === fpValue(w)));
+    fpRender();
+  }
+  function fpClose(refocus = true, pick) {
+    const w = fp.w; if (!w) return;
+    fp.w = null; fp.q = ""; fpPeek(null); fpRender();
+    if (pick !== undefined) {
+      const prop = w.dataset.prop, v = pick.trim();
+      if (w.dataset.sizes) setFont(prop, v === w.dataset.def ? "" : `${v}px`);
+      else setFont(prop, v ? fpFace(v, prop).replace(/(monospace|sans-serif)$/, FALLBACK[prop]) : "");
+      fpFaces();
+    }
+    if (refocus) $("[data-fp-open]", w).focus();
+  }
+  document.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-fp-open]");
+    if (o) { const w = o.closest("[data-fp]"); fp.w === w ? fpClose() : fpOpen(w); return; }
+    const r = e.target.closest(".fp-menu [data-fp-i]");
+    if (r) { const x = fpItems(fp.w)[Number(r.dataset.fpI)]; if (x) fpClose(true, x.value); }
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!fp.w) return;
+    if (!fp.w.contains(e.target)) { fpClose(false); return; }
+    // a press in the list keeps focus in the search, so the arrows still work after a click
+    if (e.target.closest(".fp-menu .ths-list")) e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".fp-menu [data-fp-i]");
+    if (b && Number(b.dataset.fpI) !== fp.active) fpMove(Number(b.dataset.fpI));
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "fp-q") return;
+    fp.q = e.target.value; fp.active = 0; fpPeek(null); fpRender();
+  });
+  // fixed where it opened, so the page moving under it closes it; its own list may scroll
+  const fpDrift = (e) => { if (fp.w && !(e.target instanceof Node && e.target.closest?.(".fp-menu"))) fpClose(false); };
+  window.addEventListener("scroll", fpDrift, true);
+  window.addEventListener("resize", fpDrift);
+  // capture, ahead of Settings' own Escape: Esc here closes the menu only
+  document.addEventListener("keydown", (e) => {
+    if (!fp.w) return;
+    const list = fpItems(fp.w), n = list.length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); fpClose(); return; }
+    if (e.key === "Tab") { e.preventDefault(); fpClose(); return; }
+    if (e.key === "Enter") { e.preventDefault(); if (list[fp.active]) fpClose(true, list[fp.active].value); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) fpMove((fp.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n); }
+  }, true);
+  $("#set-reset")?.addEventListener("click", fpFaces);
+  fpFaces();
+  // Settings: the left list picks the pane
   const go = (k) => {
     $$("[data-section]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.section === k)));
     $$("[data-pane]").forEach((p) => { p.hidden = p.dataset.pane !== k; });
@@ -1772,8 +1924,6 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
   const fromConn = (on) => {
     $$("[data-conn-group]").forEach((el) => { el.hidden = !on; });
-    // the head's one line: from Home it's every connection; from a tab, that connection's own settings come first
-    $("[data-sub-all]").textContent = on ? "every connection" : "Applies to every connection";
     const x = $(".set-dlg .sh-close"); x.dataset.base = on ? "./index.html" : "./home.html"; x.dataset.href = x.dataset.base;
   };
   // Connection > Queries says what the connection's engine does: a Cassandra one (shop_cass) words the limit, the
@@ -1944,7 +2094,15 @@ HINT:  Perhaps you meant to reference the column "orders.total".</pre>
     closeSub();
     connEngine(k === "conn-queries-ca" ? "ca" : "sql");
     $("#sec-level").value = "none";
+    fpClose(false);
     if (["appearance", "queries", "data"].includes(k)) { go(k); return; }
+    // the font menus open after the pane draws, so they sit under their triggers
+    if (k.startsWith("fonts-")) {
+      go("appearance");
+      const w = $(k === "fonts-size" ? "#set-ui-font-size" : k === "fonts-search" ? "#set-table-font" : "#set-ui-font").closest("[data-fp]");
+      setTimeout(() => { fpOpen(w); if (k === "fonts-search") { fp.q = "mono"; fpRender(); } if (k === "fonts-menu") fpMove(3); }, 0);
+      return;
+    }
     if (k.startsWith("console")) {
       fromConn(true); go("console");
       keep.value = { "console-bad": "-5", "console-none": "0" }[k] ?? "1000"; checkKeep();

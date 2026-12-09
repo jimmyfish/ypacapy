@@ -137,6 +137,7 @@
   <symbol id="i-clipboard-x" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m14.5 11.5-5 5"/><path d="m9.5 11.5 5 5"/></symbol>
   <symbol id="i-clipboard-check" viewBox="0 0 24 24"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="m9 14 2 2 4-4"/></symbol>
   <symbol id="i-package" viewBox="0 0 24 24"><path d="M11 21.73a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73z"/><path d="M12 22V12"/><polyline points="3.29 7 12 12 20.71 7"/><path d="m7.5 4.27 9 5.15"/></symbol>
+  <symbol id="i-code-xml" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></symbol>
 </svg>
 
 <header class="pv-bar">
@@ -1194,6 +1195,7 @@ var Erd = (() => {
     ROW_H: () => ROW_H,
     boxSize: () => boxSize,
     cardinality: () => cardinality,
+    dbmlSegs: () => dbmlSegs,
     diagramModel: () => diagramModel,
     diagramSvg: () => diagramSvg,
     edgeGeometry: () => edgeGeometry,
@@ -1201,6 +1203,7 @@ var Erd = (() => {
     layoutDiagram: () => layoutDiagram,
     layoutWithSaved: () => layoutWithSaved,
     linkedColumns: () => linkedColumns,
+    mermaidSegs: () => mermaidSegs,
     positionsOf: () => positionsOf,
     svgToImage: () => svgToImage,
     tableKey: () => tableKey,
@@ -1212,7 +1215,7 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // ../src/lib/diagram.ts
+  // src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
@@ -1532,7 +1535,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // ../src/lib/diagramExport.ts
+  // src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {
@@ -1699,6 +1702,35 @@ var Erd = (() => {
     });
     return `<mxfile host="ypacapy"><diagram id="erd" name="${xml(title)}"><mxGraphModel grid="1" gridSize="10" page="0"><root>${cells.join("")}</root></mxGraphModel></diagram></mxfile>
 `;
+  }
+  function mermaidSegs(l) {
+    let m;
+    if (l === "erDiagram") return [["q-k", l]];
+    m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/);
+    if (m) return [["", m[1]], ["q-tb", m[2]], ["", " "], ["q-f", m[3]], ["", " "], ["q-tb", m[4]], ["", " "], ["q-c mm-p", ":"], ["", " "], ["q-s", m[5]]];
+    m = l.match(/^(\s*)(\S+) \{$/);
+    if (m) return [["", m[1]], ["q-tb", m[2]], ["", " {"]];
+    m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/);
+    if (m)
+      return [
+        ["", m[1]],
+        ["q-t", m[2]],
+        ["", ` ${m[3]}`],
+        ...m[4].split(" ").filter(Boolean).flatMap((k) => [["", " "], [`mm-key mm-key--${k.toLowerCase()}`, k]]),
+        ...m[5] ? [["q-s", m[5]]] : []
+      ];
+    return [["", l]];
+  }
+  function dbmlSegs(l) {
+    let m;
+    m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/);
+    if (m) {
+      const rest = m[3].match(/^ ([^{:]+)(.*)$/);
+      return [["", m[1]], ["q-k", m[2]], ...rest ? [["", " "], ["q-tb", rest[1]], ["", rest[2]]] : [["", m[3]]]];
+    }
+    m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/);
+    if (m && !l.trim().startsWith("(")) return [["", m[1]], ["", `${m[2]} `], ["q-t", m[3]], ...m[4] ? [["q-c mm-p", m[4]]] : []];
+    return [["", l]];
   }
   return __toCommonJS(stdin_exports);
 })();

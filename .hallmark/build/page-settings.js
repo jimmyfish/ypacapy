@@ -1,3 +1,142 @@
+  // Font and size pickers, voidHTTP's SetPicker on the scheme picker's look: a trigger, a menu fixed under it. A font
+  // menu searches (every word must hit the family), lists the default first, then the families in their own face, and
+  // offers Use "…" for a family the scan missed. Arrows move, Enter or a click picks, Esc and Tab close the menu only.
+  // The highlighted font or size shows on the sample below until the menu closes.
+  const FP_ALL = ["American Typewriter", "Andale Mono", "Arial", "Avenir", "Avenir Next", "Baskerville", "Charter", "Courier New", "Didot", "Futura", "Georgia", "Gill Sans", "Helvetica Neue", "Hoefler Text", "Inter", "Iowan Old Style", "JetBrains Mono", "Menlo", "Monaco", "Optima", "Palatino", "PT Mono", "PT Sans", "PT Serif", "Rockwell", "SF Mono", "SF Pro", "Times New Roman", "Trebuchet MS", "Verdana"];
+  const FP_MONO = ["Andale Mono", "Courier New", "JetBrains Mono", "Menlo", "Monaco", "PT Mono", "SF Mono"];
+  const FP_MONO_PROPS = ["--font-table", "--font-mono"];
+  const fp = { w: null, q: "", active: 0 };
+  const fpFace = (f, prop) => `"${f.replace(/"/g, "")}", ${FP_MONO_PROPS.includes(prop) ? "monospace" : "sans-serif"}`;
+  const fpFamily = (prop) => (fonts[prop] || "").match(/^"([^"]+)"/)?.[1] ?? "";
+  const fpValue = (w) => (w.dataset.sizes ? String(parseInt(fonts[w.dataset.prop], 10) || w.dataset.def) : fpFamily(w.dataset.prop));
+  function fpItems(w) {
+    if (w.dataset.sizes) return w.dataset.sizes.split(",").map((n) => ({ value: n, label: n, meta: n === w.dataset.def ? "default" : "" }));
+    const prop = w.dataset.prop, words = fp.q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const rows = words.length ? [] : [{ value: "", label: w.dataset.ph, group: "Default", unset: true }];
+    const list = w.dataset.list === "mono" ? FP_MONO : FP_ALL;
+    for (const f of list) if (words.every((x) => f.toLowerCase().includes(x))) rows.push({ value: f, label: f, group: w.dataset.list === "mono" ? "Monospaced" : "Installed", face: fpFace(f, prop) });
+    const typed = fp.q.trim();
+    if (typed && !list.some((f) => f.toLowerCase() === typed.toLowerCase())) rows.push({ value: typed, label: typed, use: true });
+    return rows;
+  }
+  const fpHit = (name) => {
+    const w = fp.q.trim().toLowerCase().split(/\s+/)[0];
+    const i = w ? name.toLowerCase().indexOf(w) : -1;
+    return i < 0 ? esc(name) : `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + w.length))}</mark>${esc(name.slice(i + w.length))}`;
+  };
+  // the triggers show what is saved: the family in its own face, or the default muted; the size as a number
+  function fpFaces() {
+    $$("[data-fp]").forEach((w) => {
+      const n = $(".ths-trigger .name", w), v = fpValue(w);
+      if (w.dataset.sizes) { n.textContent = v; return; }
+      n.textContent = v || w.dataset.ph;
+      n.classList.toggle("unset", !v);
+      n.style.fontFamily = v ? fpFace(v, w.dataset.prop) : "";
+    });
+  }
+  // what the highlighted row would set, on the sample only
+  function fpPeek(v) {
+    $$("[data-peek]").forEach((el) => { if (el.dataset.base === undefined) el.dataset.base = el.getAttribute("style") ?? ""; el.setAttribute("style", el.dataset.base); });
+    if (!fp.w || v == null) return;
+    const prop = fp.w.dataset.prop, el = $$("[data-peek]").find((x) => x.dataset.peek.split(" ").includes(prop));
+    if (!el) return;
+    if (fp.w.dataset.sizes) el.style.fontSize = `${v}px`;
+    else el.style.fontFamily = v ? fpFace(v, prop) : FALLBACK[prop];
+  }
+  function fpRender() {
+    $$(".fp-menu").forEach((m) => m.remove());
+    $$("[data-fp] [data-fp-open]").forEach((b) => b.setAttribute("aria-expanded", String(!!fp.w && b.closest("[data-fp]") === fp.w)));
+    if (!fp.w) return;
+    const w = fp.w, sized = !!w.dataset.sizes, list = fpItems(w), cur = fpValue(w), label = w.dataset.label;
+    const search = sized ? "" : `<div class="search">${ico("search")}<input class="field" id="fp-q" placeholder="Search fonts" aria-label="Search fonts" aria-controls="fp-list" aria-activedescendant="fp-o${fp.active}" spellcheck="false" autocomplete="off" value="${esc(fp.q)}"></div>`;
+    let rows = "";
+    list.forEach((x, i) => {
+      if (x.group && x.group !== list[i - 1]?.group) rows += `<div class="ths-group">${esc(x.group)}</div>`;
+      const on = !x.use && x.value === cur;
+      rows += `<button type="button" role="option" id="fp-o${i}" data-fp-i="${i}" aria-selected="${on}" class="${i === fp.active ? "active" : ""}">${
+        x.use ? `${ico("plus")}<span class="name use">Use <q>${esc(x.label)}</q></span>`
+        : `${on ? ico("check") : '<span class="tick-gap"></span>'}<span class="name${x.unset ? " unset" : ""}"${x.face ? ` style="font-family:${esc(x.face)}"` : ""}>${sized ? esc(x.label) : fpHit(x.label)}</span>${x.meta ? `<span class="meta">${x.meta}</span>` : ""}`}</button>`;
+    });
+    const body = list.length ? `<div class="ths-list" id="fp-list" role="listbox" aria-label="${esc(label)}"${sized ? ` tabindex="-1" aria-activedescendant="fp-o${fp.active}"` : ""}>${rows}</div>` : '<div class="ths-empty">No font matches</div>';
+    w.insertAdjacentHTML("beforeend", `<div class="menu ths-menu fp-menu ${sized ? "set-size-menu" : "set-font-menu"}" role="dialog" aria-label="${esc(label)}">${search}${body}</div>`);
+    // below the trigger, right edges lined up; above it, pinned by its bottom edge, when only that side has room
+    const menu = $(".fp-menu", w), a = $("[data-fp-open]", w).getBoundingClientRect(), m = menu.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    menu.style.left = `${Math.max(8, a.right - m.width)}px`;
+    if (m.height > room && a.top - 12 > room) menu.style.bottom = `${innerHeight - a.top + 4}px`;
+    else menu.style.top = `${a.bottom + 4}px`;
+    const q = $("#fp-q");
+    if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } else $("#fp-list")?.focus();
+    fpInView();
+  }
+  function fpInView() {
+    const l = $("#fp-list"), b = l && $(".active", l);
+    if (!b) return;
+    const head = b.previousElementSibling;
+    const top = head?.classList.contains("ths-group") ? head.offsetTop : b.offsetTop;
+    if (top < l.scrollTop) l.scrollTop = top;
+    else if (b.offsetTop + b.offsetHeight > l.scrollTop + l.clientHeight) l.scrollTop = b.offsetTop + b.offsetHeight - l.clientHeight;
+  }
+  function fpMove(i) {
+    fp.active = i;
+    $("#fp-list .active")?.classList.remove("active");
+    $(`#fp-o${i}`)?.classList.add("active");
+    ($("#fp-q") ?? $("#fp-list"))?.setAttribute("aria-activedescendant", `fp-o${i}`);
+    fpInView();
+    const x = fpItems(fp.w)[i];
+    fpPeek(x && !x.use ? x.value : null);
+  }
+  function fpOpen(w) {
+    fp.w = w; fp.q = "";
+    fp.active = Math.max(0, fpItems(w).findIndex((x) => !x.use && x.value === fpValue(w)));
+    fpRender();
+  }
+  function fpClose(refocus = true, pick) {
+    const w = fp.w; if (!w) return;
+    fp.w = null; fp.q = ""; fpPeek(null); fpRender();
+    if (pick !== undefined) {
+      const prop = w.dataset.prop, v = pick.trim();
+      if (w.dataset.sizes) setFont(prop, v === w.dataset.def ? "" : `${v}px`);
+      else setFont(prop, v ? fpFace(v, prop).replace(/(monospace|sans-serif)$/, FALLBACK[prop]) : "");
+      fpFaces();
+    }
+    if (refocus) $("[data-fp-open]", w).focus();
+  }
+  document.addEventListener("click", (e) => {
+    const o = e.target.closest("[data-fp-open]");
+    if (o) { const w = o.closest("[data-fp]"); fp.w === w ? fpClose() : fpOpen(w); return; }
+    const r = e.target.closest(".fp-menu [data-fp-i]");
+    if (r) { const x = fpItems(fp.w)[Number(r.dataset.fpI)]; if (x) fpClose(true, x.value); }
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!fp.w) return;
+    if (!fp.w.contains(e.target)) { fpClose(false); return; }
+    // a press in the list keeps focus in the search, so the arrows still work after a click
+    if (e.target.closest(".fp-menu .ths-list")) e.preventDefault();
+  });
+  document.addEventListener("mousemove", (e) => {
+    const b = e.target.closest(".fp-menu [data-fp-i]");
+    if (b && Number(b.dataset.fpI) !== fp.active) fpMove(Number(b.dataset.fpI));
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target.id !== "fp-q") return;
+    fp.q = e.target.value; fp.active = 0; fpPeek(null); fpRender();
+  });
+  // fixed where it opened, so the page moving under it closes it; its own list may scroll
+  const fpDrift = (e) => { if (fp.w && !(e.target instanceof Node && e.target.closest?.(".fp-menu"))) fpClose(false); };
+  window.addEventListener("scroll", fpDrift, true);
+  window.addEventListener("resize", fpDrift);
+  // capture, ahead of Settings' own Escape: Esc here closes the menu only
+  document.addEventListener("keydown", (e) => {
+    if (!fp.w) return;
+    const list = fpItems(fp.w), n = list.length;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); fpClose(); return; }
+    if (e.key === "Tab") { e.preventDefault(); fpClose(); return; }
+    if (e.key === "Enter") { e.preventDefault(); if (list[fp.active]) fpClose(true, list[fp.active].value); return; }
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (n) fpMove((fp.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n); }
+  }, true);
+  $("#set-reset")?.addEventListener("click", fpFaces);
+  fpFaces();
   // Settings: the left list picks the pane
   const go = (k) => {
     $$("[data-section]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.section === k)));
@@ -8,8 +147,6 @@
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
   const fromConn = (on) => {
     $$("[data-conn-group]").forEach((el) => { el.hidden = !on; });
-    // the head's one line: from Home it's every connection; from a tab, that connection's own settings come first
-    $("[data-sub-all]").textContent = on ? "every connection" : "Applies to every connection";
     const x = $(".set-dlg .sh-close"); x.dataset.base = on ? "./index.html" : "./home.html"; x.dataset.href = x.dataset.base;
   };
   // Connection > Queries says what the connection's engine does: a Cassandra one (shop_cass) words the limit, the
@@ -180,7 +317,15 @@
     closeSub();
     connEngine(k === "conn-queries-ca" ? "ca" : "sql");
     $("#sec-level").value = "none";
+    fpClose(false);
     if (["appearance", "queries", "data"].includes(k)) { go(k); return; }
+    // the font menus open after the pane draws, so they sit under their triggers
+    if (k.startsWith("fonts-")) {
+      go("appearance");
+      const w = $(k === "fonts-size" ? "#set-ui-font-size" : k === "fonts-search" ? "#set-table-font" : "#set-ui-font").closest("[data-fp]");
+      setTimeout(() => { fpOpen(w); if (k === "fonts-search") { fp.q = "mono"; fpRender(); } if (k === "fonts-menu") fpMove(3); }, 0);
+      return;
+    }
     if (k.startsWith("console")) {
       fromConn(true); go("console");
       keep.value = { "console-bad": "-5", "console-none": "0" }[k] ?? "1000"; checkKeep();

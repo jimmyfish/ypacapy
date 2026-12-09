@@ -104,9 +104,6 @@ impl Console for QOpen {
             _ => r.line(),
         }
     }
-    fn server(&self) -> String {
-        self.server.clone()
-    }
     fn product(&self) -> &'static str {
         "Qdrant"
     }

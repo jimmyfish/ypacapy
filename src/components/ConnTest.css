@@ -1,5 +1,5 @@
 /* ConnTest.tsx: the Test line, moved out of ConnectModal.css in its original order (it came out of SettingsModal.css
- * before that). Its icon and spinner sizes are in src/styles.css. */
+ * before that). */
 .test-line { display: flex; align-items: center; gap: var(--space-xs); margin: var(--space-xs) 0 0; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink-2); font-size: var(--text-sm); }
 .test-line[hidden] { display: none; }
 .test-line.ok { background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper)); }
@@ -10,6 +10,8 @@
 /* Elasticsearch: connected, but to OpenSearch (or the other way round); the line offers to switch */
 .test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
 .test-line .link { margin-left: auto; }
+.test-line .ico { width: 14px; height: 14px; }
+.test-line .spinner { width: 14px; height: 14px; }
 .cx .test-line { margin-top: var(--space-md); overflow-wrap: anywhere; }
 /* the test result: a rounded banner with its icon */
 .cxn .test-line { gap: var(--space-xs); margin-top: var(--space-md); padding: var(--space-xs) var(--space-sm); border: 1px solid var(--color-rule); border-radius: 10px; font-size: var(--text-sm); line-height: 1.4; }

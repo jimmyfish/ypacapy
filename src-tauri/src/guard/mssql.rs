@@ -9,10 +9,10 @@ use std::ops::Range;
 use sqlparser::ast::{FromTable, OutputClause, Statement};
 use sqlparser::dialect::MsSqlDialect;
 use sqlparser::keywords::Keyword;
-use sqlparser::tokenizer::{Token, Tokenizer, Whitespace};
+use sqlparser::tokenizer::{Token, TokenWithSpan, Whitespace};
 
-use super::read::{keywords, read, scan, Scan};
-use super::tokens::{alone_on_line, gather, joined, line_starts, starts, tokenize, Piece, Semicolons, Tokens};
+use super::read::{keywords, read, scan, Scan, Words};
+use super::tokens::{alone_on_line, gather, joined, line_starts, tokenize, top_level, Piece, Semicolons, Tokens};
 use super::{lead, lead_of, Classified, Cuts, EngineGuard, Kind, Lead, Read, Rows, Script, Stmt, MSSQL};
 
 /// CREATE [OR ALTER] or ALTER of a procedure, function, trigger or view, by the batch's first words: it has its batch
@@ -91,18 +91,12 @@ fn local_target(s: &Statement) -> bool {
 /// one piece can hold many statements, and a write can sit anywhere in it (inside IF, after DECLARE): every keyword
 /// counts, EXEC and DENY with them. A batch defining a procedure, function, trigger or view is read by `MODULES`.
 pub(super) fn read_words(s: &[Token], st: &mut Stmt) {
-    scan(s, Scan::Every(own_word), st);
+    scan(s, Scan::Every(OWN_WORDS), st);
     st.rows = matches!(keywords(s).1, Keyword::SELECT | Keyword::WITH);
 }
 
 /// SQL Server's own words in the every-keyword scan: EXEC runs a procedure, DENY changes permissions as GRANT does
-fn own_word(k: Keyword) -> &'static [Kind] {
-    match k {
-        Keyword::EXEC | Keyword::EXECUTE => &[Kind::Exec],
-        Keyword::DENY => &[Kind::Grant],
-        _ => &[],
-    }
-}
+const OWN_WORDS: Words = &[(Keyword::EXEC, &[Kind::Exec]), (Keyword::EXECUTE, &[Kind::Exec]), (Keyword::DENY, &[Kind::Grant])];
 
 /// One GO batch of a SQL Server script: its text, where it starts in the whole text (bytes), its first line
 /// (1-based), how many times GO said to run it (GO 3), and what its words say before it runs.
@@ -208,58 +202,30 @@ fn shift<T>(mut p: Piece<T>, by: usize) -> Piece<T> {
 /// The script's batches as text: (from, to, GO count) for each stretch between GO lines that holds more than
 /// whitespace. SQL Server's batch separator: a line of its own holding GO, maybe a count and a -- comment. sqlcmd and
 /// SSMS split there before anything reaches the server; ypacapy does the same. A GO inside a string or a comment, or
-/// with anything else on its line, is not one.
+/// with anything else on its line, is not one. Text that doesn't tokenize (an open string) is read a line at a time:
+/// GO alone on a line still splits, as sqlcmd would.
 fn segments(sql: &str, line_starts: &[usize], t: Option<&Tokens>) -> Vec<(usize, usize, u32)> {
-    let mut cuts: Vec<(usize, usize, u32)> = vec![]; // (line start, next line start, count)
-    let line_span = |line: usize| -> (usize, usize) {
-        let start = line_starts.get(line - 1).copied().unwrap_or(sql.len());
-        let next = line_starts.get(line).copied().unwrap_or(sql.len());
-        (start, next)
+    // (1-based line, GO count) of each GO line
+    let gos: Vec<(usize, u32)> = match t {
+        Some(t) => (0..t.all.len()).filter_map(|i| go_at(&t.all, i).map(|n| (t.all[i].span.start.line as usize, n))).collect(),
+        None => sql
+            .split('\n')
+            .enumerate()
+            .filter_map(|(n, l)| {
+                let lt = tokenize(l, &MsSqlDialect {})?;
+                let first = lt.all.iter().position(|t| !matches!(t.token, Token::Whitespace(_)))?;
+                go_at(&lt.all, first).map(|count| (n + 1, count))
+            })
+            .collect(),
     };
-    match t {
-        Some(t) => {
-            for (i, tok) in t.all.iter().enumerate() {
-                let Token::Word(w) = &tok.token else { continue };
-                if w.quote_style.is_some() || !w.value.eq_ignore_ascii_case("go") {
-                    continue;
-                }
-                // nothing but spaces before it on its line; after it maybe a count, then the line's end or a -- comment
-                let Some(rest) = alone_on_line(&t.all, i) else { continue };
-                let (count, rest) = match rest.split_first() {
-                    Some((Token::Number(n, _), rest)) => match n.parse::<u32>() {
-                        Ok(v) if v > 0 => (v, rest),
-                        _ => continue,
-                    },
-                    _ => (1, &rest[..]),
-                };
-                if matches!(rest, [] | [Token::Whitespace(Whitespace::SingleLineComment { .. })]) {
-                    let (start, next) = line_span(tok.span.start.line as usize);
-                    cuts.push((start, next, count));
-                }
-            }
-        }
-        // untokenizable (an open string): GO alone on a line still splits, as sqlcmd would
-        None => {
-            for (n, l) in sql.split('\n').enumerate() {
-                let t = l.trim();
-                let mut parts = t.splitn(2, char::is_whitespace);
-                if parts.next().is_some_and(|g| g.eq_ignore_ascii_case("go")) {
-                    let count = match parts.next().map(str::trim) {
-                        None | Some("") => 1,
-                        Some(c) => match c.parse::<u32>() {
-                            Ok(v) if v > 0 => v,
-                            _ => continue,
-                        },
-                    };
-                    let (start, next) = line_span(n + 1);
-                    cuts.push((start, next, count));
-                }
-            }
-        }
-    }
     let mut out = vec![];
     let mut from = 0;
-    for (start, next, count) in cuts.into_iter().chain([(sql.len(), sql.len(), 1)]) {
+    let cuts = gos.into_iter().map(|(line, count)| {
+        let start = line_starts.get(line - 1).copied().unwrap_or(sql.len());
+        let next = line_starts.get(line).copied().unwrap_or(sql.len());
+        (start, next, count)
+    });
+    for (start, next, count) in cuts.chain([(sql.len(), sql.len(), 1)]) {
         if !sql[from..start].trim().is_empty() {
             out.push((from, start, count));
         }
@@ -268,26 +234,31 @@ fn segments(sql: &str, line_starts: &[usize], t: Option<&Tokens>) -> Vec<(usize,
     out
 }
 
+/// Token `i` of `all` is a GO line's GO: an unquoted GO with nothing but spaces before it on its line, and after it
+/// maybe a count, then the line's end or a -- comment. The count (1 when none).
+fn go_at(all: &[TokenWithSpan], i: usize) -> Option<u32> {
+    let Token::Word(w) = &all[i].token else { return None };
+    if w.quote_style.is_some() || !w.value.eq_ignore_ascii_case("go") {
+        return None;
+    }
+    let rest = alone_on_line(all, i)?;
+    let (count, rest) = match rest.split_first() {
+        Some((Token::Number(n, _), rest)) => (n.parse::<u32>().ok().filter(|&v| v > 0)?, rest),
+        _ => (1, &rest[..]),
+    };
+    matches!(rest, [] | [Token::Whitespace(Whitespace::SingleLineComment { .. })]).then_some(count)
+}
+
 /// SQL Server: where `top (n)` goes in a query without one, just after its own SELECT (and DISTINCT or ALL).
 /// The first SELECT outside parentheses: a CTE's own selects are inside them.
 pub fn top_at(sql: &str) -> Option<usize> {
-    let tokens = Tokenizer::new(&MsSqlDialect {}, sql).tokenize_with_location().ok()?;
-    let starts = starts(sql, &tokens);
-    let end_of = |i: usize| starts.get(i + 1).copied().unwrap_or(sql.len());
-    let mut depth = 0i32;
-    for (i, t) in tokens.iter().enumerate() {
-        match &t.token {
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            Token::Word(w) if depth == 0 && w.keyword == Keyword::SELECT => {
-                let next = tokens[i + 1..].iter().position(|x| !matches!(x.token, Token::Whitespace(_))).map(|p| i + 1 + p);
-                return Some(match next.map(|n| (n, &tokens[n].token)) {
-                    Some((n, Token::Word(w))) if matches!(w.keyword, Keyword::DISTINCT | Keyword::ALL) => end_of(n),
-                    _ => end_of(i),
-                });
-            }
-            _ => {}
-        }
-    }
-    None
+    let t = tokenize(sql, &MsSqlDialect {})?;
+    let token = |i: usize| &t.all[i].token;
+    let end_of = |i: usize| t.starts.get(i + 1).copied().unwrap_or(sql.len());
+    let select = top_level(t.all.iter().map(|t| &t.token)).find(|&i| matches!(token(i), Token::Word(w) if w.keyword == Keyword::SELECT))?;
+    let next = (select + 1..t.all.len()).find(|&n| !matches!(token(n), Token::Whitespace(_)));
+    Some(match next {
+        Some(n) if matches!(token(n), Token::Word(w) if matches!(w.keyword, Keyword::DISTINCT | Keyword::ALL)) => end_of(n),
+        _ => end_of(select),
+    })
 }

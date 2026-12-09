@@ -6,9 +6,8 @@
 //! The write guard reads the command name (and, for a few, a subcommand or option) against the lists below.
 //! A command that is in none of them is asked about as unreadable: ypacapy cannot say whether it writes.
 
-use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::kinds::{write_kinds, Class, OpGuard, Row};
 use crate::db::text_err::TextErr;
-use crate::guard::Vocab;
 
 /// One command of the console text
 #[derive(Debug, Clone, PartialEq)]
@@ -153,49 +152,31 @@ pub fn parse(src: &str) -> Result<Vec<Cmd>, TextErr> {
 
 // ---------- the write guard's lists ----------
 
-/// The kinds Commands to ask about lists, in its order (src/types.ts REDIS_KINDS, the same order). KEYS is a read, but
-/// one that blocks the server while it walks every key: it asks as a kind of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum RedisKind {
-    Strings,
-    Hashes,
-    Lists,
-    Sets,
-    Zsets,
-    Streams,
-    Keys,
-    Expire,
-    Flush,
-    Scripts,
-    Server,
-    KeysCmd,
-}
-
-/// Final is by command (is_final), not by kind. After keys or flush the tree is stale.
-impl WriteKind for RedisKind {
-    const ROWS: &'static [Row<Self>] = &[
-        Row::of(RedisKind::Strings, "strings"),
-        Row::of(RedisKind::Hashes, "hashes"),
-        Row::of(RedisKind::Lists, "lists"),
-        Row::of(RedisKind::Sets, "sets"),
-        Row::of(RedisKind::Zsets, "zsets"),
-        Row::of(RedisKind::Streams, "streams"),
-        Row::of(RedisKind::Keys, "keys").ddl(),
-        Row::of(RedisKind::Expire, "expire"),
-        Row::of(RedisKind::Flush, "flush").ddl(),
-        Row::of(RedisKind::Scripts, "scripts"),
-        Row::of(RedisKind::Server, "server"),
-        Row::of(RedisKind::KeysCmd, "KEYS"),
-    ];
+write_kinds! {
+    /// The kinds Commands to ask about lists, in its order (the engine's guard Vocab; the window's GUARD_KINDS.redis).
+    /// KEYS is a read, but one that blocks the server while it walks every key: it asks as a kind of its own. Final is
+    /// by command (is_final), not by kind. After keys or flush the tree is stale.
+    pub enum RedisKind {
+        Strings => Row::of("strings"),
+        Hashes => Row::of("hashes"),
+        Lists => Row::of("lists"),
+        Sets => Row::of("sets"),
+        Zsets => Row::of("zsets"),
+        Streams => Row::of("streams"),
+        Keys => Row::of("keys").ddl(),
+        Expire => Row::of("expire"),
+        Flush => Row::of("flush").ddl(),
+        Scripts => Row::of("scripts"),
+        Server => Row::of("server"),
+        KeysCmd => Row::of("KEYS"),
+    }
     /// Commands to ask about lists them in its order
     const SORTS_OPS: bool = true;
-    fn at(self) -> usize {
-        self as usize
+    /// By command, not by kind
+    fn any_final(_: &[Self], ops: &[String]) -> bool {
+        is_final(ops)
     }
 }
-
-/// Every kind's name, in Commands to ask about's order
-pub const KINDS: [&str; 12] = kinds::names(RedisKind::ROWS);
 
 const STRINGS: &[&str] = &["SET", "SETNX", "SETEX", "PSETEX", "MSET", "MSETNX", "APPEND", "INCR", "INCRBY", "INCRBYFLOAT", "DECR", "DECRBY", "SETRANGE", "GETSET", "GETDEL", "GETEX", "SETBIT", "BITOP", "PFADD", "PFMERGE"];
 const HASHES: &[&str] = &["HSET", "HSETNX", "HMSET", "HDEL", "HINCRBY", "HINCRBYFLOAT", "HEXPIRE", "HPEXPIRE", "HEXPIREAT", "HPEXPIREAT", "HPERSIST", "HGETDEL", "HGETEX", "HSETEX"];
@@ -291,9 +272,6 @@ pub fn is_final(ops: &[String]) -> bool {
     ops.iter().any(|o| !ONLY_ADDS.contains(&o.as_str()))
 }
 
-/// Commands to ask about, for the guard: final by command (is_final), not by kind; after keys or flush the tree is stale
-pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |_, ops| is_final(ops) };
-
 /// Redis's guard: a command's kind, and how the ask names it
 pub struct RedisGuard;
 
@@ -319,6 +297,7 @@ impl OpGuard for RedisGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::kinds;
 
     fn words(s: &str) -> Vec<String> {
         parse(s).unwrap()[0].args.iter().map(|a| String::from_utf8_lossy(a).into_owned()).collect()
@@ -342,12 +321,6 @@ mod tests {
         assert_eq!((e.line, e.col), (0, Some(4)));
         assert!(parse("SET k \"a\"b").is_err());
         assert!(parse("# only a comment").is_err());
-    }
-
-    #[test]
-    fn rows_make_the_vocab() {
-        kinds::rows_in_order::<RedisKind>();
-        kinds::vocab_matches::<RedisKind>(&VOCAB);
     }
 
     #[test]

@@ -8,7 +8,7 @@ use scylla::response::{PagingState, PagingStateResponse};
 use scylla::statement::Statement;
 
 use super::super::page_memo;
-use super::super::sql_run::{self, Failed, Ran};
+use super::super::sql_run::{self, Answer, Failed, Ran};
 use super::errors::CDb;
 use super::errors::says;
 use super::values::rows_of;
@@ -91,17 +91,14 @@ pub(super) type Gathered = sql_run::Gathered;
 
 /// The console's run: the guard, each statement in turn (USE switching sessions), the row limit as the page size,
 /// paging states, Cancel and the timeout as stopping the wait, history.
-pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx);
+pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx)?;
     let stmts = guard::split(&run.text, Engine::Cassandra);
-    // only comments: nothing to send
-    if stmts.is_empty() {
-        return Err("Nothing to run.".into());
-    }
-    // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state
-    let paged = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
-    let notes: Vec<Note> = if paged { vec![] } else { sql_run::as_written(run.rows.adds(), &run.c, "limit").into_iter().collect() };
-    if let Some(ask) = run.ask(paged).await? {
+    // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state (whose
+    // note read_page words)
+    let paged = run.adds;
+    let notes = run.limit_notes("limit", None);
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let (text, one) = (run.text.clone(), stmts.len() == 1);
@@ -118,7 +115,6 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 /// run's offset; the rest read up to HARD_CAP rows.
 async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<CErr>> {
     let mut ks = run.database.clone();
-    g.col.mark = console::start();
     for sql in stmts {
         if let Some(to) = use_of(sql) {
             match race(o.session(&to), &token, run.timeout_s).await {
@@ -151,12 +147,11 @@ async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, toke
         match rows_of(r)? {
             Some((columns, rows)) => {
                 g.notes.extend(applied_note(&columns, &rows));
-                g.col.finish_set(ResultSet { columns, rows, truncated: more, ..Default::default() });
+                g.answer(Answer::Rows(ResultSet { columns, rows, truncated: more, ..Default::default() }));
             }
             None => {
                 g.notes.extend(logged_batch_note(sql));
-                g.notes.push(Note::new(NoteKind::Info, "Done."));
-                g.col.finish(run_log::Outcome::Done);
+                g.answer(Answer::Done(Some("Done.".into())));
             }
         }
     }
@@ -187,7 +182,12 @@ fn logged_batch_note(sql: &str) -> Option<Note> {
 }
 
 /// How the walk back to a page names what it's missing
-const WALK: page_memo::Words = page_memo::Words { token: "Cassandra's paging state", things: "rows" };
+const WALK: page_memo::Words = page_memo::Words {
+    token: "Cassandra's paging state",
+    things: "rows",
+    from: |n| format!("the paging state of page {n}"),
+    lost: |_| "its paging state".into(),
+};
 
 /// The paged query's page at `offset`, from the paging state kept for it; one that wasn't kept is reached by
 /// reading the pages before it again. Its note says which, and whether a page follows.
@@ -214,8 +214,7 @@ pub(super) async fn read_page(o: &COpen, s: &Session, ks: &str, sql: &str, size:
     };
     let text = match (offset, walked) {
         (0, _) => format!("No limit of its own, so ypacapy read one page of {size}. Next page sends Cassandra's paging state back, not an offset."),
-        (_, false) => format!("Page {page_no}, from the paging state of page {}.", page_no - 1),
-        (_, true) => format!("Page {page_no}: ypacapy no longer had its paging state, so it read pages 1 to {} again to reach it.", page_no - 1),
+        (_, walked) => WALK.later(page_no, walked),
     };
     let note = Note::new(NoteKind::Note, if more { text } else { format!("{text} That's the last page.") });
     Ok((r, more, note))

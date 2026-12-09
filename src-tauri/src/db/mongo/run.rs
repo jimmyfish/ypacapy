@@ -1,5 +1,6 @@
-//! The console's run, on the shared step run as a list of one call, and the collection tab's find. Both end a call
-//! the server didn't carry out the same way (`ended`).
+//! The console's run, on the shared step run as a list of one call, and the collection tab's find. Both read a call
+//! the server didn't carry out the same way: the statement timeout, a lost connection (`lost_box`), the server's
+//! error (`server_box`).
 
 use std::future::Future;
 use std::pin::pin;
@@ -10,6 +11,7 @@ use super::find::Find;
 use super::shell::{Command, MongoGuard, MongoKind};
 use super::*;
 use crate::db::kinds::Class;
+use crate::db::sql_run::settle;
 use crate::db::step_run::{self, Begun, Ended, Fault, Shown, Steps};
 
 /// The console's run: parse, ask the guard, run with maxTimeMS, record it in history (step_run).
@@ -20,15 +22,15 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 /// One mongosh call: the console's text is a list of one
 struct MongoSteps;
 
-/// What the call runs on: its database and the run's limits, the text as typed (its console history entry), and the
-/// connection (the words of an error name it)
+/// What the call runs on: its database and the run's limits, the text as typed (its console history entry), and
+/// whether no server answered it (the lost box says so)
 struct Session {
     db: Database,
     row_limit: usize,
     offset: u64,
     max_time: Duration,
     text: String,
-    conn: Conn,
+    no_server: bool,
 }
 
 impl Steps for MongoSteps {
@@ -36,8 +38,8 @@ impl Steps for MongoSteps {
     type Session = Session;
     type Item = Command;
     type Reply = Out;
-    /// how the call ended, read in `send`, where the connection is at hand
-    type Refusal = Ended;
+    /// an argument Capy can't pass, or the server's error
+    type Refusal = ExecErr;
     type Guard = MongoGuard;
     const NOUN: &'static str = "call";
 
@@ -58,7 +60,7 @@ impl Steps for MongoSteps {
             0
         }
     }
-    async fn session(open: &MOpen, begun: &Begun<'_>) -> Result<Session, Fault<Ended>> {
+    async fn session(open: &MOpen, begun: &Begun<'_>) -> Result<Session, Fault<ExecErr>> {
         let (req, conn) = (&begun.req, begun.conn());
         Ok(Session {
             db: open.client.database(&database_of(conn, req.database.as_deref())),
@@ -66,31 +68,39 @@ impl Steps for MongoSteps {
             offset: req.rows.offset(),
             max_time: max_time(begun.timeout_s()),
             text: req.sql.trim().to_string(),
-            conn: conn.clone(),
+            no_server: false,
         })
     }
     /// Console history: the text as typed, one entry. A call Capy refuses is refused before anything is sent, before
     /// the call first waits: no entry for it, as for the parse and the guard.
-    async fn send(open: &MOpen, s: &mut Session, cmd: &Command, write: bool) -> Result<Out, Fault<Ended>> {
+    async fn send(open: &MOpen, s: &mut Session, cmd: &Command, write: bool) -> Result<Out, Fault<ExecErr>> {
         let l = console::sent(s.text.clone()).flag_if(write, console::Flag::Write);
         let mut work = pin!(exec(&s.db, &open.client, cmd, s.row_limit, s.offset, s.max_time));
         let r = match std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await {
-            Poll::Ready(Err(ExecErr::Usage(m))) => return Err(Fault::Server(Ended::NotSent(m))),
+            Poll::Ready(Err(ExecErr::Usage(m))) => return Err(Fault::Server(ExecErr::Usage(m))),
             Poll::Ready(r) => {
                 logged(l, &r).send();
                 r
             }
             Poll::Pending => l.run_with(work, logged).await,
         };
-        r.map_err(|e| {
-            Fault::Server(match e {
-                ExecErr::Usage(m) => Ended::NotSent(m),
-                ExecErr::Mongo(e) => ended(&e, &s.conn),
-            })
+        r.map_err(|e| match e {
+            ExecErr::Mongo(e) if timed_out(&e) => Fault::Stopped(Why::Timeout),
+            ExecErr::Mongo(e) if lost(&e) => {
+                s.no_server = no_server(&e);
+                Fault::Lost(said(&e))
+            }
+            e => Fault::Server(e),
         })
     }
-    async fn refused(_open: &MOpen, _sql: &str, _cmd: &Command, refusal: Ended, _ran: Option<String>) -> Ended {
-        refusal
+    fn lost(session: Option<&Session>, conn: &Conn, message: String, _ran: Option<String>) -> RunError {
+        lost_box(conn, message, session.is_some_and(|s| s.no_server))
+    }
+    async fn refused(_open: &MOpen, _sql: &str, _cmd: &Command, refusal: ExecErr, _ran: Option<String>) -> Ended {
+        match refusal {
+            ExecErr::Usage(m) => Ended::NotSent(m),
+            ExecErr::Mongo(e) => Ended::Error(server_box(&e)),
+        }
     }
     fn shown(_open: &MOpen, _conn: &Conn, _cmd: &Command, _write: bool, out: &Out, _ms: u64) -> Shown {
         Shown { set: out.docs.clone().map(|(d, cut)| docs_set(d, cut)), messages: out.messages.clone(), limit: out.limit }
@@ -105,9 +115,6 @@ impl Steps for MongoSteps {
     fn affected(_cmd: &Command, out: &Out) -> Option<u64> {
         out.affected
     }
-    fn server(open: &MOpen) -> String {
-        open.server.clone()
-    }
     fn history_db(_open: &MOpen, begun: &Begun<'_>) -> String {
         database_of(begun.conn(), begun.req.database.as_deref())
     }
@@ -121,37 +128,36 @@ fn logged(l: console::Log, r: &Result<Out, ExecErr>) -> console::Log {
             (None, Some((docs, _))) => console::count(docs.len(), "doc"),
             _ => out.messages.first().cloned().unwrap_or_else(|| "ok".into()),
         }),
-        Err(ExecErr::Mongo(e)) if code_name(e) == Some("MaxTimeMSExpired") => l.cancelled(true),
+        Err(ExecErr::Mongo(e)) if timed_out(e) => l.cancelled(true),
         Err(ExecErr::Mongo(e)) => l.err(said(e)),
         Err(ExecErr::Usage(m)) => l.err(m.clone()),
     }
 }
 
-/// How a call the server didn't carry out ends: MaxTimeMSExpired is the statement timeout; lost when nothing
-/// answered; else the server's error in its words
-fn ended(e: &MError, conn: &Conn) -> Ended {
-    if code_name(e) == Some("MaxTimeMSExpired") {
-        return Ended::Stopped(Why::Timeout);
-    }
-    let msg = said(e);
-    if lost(e) {
-        let gone = RunError::connection_lost(conn, msg, "Nothing was changed.".into(), 0);
-        if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) {
-            return Ended::Lost(RunError { title: format!("No server answered for {}", conn.name), ..gone });
-        }
-        return Ended::Lost(gone);
-    }
-    Ended::Error(RunError { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, ..Default::default() })
+/// The server stopped the call at maxTimeMS: the statement timeout
+fn timed_out(e: &MError) -> bool {
+    code_name(e) == Some("MaxTimeMSExpired")
 }
 
-/// The client didn't open: "Couldn't connect", with Reconnect when nothing answered, and then the connection is
-/// dropped like a lost run's, for the heartbeat to open again
-async fn no_connect(state: &DbState, conn: &Conn, e: OpenErr, ms: u64) -> RunOutcome {
-    let e = RunError::couldnt_connect(conn, e.message, ms, e.lost);
-    if e.lost() {
-        state.lose(conn).await;
+/// Server selection found no server to send the call to
+fn no_server(e: &MError) -> bool {
+    matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. })
+}
+
+/// A call that lost the connection (the driver's words): "No server answered for …" when no server was found for it,
+/// else "Lost the connection to …"
+fn lost_box(conn: &Conn, message: String, no_server: bool) -> RunError {
+    let gone = RunError::connection_lost(conn, message, "Nothing was changed.".into(), 0);
+    if no_server {
+        return RunError { title: format!("No server answered for {}", conn.name), ..gone };
     }
-    RunOutcome::Error(e)
+    gone
+}
+
+/// The server's error box, in its words
+fn server_box(e: &MError) -> RunError {
+    let msg = said(e);
+    RunError { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, ..Default::default() }
 }
 
 /// The collection tab's find. Not a step_run: no guard (it reads), no history row, and the boxes are read here.
@@ -177,7 +183,7 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
     let open = match state.open::<MOpen>(&conn, "").await {
         Ok(o) => o,
         // could not open: the connect entries say why, and the find was never sent
-        Err(e) => return Ok(no_connect(&state, &conn, e, t.elapsed().as_millis() as u64).await),
+        Err(e) => return Ok(settle(&state, &conn, t.elapsed().as_millis() as u64, Err(e))),
     };
     let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
     let f = find.on(&coll, max_time(timeout_s));
@@ -188,22 +194,17 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
         let l = console::log(&st, text);
         match &res {
             Err(stop) => l.cancelled(stop.timed_out()).send(),
-            Ok(Err(e)) if code_name(e) == Some("MaxTimeMSExpired") => l.cancelled(true).send(),
+            Ok(Err(e)) if timed_out(e) => l.cancelled(true).send(),
             Ok(Err(e)) => l.err(err_text(e)).send(),
             Ok(Ok((docs, cut))) => l.result(format!("{}{}", console::count(docs.len(), "doc"), if *cut { "+" } else { "" })).send(),
         }
     }
-    Ok(match res {
+    let ended = match res {
         Err(stop) => RunOutcome::cancelled(ms, stop),
-        Ok(Err(e)) => match ended(&e, &conn) {
-            Ended::Stopped(why) => RunOutcome::cancelled(ms, Stop::new(why)),
-            Ended::Lost(e) => {
-                state.lose(&conn).await;
-                RunOutcome::Error(RunError { ms, ..e })
-            }
-            Ended::Error(e) => RunOutcome::Error(RunError { ms, ..e }),
-            Ended::NotSent(m) => RunOutcome::Error(RunError { title: m.clone(), message: m, hint: Some(format!("Nothing was sent to {}.", conn.name)), ms, ..Default::default() }),
-        },
+        Ok(Err(e)) if timed_out(&e) => RunOutcome::cancelled(ms, Stop::new(Why::Timeout)),
+        // dropped by settle, for the heartbeat to open again
+        Ok(Err(e)) if lost(&e) => RunOutcome::Error(RunError { ms, ..lost_box(&conn, said(&e), no_server(&e)) }),
+        Ok(Err(e)) => RunOutcome::Error(RunError { ms, ..server_box(&e) }),
         Ok(Ok((docs, cut))) => RunOutcome::Done(RunDone {
             messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],
             sets: vec![docs_set(docs, cut)],
@@ -214,5 +215,6 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
             server: open.server.clone(),
             finish: Finish { limit: Some(limit as usize), ..Default::default() },
         }),
-    })
+    };
+    Ok(settle(&state, &conn, ms, Ok(ended)))
 }

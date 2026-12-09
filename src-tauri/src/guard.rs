@@ -16,6 +16,10 @@ use sqlparser::tokenizer::Token;
 #[cfg(test)]
 use crate::conns::Conn;
 use crate::conns::Engine;
+use crate::db::elastic::guard::EsKind;
+use crate::db::mongo::shell::MongoKind;
+use crate::db::qdrant::guard::QdKind;
+use crate::db::redis::cli::RedisKind;
 
 mod ask;
 mod ast;
@@ -24,137 +28,161 @@ mod clickhouse;
 mod duckdb;
 mod dynamodb;
 mod mssql;
+pub(crate) mod ops;
 mod oracle;
 mod read;
 mod split;
 mod tokens;
-pub use ask::{check, check_ops, check_sql, Approval, Ask, GuardState, Target};
+pub(crate) use ask::check_ops;
+pub use ask::{check, check_sql, Approval, Ask, GuardState, Target};
 #[cfg(test)]
-use ask::{warnings, writes_in, Warning};
+use ask::{asked, target_of, warnings, Warning};
 pub use mssql::{top_at, Batch};
 // the batches alone: the run takes them with the guard's reading (`script`)
 #[cfg(test)]
 pub use mssql::go_batches;
+use ops::{write_kinds, Row, WriteKind};
+pub use dynamodb::PartiqlUnit;
 pub use oracle::{OraFlavor, OraUnit};
 pub use split::{split, statement_at};
 use tokens::{is_word, Piece};
 
-/// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
-/// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
-/// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
-/// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
-/// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
-/// COPY … TO, INSTALL and LOAD are DuckDB's: COPY … TO (and EXPORT DATABASE) writes files on this Mac, INSTALL
-/// downloads an extension and LOAD runs one inside ypacapy.
-/// PL/SQL block, PURGE and FLASHBACK are Oracle's: a block (begin, declare, call, exec) runs whatever it holds, PURGE
-/// empties the recycle bin for good, FLASHBACK turns a table back in time. MERGE is every engine's that has it: it
-/// inserts, updates and deletes in one statement, and asks as MERGE besides the INSERT, UPDATE and DELETE its WHEN
-/// clauses do, so a connection guarding DELETE is still asked.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
-pub enum Kind {
-    Insert,
-    Update,
-    Delete,
-    Replace,
-    Exec,
-    PlSql,
-    Merge,
-    Purge,
-    Flashback,
-    ClusterSetting,
-    Optimize,
-    System,
-    CopyTo,
-    Install,
-    Load,
-    Alter,
-    Drop,
-    Truncate,
-    Create,
-    Grant,
-    Revoke,
-}
-
-/// Every kind with what the ask shows and a connection's What to protect stores, in the enum's order (checked
-/// below). Kind::name and STATEMENTS both come from this one list.
-const NAMES: [(Kind, &str); 21] = [
-    (Kind::Insert, "INSERT"),
-    (Kind::Update, "UPDATE"),
-    (Kind::Delete, "DELETE"),
-    (Kind::Replace, "REPLACE"),
-    (Kind::Exec, "EXEC"),
-    (Kind::PlSql, "PL/SQL block"),
-    (Kind::Merge, "MERGE"),
-    (Kind::Purge, "PURGE"),
-    (Kind::Flashback, "FLASHBACK"),
-    (Kind::ClusterSetting, "SET CLUSTER SETTING"),
-    (Kind::Optimize, "OPTIMIZE"),
-    (Kind::System, "SYSTEM"),
-    (Kind::CopyTo, "COPY … TO"),
-    (Kind::Install, "INSTALL"),
-    (Kind::Load, "LOAD"),
-    (Kind::Alter, "ALTER"),
-    (Kind::Drop, "DROP"),
-    (Kind::Truncate, "TRUNCATE"),
-    (Kind::Create, "CREATE"),
-    (Kind::Grant, "GRANT"),
-    (Kind::Revoke, "REVOKE"),
-];
-
-// a kind's place in NAMES is its discriminant, so Kind::name can index it
-const _: () = {
-    let mut i = 0;
-    while i < NAMES.len() {
-        assert!(NAMES[i].0 as usize == i, "NAMES must list the kinds in the enum's order");
-        i += 1;
-    }
-};
-
-impl Kind {
-    /// What the ask shows and a connection's What to protect stores
-    pub const fn name(self) -> &'static str {
-        NAMES[self as usize].1
-    }
-
-    /// The kind a name stands for (Kind::name's other way)
-    pub fn named(name: &str) -> Option<Kind> {
-        NAMES.iter().find(|(_, n)| *n == name).map(|&(k, _)| k)
-    }
-
-    /// It deletes or overwrites: the ask says it cannot be undone
-    pub const fn is_final(self) -> bool {
-        matches!(self, Kind::Update | Kind::Delete | Kind::Replace | Kind::Merge | Kind::Purge | Kind::Flashback | Kind::Alter | Kind::Drop | Kind::Truncate)
-    }
-
-    /// The schema tree is stale after it: CREATE, ALTER, DROP, PURGE, FLASHBACK, and a PL/SQL block, which runs
-    /// whatever it holds, DDL too (EXECUTE IMMEDIATE 'create …' hides it in a string)
-    pub const fn is_ddl(self) -> bool {
-        matches!(self, Kind::PlSql | Kind::Purge | Kind::Flashback | Kind::Alter | Kind::Drop | Kind::Create)
+write_kinds! {
+    /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
+    /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
+    /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
+    /// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
+    /// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
+    /// COPY … TO, INSTALL and LOAD are DuckDB's: COPY … TO (and EXPORT DATABASE) writes files on this Mac, INSTALL
+    /// downloads an extension and LOAD runs one inside ypacapy.
+    /// PL/SQL block, PURGE and FLASHBACK are Oracle's: a block (begin, declare, call, exec) runs whatever it holds, PURGE
+    /// empties the recycle bin for good, FLASHBACK turns a table back in time. MERGE is every engine's that has it: it
+    /// inserts, updates and deletes in one statement, and asks as MERGE besides the INSERT, UPDATE and DELETE its WHEN
+    /// clauses do, so a connection guarding DELETE is still asked.
+    ///
+    /// Each row: what the ask shows and a connection's What to protect stores; final, it deletes or overwrites (the ask
+    /// says it cannot be undone); ddl, the schema tree is stale after it: CREATE, ALTER, DROP, PURGE, FLASHBACK, and a
+    /// PL/SQL block, which runs whatever it holds, DDL too (EXECUTE IMMEDIATE 'create …' hides it in a string).
+    pub enum Kind {
+        Insert => Row::of("INSERT"),
+        Update => Row::of("UPDATE").final_(),
+        Delete => Row::of("DELETE").final_(),
+        Replace => Row::of("REPLACE").final_(),
+        Exec => Row::of("EXEC"),
+        PlSql => Row::of("PL/SQL block").ddl(),
+        Merge => Row::of("MERGE").final_(),
+        Purge => Row::of("PURGE").final_().ddl(),
+        Flashback => Row::of("FLASHBACK").final_().ddl(),
+        ClusterSetting => Row::of("SET CLUSTER SETTING"),
+        Optimize => Row::of("OPTIMIZE"),
+        System => Row::of("SYSTEM"),
+        CopyTo => Row::of("COPY … TO"),
+        Install => Row::of("INSTALL"),
+        Load => Row::of("LOAD"),
+        Alter => Row::of("ALTER").final_().ddl(),
+        Drop => Row::of("DROP").final_().ddl(),
+        Truncate => Row::of("TRUNCATE").final_(),
+        Create => Row::of("CREATE").ddl(),
+        Grant => Row::of("GRANT"),
+        Revoke => Row::of("REVOKE"),
     }
 }
 
-/// Every kind's name, in What to protect's order
-pub const STATEMENTS: [&str; 21] = {
-    let mut out = [""; 21];
-    let mut i = 0;
-    while i < out.len() {
-        out[i] = NAMES[i].1;
-        i += 1;
-    }
-    out
-};
+// ---------- each engine's kinds: the one registry ----------
 
-/// One engine's kinds of write (Engine::vocab): what its What to protect lists, and how the guard reads them.
+/// One engine's kinds of write (Engine::vocab): every kind its guard reads, and the ones its What to protect lists.
+#[derive(Clone, Copy)]
 pub struct Vocab {
-    /// Every kind, in What to protect's order
-    pub kinds: &'static [&'static str],
-    /// Whether the kinds asked about (`asked`) delete or overwrite: the ask says it cannot be undone. Redis decides by
-    /// command (`ops`), the others by kind. Text nobody can read says nothing either way.
-    pub is_final: fn(asked: &[&str], ops: &[String]) -> bool,
+    /// Every kind the engine's guard reads, its kind enum's rows: SQL's statement kinds, MongoDB's methods …
+    rows: &'static [Row],
+    /// A SQL engine's: the statement kinds its What to protect lists. None: every row (an engine read as ops lists
+    /// each of its kinds).
+    own: Option<&'static [Kind]>,
 }
 
-/// The SQL engines (CQL too): the statement kinds above
-pub static SQL_VOCAB: Vocab = Vocab { kinds: &STATEMENTS, is_final: |asked, _| asked.iter().any(|n| Kind::named(n).is_some_and(Kind::is_final)) };
+impl Vocab {
+    /// An engine read as ops: What to protect lists each of its kinds
+    fn every<K: WriteKind>() -> Vocab {
+        Vocab { rows: K::ROWS, own: None }
+    }
+
+    /// A SQL engine whose What to protect lists `own`
+    fn sql(own: &'static [Kind]) -> Vocab {
+        Vocab { rows: Kind::ROWS, own: Some(own) }
+    }
+
+    /// The kind at row `at` is one What to protect lists
+    fn owns(self, at: usize) -> bool {
+        self.own.is_none_or(|l| l.iter().any(|k| k.at() == at))
+    }
+
+    /// Every kind What to protect lists, in its order: what the window shows and a connection's What to protect stores
+    pub fn kinds(self) -> impl Iterator<Item = &'static str> {
+        self.rows.iter().enumerate().filter(move |&(i, _)| self.owns(i)).map(|(_, r)| r.name)
+    }
+
+    /// Whether a connection whose What to protect is `protect` (as stored: None when never changed, every kind) asks
+    /// about the kind at row `at`. The list only narrows the engine's own kinds: text that lands on a kind its What to
+    /// protect doesn't list (a stray DROP in PartiQL, a REPLACE on PostgreSQL) always asks, Low and Strict alike,
+    /// whatever the list says. Nothing in the window could untick it.
+    fn asks(self, protect: Option<&[String]>, at: usize) -> bool {
+        let Some(row) = self.rows.get(at).filter(|_| self.owns(at)) else { return true };
+        protect.is_none_or(|l| l.iter().any(|x| x == row.name))
+    }
+}
+
+/// What the guard knows of one engine (`spec`): its kinds of write, and for a SQL engine how its text is read
+#[derive(Clone, Copy)]
+pub struct GuardSpec {
+    pub vocab: Vocab,
+    /// How the guard reads a SQL engine's text; None for the others: MongoDB's text never reaches sqlparser
+    /// (mongo_shell parses it), nor do Redis's commands or the HTTP engines' requests, which the guard reads as ops
+    /// (check_ops)
+    sql: Option<&'static EngineGuard>,
+}
+
+#[cfg(test)]
+impl GuardSpec {
+    /// The guard reads the engine's text by statement, as SQL (CQL and PartiQL too)
+    pub fn reads_sql(&self) -> bool {
+        self.sql.is_some()
+    }
+}
+
+/// Each engine's guard, in one row per engine: its kinds of write (what its What to protect lists) and, for a SQL
+/// engine, how its text is read. Engine::vocab and the guard's reading both come from here.
+pub fn spec(engine: Engine) -> GuardSpec {
+    let sql = |g: &'static EngineGuard, own: &'static [Kind]| GuardSpec { vocab: Vocab::sql(own), sql: Some(g) };
+    let ops = |vocab: Vocab| GuardSpec { vocab, sql: None };
+    match engine {
+        Engine::Postgres | Engine::Supabase => sql(&POSTGRES, lists::SQL),
+        Engine::Cockroach => sql(&COCKROACH, lists::COCKROACH),
+        Engine::Mysql | Engine::Mariadb => sql(&MYSQL, lists::MYSQL),
+        Engine::Sqlite => sql(&SQLITE, lists::SQLITE),
+        Engine::Mssql => sql(&MSSQL, lists::MSSQL),
+        Engine::Clickhouse => sql(&CLICKHOUSE, lists::CLICKHOUSE),
+        Engine::Duckdb => sql(&DUCKDB, lists::DUCKDB),
+        Engine::Cassandra => sql(&CASSANDRA, lists::CASSANDRA),
+        Engine::Dynamodb => sql(&DYNAMODB, lists::DYNAMODB),
+        Engine::Oracle => sql(&ORACLE, lists::ORACLE),
+        Engine::Mongo => ops(Vocab::every::<MongoKind>()),
+        Engine::Redis => ops(Vocab::every::<RedisKind>()),
+        Engine::Elasticsearch | Engine::Opensearch => ops(Vocab::every::<EsKind>()),
+        Engine::Qdrant => ops(Vocab::every::<QdKind>()),
+    }
+}
+
+impl Engine {
+    /// Its kinds of write: What to protect's list, and which kinds the guard asks about (guard::spec)
+    pub fn vocab(self) -> Vocab {
+        spec(self).vocab
+    }
+}
+
+/// The guard of a SQL engine; None for the engines read as ops (GuardSpec::sql)
+fn guard_of(engine: Engine) -> Option<&'static EngineGuard> {
+    spec(engine).sql
+}
 
 // ---------- what the guard reads ----------
 
@@ -316,6 +344,8 @@ impl Classified {
         c
     }
 
+    /// The kinds' names, in What to protect's order: what the tests compare (the ask carries the kinds themselves)
+    #[cfg(test)]
     pub fn names(&self) -> Vec<&'static str> {
         self.kinds.iter().map(|k| k.name()).collect()
     }
@@ -445,20 +475,27 @@ struct EngineGuard {
     /// The engine's own statements by their leading words: a rule that matches decides its statement, in place of
     /// what sqlparser makes of it, parsed or not (in unparsed text, in place of the shared reading)
     lead: &'static [Lead],
-    /// Every kind its What to protect lists, in What to protect's order (`kinds_of`). Only the tests read it: `cargo
-    /// test` writes it to src/bindings/guardKinds.ts, the lists the window shows (conns::engine's export_guard_kinds).
-    #[cfg_attr(not(test), allow(dead_code))]
-    kinds: &'static [Kind],
     /// Which statement the row limit may go into
     limit_into: LimitInto,
     /// What the engine changes in the shared SQL reading
     sql: SqlGuard,
 }
 
+/// How the shared SQL reading takes an engine's text
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    /// The dialect parses what it can (the AST decides), and the words read the rest. An UPDATE without WHERE changes
+    /// every row.
+    Parsed,
+    /// Only the words decide: CQL and PartiQL, which no dialect parses. An UPDATE never changes every row: both name
+    /// the row by its key, or the engine refuses it.
+    WordsOnly,
+}
+
 /// What an engine changes in the shared SQL reading (guard/read.rs and what it calls). PLAIN changes nothing.
 struct SqlGuard {
-    /// the dialect reads it: false for CQL and PartiQL, which only its words decide
-    parse: bool,
+    /// the dialect parses it, or only its words decide
+    reading: Reading,
     /// statements needn't end in a semicolon
     no_semicolons: bool,
     /// the row limit goes into the select itself (SQL Server's top): a union's first part only would be wrong
@@ -483,13 +520,10 @@ struct SqlGuard {
     /// a statement nothing reads counts as unreadable: DynamoDB refuses what it doesn't know, but ypacapy can't say
     /// what it would do
     unknown_asks: bool,
-    /// an UPDATE without WHERE changes every row; false where the engine refuses one (CQL and PartiQL name the row by
-    /// its key)
-    update_all: bool,
 }
 
 const PLAIN: SqlGuard = SqlGuard {
-    parse: true,
+    reading: Reading::Parsed,
     no_semicolons: false,
     top_into_select: false,
     returns_rows: None,
@@ -499,12 +533,11 @@ const PLAIN: SqlGuard = SqlGuard {
     veto: None,
     words_fit: false,
     unknown_asks: false,
-    update_all: true,
 };
 
-/// An engine read the shared way with `dialect`, its What to protect listing `kinds`
-const fn plain(dialect: &'static (dyn Dialect + Sync), kinds: &'static [Kind]) -> EngineGuard {
-    EngineGuard { dialect, cut: split::plain, lead: &[], kinds, limit_into: LimitInto::Only, sql: PLAIN }
+/// An engine read the shared way with `dialect`
+const fn plain(dialect: &'static (dyn Dialect + Sync)) -> EngineGuard {
+    EngineGuard { dialect, cut: split::plain, lead: &[], limit_into: LimitInto::Only, sql: PLAIN }
 }
 
 /// How the guard reads each piece of a cut
@@ -539,7 +572,9 @@ impl Cuts {
     }
 }
 
-/// Each engine's What to protect, in its order (EngineGuard::kinds)
+/// Each SQL engine's What to protect (`spec`). Vocab lists them in What to protect's order, whatever order they're
+/// written in here. A run's statements can land on a kind its engine's list doesn't have (a stray REPLACE on
+/// PostgreSQL): that one always asks (Vocab::asks).
 mod lists {
     use super::Kind::{self, *};
 
@@ -561,43 +596,43 @@ mod lists {
     pub(super) const ORACLE: &[Kind] = &[Insert, Update, Delete, PlSql, Merge, Purge, Flashback, Alter, Drop, Truncate, Create, Grant, Revoke];
 }
 
-static POSTGRES: EngineGuard = plain(&PostgreSqlDialect {}, lists::SQL);
-static MYSQL: EngineGuard = plain(&MySqlDialect {}, lists::MYSQL);
-static SQLITE: EngineGuard = plain(&SQLiteDialect {}, lists::SQLITE);
+static POSTGRES: EngineGuard = plain(&PostgreSqlDialect {});
+static MYSQL: EngineGuard = plain(&MySqlDialect {});
+static SQLITE: EngineGuard = plain(&SQLiteDialect {});
 // CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't parse is read
 // by its words, which know those
-static COCKROACH: EngineGuard = EngineGuard { lead: CRDB_LEAD, ..plain(&PostgreSqlDialect {}, lists::COCKROACH) };
+static COCKROACH: EngineGuard = EngineGuard { lead: CRDB_LEAD, ..plain(&PostgreSqlDialect {}) };
 // T-SQL rarely ends a statement with a semicolon
 static MSSQL: EngineGuard = EngineGuard {
     cut: mssql::cut_run,
     sql: SqlGuard { no_semicolons: true, top_into_select: true, own_kind: Some(mssql::own_kind), read_words: Some(mssql::read_words), ..PLAIN },
-    ..plain(&MsSqlDialect {}, lists::MSSQL)
+    ..plain(&MsSqlDialect {})
 };
 // ClickHouse's SQL has much the dialect can't parse (parametric aggregates, SYSTEM, ALTER … DELETE): guard/clickhouse.rs
 // reads those by their words
 static CLICKHOUSE: EngineGuard = EngineGuard {
     lead: clickhouse::LEAD,
     sql: SqlGuard { own_limit: Some(clickhouse::limit), veto: Some(clickhouse::veto), words_fit: true, ..PLAIN },
-    ..plain(&ClickHouseDialect {}, lists::CLICKHOUSE)
+    ..plain(&ClickHouseDialect {})
 };
 // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
 static DUCKDB: EngineGuard = EngineGuard {
     lead: duckdb::LEAD,
     sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), ..PLAIN },
-    ..plain(&DuckDbDialect, lists::DUCKDB)
+    ..plain(&DuckDbDialect)
 };
 // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
 static CASSANDRA: EngineGuard = EngineGuard {
     cut: cassandra::cut,
     lead: cassandra::LEAD,
-    sql: SqlGuard { parse: false, own_limit: Some(cassandra::limit), words_fit: true, update_all: false, ..PLAIN },
-    ..plain(&GenericDialect, lists::CASSANDRA)
+    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(cassandra::limit), words_fit: true, ..PLAIN },
+    ..plain(&GenericDialect)
 };
 // DynamoDB: PartiQL is read by its words (guard/dynamodb.rs); the generic dialect only tokenizes it and cuts the run
 static DYNAMODB: EngineGuard = EngineGuard {
     lead: dynamodb::LEAD,
-    sql: SqlGuard { parse: false, own_limit: Some(dynamodb::limit), words_fit: true, unknown_asks: true, update_all: false, ..PLAIN },
-    ..plain(&GenericDialect, lists::DYNAMODB)
+    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(dynamodb::limit), words_fit: true, unknown_asks: true, ..PLAIN },
+    ..plain(&GenericDialect)
 };
 // Oracle: a script splits at a / on its own line (and at ; outside PL/SQL blocks), blocks and Oracle's own writes are
 // read by their words (guard/oracle.rs); the rest parses with sqlparser's Oracle dialect
@@ -606,34 +641,8 @@ static ORACLE: EngineGuard = EngineGuard {
     lead: oracle::LEAD,
     limit_into: LimitInto::OnlyRows,
     sql: SqlGuard { own_limit: Some(oracle::limit), veto: Some(oracle::veto), own_kind: Some(oracle::own_kind), words_fit: true, ..PLAIN },
-    ..plain(&OracleDialect {}, lists::ORACLE)
+    ..plain(&OracleDialect {})
 };
-
-/// The guard of a SQL engine; None for the others: MongoDB's text never reaches sqlparser (mongo_shell parses it), nor
-/// do Redis's commands or the HTTP engines' requests, which the guard reads as ops (check_ops)
-fn guard_of(engine: Engine) -> Option<&'static EngineGuard> {
-    match engine {
-        Engine::Postgres | Engine::Supabase => Some(&POSTGRES),
-        Engine::Cockroach => Some(&COCKROACH),
-        Engine::Mysql | Engine::Mariadb => Some(&MYSQL),
-        Engine::Sqlite => Some(&SQLITE),
-        Engine::Mssql => Some(&MSSQL),
-        Engine::Clickhouse => Some(&CLICKHOUSE),
-        Engine::Duckdb => Some(&DUCKDB),
-        Engine::Cassandra => Some(&CASSANDRA),
-        Engine::Dynamodb => Some(&DYNAMODB),
-        Engine::Oracle => Some(&ORACLE),
-        Engine::Mongo | Engine::Redis | Engine::Elasticsearch | Engine::Opensearch | Engine::Qdrant => None,
-    }
-}
-
-/// The statement kinds an engine's What to protect lists, in its order (none for an engine the guard reads as ops).
-/// What a run's statements can ask about; text that lands on another kind anyway (a stray REPLACE on PostgreSQL)
-/// still asks as that kind.
-#[cfg(test)]
-pub fn kinds_of(engine: Engine) -> &'static [Kind] {
-    guard_of(engine).map_or(&[], |g| g.kinds)
-}
 
 /// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
 /// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. The rest reads as PostgreSQL.

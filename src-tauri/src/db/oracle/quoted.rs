@@ -6,7 +6,9 @@ use std::ops::Range;
 
 use sqlparser::dialect::OracleDialect;
 use sqlparser::keywords::Keyword;
-use sqlparser::tokenizer::{Location, Token, Tokenizer};
+use sqlparser::tokenizer::{Token, Tokenizer};
+
+use crate::text_pos::{line_starts, offset_at};
 
 /// A "quoted" name in the text: where it is (quotes included), what's inside, and the name before a . in front of it
 #[derive(Debug)]
@@ -19,16 +21,10 @@ pub(super) struct Quoted {
     pub alias: bool,
 }
 
-/// A token's location (1-based line, 1-based character column) as a byte offset into `sql`
-fn offset_of(sql: &str, starts: &[usize], at: Location) -> usize {
-    let Some(&start) = starts.get(at.line.saturating_sub(1) as usize) else { return sql.len() };
-    sql[start..].char_indices().nth(at.column.saturating_sub(1) as usize).map_or(sql.len(), |(i, _)| start + i)
-}
-
 /// The double-quoted names of a statement; none when it doesn't tokenize
 fn quoted_names(sql: &str) -> Vec<Quoted> {
     let Ok(tokens) = Tokenizer::new(&OracleDialect {}, sql).tokenize_with_location() else { return vec![] };
-    let starts: Vec<usize> = std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect();
+    let starts = line_starts(sql);
     let toks: Vec<_> = tokens.iter().filter(|t| !matches!(t.token, Token::Whitespace(_))).collect();
     let mut out = vec![];
     for (i, t) in toks.iter().enumerate() {
@@ -36,7 +32,7 @@ fn quoted_names(sql: &str) -> Vec<Quoted> {
         if w.quote_style != Some('"') {
             continue;
         }
-        let start = offset_of(sql, &starts, t.span.start);
+        let start = offset_at(sql, &starts, t.span.start.line, t.span.start.column);
         if !sql[start..].starts_with('"') {
             continue;
         }

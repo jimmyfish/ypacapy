@@ -47,6 +47,7 @@ button { cursor: pointer; color: inherit; }
 .icon-btn:disabled { opacity: 0.55; cursor: not-allowed; }
 .icon-btn--filled { background: var(--color-accent); color: var(--color-accent-ink); }
 .icon-btn--filled:hover { background: var(--color-accent); color: var(--color-accent-ink); filter: brightness(1.08); }
+.icon-btn--outline { border: 1px solid var(--color-field-edge); }
 .btn--quiet { border-color: transparent; background: transparent; color: var(--color-muted); }
 .btn--quiet:hover { color: var(--color-ink); background: var(--color-paper-2); }
 .field {
@@ -72,6 +73,17 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .search .ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
 .search .field { flex: 1; padding-left: 32px; background: var(--color-paper); }
 .tree { flex: 1; overflow: auto; padding: 0 var(--space-xs) var(--space-md); }
+/* every sidebar's head and tool line (Sidebar, SchemaSide, RedisSide, RestSide), a note in the tree, the scan line
+   pinned under it (Redis, Elasticsearch) */
+.side-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-sm) var(--space-md) var(--space-2xs); }
+.side-head h2 { font-size: var(--text-xl); font-weight: 600; letter-spacing: 0; }
+.side-tools { display: flex; gap: var(--space-xs); padding: var(--space-2xs) var(--space-md) var(--space-xs); }
+.tree .tree-note { padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--indent, 0); color: var(--color-muted); font-size: var(--text-sm); }
+.tree .tree-note.err { color: var(--color-error); }
+.scan-more { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-2xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+.side-foot { flex-shrink: 0; padding: var(--space-2xs) var(--space-xs); border-top: 1px solid var(--color-rule); }
+.scan-more .link { margin-left: auto; }
+.scan-more code { font-family: var(--font-mono); color: var(--color-ink-2); }
 .row { position: relative; display: flex; align-items: center; height: var(--control); padding-left: var(--indent, 0); border-radius: var(--radius-control); }
 .row:hover { background: var(--color-paper-3); }
 .row[aria-current="page"] { background: var(--color-paper-2); }
@@ -167,6 +179,9 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .menu button:hover { background: var(--color-paper-3); }
 .menu button .ico { color: var(--color-muted); }
 .menu button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+/* an item's name over a muted one-line description (MenuList's `desc`: the security levels) */
+.menu .menu-desc { display: grid; gap: 1px; flex: 1; }
+.menu .menu-desc small { color: var(--color-muted); font-size: var(--text-sm); }
 /* ---- from voidHTTP src/styles.css lines 298,347 ---- */
 .subtabs { display: flex; align-items: center; gap: var(--space-lg); padding: 0 var(--space-md); border-bottom: 1px solid var(--color-rule); flex-shrink: 0; }
 .subtab {
@@ -364,23 +379,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .panel.no-side > .sidebar { display: none; }
 /* engine labels: coloured text like the method labels, never a chip */
 .e { font: 700 var(--text-xs)/1 var(--font-body); flex-shrink: 0; }
-.e-postgres { color: var(--e-postgres); }
-.e-mysql { color: var(--e-mysql); }
-.e-mariadb { color: var(--e-mariadb); }
-.e-sqlite { color: var(--e-sqlite); }
-.e-mongo { color: var(--e-mongo); }
-.e-redis { color: var(--e-redis); }
-.e-elasticsearch { color: var(--e-elasticsearch); }
-.e-opensearch { color: var(--e-opensearch); }
-.e-qdrant { color: var(--e-qdrant); }
-.e-mssql { color: var(--e-mssql); }
-.e-cockroach { color: var(--e-cockroach); }
-.e-supabase { color: var(--e-supabase); }
-.e-clickhouse { color: var(--e-clickhouse); }
-.e-cassandra { color: var(--e-cassandra); }
-.e-duckdb { color: var(--e-duckdb); }
-.e-dynamodb { color: var(--e-dynamodb); }
-.e-oracle { color: var(--e-oracle); }
 .row .e { width: 44px; }
 /* tree: tables, views and functions; the row estimate sits right */
 .row .count.est { margin-left: auto; padding-right: var(--space-xs); font: var(--text-xs) var(--font-mono); }
@@ -445,8 +443,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .dialog .help { display: flex; align-items: center; gap: var(--space-2xs); min-height: 1lh; color: var(--color-muted); font-size: var(--text-sm); }
 .dialog .help .ico { width: 13px; height: 13px; }
 .dialog .help.err { color: var(--color-error); }
-.test-line .ico { width: 14px; height: 14px; }
-.test-line .spinner { width: 14px; height: 14px; }
 .btn .spinner { width: 14px; height: 14px; }
 /* voidHTTP's app-only layout for request and response, used here for query and results */
 .work-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -462,18 +458,12 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .structure h3 { max-width: none; margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
 /* Settings > Security */
 .set-choice { width: 240px; }
-.guard-menu { min-width: 280px; }
-.guard-menu .gm-text small { color: var(--color-muted); font-size: var(--text-sm); }
-.guard-menu button { min-height: 44px; }
-.guard-menu button .tick { color: var(--color-link); }
-.guard-menu button[aria-checked="false"] .tick { visibility: hidden; }
 .menu-note { padding: var(--space-xs) var(--space-sm) var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
 /* Settings > Security: statement names in the code face; a switch that waits for a passphrase */
 .stmt { font: 600 var(--text-code) var(--font-mono); color: var(--color-ink); }
 .switch:disabled { opacity: 0.55; cursor: not-allowed; }
 .dialog p.help { margin: 0 0 var(--space-md); }
 .dialog p.help:empty { display: none; }
-.protect-lock { background: var(--color-paper-3); border-radius: 9px 9px 0 0; }
 .set-text .desc:empty, .dialog .help:empty { display: none; }
 /* results toolbar: copy and export at the right, each with its menu of formats */
 .res-actions { display: flex; gap: var(--space-2xs); margin-left: auto; }

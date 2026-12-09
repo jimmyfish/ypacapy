@@ -87,7 +87,7 @@ export function MenuList({
           >
             {it.icon}
             {it.desc !== undefined ? (
-              <span className="gm-text">
+              <span className="menu-desc">
                 <span>{it.label}</span>
                 <small>{it.desc}</small>
               </span>

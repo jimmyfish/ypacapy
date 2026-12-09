@@ -44,9 +44,9 @@ mod values;
 mod tests;
 
 use connect::{about, config, dial, dial_async, privilege_word, service_label};
-use errors::{connect_err, joined, open_err, words};
+use errors::{connect_err, joined, open_err, still_running, words};
 pub(in crate::db) use errors::{run_error, OrErr};
-use sessions::{call_timeout, call_wait, stop_blocking, Leased, Sessions, Stopping};
+use sessions::{call_wait, stop_blocking, Leased, Sessions, Stopping};
 
 pub use edits::apply_edits;
 pub use run::run;
@@ -59,14 +59,15 @@ const LIVE: usize = 4;
 const IDLE: usize = 3;
 /// An idle session older than this is pinged before it's used again (servers and firewalls drop idle sessions)
 const STALE: Duration = Duration::from_secs(30);
+/// How long a stale idle session gets to answer its ping before a new one is signed in instead, as SQL Server's
+const PING_WAIT: Duration = Duration::from_secs(5);
+/// The call timeout of a session while it's idle or signing in: a ping, the SID read. The ping is the call an idle
+/// session gets, so the driver gives up on it about when the ping's own wait does. A run, a save or a catalog read
+/// sets its own for as long as it has the session, and puts this one back after (Leased::calls_within).
+const IDLE_CALL: Duration = PING_WAIT;
 /// How long the control session waits for Oracle to take a cancel before it gives up on the call; Cancel waits no
 /// longer for it before it shuts the query's socket instead
 const CONTROL_WAIT: Duration = Duration::from_secs(5);
-/// The call timeout of a session while it's idle or signing in: a ping, the SID read. A run, a save or a catalog read
-/// sets its own for as long as it has the session, and puts this one back after.
-const IDLE_CALL: Duration = CONTROL_WAIT;
-/// How long a stale idle session gets to answer its ping before a new one is signed in instead, as SQL Server's
-const PING_WAIT: Duration = Duration::from_secs(5);
 /// A catalog read's call timeout: the tree, a table's columns, the ER diagram (the dictionary views can be slow on a
 /// big database, but not this slow)
 const READ_WAIT: Duration = Duration::from_secs(60);
@@ -74,7 +75,8 @@ const READ_WAIT: Duration = Duration::from_secs(60);
 /// or a save's): the stop for a user who may not run alter system cancel sql, when the socket couldn't be shut either
 const CALL_GRACE: Duration = Duration::from_secs(10);
 /// How long a run or a save waits for its statement to stop after the cancel took (or its socket was shut), before it
-/// reports the stop anyway (and the session closes when its call comes back). No shorter than the cancel's own wait.
+/// reports the stop anyway (and the session closes when its call comes back). No shorter than the cancel's own wait,
+/// so it's that wait.
 const STOP_WAIT: Duration = CONTROL_WAIT;
 
 /// A catalog read's rows, every value as text. Binds are :1, :2 … by name, so a statement may name one more than once.
@@ -106,7 +108,6 @@ pub struct OrOpen {
     pub schema: String,
     /// the service or SID the query line names: ERPPDB1
     pub service: String,
-    heartbeat: Option<bool>,
 }
 
 impl OrOpen {
@@ -124,29 +125,24 @@ impl OrOpen {
         let s = match self.sessions.session().await {
             Ok(s) => s,
             Err(e) => {
+                let e = e.into_text(|| self.sessions.busy(), |e| e.to_string());
                 if let Some(text) = shown.first() {
-                    console::log(&started, text.clone()).err(e.to_string()).send();
+                    console::log(&started, text.clone()).err(e.clone()).send();
                 }
-                return Err(e.to_string());
+                return Err(e);
             }
         };
         let done = tokio::task::spawn_blocking(move || {
-            call_timeout(&s, Some(READ_WAIT));
+            let _calls = s.calls_within(Some(READ_WAIT));
             let mut out = vec![];
             for (sql, params) in &owned {
                 let t = console::start();
-                let r = read(&s.conn, sql, params);
-                if matches!(&r, Err(e) if e.lost()) {
-                    s.spoil();
-                }
+                let r = s.spoil_lost(read(&s.conn, sql, params));
                 let failed = r.is_err();
                 out.push((t, t.ms(), r));
                 if failed {
                     break;
                 }
-            }
-            if s.kept() {
-                call_timeout(&s, Some(IDLE_CALL));
             }
             out
         })
@@ -161,12 +157,9 @@ impl OrOpen {
     }
 
     /// A session of its own for one run or save; every session busy isn't a failed sign-in, so that one is the run's
-    /// error
+    /// error (Checkout::into_failed)
     pub(super) async fn session(&self, conn: &Conn) -> Result<Leased, Failed<OrErr>> {
-        self.sessions.session().await.map_err(|e| match e {
-            OrErr::Busy(_) => Failed::Run(e),
-            e => Failed::Connect(open_err(&e, conn)),
-        })
+        self.sessions.session().await.map_err(|e| e.into_failed(|| self.sessions.busy(), |e| open_err(&e, conn)))
     }
 }
 
@@ -190,11 +183,10 @@ impl Kept for OrOpen {
             product: about.server,
             schema,
             service: service_label(conn),
-            heartbeat: conn.heartbeat,
         })
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
+    fn server(&self) -> &str {
+        &self.server
     }
     /// `select 1 from dual` on an idle session (Sessions::beat), under a slot of its own: with every session out on
     /// a run, it says nothing. Cancel never waits on it.
@@ -207,12 +199,6 @@ impl Kept for OrOpen {
         for o in gone {
             o.sessions.close();
         }
-    }
-}
-
-impl sql_run::Served for OrOpen {
-    fn server(&self) -> &str {
-        &self.server
     }
 }
 
@@ -290,5 +276,16 @@ impl EngineDriver for Oracle {
     }
     async fn links(&self, open: &OrOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
         erd::oracle::links(open, schema).await
+    }
+    /// Oracle refused the cancel and the query's socket couldn't be shut: why, and what ends it
+    fn running(&self, stop: Stop, timeout_s: u64) -> RunError {
+        still_running(stop, timeout_s > 0)
+    }
+    /// The server closed the session: Oracle rolls a statement back when its session dies
+    fn lost_hint(&self, conn: &Conn) -> String {
+        match trimmed(&conn.descriptor) {
+            Some(_) => "The database closed the connection while the query ran. Oracle rolls back anything the statement wrote.".into(),
+            None => format!("{}:{} closed the connection while the query ran. Oracle rolls back anything the statement wrote.", trimmed(&conn.host).unwrap_or_default(), port_of(conn)),
+        }
     }
 }

@@ -77,6 +77,13 @@ export interface QueryTab {
   offset?: number;
   /** the columns of the last page that had rows, so an empty page still shows its header */
   pageCols?: ColMeta[];
+  /** DynamoDB: the Reads on the query line (true: strongly consistent). Unset: the connection's own default
+   *  (Options › Reads), which Rust applies when the run sends none. Not kept with the workspace */
+  strongReads?: boolean;
+  /** paged by state: how many rows each page came back with, by the page's offset, for the run on screen. DynamoDB's
+   *  offset counts items read, not found, so the range on screen adds up the pages before it. Not kept with the
+   *  workspace */
+  seenRows?: Record<number, number>;
   /** the pane folded away: the editor or the results (unset: both open). One stays open; kept with the tab */
   fold?: "editor" | "results";
   run: RunState;
@@ -113,6 +120,9 @@ export interface TableTab {
   run: RunState;
   /** the columns of the last page that had rows, so an empty page still shows its header */
   pageCols?: ColMeta[];
+  /** paged by state: how many rows each page came back with, by the page's offset (QueryTab's seenRows). Not kept
+   *  with the workspace */
+  seenRows?: Record<number, number>;
   info?: TableInfo;
   infoError?: string;
   /** Elasticsearch's index tab: the mapping (columns) and settings (indexes), as the server sent them */

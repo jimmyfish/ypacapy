@@ -14,6 +14,9 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
+use super::sql_run::Failed;
+use super::OpenErr;
+
 /// One of the `cap` live connections, held while a lease has it and until its drop is done
 pub(in crate::db) struct Permit {
     _slot: OwnedSemaphorePermit,
@@ -22,21 +25,49 @@ pub(in crate::db) struct Permit {
 /// Why there's no permit
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::db) enum Shut {
-    /// the connection was closed
-    Closed,
-    /// every slot stayed taken for the whole wait
-    Busy,
-}
-
-/// Why a checkout gave no lease
-#[derive(Debug)]
-pub(in crate::db) enum Checkout<E> {
     /// the connection was closed (before or while waiting)
     Closed,
     /// every slot stayed taken for the whole wait: the run's error, never a failed connect
     Busy,
+}
+
+/// Why a checkout gave no lease: no permit, or no connection under it
+#[derive(Debug)]
+pub(in crate::db) enum Checkout<E> {
+    Shut(Shut),
     /// none idle answered and a new one didn't open: the engine's error
     Dial(E),
+}
+
+impl<E> From<Shut> for Checkout<E> {
+    fn from(s: Shut) -> Self {
+        Checkout::Shut(s)
+    }
+}
+
+/// A closed connection, in a run's, a save's and a catalog read's words
+const CLOSED: &str = "The connection was closed.";
+
+impl<E> Checkout<E> {
+    /// As a run's or a save's failure: every slot busy is the run's own error in the engine's words (`busy`), never
+    /// "Couldn't connect"; a closed connection is a lost one (the outcome offers Reconnect); none dialled, a failed
+    /// connect in the engine's words (`open_err`)
+    pub fn into_failed<R>(self, busy: impl FnOnce() -> String, open_err: impl FnOnce(E) -> OpenErr) -> Failed<R> {
+        match self {
+            Checkout::Shut(Shut::Busy) => Failed::Busy(busy()),
+            Checkout::Shut(Shut::Closed) => Failed::Connect(OpenErr::new(CLOSED, true)),
+            Checkout::Dial(e) => Failed::Connect(open_err(e)),
+        }
+    }
+
+    /// As a catalog read's error, in a line: `busy`'s words, the closed connection's, or the dial's (`dial`)
+    pub fn into_text(self, busy: impl FnOnce() -> String, dial: impl FnOnce(E) -> String) -> String {
+        match self {
+            Checkout::Shut(Shut::Busy) => busy(),
+            Checkout::Shut(Shut::Closed) => CLOSED.into(),
+            Checkout::Dial(e) => dial(e),
+        }
+    }
 }
 
 /// Drops what closes (a connection, with its permit after it) on a blocking thread: a sign-off waits on the server.
@@ -132,10 +163,7 @@ impl<C: Send + 'static> Idle<C> {
         mut ping: impl AsyncFnMut(C) -> Option<C>,
         dial: impl AsyncFnOnce(Permit) -> Result<(C, Permit), E>,
     ) -> Result<Lease<C>, Checkout<E>> {
-        let permit = self.permit(wait).await.map_err(|shut| match shut {
-            Shut::Closed => Checkout::Closed,
-            Shut::Busy => Checkout::Busy,
-        })?;
+        let permit = self.permit(wait).await?;
         while let Some((c, stale)) = self.take() {
             if !stale {
                 return Ok(self.lease(permit, c));

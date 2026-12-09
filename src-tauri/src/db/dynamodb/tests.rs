@@ -7,14 +7,14 @@ use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::AttributeValue;
 use serde_json::json;
 
-use super::errors::{cancel_index, sso_command};
-use super::partiql::{statements, target, with_index, Target, Verb};
+use super::errors::{cancel_index, sso_command, test_words, words, Code, DErr, DyDb, Said};
+use super::partiql::{target, with_index, Target, Verb};
 use super::values::{cell, join_types, to_set};
 use super::*;
 use crate::conns::{AwsAuth, Conn};
 use crate::db::edits::EditRequest;
 use crate::db::{Ctx, ResultSet, Rows, RunOutcome, RunRequest};
-use crate::guard::GuardState;
+use crate::guard::{self, GuardState, PartiqlUnit};
 use crate::settings::SettingsState;
 use crate::store::LocalStore;
 
@@ -26,9 +26,22 @@ fn dy_conn() -> Conn {
 
 // ---------- PartiQL ----------
 
-/// Each statement, trimmed: whether the split keeps the whitespace around it is no part of the contract
+/// The statements the run sends, as written. They are the guard's own cut (`guard::script`), so the guard asks about
+/// exactly these: every split here is also checked against the guard's reading of the same text.
 fn split(text: &str) -> Vec<String> {
-    statements(text).iter().map(|s| s.trim().to_string()).collect()
+    let (units, c) = guard::script::<PartiqlUnit>(text);
+    let sent: Vec<String> = units.iter().map(|u| text[u.range.clone()].to_string()).collect();
+    let read: Vec<String> = c.cuts.iter().map(|x| text[x.text.clone()].to_string()).collect();
+    assert_eq!(sent, read, "the run and the guard cut {text:?} differently");
+    assert_eq!(c.stmts.len(), sent.len(), "the guard read {text:?} as {} statements", c.stmts.len());
+    sent
+}
+
+/// The one statement of `text`, as the run reads it
+fn unit(text: &str) -> PartiqlUnit {
+    let (mut units, _) = guard::script::<PartiqlUnit>(text);
+    assert_eq!(units.len(), 1, "{text:?} is one statement");
+    units.remove(0)
 }
 
 #[test]
@@ -56,6 +69,16 @@ fn semicolons_in_quotes_are_text() {
     // "" in a quoted name likewise
     let s = r#"select "a"";b" from "orders""#;
     assert_eq!(split(&format!("{s};select 1 from \"orders\"")), [s, "select 1 from \"orders\""]);
+    // in a comment, of either kind
+    let s = "select * from \"orders\" -- one; or two\nwhere \"customer_id\" = 'C1'";
+    assert_eq!(split(&format!("{s};\nselect * from \"items\"")), [s, "select * from \"items\""]);
+    let s = "select * from \"orders\" /* not; here */ where \"customer_id\" = 'C1'";
+    assert_eq!(split(s), [s]);
+    // in a bag's strings and a tuple's
+    let s = "select * from \"orders\" where \"status\" in <<'paid;packed', 'sent'>>";
+    assert_eq!(split(&format!("{s}; select * from \"items\"")), [s, "select * from \"items\""]);
+    let s = "insert into \"orders\" value {'customer_id': 'C1', 'order_id': 'O;9', 'tags': <<'a;b'>>}";
+    assert_eq!(split(s), [s]);
 }
 
 #[test]
@@ -63,13 +86,18 @@ fn blank_and_comment_only_pieces_go() {
     assert_eq!(split("select * from \"orders\";\n\n;  ;\n"), ["select * from \"orders\""]);
     assert_eq!(split("select * from \"orders\";\n-- only a note\n"), ["select * from \"orders\""]);
     assert_eq!(split("select * from \"orders\"; /* only a note */ ;"), ["select * from \"orders\""]);
-    assert!(statements("").is_empty());
-    assert!(statements("  ;\n ;\t").is_empty());
-    assert!(statements("-- nothing to run\n").is_empty());
+    assert!(split("").is_empty());
+    assert!(split("  ;\n ;\t").is_empty());
+    assert!(split("-- nothing to run\n").is_empty());
 }
 
 fn t(stmt: &str) -> Target {
-    target(stmt).unwrap_or_else(|| panic!("no target in {stmt}"))
+    target(&unit(stmt)).unwrap_or_else(|| panic!("no target in {stmt}"))
+}
+
+/// `with_index` on the run's one statement
+fn indexed(text: &str, table: &str, index: &str) -> String {
+    with_index(text, &unit(text), table, index)
 }
 
 fn has(v: &[String], name: &str) -> bool {
@@ -155,17 +183,21 @@ fn target_of_writes() {
 #[test]
 fn with_index_rewrites_only_the_from_table() {
     assert_eq!(
-        with_index(r#"select * from "orders" where "status" = 'unpaid'"#, "orders", "by_status"),
+        indexed(r#"select * from "orders" where "status" = 'unpaid'"#, "orders", "by_status"),
         r#"select * from "orders"."by_status" where "status" = 'unpaid'"#
     );
-    // the rest byte for byte: case, spacing, line breaks, a trailing semicolon
+    // the rest of the statement byte for byte: case, spacing, line breaks, a trailing comment (a `;` in it is no cut)
     assert_eq!(
-        with_index("SELECT  \"status\",\"total\"\nFROM   \"orders\"  WHERE \"status\" = 'unpaid';", "orders", "by_status"),
-        "SELECT  \"status\",\"total\"\nFROM   \"orders\".\"by_status\"  WHERE \"status\" = 'unpaid';"
+        indexed("SELECT  \"status\",\"total\"\nFROM   \"orders\"  WHERE \"status\" = 'unpaid' -- late ones;", "orders", "by_status"),
+        "SELECT  \"status\",\"total\"\nFROM   \"orders\".\"by_status\"  WHERE \"status\" = 'unpaid' -- late ones;"
+    );
+    assert_eq!(
+        with_index("select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';", &guard::script::<PartiqlUnit>("select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';").0[1], "orders", "by_status"),
+        "select * from \"orders\".\"by_status\" where \"status\" = 'unpaid'"
     );
     // the table's name elsewhere (a string, an attribute) stays
     assert_eq!(
-        with_index(r#"select "orders" from "orders" where "ref" = 'from "orders"'"#, "orders", "by_status"),
+        indexed(r#"select "orders" from "orders" where "ref" = 'from "orders"'"#, "orders", "by_status"),
         r#"select "orders" from "orders"."by_status" where "ref" = 'from "orders"'"#
     );
 }
@@ -341,6 +373,52 @@ fn a_cancelled_transaction_names_its_statement() {
     assert_eq!(cancel_index(&c(&[None, None])), None);
     assert_eq!(cancel_index(&c(&[Some("None"), Some("None")])), None);
     assert_eq!(cancel_index(&[]), None);
+}
+
+#[test]
+fn error_codes_read_the_same_by_either_name() {
+    // an exception's code and a cancelled transaction's reason name the same thing
+    for (a, b) in [
+        ("ValidationException", "ValidationError"),
+        ("DuplicateItemException", "DuplicateItem"),
+        ("ConditionalCheckFailedException", "ConditionalCheckFailed"),
+        ("ProvisionedThroughputExceededException", "ThrottlingError"),
+        ("TransactionConflictException", "TransactionConflict"),
+        ("ExpiredTokenException", "ExpiredToken"),
+        ("UnrecognizedClientException", "InvalidClientTokenId"),
+        ("InvalidSignatureException", "SignatureDoesNotMatch"),
+    ] {
+        assert_eq!(Code::of(a), Code::of(b), "{a} and {b}");
+        assert_ne!(Code::of(a), Code::Other, "{a}");
+    }
+    assert_eq!(Code::of("AccessDeniedException"), Code::AccessDenied);
+    assert_eq!(Code::of("SomethingNew"), Code::Other);
+}
+
+#[test]
+fn a_refused_key_reads_the_same_in_test_and_a_run() {
+    let c = dy_conn();
+    let e = DyDb::service("UnrecognizedClientException", "The security token included in the request is invalid.");
+    let said = Said { conn: &c, region: None, table: None, verb: None, shape: None };
+    let run = words(&e, &said);
+    assert_eq!(run.title, "AWS doesn't know this access key");
+    assert_eq!(run.hint.as_deref(), Some("Check the key ID and secret, and the session token if the key starts with ASIA."));
+    assert_eq!(
+        test_words(&DErr::Server(e), &c, "us-east-1", None, "test"),
+        "AWS doesn't know this access key: UnrecognizedClientException, the security token included in the request is invalid. Check the key ID and secret, and the session token if the key starts with ASIA."
+    );
+    // a cancelled save's changed item, told apart from a failed condition by what failed, not by the code's spelling
+    let changed = DyDb::Cancelled { code: "ConditionalCheckFailed".into(), kind: Code::ConditionFailed, message: String::new() };
+    assert_eq!(words(&changed, &said).title, "Item changed since this page was read");
+    assert_eq!(words(&DyDb::service("ConditionalCheckFailedException", ""), &said).title, "The item didn't match the condition");
+}
+
+#[test]
+fn an_expired_sign_in_names_the_step_to_take_again() {
+    let c: Conn = toml::from_str("id = \"\"\nname = \"test\"\nengine = \"dynamodb\"\nawsProfile = \"shop-prod\"\n").unwrap();
+    let e = DErr::Server(DyDb::SignIn("the SSO token has expired and cannot be refreshed".into()));
+    assert_eq!(test_words(&e, &c, "us-east-1", None, "test"), "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then test again.");
+    assert_eq!(test_words(&e, &c, "us-east-1", None, "connect"), "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then connect again.");
 }
 
 #[test]

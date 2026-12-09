@@ -19,10 +19,27 @@ pub(super) fn page_no(size: usize, offset: u64) -> u64 {
     offset / size as u64 + 1
 }
 
-/// How an engine names what the walk back needs, for its errors: "Cassandra's paging state" and "rows"
+/// How an engine names what the walk back needs, for its errors ("Cassandra's paging state" and "rows"), and the token
+/// a later page came from, for its note (`later`): `from(n)` names page n's token ("page 2's LastEvaluatedKey"),
+/// `lost(n)` the same when it wasn't kept and the walk went back for it ("its paging state")
 pub(super) struct Words {
     pub token: &'static str,
     pub things: &'static str,
+    pub from: fn(u64) -> String,
+    pub lost: fn(u64) -> String,
+}
+
+impl Words {
+    /// A later page's note: "Page 3, from page 2's LastEvaluatedKey.", or when it was `walked` to, "Page 3: ypacapy no
+    /// longer had …, so it read pages 1 to 2 again to reach it." Page `n` counts from 1, and is never the first.
+    pub fn later(&self, n: u64, walked: bool) -> String {
+        let before = n - 1;
+        if walked {
+            format!("Page {n}: ypacapy no longer had {}, so it read pages 1 to {before} again to reach it.", (self.lost)(before))
+        } else {
+            format!("Page {n}, from {}.", (self.from)(before))
+        }
+    }
 }
 
 /// The tokens a connection kept, by place and offset; past KEPT_PAGES the first kept go

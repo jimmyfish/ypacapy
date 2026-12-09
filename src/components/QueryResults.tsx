@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { homeSchema } from "../lib/sql";
 import { family, type FamilySpec, type ResultView } from "../lib/engines";
-import { outcomeOf, pageStart, pagesOn, runIdOf } from "../lib/runState";
+import { outcomeOf, pagesOn, pageView, readsStrong, runIdOf } from "../lib/runState";
 import { caps } from "../lib/caps";
 import { bytes, shortCount } from "../lib/cells";
 import { useProgress } from "../lib/progress";
@@ -19,7 +19,7 @@ import { EmptyState, Keys, Obj } from "./EmptyState";
 import { ShowAs } from "./DocPaneKit";
 import { RunBody } from "./RunBody";
 import { Elapsed, RunMeta } from "./RunKit";
-import { SetPicker, WriteDone, type DoneView } from "./QueryBodies";
+import { ResultSetSeg, WriteDone, type DoneView } from "./QueryBodies";
 import { FAMILY_UI } from "./familyUi";
 
 /*
@@ -123,7 +123,7 @@ function messageLines(o: RunOutcome, name: string, fam: FamilySpec, engine: Engi
     case "done":
       // an engine whose first note says the time, the connection and where already (DynamoDB's region): its notes go
       // as Rust wrote them
-      if (caps(engine).notesTimed) return o.messages;
+      if (caps(engine).itemReads?.notesTimed) return o.messages;
       return [...o.messages, { kind: "info", text: `${duration(o.ms).replace(/ /g, " ")} on ${name} (${o.at ? `${o.server}, ${o.at}` : o.server})` }];
     case "error":
       return o.messages?.length ? o.messages : (o.says ?? o.message).split("\n").map((text) => ({ kind: "info", text }));
@@ -187,7 +187,7 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager, above, writt
             sets.length > 1 ? (
               <>
                 {lead && asSeg}
-                <SetPicker sets={sets} shown={shown} onPick={onPick} noun={fam.results.set} label="Result set" />
+                <ResultSetSeg sets={sets} shown={shown} onPick={onPick} noun={fam.results.set} label="Result set" />
                 {!lead && asSeg}
               </>
             ) : gridSet.truncated ? (
@@ -260,25 +260,21 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   // Nothing is counted, so the bar says the page number and Next stays on until a page comes back empty.
   const limit = o?.kind === "done" ? o.limit : null;
   const offset = tab.offset ?? 0;
-  const pageRows = shown?.rows.length ?? 0;
-  // an empty page: the grid keeps the last page's columns (none come with no rows)
-  const emptyPage: ResultSet | undefined = limit !== null && offset > 0 && pageRows === 0 ? { columns: tab.pageCols ?? [], rows: [], truncated: false } : undefined;
-  const gridSet = emptyPage ?? shown;
+  const can = caps(conn?.engine);
+  // the page's place and range (lib/runState.ts): by state (Cassandra, DynamoDB) a page can come back short (DynamoDB's
+  // limit counts items read, not found), so the rows before it are what the pages before it came back with, as the
+  // tab kept them; an empty page keeps the last page's columns (none come with no rows); a limit that counts items
+  // read says how many were read to get here (readHint)
+  const page = pageView(tab, o, { engine: conn?.engine, limit, rows: shown?.rows.length ?? 0 });
+  const pageRows = page.rows;
+  const gridSet = page.empty ?? shown;
   // the hint: without an order the database may hand back rows in a different order on each run
   const ordered = words.ordered.test(run.sql ?? "");
   // SQL Server: pages need the query's own order by, so without one there's only the first page
   const noPaging = o?.kind === "done" ? o.noPaging : undefined;
   // paged by state (Cassandra, DynamoDB): a partition's rows come in clustering order and the paging state keeps its
   // place, so nothing shifts
-  const can = caps(conn?.engine);
-  const byState = can.paging === "state";
-  // by state, a page can come back short (DynamoDB's limit counts items read, not found): the rows before this page
-  // are what the pages before it came back with, as the store kept them; offset when one of them isn't known
-  const seen = useStore((s) => s.pageRows[tab.id]);
-  const before = byState ? pageStart(seen, offset, limit ?? 0) : offset;
-  // a limit that counts items read (DynamoDB): how many were read to get here, when it's known (a page that came
-  // full: NextToken came back)
-  const readHint = can.limitCountsReads && limit && o?.kind === "done" && o.more ? `${offset + limit} read` : null;
+  const { byState, before, readHint } = page;
   // the rows on screen as a range; nothing is counted, so there is no "of N". Refresh is beside Run.
   const pager =
     limit !== null && limit > 0 && pagesOn(o, offset, conn?.engine) && run.status !== "running" ? (
@@ -316,17 +312,16 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   // DynamoDB's Query <index> instead: the statement that scanned becomes the same one on the index, in the editor
   // too, and runs. The person pressed it; ypacapy never switches to an index on its own
   const onIndex = (cmd: string) => {
-    const sc = o?.kind === "done" ? o.scan : undefined;
-    // the statement as typed: the command with the index taken back out of it (Rust only adds ."index" after the table)
-    const typed = sc?.index ? cmd.replace(`"${sc.table}"."${sc.index}"`, `"${sc.table}"`) : "";
+    // the statement as typed: the command with the index taken back out of it, in the engine's words
+    const typed = o?.kind === "done" ? (can.itemReads?.scans.typed(o, cmd) ?? "") : "";
     runInstead(tab, cmd, [
       [typed, cmd],
       [(run.sql ?? "").trim(), cmd.trim()],
     ]);
   };
   // the line above the rows, where the engine says how it read them (DynamoDB's scan) and a Done in its own words
-  const scan = o?.kind === "done" ? can.scans?.note(o, pageRows, offset, limit ?? 0) : null;
-  const wrote = o?.kind === "done" && !o.lastIsQuery ? can.writeDone?.(run.sql ?? "", o) : null;
+  const scan = o?.kind === "done" ? can.itemReads?.scans.note(o, pageRows, offset, limit ?? 0) : null;
+  const wrote = o?.kind === "done" && !o.lastIsQuery ? can.itemReads?.writeDone(run.sql ?? "", o) : null;
   const v: DoneView | null =
     o?.kind === "done"
       ? {
@@ -369,7 +364,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
       : null;
   // what a run reads with, under Running, where reads pick their consistency (DynamoDB): the region and the query
   // line's Reads
-  const strong = useStore((s) => s.strongReads[tab.id]) ?? conn?.strongReads;
+  const strong = readsStrong(tab, conn);
 
   let body: ReactNode;
   if (sub === "messages") body = messagesBody(o, name, fam, conn?.engine);
@@ -383,7 +378,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
           title: `Running on ${name}`,
           children: (
             <>
-              {can.consistentReads && session && (
+              {can.itemReads?.consistent && session && (
                 <span>
                   {session.schema || session.info?.defaultSchema}, {strong ? "strongly" : "eventually"} consistent
                 </span>

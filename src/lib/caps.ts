@@ -8,7 +8,7 @@ import type { Conn, Engine } from "../types";
 import { ENGINE_DEFS } from "./engine/registry";
 import type { EngineCaps, EngineDef } from "./engine/types";
 
-export type { EngineCaps } from "./engine/types";
+export type { EngineCaps, Scope } from "./engine/types";
 
 /** Every engine, in list order: the order engines are listed anywhere (the registry's) */
 export const ENGINES = Object.keys(ENGINE_DEFS) as readonly Engine[];
@@ -34,6 +34,14 @@ export const editLock = (c: Conn | undefined): string | null =>
   caps(c?.engine).readOnly ?? (c?.readOnly ? "This connection opens the file read only. Turn off Read only in its settings to change rows or columns here." : null);
 /** How Stop goes on this connection: its own way where it has one (stopOn), else its engine's */
 export const stopOf = (c: Conn): EngineCaps["stop"] => caps(c.engine).stopOn?.(c) ?? caps(c.engine).stop;
+/** A database is the schema, with no schemas inside it (MySQL, ClickHouse, Cassandra): the query line's database picks
+ *  the tree's schema, and an unqualified name means the database's */
+export const dbIsSchema = (e: Engine | undefined): boolean => ["dbSchema", "dbTree"].includes(caps(e).scope);
+/** The tree's top level is the databases (keyspaces) themselves, not a database's schemas (ClickHouse, Cassandra,
+ *  MongoDB): the sidebar's heading, its Refresh and its filter's words say them, in caps' `db` words */
+export const treeOfDbs = (e: Engine | undefined): boolean => ["dbTree", "docTree"].includes(caps(e).scope);
+/** Its row limit counts the items read, not the rows returned (DynamoDB's Limit: caps' itemReads) */
+export const limitCountsReads = (e: Engine | undefined): boolean => !!caps(e).itemReads;
 /** each engine's default port */
 export const PORTS = byEngine((c) => c.port);
 /** every URL scheme an engine reads, and the ones other clients write for it, as the engine */

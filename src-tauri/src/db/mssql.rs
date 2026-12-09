@@ -44,7 +44,6 @@ pub struct SOpen {
     idle: Idle<MsClient>,
     /// "SQL Server 2022 (16.0.4135.4)"
     pub server: String,
-    pub heartbeat: Option<bool>,
 }
 
 /// One client taken from a connection's pool; it goes back when the lease ends, unless it was spoiled (lost, cut off
@@ -54,50 +53,41 @@ pub(super) type Lease = idle::Lease<MsClient>;
 impl SOpen {
     /// A pool for one database, its first client (the one that read the version) idle in it. A client that closes is
     /// dropped (on a blocking thread), which closes its socket; its slot frees as it does.
-    pub(super) fn new(cfg: Config, named: bool, wait: Duration, first: MsClient, server: String, heartbeat: Option<bool>) -> SOpen {
+    pub(super) fn new(cfg: Config, named: bool, wait: Duration, first: MsClient, server: String) -> SOpen {
         let idle = Idle::new(CLIENTS, CLIENTS, STALE);
         idle.seed(first);
-        SOpen { cfg, named, wait, idle, server, heartbeat }
+        SOpen { cfg, named, wait, idle, server }
     }
 
-    /// A client of its own for one run, save or catalog read: once one of CLIENTS is free (waiting `wait` at most), an
-    /// idle one that still answers (one that doesn't is dropped, which closes it), else a new one
-    pub(super) async fn lease(&self) -> Result<Lease, LeaseErr> {
+    /// A client of its own for a catalog read: once one of CLIENTS is free (waiting `wait` at most), an idle one that
+    /// still answers (one that doesn't is dropped, which closes it), else a new one
+    pub(super) async fn checkout(&self) -> Result<Lease, Checkout<TError>> {
         let answers = |mut c: MsClient| async move { ping(&mut c, PING_WAIT).await.then_some(c) };
         let fresh = |permit| async move { Ok::<_, TError>((dial(&self.cfg, self.named, self.wait).await?, permit)) };
-        self.idle.checkout(self.wait, answers, fresh).await.map_err(|e| match e {
-            Checkout::Closed => LeaseErr::Open(io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into())),
-            Checkout::Busy => LeaseErr::Busy(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs())),
-            Checkout::Dial(e) => LeaseErr::Open(e),
-        })
+        self.idle.checkout(self.wait, answers, fresh).await
+    }
+
+    /// The same for a run or a save, a failed checkout as its failure (lease_failed)
+    pub(super) async fn lease(&self) -> Result<Lease, Failed<TError>> {
+        self.checkout().await.map_err(|e| lease_failed(e, self.wait))
     }
 }
 
-/// Why there's no client to lease
-pub(super) enum LeaseErr {
-    /// every client stayed busy for the whole wait: the words. Not a lost connection: the pool and the runs on it stay.
-    Busy(String),
-    /// no client could be opened (a closed connection reads as one): the driver's error
-    Open(TError),
+/// Every client staying out for the whole wait, in words
+fn busy(wait: Duration) -> String {
+    format!("All {CLIENTS} connections stayed busy for {} s.", wait.as_secs())
 }
 
-/// A lease that failed, as a run's or a save's failure: every client busy is the run's error, as Oracle's busy sessions
-/// are (never "Couldn't connect"); a client that couldn't be opened is a failed connect, lost when nothing answered
-pub(super) fn lease_failed(e: LeaseErr) -> Failed<TError> {
-    match e {
-        LeaseErr::Busy(words) => Failed::Run(TError::Conversion(words.into())),
-        LeaseErr::Open(e) => Failed::Connect(open_err(&e)),
-    }
+/// A checkout that failed, as a run's or a save's failure (Checkout::into_failed): every client busy is the run's
+/// error, as Oracle's busy sessions are (never "Couldn't connect"); a client that couldn't be opened is a failed
+/// connect, lost when nothing answered
+pub(super) fn lease_failed(e: Checkout<TError>, wait: Duration) -> Failed<TError> {
+    e.into_failed(|| busy(wait), |e| open_err(&e))
 }
 
-/// A catalog read words either the same way: its message
-impl From<LeaseErr> for TError {
-    fn from(e: LeaseErr) -> Self {
-        match e {
-            LeaseErr::Busy(words) => TError::Conversion(words.into()),
-            LeaseErr::Open(e) => e,
-        }
-    }
+/// A catalog read's error from a failed checkout, in a line
+pub(super) fn checkout_text(e: Checkout<TError>, wait: Duration) -> String {
+    e.into_text(|| busy(wait), |e| ms_err(&e))
 }
 
 fn io_err(kind: std::io::ErrorKind, message: String) -> TError {
@@ -210,10 +200,10 @@ impl Kept for SOpen {
         let wait = conn.connect_wait();
         let mut client = dial(&cfg, named, wait).await.map_err(|e| open_err(&e))?;
         let server = version(&mut client).await.map_err(|e| open_err(&e))?.0;
-        Ok(SOpen::new(cfg, named, wait, client, server, conn.heartbeat))
+        Ok(SOpen::new(cfg, named, wait, client, server))
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
+    fn server(&self) -> &str {
+        &self.server
     }
     /// `select 1` on one idle client. One that doesn't answer is dropped and a fresh one tried, to tell a stale
     /// session from a server that's gone. A pool with every client busy says nothing.
@@ -241,12 +231,6 @@ impl Kept for SOpen {
         for o in gone {
             o.idle.close();
         }
-    }
-}
-
-impl sql_run::Served for SOpen {
-    fn server(&self) -> &str {
-        &self.server
     }
 }
 
@@ -295,7 +279,7 @@ fn msg_head(t: &tiberius::error::TokenError) -> String {
 // ---------- connections ----------
 
 /// New connection > Test: one client, the server's version and edition, closed again
-pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
     let cfg = config(conn, "", password);
     let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
@@ -306,7 +290,7 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     Ok(TestResult { server: if edition.is_empty() { server } else { format!("{server}, {edition}") }, ms, note: None, mismatch: None })
 }
 
-pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     // the person's databases first, then master, model, msdb and tempdb
     let databases = first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?);
@@ -369,8 +353,8 @@ mod tests;
 #[cfg(test)]
 mod busy_tests;
 
-pub use edits::apply_edits;
-pub use run::run;
+use edits::apply_edits;
+use run::run;
 pub(in crate::db) use schema::{catalog, is_pk, TYPE_OF};
 use schema::query_rows;
-pub use schema::{schema_objects, table_columns, table_info};
+use schema::{schema_objects, table_columns, table_info};

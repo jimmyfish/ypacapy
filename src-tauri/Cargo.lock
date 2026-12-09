@@ -8561,6 +8561,7 @@ dependencies = [
  "arboard",
  "async-trait",
  "aws-config",
+ "aws-credential-types",
  "aws-sdk-dynamodb",
  "aws-sdk-sts",
  "aws-smithy-http-client",

@@ -51,7 +51,7 @@ function HistorySide() {
   const name = conn?.name ?? "";
   const picked = session?.database ?? "";
   // DynamoDB has no databases: a run's place is the connection's region (the tree's one schema)
-  const place = (database: string) => database || (caps(conn?.engine).regionIsSchema ? session?.schema || session?.info?.defaultSchema || "" : "");
+  const place = (database: string) => database || (caps(conn?.engine).scope === "region" ? session?.schema || session?.info?.defaultSchema || "" : "");
   // opens on this connection, on the database it ran on
   const openEntry = async (sql: string, database: string) => {
     const s = useStore.getState();

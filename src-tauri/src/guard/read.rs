@@ -8,7 +8,7 @@ use sqlparser::parser::{Parser, ParserOptions};
 use sqlparser::tokenizer::Token;
 
 use super::tokens::{has_words, sql_limit, Piece};
-use super::{ast, lead_of, Classified, Cut, Cuts, EngineGuard, Kind, Lead, QueryLimit, Read, Rows, Stmt};
+use super::{ast, lead_of, Classified, Cut, Cuts, EngineGuard, Kind, Lead, QueryLimit, Read, Reading, Rows, Stmt};
 
 /// The run cut by its engine (`cuts`), read. `words_only`: every statement read by its words, as text the dialect
 /// can't parse (the tests compare both readings).
@@ -31,7 +31,8 @@ pub(super) fn read(sql: &str, g: &EngineGuard, cuts: Cuts, words_only: bool) -> 
         }
         i += n;
     }
-    if !g.sql.update_all {
+    // CQL and PartiQL name the row by its key: an UPDATE never reaches every row
+    if g.sql.reading == Reading::WordsOnly {
         for s in &mut stmts {
             s.update_all = false;
         }
@@ -63,7 +64,7 @@ pub(super) fn stmt_of(out: &mut Vec<Stmt>, from: usize, cut: usize, end: usize) 
 fn read_sql(sql: &str, g: &EngineGuard, pieces: &[Piece<Read>], first: usize, range: std::ops::Range<usize>, words_only: bool, out: &mut Vec<Stmt>) {
     let from = out.len();
     let text = &sql[range.clone()];
-    match (g.sql.parse && !words_only).then(|| parse(text, g).ok()).flatten() {
+    match (g.sql.reading == Reading::Parsed && !words_only).then(|| parse(text, g).ok()).flatten() {
         Some(parsed) => ast::read(&parsed, text, range.start, pieces, first, g, out),
         None => {
             for (j, p) in pieces.iter().enumerate() {
@@ -99,17 +100,12 @@ fn parse(sql: &str, g: &EngineGuard) -> Result<Vec<Statement>, sqlparser::parser
 /// (WITH FUNCTION) answers with rows and has its own limit by its words, and never takes the row limit
 fn code(p: &Piece<Read>, cut: usize, g: &EngineGuard, kinds: &[Kind], query: bool) -> Stmt {
     let mut st = Stmt { kinds: kinds.iter().copied().collect(), ..blank(p, cut) };
-    scan(&p.tokens, Scan::Every(no_words), &mut st);
+    scan(&p.tokens, Scan::Every(&[]), &mut st);
     if query {
         st.rows = true;
         st.query = Some(QueryLimit { own: g.sql.own_limit.unwrap_or(sql_limit)(&p.tokens), fits: false, ordered: false });
     }
     st
-}
-
-/// No words of an engine's own, for Scan::Every
-fn no_words(_: Keyword) -> &'static [Kind] {
-    &[]
 }
 
 // ---------- by the words ----------
@@ -148,7 +144,7 @@ pub(super) fn read_words(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
         }
         // SHOW … returns rows
         Keyword::SHOW => st.rows = true,
-        // the rest by keyword_kinds; unparsed: an UPDATE with no WHERE anywhere in the statement counts as every row
+        // the rest by KEYWORD_KINDS; unparsed: an UPDATE with no WHERE anywhere in the statement counts as every row
         k => scan_keyword(k, &words, st),
     }
     if g.sql.unknown_asks && st.kinds.is_empty() && !st.rows {
@@ -182,6 +178,10 @@ fn query_by_words(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
     });
 }
 
+/// Keywords and the kinds each writes, in the shape of KEYWORD_KINDS: an engine's own words (SQL Server's EXEC and
+/// DENY) are a table like it
+pub(super) type Words = &'static [(Keyword, &'static [Kind])];
+
 /// Which keywords `scan` reads
 #[derive(Clone, Copy)]
 pub(super) enum Scan {
@@ -190,11 +190,11 @@ pub(super) enum Scan {
     Writes,
     /// every keyword, not only the first: SQL Server's unparsed T-SQL (statements seldom end in a semicolon, a write can
     /// sit inside IF or after DECLARE) and Oracle's PL/SQL (a block runs the statements in it). The engine's own words
-    /// come first (SQL Server's EXEC and DENY).
-    Every(fn(Keyword) -> &'static [Kind]),
+    /// (this table) come first: SQL Server's EXEC and DENY.
+    Every(Words),
 }
 
-/// The kinds a statement's keywords write (`which` of them): each keyword's own words, else keyword_kinds and what
+/// The kinds a statement's keywords write (`which` of them): each keyword's own words, else KEYWORD_KINDS and what
 /// scan_keyword reads after it, up to the next `;`. FOR UPDATE / FOR NO KEY UPDATE lock rows, they do not change them.
 /// Asking once too often beats missing a write.
 pub(super) fn scan(s: &[Token], which: Scan, st: &mut Stmt) {
@@ -205,8 +205,8 @@ pub(super) fn scan(s: &[Token], which: Scan, st: &mut Stmt) {
         }
         match which {
             Scan::Writes if !matches!(k, Keyword::INSERT | Keyword::DELETE | Keyword::UPDATE) => continue,
-            Scan::Every(own) if !own(k).is_empty() => {
-                st.kinds.extend(own(k));
+            Scan::Every(own) if !kinds_in(own, k).is_empty() => {
+                st.kinds.extend(kinds_in(own, k));
                 continue;
             }
             _ => {}
@@ -219,31 +219,33 @@ pub(super) fn scan(s: &[Token], which: Scan, st: &mut Stmt) {
 
 /// The kinds a keyword writes in every keyword scan: the shared reading reads a statement's first keyword, `scan`
 /// every keyword (or a query's writes). Each engine adds its own words besides (COPY, REPLACE …; EXEC, DENY).
-fn keyword_kinds(k: Keyword) -> &'static [Kind] {
-    match k {
-        Keyword::INSERT => &[Kind::Insert],
-        Keyword::UPDATE => &[Kind::Update],
-        Keyword::DELETE => &[Kind::Delete],
-        Keyword::MERGE => &[Kind::Merge],
-        Keyword::ALTER => &[Kind::Alter],
-        Keyword::DROP => &[Kind::Drop],
-        Keyword::TRUNCATE => &[Kind::Truncate],
-        Keyword::CREATE => &[Kind::Create],
-        Keyword::GRANT => &[Kind::Grant],
-        Keyword::REVOKE => &[Kind::Revoke],
-        _ => &[],
-    }
+const KEYWORD_KINDS: Words = &[
+    (Keyword::INSERT, &[Kind::Insert]),
+    (Keyword::UPDATE, &[Kind::Update]),
+    (Keyword::DELETE, &[Kind::Delete]),
+    (Keyword::MERGE, &[Kind::Merge]),
+    (Keyword::ALTER, &[Kind::Alter]),
+    (Keyword::DROP, &[Kind::Drop]),
+    (Keyword::TRUNCATE, &[Kind::Truncate]),
+    (Keyword::CREATE, &[Kind::Create]),
+    (Keyword::GRANT, &[Kind::Grant]),
+    (Keyword::REVOKE, &[Kind::Revoke]),
+];
+
+/// The kinds keyword `k` writes by `table`; none when it isn't there
+fn kinds_in(table: Words, k: Keyword) -> &'static [Kind] {
+    table.iter().find(|(w, _)| *w == k).map_or(&[], |(_, kinds)| kinds)
 }
 
 /// What a MERGE's WHEN clauses do, by the word each names, read the same way from the AST (guard/ast.rs) and from
 /// the words
 pub(super) const MERGE_DOES: [(Keyword, Kind); 3] = [(Keyword::INSERT, Kind::Insert), (Keyword::UPDATE, Kind::Update), (Keyword::DELETE, Kind::Delete)];
 
-/// One keyword of unparsed text: its kinds (keyword_kinds), and in `rest` (the statement from that keyword on): an
+/// One keyword of unparsed text: its kinds (KEYWORD_KINDS), and in `rest` (the statement from that keyword on): an
 /// UPDATE with no WHERE anywhere changes every row; a MERGE does the INSERT, UPDATE and DELETE its words name, and all
 /// three when it names none of them (it can't be told: ask about everything a MERGE can do)
 fn scan_keyword(k: Keyword, rest: &[Keyword], st: &mut Stmt) {
-    st.kinds.extend(keyword_kinds(k));
+    st.kinds.extend(kinds_in(KEYWORD_KINDS, k));
     if k == Keyword::UPDATE && !rest.contains(&Keyword::WHERE) {
         st.update_all = true;
     }

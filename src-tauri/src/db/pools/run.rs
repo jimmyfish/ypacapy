@@ -3,7 +3,29 @@
 
 use super::*;
 use crate::db::sql_run::{self, Failed, Fault, Gathered, Ran, RunErr};
-use crate::db::supabase::TxSent;
+use crate::db::supabase::{PooledRun, TxPooler, TxSent};
+use crate::text_pos;
+
+/// How a pool's runs reach the server's session behind their connection, chosen once when the Open is made
+pub(in crate::db) enum Backend {
+    /// each connection keeps its own session while it's open: Cancel asks the server to stop the statement on it, by
+    /// the session id the run read first (the dialect's Cancel; None: the engine has no way to, as SQLite)
+    Pinned { cancel: Option<&'static Cancel> },
+    /// Supabase's Transaction pooler (Conn::tx_pooler): the session behind a connection changes from run to run, so
+    /// there's none to ask to stop, and the tab's schema goes in the run's own text (TxPooler)
+    Pooled(TxPooler),
+}
+
+impl Backend {
+    /// The way `conn` goes in, on the dialect `d` its server speaks
+    pub fn of(conn: &Conn, d: &'static Dialect) -> Backend {
+        if conn.tx_pooler() {
+            Backend::Pooled(TxPooler::default())
+        } else {
+            Backend::Pinned { cancel: d.cancel.as_ref() }
+        }
+    }
+}
 
 #[cfg(test)]
 pub(in crate::db) enum Exec {
@@ -11,38 +33,40 @@ pub(in crate::db) enum Exec {
     Cancelled { timeout: bool },
 }
 
-/// `execute_into` with a Collected of its own, for the tests
+/// `execute_into` with a Gathered of its own, for the tests
 #[cfg(test)]
 pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
-    let mut c = Collected::new();
-    let tx = open.tx.as_ref().map(|t| t.start(schema));
-    Ok(match execute_into(open, schema, sql, cap, token, timeout_s, tx.as_ref(), &mut c).await? {
+    let mut g = Gathered::new(vec![]);
+    Ok(match execute_into(open, schema, sql, cap, token, timeout_s, &mut g).await? {
         Some(stop) => Exec::Cancelled { timeout: stop.timed_out() },
-        None => Exec::Done(c),
+        None => Exec::Done(g.col),
     })
 }
 
 /// Runs the SQL on one pooled connection. Cancel and the statement timeout drop the run, close that
 /// connection and ask the server to stop the statement (PostgreSQL pg_cancel_backend, MySQL KILL QUERY,
 /// CockroachDB CANCEL QUERIES for the session: it has no pg_cancel_backend).
-/// `c` gets each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
+/// `g.col` gets each statement as the server finishes it, kept outside the run so a cancelled run still tells what had
 /// finished.
-/// Supabase's Transaction pooler (`tx`, from the Open's TxPooler::start): the tab's schema is set in the run's own
-/// text (TxSent::lead), its SET kept out of `c`; there's no session id to ask for, since the backend behind the pooler
-/// changes, so Cancel and the timeout only close the connection.
-#[allow(clippy::too_many_arguments)]
-pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64, tx: Option<&TxSent>, c: &mut Collected) -> Ran<sqlx::Error> {
+/// Supabase's Transaction pooler (Backend::Pooled): the run is the pooler's (`g.own`, from TxPooler::start, which the
+/// run's error reads too); the tab's schema is set in the run's own text (TxSent::wrap), its SET kept out of
+/// `g.col`; there's no session id to ask for, since the backend behind the pooler changes, so Cancel and the timeout
+/// only close the connection.
+pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered<Option<TxSent>>) -> Ran<sqlx::Error> {
     let d = open.dialect;
     // PostgreSQL and CockroachDB run in the schema picked for the tab
-    let schema = schema.filter(|s| open.pool.pg() && !s.is_empty());
-    let lead = tx.and_then(|t| t.lead.as_deref());
-    let setup = d.cancel.as_ref().filter(|_| open.tx.is_none()).map(|cancel| match schema {
+    let pg_schema = schema.filter(|s| open.pool.pg() && !s.is_empty());
+    let (cancel, pooler) = match &open.backend {
+        Backend::Pinned { cancel } => (*cancel, None),
+        Backend::Pooled(t) => (None, Some(t)),
+    };
+    g.own = pooler.map(|t| t.start(schema));
+    let Gathered { col: c, own: tx, .. } = g;
+    let setup = cancel.map(|cancel| match pg_schema {
         Some(s) => format!("set search_path to {}; {}", quote_ident(d.engine, s), cancel.session_id),
         None => cancel.session_id.to_string(),
     });
-    let sent = tx.map_or_else(|| sql.to_string(), |t| t.wrap(sql));
-    // the lead SET's own CommandComplete, which isn't one of the person's statements: when it came, and how long
-    let mut lead_done: Option<(console::Started, f64)> = None;
+    let sent = tx.as_ref().map_or_else(|| sql.to_string(), |t| t.wrap(sql));
     // res: whether the timeout (true) or Cancel stopped it
     let (res, pid) = on_pool!(&open.pool, p => {
         let mut pc = p.acquire().await?;
@@ -58,10 +82,8 @@ pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: 
                 let mut cut = false;
                 while let Some(item) = stream.try_next().await? {
                     match item {
-                        Either::Left(_) if lead.is_some() && lead_done.is_none() => {
-                            lead_done = Some((c.mark, c.mark.ms()));
-                            c.mark = console::start();
-                        }
+                        // the lead SET's, on the pooler: not one of the person's statements
+                        Either::Left(_) if tx.as_mut().is_some_and(|t| t.lead_ends(&mut c.mark)) => {}
                         Either::Left(done) => match cur.take() {
                             Some(set) => c.finish_set(set),
                             None => c.finish(Outcome::Affected(done.affected())),
@@ -105,14 +127,14 @@ pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: 
             }
         }
     });
-    if let (Some(l), Some((at, ms))) = (&lead, lead_done) {
-        console::again("Connect", async { console::log(&at, l.trim()).took(ms).send() }).await;
+    if let Some(t) = tx.as_ref() {
+        t.log_lead().await;
     }
-    if let Some(stop) = pid.as_deref().zip(d.cancel.as_ref()).and_then(|(p, cancel)| (cancel.stop)(p.trim())) {
+    if let Some(stop) = pid.as_deref().zip(cancel).and_then(|(p, cancel)| (cancel.stop)(p.trim())) {
         let _ = console::again("Cancel", console::sent(stop.as_str()).flag(Flag::Cancel).run(fetch_raw(&open.pool, &stop), console::ok, err_text)).await;
     }
     let res = res?;
-    if let Some(t) = open.tx.as_ref().filter(|_| res.is_none()) {
+    if let Some(t) = pooler.filter(|_| res.is_none()) {
         t.after(sql);
     }
     if res.is_none() && open.pool.pg() {
@@ -129,10 +151,9 @@ pub(in crate::db) fn cancel_sql(engine: Engine, id: &str) -> Option<String> {
 
 /// psql's LINE n: … and the caret under the position the server reported (1-based, in characters).
 pub(in crate::db) fn pg_position(sql: &str, pos: usize) -> (usize, String) {
-    let before: String = sql.chars().take(pos.saturating_sub(1)).collect();
-    let line_no = before.matches('\n').count() + 1;
-    let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0);
-    let line = sql.lines().nth(line_no - 1).unwrap_or("");
+    let (line, col) = text_pos::line_col(sql, text_pos::char_offset(sql, pos.saturating_sub(1)));
+    let line_no = line + 1;
+    let line = sql.lines().nth(line).unwrap_or("");
     let lead = format!("LINE {line_no}: ");
     (line_no, format!("{lead}{line}\n{}^", " ".repeat(lead.len() + col)))
 }
@@ -150,10 +171,6 @@ impl RunErr for sqlx::Error {
             e => Fault::Other(err_text(e)),
         }
     }
-    fn lost_hint(conn: &Conn) -> String {
-        let where_ = if conn.engine.file_based() { conn.file.clone().unwrap_or_default() } else { format!("{}:{}", host_of(conn), port_of(conn)) };
-        format!("{where_} stopped answering while the query ran.")
-    }
     /// the server's words are in the error's `says`
     fn said(&self) -> Vec<String> {
         vec![]
@@ -162,8 +179,8 @@ impl RunErr for sqlx::Error {
 
 /// The error's own type says which server wrote it: psql's, mysql's or sqlite3's words for it. `tx`: a run on
 /// Supabase's Transaction pooler, whose position counts the SET sent before `sql` and whose missing table is worded
-/// for it (TxSent::word), with the tab's schema and the text as typed.
-fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect, tx: Option<(&TxSent, Option<&str>, &str)>) -> RunError {
+/// for it (PooledRun::word).
+fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect, tx: Option<&PooledRun>) -> RunError {
     let mut hint = None;
     // where in `sql` it stopped; None when it was in the SET before it
     let mut at = None;
@@ -171,7 +188,7 @@ fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect
         Some({
             let sev = format!("{:?}", pg.severity()).to_uppercase();
             let mut out = format!("{sev}:  {}", pg.message());
-            let lead = tx.map_or(0, |(t, ..)| t.lead_len());
+            let lead = tx.map_or(0, |t| t.sent.lead_len());
             if let Some(pos) = pg.position().and_then(|p| match p {
                 PgErrorPosition::Original(pos) => pos.checked_sub(lead).filter(|p| *p > 0),
                 _ => None,
@@ -198,8 +215,8 @@ fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect
     if d.retry.is_some() && db.code().as_deref() == d.retry {
         crdb::retry(&mut out);
     }
-    if let Some((t, schema, typed)) = tx.filter(|_| db.code().as_deref() == Some(UNDEFINED_TABLE)) {
-        t.word(&mut out, db.message(), at, schema, typed);
+    if let Some(t) = tx.filter(|_| db.code().as_deref() == Some(UNDEFINED_TABLE)) {
+        t.word(&mut out, db.message(), at);
     }
     out
 }
@@ -218,9 +235,9 @@ pub(in crate::db) fn run_error(e: &sqlx::Error, sql: &str, d: &Dialect, conn: &C
 pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let d = Dialect::of_conn(&conn)?;
     let schema = req.schema.clone();
-    let mut run = SqlRun::new(req, conn.engine, &conn, cx);
-    let adds = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
-    if let Some(ask) = run.ask(adds).await? {
+    let mut run = SqlRun::new(req, conn.engine, &conn, cx)?;
+    let adds = run.adds;
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let (sql, limit) = if adds {
@@ -233,10 +250,9 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
     let database = run.database.clone();
     let typed = run.text.clone();
     let open = cx.db.open::<Open>(&conn, &database);
-    // Gathered's own: the run on Supabase's Transaction pooler (its lead SET, an earlier run's), made before it runs
+    // Gathered's own: the run on Supabase's Transaction pooler (its lead SET, an earlier run's), made as it starts
     let run_on = async |o: &Open, r: &SqlRun<'_>, token, g: &mut Gathered<Option<TxSent>>| {
-        g.own = o.tx.as_ref().map(|t| t.start(schema.as_deref()));
-        execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g.own.as_ref(), &mut g.col).await.map_err(Failed::Run)
+        execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await.map_err(Failed::Run)
     };
     let then = |ran: &Ran<Failed<sqlx::Error>>, g: &mut Gathered<Option<TxSent>>| {
         // Messages: what each statement did, as the server counted it (an error keeps none, as before)
@@ -245,6 +261,9 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
         }
         Finish { limit, ..Default::default() }
     };
-    let word = |e: &(dyn sqlx::error::DatabaseError + 'static), tx: &Option<TxSent>| words(e, &sql, d, tx.as_ref().map(|t| (t, schema.as_deref(), typed.as_str())));
+    let word = |e: &(dyn sqlx::error::DatabaseError + 'static), tx: &Option<TxSent>| {
+        let pooled = tx.as_ref().map(|sent| PooledRun { sent, schema: schema.as_deref(), typed: &typed });
+        words(e, &sql, d, pooled.as_ref())
+    };
     Ok(run.execute(Some(sql.as_str()), Gathered::new(vec![]), open, run_on, then, word).await)
 }

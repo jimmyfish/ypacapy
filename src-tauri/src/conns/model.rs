@@ -100,14 +100,19 @@ pub enum SslMode {
 }
 
 /// Supabase: which way a connection reaches the project's database, read off its host and port (Conn::supabase_way)
+// in TypeScript (src/bindings/SupabaseWay.ts) each way is its label (SupabaseWay::label)
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub enum SupabaseWay {
     /// Supavisor on 5432: a server connection per client for as long as it stays, so a session behaves as usual
+    #[cfg_attr(test, ts(rename = "Session pooler"))]
     Session,
     /// Supavisor on 6543: each transaction may get another server connection, so nothing set in a session carries
     /// over and named prepared statements don't survive
+    #[cfg_attr(test, ts(rename = "Transaction pooler"))]
     Transaction,
     /// db.<ref>.supabase.co, the database itself (IPv6 only unless the project bought the IPv4 add-on)
+    #[cfg_attr(test, ts(rename = "direct"))]
     Direct,
 }
 
@@ -348,10 +353,11 @@ fn one() -> u8 {
 }
 
 impl Conn {
-    /// What to protect, in its engine's kinds' order (Engine::vocab: STATEMENTS, MONGO_KINDS for MongoDB,
-    /// redis::cli::KINDS for Redis …); every kind when the list was never changed.
+    /// What to protect: the kinds its engine's What to protect lists (Engine::vocab) that its list keeps, in that
+    /// order; every one when the list was never changed. A kind the engine doesn't list asks whatever this holds
+    /// (guard::Vocab::asks).
     pub fn protect_list(&self) -> Vec<&'static str> {
-        self.engine.vocab().kinds.iter().copied().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
+        self.engine.vocab().kinds().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }
 
     /// Its TLS: its own choice, else its engine's. What missing means is each engine's own: MongoDB on for an SRV
@@ -448,8 +454,11 @@ mod tests {
 
     #[test]
     fn protect_list_defaults_to_every_kind_in_order() {
-        assert_eq!(conn(true, None).protect_list(), crate::guard::STATEMENTS.to_vec());
+        // SQLite's own kinds: no TRUNCATE, no GRANT
+        assert_eq!(conn(true, None).protect_list(), ["INSERT", "UPDATE", "DELETE", "ALTER", "DROP", "CREATE"]);
         assert_eq!(conn(true, Some(&["DROP", "DELETE", "NOPE"])).protect_list(), vec!["DELETE", "DROP"]);
+        // a kind SQLite's What to protect doesn't list isn't on it, ticked or not: it always asks
+        assert_eq!(conn(true, Some(&["REPLACE", "DROP"])).protect_list(), vec!["DROP"]);
     }
 
     #[test]

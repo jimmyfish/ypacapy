@@ -49,8 +49,7 @@ export interface EditTarget {
   by: { kind: "pk"; cols: number[] } | { kind: "rowid"; where: (id: string) => string };
 }
 
-/** the result columns of a target's key; none when its rows go by rowid */
-export const keyCols = (t: EditTarget | null | undefined): number[] => (t?.by.kind === "pk" ? t.by.cols : []);
+export { keyCols } from "./editKey";
 
 /** A save's statements, each with the row it changes: an index into set.rows (a new item: rows.length + k). */
 export type EditPlan = { sql: string; row: number }[];
@@ -61,14 +60,20 @@ export type EditPlan = { sql: string; row: number }[];
  * that isn't a table's brings its own (a Redis hash's HSET and HDEL, lib/redisHash.ts).
  */
 export interface EditWay {
-  /** what a row is called: the cell menu's Delete row (item, field) */
+  /** what a row is called: the cell menu's Delete row (item, field), a table tab's Rows, its pager and its empty
+   *  states */
   row: string;
   /** a value can be set to NULL (the cell menu's Set to NULL) */
   nulls: boolean;
-  /** the rows are items: an attribute can be removed and an item added (Remove attribute, Add item, the foot's
-   *  summary), the key columns are the partition and sort keys, a failed save names its item by number, and
-   *  Discard reads Revert once a save failed */
-  items: boolean;
+  /** what a row's value is called where it can be taken off the row, not only changed, and a row added (DynamoDB's
+   *  attributes): Remove attribute (Keep attribute once marked) in the cell menu and the inspector, Add item and the
+   *  summary in the grid's foot, and the absent ones hatched; none: a row's values are only changed */
+  attribute?: string;
+  /** a key column's role, where the key's columns aren't alike (DynamoDB's partition and sort keys): the column head's
+   *  mark; undefined: not one of those */
+  keyRole?: (t: EditTarget, c: number) => "partition" | "sort" | undefined;
+  /** how a failed save speaks of its row, where it isn't a row's (by its key's values, the database's words) */
+  failed?: FailWords;
   /** Save's tooltip, before its shortcut */
   saveTitle: string;
   /** a select's `a.b` is table a read through its index b (PartiQL), not table b in schema a: the rows are a's */
@@ -94,8 +99,23 @@ export interface EditWay {
   saved?: (n: number, table: string, out: Extract<RunOutcome, { kind: "done" }>) => string;
 }
 
+/** How a failed save speaks of its row, where the save goes as one transaction that a failed row takes back whole
+ *  (DynamoDB's items) */
+export interface FailWords {
+  /** the row is named by its number, as the foot's summary says it, not by its key's values */
+  byNumber: boolean;
+  /** what the inspector says after the error, when it names the row */
+  whole: string;
+  /** a row changed since the page was read (`match` reads the error's title): what the inspector says in its place */
+  changed: { match: RegExp; line: string };
+  /** Save failed's tooltip, where it goes to the row */
+  goTo: string;
+  /** what Discard is called once a save failed */
+  discard: string;
+}
+
 /** SQL's way: UPDATE and DELETE by the primary key (or the rowid), in one transaction */
-export const SQL_EDIT: EditWay = { row: "row", nulls: true, items: false, saveTitle: "Write the changes in one transaction" };
+export const SQL_EDIT: EditWay = { row: "row", nulls: true, saveTitle: "Write the changes in one transaction" };
 
 /** How an engine's grid edits are written: its own (caps' gridEdit), else SQL's */
 export const editWay = (engine: Engine | undefined): EditWay => caps(engine).gridEdit ?? SQL_EDIT;

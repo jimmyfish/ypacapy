@@ -22,13 +22,7 @@ async fn exec(s: Arc<Leased>, stop: Arc<AtomicBool>, sql: String) -> Result<u64,
     if stop.load(Ordering::SeqCst) && sql != TX.rollback {
         return Err(OrErr::Other("The statement timeout passed, so ypacapy didn't send it.".into()));
     }
-    tokio::task::spawn_blocking(move || {
-        let r = s.conn.execute(&sql, &[]).map(|r| r.rows_affected()).map_err(OrErr::from);
-        if matches!(&r, Err(e) if e.lost()) {
-            s.spoil();
-        }
-        r
-    })
+    tokio::task::spawn_blocking(move || s.spoil_lost(s.conn.execute(&sql, &[]).map(|r| r.rows_affected()).map_err(OrErr::from)))
     .await
     .map_err(joined)?
 }
@@ -40,7 +34,7 @@ async fn exec(s: Arc<Leased>, stop: Arc<AtomicBool>, sql: String) -> Result<u64,
 pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let apply = async |open: &OrOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<OrErr>, Failed<OrErr>> {
         let s = Arc::new(open.session(conn).await?);
-        call_timeout(&s, call_wait(timeout_s));
+        let calls = s.calls_within(call_wait(timeout_s));
         let stop = Arc::new(AtomicBool::new(false));
         let mut on = (s.clone(), stop.clone());
         let work = transaction(&mut on, &TX, &req.statements, req.ddl, |on, sql| Box::pin(exec(on.0.clone(), on.1.clone(), sql.to_string())), |e: &OrErr| e.to_string());
@@ -48,9 +42,7 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
         if out.is_err() {
             s.spoil();
         }
-        if s.kept() {
-            call_timeout(&s, Some(IDLE_CALL));
-        }
+        drop(calls);
         out.map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await

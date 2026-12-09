@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { buildConn, draftTls, newDraft, urlPatch, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
+import { buildConn, connSecret, draftTls, newDraft, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
 import { addrOf, connSpec, dbField as dbFieldOf } from "../lib/connSpec";
 import { caps, PORTS } from "../lib/caps";
@@ -158,30 +158,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const tlsOf = (d: ConnDraft): TlsMode => draftTls(d, addrOf(conn?.engine) === "rest");
   const tlsNow = tlsOf(draft);
   // only an engine with a URL shows one (CQL's native protocol has none)
-  const url = !spec.url
-    ? ""
-    : urlDraft ??
-      connUrl({
-        engine,
-        host: draft.host,
-        port: draft.port,
-        user: rest && draft.auth !== "basic" ? "" : draft.user,
-        database: draft.database,
-        file: draft.file,
-        sslMode: draft.sslMode,
-        srv: draft.srv,
-        authSource: draft.authSource,
-        replicaSet: draft.replicaSet,
-        readPref: draft.readPref,
-        tls: tlsNow !== "off",
-        prefix: draft.pathPrefix,
-        instance: draft.instance,
-        tlsMode: tlsNow,
-        readIntent: draft.readIntent,
-        readOnly: draft.readOnly,
-        oracleSid: draft.oracleSid,
-        descriptor: draft.descriptor,
-      });
+  const url = !spec.url ? "" : (urlDraft ?? connUrl(urlParts(draft, tlsNow)));
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
@@ -216,14 +193,12 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     if (placeholder) setLine({ kind: "mismatch", text: `The URL still says ${SUPABASE_PASSWORD_PLACEHOLDER}. Type the database password in Password, and ypacapy keeps it in the keychain.` });
   };
 
-  // d: the fields to build from, when they're newer than this render's (a test line's fix, then a test)
-  const build = (d: ConnDraft = draft): Conn => {
-    const c = buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn });
-    // DynamoDB's session token, on an edit (Rust keeps it in the keychain: missing keeps it, "" deletes it). A profile
-    // has none, so one kept from an access key goes; a new secret typed without a token drops the old secret's token
-    if (aws && conn) c.sessionToken = d.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined);
-    return c;
-  };
+  // d: the fields to build from, when they're newer than this render's (a test line's fix, then a test). DynamoDB's
+  // session token, on an edit, is what connSecret says
+  const build = (d: ConnDraft = draft): Conn => ({
+    ...buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn }),
+    ...connSecret(d, { conn, password }).token,
+  });
 
   /** Tests the fields as d has them */
   const runTest = (d: ConnDraft = draft) => {
@@ -233,7 +208,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const server = serverOf(c);
     // a file opens, DynamoDB signs in, Elastic Cloud's Cloud ID, Oracle's service: the engine's own words (connSpec)
     const text = spec.test?.testing?.(c, server) ?? `Connecting to ${server}`;
-    return void test.run(c, aws && d.awsAuth !== "keys" ? null : password || null, text);
+    return void test.run(c, connSecret(d, { conn, password }).test, text);
   };
 
   // a test line's fix (Oracle's Connect by SID after ORA-12514): the fields change, and the test runs again on them
@@ -262,12 +237,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     if (action === "test") return runTest();
     const c = build();
     try {
-      // a new connection without a password stores none; an edit keeps the keychain's when the field is empty.
-      // Save & connect opens it (reconnecting a live session so it picks up the change);
+      // the password as connSecret says (a new connection without one stores none; an edit keeps the keychain's when
+      // the field is empty). Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
-      // DynamoDB with a profile keeps no secret: one kept from an access key goes
-      const pass = lite ? null : aws && draft.awsAuth !== "keys" ? (conn ? (conn.awsAuth === "keys" ? "" : null) : "") : password ? password : conn ? null : "";
-      await useStore.getState().saveConn(c, pass, { saved: onClose, reconnect: true, open: action === "connect" });
+      await useStore.getState().saveConn(c, connSecret(draft, { conn, password }).save, { saved: onClose, reconnect: true, open: action === "connect" });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
     }

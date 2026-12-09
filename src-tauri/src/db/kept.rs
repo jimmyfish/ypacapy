@@ -9,6 +9,7 @@ use std::hash::Hash;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{MutexGuard, PoisonError};
 
+use futures_util::future::join_all;
 use tokio::sync::OnceCell;
 
 use super::*;
@@ -91,11 +92,13 @@ struct Cell<T> {
     /// taken out (closed) before its open landed: whichever call's open lands in it owes the close. Read and set
     /// under Keep's lock, with what `take` saw.
     owed: AtomicBool,
+    /// the connection's own heartbeat choice, as it was when the cell was made; None follows Settings
+    heartbeat: Option<bool>,
 }
 
-impl<T> Default for Cell<T> {
-    fn default() -> Self {
-        Cell { open: OnceCell::new(), owed: AtomicBool::new(false) }
+impl<T> Cell<T> {
+    fn new(heartbeat: Option<bool>) -> Self {
+        Cell { open: OnceCell::new(), owed: AtomicBool::new(false), heartbeat }
     }
 }
 
@@ -113,9 +116,9 @@ impl<K: Eq + Hash + Clone, T> Keep<K, T> {
         keep
     }
 
-    /// `value` kept under `key`, as if opened there
+    /// `value` kept under `key`, as if opened there (its heartbeat following Settings)
     pub fn put(&self, key: K, value: Arc<T>) {
-        self.cells().insert(key, Arc::new(Cell { open: OnceCell::new_with(Some(value)), owed: AtomicBool::new(false) }));
+        self.cells().insert(key, Arc::new(Cell { open: OnceCell::new_with(Some(value)), ..Cell::new(None) }));
     }
 
     fn cells(&self) -> MutexGuard<'_, HashMap<K, Arc<Cell<T>>>> {
@@ -125,13 +128,14 @@ impl<K: Eq + Hash + Clone, T> Keep<K, T> {
     /// The one kept under `key`, else what `open` gives, kept. A failed open keeps nothing: the next call opens
     /// again (one already waiting on the key tries its own).
     pub async fn get_or_open<E>(&self, key: K, open: impl Future<Output = Result<T, E>>) -> Result<Arc<T>, E> {
-        self.open_owed(key, open).await.map(|(o, _)| o)
+        self.open_owed(key, None, open).await.map(|(o, _)| o)
     }
 
     /// The same, and whether the caller owes the open a close: its key was taken out (closed) while it was opening,
-    /// so it isn't kept and the close never saw it. Only one call is told so per orphan.
-    pub async fn open_owed<E>(&self, key: K, open: impl Future<Output = Result<T, E>>) -> Result<(Arc<T>, bool), E> {
-        let cell = self.cells().entry(key.clone()).or_default().clone();
+    /// so it isn't kept and the close never saw it. Only one call is told so per orphan. `heartbeat`: the
+    /// connection's own choice, kept beside the open (`beating`).
+    pub async fn open_owed<E>(&self, key: K, heartbeat: Option<bool>, open: impl Future<Output = Result<T, E>>) -> Result<(Arc<T>, bool), E> {
+        let cell = self.cells().entry(key.clone()).or_insert_with(|| Arc::new(Cell::new(heartbeat))).clone();
         let got = cell.open.get_or_try_init(|| async { open.await.map(Arc::new) }).await.cloned();
         let mut cells = self.cells();
         match got {
@@ -153,8 +157,18 @@ impl<K: Eq + Hash + Clone, T> Keep<K, T> {
     }
 
     /// Every open one, with its key
+    #[cfg(test)]
     pub fn opened(&self) -> Vec<(K, Arc<T>)> {
-        self.cells().iter().filter_map(|(k, c)| c.open.get().map(|o| (k.clone(), o.clone()))).collect()
+        self.open_where(|_| true)
+    }
+
+    /// Every open one the heartbeat pings, with its key: its connection's own choice, else Settings' (`global`)
+    pub fn beating(&self, global: bool) -> Vec<(K, Arc<T>)> {
+        self.open_where(|c| c.heartbeat.unwrap_or(global))
+    }
+
+    fn open_where(&self, which: impl Fn(&Cell<T>) -> bool) -> Vec<(K, Arc<T>)> {
+        self.cells().iter().filter(|(_, c)| which(c)).filter_map(|(k, c)| c.open.get().map(|o| (k.clone(), o.clone()))).collect()
     }
 
     /// Takes out every key `which` picks, opens still running on them included; what was open, for closing. An open
@@ -198,7 +212,8 @@ impl DbState {
 }
 
 /// How an engine's connection is opened, kept and pinged. Implemented by each engine's open type (the sqlx `Open`,
-/// SQL Server's `SOpen`, …); every REST client is one through RestClient.
+/// SQL Server's `SOpen`, …); every REST client is one through RestClient. Whether the heartbeat pings it is the
+/// connection's (Keep keeps its choice beside it), never on a file: a file doesn't drop like a server does.
 pub(in crate::db) trait Kept: Send + Sync + Sized + 'static {
     /// what one is kept under: `PerConn`, or (connection id, database)
     type Key: KeepKey;
@@ -209,20 +224,22 @@ pub(in crate::db) trait Kept: Send + Sync + Sized + 'static {
     /// opens one, signed in with the keychain's secret: what the server is is part of connecting. The error says
     /// whether anything answered (OpenErr.lost), in the engine's own reading of its driver's error.
     fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> impl Future<Output = Result<Self, OpenErr>> + Send;
-    /// the connection's own heartbeat choice; None follows Settings
-    fn heartbeat(&self) -> Option<bool>;
-    /// pinged at all: a file doesn't drop like a server does
-    fn beats(&self) -> bool {
-        true
-    }
+    /// what the server says it is, as connecting read it, for the outcome and the query line: "PostgreSQL 16.4"
+    fn server(&self) -> &str;
     /// one heartbeat check: Some(answered), None when there was nothing to ask (every client busy with a run)
     fn beat(&self) -> impl Future<Output = Option<bool>> + Send;
-    /// opened again by the heartbeat after a run lost it (a file never is)
-    fn reopens(_conn: &Conn) -> bool {
-        true
-    }
     /// what closing does besides forgetting them (a run still holding one keeps it until it ends)
     fn closed(_gone: Vec<Arc<Self>>) {}
+}
+
+/// The connection's heartbeat choice, as Keep keeps it beside what it opened: a file's is off (it doesn't drop like
+/// a server does), anything else's its own (None follows Settings)
+fn heartbeat_of(conn: &Conn) -> Option<bool> {
+    if conn.engine.file_based() {
+        Some(false)
+    } else {
+        conn.heartbeat
+    }
 }
 
 /// A connection's open one for `database`, opened on demand and kept for the session. One whose connection was
@@ -232,7 +249,7 @@ pub(in crate::db) async fn open<K: Kept>(state: &DbState, conn: &Conn, database:
     let (open, owed) = state
         .opens
         .of::<K>()
-        .open_owed(key.clone(), async {
+        .open_owed(key.clone(), heartbeat_of(conn), async {
             let secret = password_for(conn).await.map_err(OpenErr::refused)?;
             // whatever asked for it, opening is part of connecting
             console::again("Connect", K::connect(conn, &key, secret)).await
@@ -259,9 +276,9 @@ fn close_when_free<K: Kept>(open: Arc<K>) {
     });
 }
 
-/// Open the connection again after a drop: its own database, client or console
+/// Open the connection again after a drop: its own database, client or console (a file never is)
 pub(in crate::db) async fn reopen<K: Kept>(state: &DbState, conn: &Conn) -> Result<(), String> {
-    if !K::reopens(conn) {
+    if conn.engine.file_based() {
         return Ok(());
     }
     open::<K>(state, conn, "").await.map(|_| ()).map_err(String::from)
@@ -276,29 +293,25 @@ pub(in crate::db) fn close<K: Kept>(state: &DbState, id: &str) {
 }
 
 /// The optional heartbeat on each open one that has it on, by connection: every one a connection has open (one per
-/// database) has to answer
-pub(in crate::db) async fn heartbeat<K: Kept>(state: &DbState, global: bool, beat: &mut Beat<'_>) {
+/// database) has to answer. Every check runs at once, each up to BEAT_WAIT; what each connection's found comes back
+/// for the tick to tell (Beat::done).
+pub(in crate::db) async fn heartbeat<K: Kept>(state: &DbState, global: bool, beat: &Beat<'_>) -> Vec<(String, Option<bool>)> {
     let mut by_conn: Vec<(String, Vec<Arc<K>>)> = vec![];
-    for (k, o) in state.opens.of::<K>().opened().into_iter().filter(|(_, o)| o.beats() && o.heartbeat().unwrap_or(global)) {
+    for (k, o) in state.opens.of::<K>().beating(global) {
         let id = k.conn_id();
         match by_conn.iter_mut().find(|(x, _)| x == id) {
             Some((_, v)) => v.push(o),
             None => by_conn.push((id.to_string(), vec![o])),
         }
     }
-    for (id, opens) in by_conn {
+    let checks = by_conn.into_iter().map(|(id, opens)| {
         beat.start(&id);
-        let mut up = None;
-        for o in opens {
-            match console::scope(&id, Who::App, "Heartbeat", o.beat()).await {
-                Some(false) => {
-                    up = Some(false);
-                    break;
-                }
-                Some(true) => up = Some(true),
-                None => {}
-            }
+        async move {
+            let ups = join_all(opens.iter().map(|o| console::scope(&id, Who::App, "Heartbeat", o.beat()))).await;
+            // one that didn't answer is the connection's answer; else one that did
+            let up = if ups.contains(&Some(false)) { Some(false) } else { ups.into_iter().find(Option::is_some).flatten() };
+            (id, up)
         }
-        beat.done(&id, up);
-    }
+    });
+    join_all(checks).await
 }

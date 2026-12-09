@@ -6,5 +6,9 @@
 .level-btn .select-chev { position: absolute; top: 50%; right: 10px; width: 14px; height: 14px; transform: translateY(-50%); color: var(--color-muted); }
 .level-btn[aria-expanded="true"] { border-color: var(--color-focus); }
 .level-pick .guard-menu { width: max-content; }
-/* security level menu: the name over a one-line description */
-.guard-menu .gm-text { display: grid; gap: 1px; flex: 1; }
+/* security level menu (the tab bar's and the dialog field's): wider, taller rows for the name over its description
+   (.menu-desc), a tick on the picked level. .menu.guard-menu, so it outranks the .menu kit in src/styles.css */
+.menu.guard-menu { min-width: 280px; }
+.menu.guard-menu button { min-height: 44px; }
+.menu.guard-menu button .tick { color: var(--color-link); }
+.menu.guard-menu button[aria-checked="false"] .tick { visibility: hidden; }

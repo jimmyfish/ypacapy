@@ -1,0 +1,7 @@
+/* RedisSide.tsx: its own rules, moved out of Sidebar.css in their original order. The head, tools, tree note and scan
+ * line it shares with the other sidebars are in src/styles.css. */
+/* a key with a TTL: a timer at the row's end, the time left on hover. Expiring only is the same timer, pressed
+   (.icon-btn.ttl-only, so it outranks .icon-btn[aria-pressed="true"] and .icon-btn:hover in src/styles.css) */
+.rttl { display: inline-flex; flex-shrink: 0; margin-left: auto; padding-left: var(--space-2xs); color: var(--color-warn); }
+.rttl .ico { width: 13px; height: 13px; }
+.icon-btn.ttl-only[aria-pressed="true"] { color: var(--color-warn); border-color: var(--color-warn); background: var(--color-paper-2); }

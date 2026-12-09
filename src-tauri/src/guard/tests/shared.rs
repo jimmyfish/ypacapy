@@ -19,18 +19,12 @@ pub(super) const SQL_ENGINES: [Engine; 12] = [
     Engine::Oracle,
 ];
 
+/// SHOW returns rows on every engine, parsed or not
 #[test]
-fn cockroach_reads() {
-    let cr = Engine::Cockroach;
-    assert!(classify("show ranges from table orders", cr).last_is_query);
-    assert!(classify("set cluster setting sql.defaults.statement_timeout = '30s'", cr).kinds.contains(&Kind::ClusterSetting));
-    // the row limit goes on a plain select, as in PostgreSQL
-    assert!(classify("select * from orders", cr).limitable);
-    assert!(!classify("show tables", cr).limitable);
-    // SHOW returns rows on every engine, parsed or not
+fn show_answers_with_rows() {
     assert!(classify("show search_path", Engine::Postgres).last_is_query);
     assert!(classify("show tables", Engine::Mysql).last_is_query);
-    assert!(classify("show jobs", cr).last_is_query);
+    assert!(classify("show jobs", Engine::Cockroach).last_is_query);
 }
 
 #[test]
@@ -147,20 +141,6 @@ fn row_limit_target() {
     assert_eq!(&"select 'a;b' from t"[..c.end], "select 'a;b' from t");
 }
 
-#[test]
-fn writes_in_follows_the_kinds_order() {
-    let ops = |v: &[&'static str]| v.iter().map(|k| (*k, format!("{k} …"))).collect::<Vec<(&'static str, String)>>();
-    // duplicates collapse even when they are not next to each other
-    assert_eq!(writes_in(&ops(&["set", "del", "set"]), &["set", "del"]), ["set", "del"]);
-    // the order is the kinds list's, not the run's
-    assert_eq!(writes_in(&ops(&["set", "del", "set"]), &["del", "set"]), ["del", "set"]);
-    assert_eq!(writes_in(&ops(&["drop", "insert", "update", "insert"]), &crate::db::mongo::shell::MONGO_KINDS), ["insert", "update", "drop"]);
-    // a kind the list doesn't have goes last, in the order the run has it
-    assert_eq!(writes_in(&ops(&["zz", "set", "aa", "zz"]), &["del", "set"]), ["set", "zz", "aa"]);
-    // reads only: nothing to ask about
-    assert!(writes_in(&[], &["set", "del"]).is_empty());
-}
-
 /// A plain SELECT reads as it always has, on DuckDB and on the shared reading
 #[test]
 fn plain_select_classified_as_before() {
@@ -198,13 +178,6 @@ fn a_querys_own_limit_both_ways() {
     assert!(!classify("select * from orders offset 10 rows fetch next 5 rows only", pg).limitable);
     // and 5 rows is no big limit
     assert!(warned("select * from orders offset 10 rows fetch next 5 rows only", pg, false, false).is_empty());
-
-    let ms = Engine::Mssql;
-    let c = classify("select * from orders order by id offset 10 rows fetch next 5 rows only", ms);
-    assert!(!c.limitable);
-    assert_eq!(c.limits, [Some(5)]);
-    let c = classify("select * from orders order by id offset 0 rows fetch first 1 row only", ms);
-    assert_eq!(c.limits, [Some(1)]);
 }
 
 // ---------- MERGE: MERGE plus what its WHEN clauses do, on every engine ----------
@@ -271,18 +244,6 @@ fn statement_at_in_the_gap_on_postgres() {
     let text = "select 1\n;\nselect 2";
     assert_eq!(picked(text, u16("select 1\n"), pg).as_deref(), Some("select 1"));
     assert_eq!(picked(text, u16("select 1\n;"), pg).as_deref(), Some("select 1"));
-}
-
-#[test]
-fn statement_at_keeps_a_cassandra_batch_whole() {
-    let cs = Engine::Cassandra;
-    let batch = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch";
-    let text = format!("{batch};\nselect * from orders");
-    // anywhere in the batch, its own lines included: the whole batch
-    for at in [u16("begin"), u16("begin batch\n  delete"), u16("begin batch\n  delete from orders where id = 1;\n  upd"), u16("begin batch\n")] {
-        assert_eq!(picked(&text, at, cs).as_deref(), Some(batch), "{at}");
-    }
-    assert_eq!(picked(&text, u16(&text), cs).as_deref(), Some("select * from orders"));
 }
 
 // ---------- a long one-line text: positions are O(n) ----------

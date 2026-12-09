@@ -32,10 +32,10 @@ use aws_smithy_http_client::tls;
 use super::*;
 
 mod edits;
-pub(crate) mod errors;
-pub(crate) mod partiql;
+mod errors;
+mod partiql;
 mod run;
-pub(crate) mod values;
+mod values;
 
 #[cfg(test)]
 mod tests;
@@ -45,7 +45,7 @@ pub(super) use run::run;
 
 use super::page_memo::PageMemo;
 use super::sql_run::RunErr;
-use errors::{from_sdk, profile_of, test_words, DErr, DyDb};
+use errors::{denied, from_sdk, profile_of, test_words, DErr, DyDb};
 
 /// The tree reads DescribeTable for this many tables at once
 const DESCRIBE_AT_ONCE: usize = 8;
@@ -60,7 +60,7 @@ const ATTEMPTS: u32 = 3;
 
 /// One index of a table, from DescribeTable
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Index {
+pub(super) struct Index {
     pub name: String,
     /// global (its own partition key) or local (the table's partition key, another sort key)
     pub global: bool,
@@ -76,7 +76,7 @@ pub(crate) struct Index {
 /// What DescribeTable says about a table, as ypacapy uses it: its keys (name and type tag), the type of every
 /// attribute a key is on, its indexes, its item count and its capacity
 #[derive(Debug, Clone, PartialEq, Default)]
-pub(crate) struct Shape {
+pub(super) struct Shape {
     pub table: String,
     pub partition: (String, String),
     pub sort: Option<(String, String)>,
@@ -143,7 +143,7 @@ fn projection_words(p: Option<&aws_sdk_dynamodb::types::Projection>) -> String {
 }
 
 /// A table's shape from its description
-pub(crate) fn shape_of(d: &TableDescription) -> Shape {
+fn shape_of(d: &TableDescription) -> Shape {
     let types: Vec<(String, String)> = d.attribute_definitions().iter().map(|a| (a.attribute_name().to_string(), a.attribute_type().as_str().to_string())).collect();
     let ty = |n: &str| types.iter().find(|(x, _)| x == n).map(|(_, t)| t.clone()).unwrap_or_default();
     let (pk, sk) = key_pair(d.key_schema());
@@ -194,7 +194,6 @@ pub struct DyOpen {
     pub region: String,
     /// "DynamoDB, ap-southeast-1", or "DynamoDB Local, http://localhost:8000"
     pub server: String,
-    pub heartbeat: Option<bool>,
     /// what DescribeTable said, by table: kept for the session, read again by the tree and Keys and indexes
     shapes: StdMutex<HashMap<String, Arc<Shape>>>,
     /// the NextTokens the console's paged selects were given, by place and the offset of the page each fetches
@@ -263,14 +262,13 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<DyOpen, OpenEr
     if let Some(creds) = cfg.credentials_provider() {
         if let Err(e) = creds.provide_credentials().await {
             let text = aws_sdk_dynamodb::error::DisplayErrorContext(&e).to_string();
-            return Err(OpenErr::new(test_words(&DErr::Server(DyDb::SignIn(text)), conn, &region, None).replace("test again", "connect again"), false));
+            return Err(OpenErr::new(test_words(&DErr::Server(DyDb::SignIn(text)), conn, &region, None, "connect"), false));
         }
     }
     Ok(DyOpen {
         client: Client::new(&cfg),
         server: server_of(conn, &region),
         region,
-        heartbeat: conn.heartbeat,
         shapes: Default::default(),
         pages: Default::default(),
     })
@@ -320,19 +318,13 @@ impl Kept for DyOpen {
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
         connect(conn, secret).await
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
+    fn server(&self) -> &str {
+        &self.server
     }
     /// ListTables, one name: the cheapest request DynamoDB answers
     async fn beat(&self) -> Option<bool> {
         let call = async { self.client.list_tables().limit(1).send().await.map_err(from_sdk) };
         Some(console::ping("ListTables limit 1", BEAT_WAIT, call, |_| "ok".into(), DErr::text).await)
-    }
-}
-
-impl sql_run::Served for DyOpen {
-    fn server(&self) -> &str {
-        &self.server
     }
 }
 
@@ -344,7 +336,7 @@ pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestRe
     let t = Instant::now();
     let (cfg, region) = sdk_config(conn, password).await?;
     let endpoint = endpoint_of(conn);
-    let fail = |e: DErr| test_words(&e, conn, &region, endpoint.as_deref());
+    let fail = |e: DErr| test_words(&e, conn, &region, endpoint.as_deref(), "test");
     let who = match &endpoint {
         Some(_) => None,
         None => {
@@ -356,7 +348,7 @@ pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestRe
     let note = match (list_tables(&client).await, &who) {
         (Ok(names), Some(arn)) => format!("Signed in as {arn}, {}", console::count(names.len(), "table")),
         (Ok(names), None) => console::count(names.len(), "table"),
-        (Err(DErr::Server(DyDb::Service { code, .. })), Some(arn)) if code == "AccessDeniedException" => {
+        (Err(e), Some(arn)) if denied(&e) => {
             format!("Signed in as {arn}, but ListTables was denied (dynamodb:ListTables isn't allowed). The tree stays empty. A table you name in a query still works if the role can read it.")
         }
         (Err(e), _) => return Err(fail(e)),
@@ -379,7 +371,7 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, _schema: &str) 
     let o = state.open::<DyOpen>(conn, "").await?;
     let names = match o.tables().await {
         Ok(n) => n,
-        Err(DErr::Server(DyDb::Service { code, .. })) if code == "AccessDeniedException" => vec![],
+        Err(e) if denied(&e) => vec![],
         Err(e) => return Err(e.text()),
     };
     let mut counts: HashMap<String, i64> = HashMap::new();
@@ -493,4 +485,8 @@ impl EngineDriver for Dynamodb {
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         apply_edits(req, conn, cx).await
     }
+    fn lost_hint(&self, _conn: &Conn) -> String {
+        "DynamoDB stopped answering while the statement ran. A write may still have landed.".into()
+    }
+    const DID_NOT_RUN: &'static str = "The statement did not run";
 }

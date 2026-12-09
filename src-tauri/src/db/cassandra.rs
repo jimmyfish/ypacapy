@@ -44,8 +44,8 @@ mod values;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{open_info, schema_objects, table_columns, table_info};
-pub use run::run;
+use catalog::{open_info, schema_objects, table_columns, table_info};
+use run::run;
 
 use catalog::query_rows;
 use errors::{connect_err, CErr};
@@ -99,7 +99,6 @@ pub struct COpen {
     pub cluster: String,
     /// "Cassandra 5.0.6"
     pub server: String,
-    pub heartbeat: Option<bool>,
     /// by keyspace; "" is the session without one
     sessions: Keep<String, Session>,
     /// where the connection's own keyspace (its Keyspace field) went
@@ -193,7 +192,6 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize)
         dc,
         cluster,
         server,
-        heartbeat: conn.heartbeat,
         sessions: Keep::holding(home.clone(), s),
         home,
         pages: Default::default(),
@@ -219,8 +217,8 @@ impl Kept for COpen {
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
         Ok(connect(conn, secret).await?.0)
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
+    fn server(&self) -> &str {
+        &self.server
     }
     /// `select release_version from system.local` through the session its catalog reads use (the connection's own
     /// keyspace's, open since connecting)
@@ -231,16 +229,10 @@ impl Kept for COpen {
     }
 }
 
-impl sql_run::Served for COpen {
-    fn server(&self) -> &str {
-        &self.server
-    }
-}
-
 // ---------- connections ----------
 
 /// New connection > Test: a session, the version, cluster and datacenter, closed again
-pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
     let (open, n) = connect(conn, password).await?;
     let ms = t.elapsed().as_millis() as u64;
@@ -276,4 +268,8 @@ impl EngineDriver for Cassandra {
     fn read_only(&self, conn: &Conn) -> String {
         driver::tables_read_only(conn)
     }
+    fn lost_hint(&self, _conn: &Conn) -> String {
+        "Cassandra stopped answering while the statement ran. A write may still have landed.".into()
+    }
+    const DID_NOT_RUN: &'static str = "The statement did not run";
 }

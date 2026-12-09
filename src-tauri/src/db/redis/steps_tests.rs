@@ -2,7 +2,7 @@
 //! ops (kind, COMMAND) in Commands to ask about's order, whether a command is unknown, which commands count as a
 //! write (the last one's reply says what it changed) and which leave the tree stale, and the parse error's box.
 //! Every expected value is what the run gave when redis_cli::kind was asked again per use. Written against the
-//! shared classifier (db/kinds.rs OpGuard) with `RedisGuard` in redis/cli.rs, as EsGuard is for Elasticsearch.
+//! shared classifier (guard/ops.rs OpGuard) with `RedisGuard` in redis/cli.rs, as EsGuard is for Elasticsearch.
 //!
 //! The adapters at the top are the only place that names the run's API: rename there if the shape moves.
 
@@ -43,7 +43,7 @@ fn op(k: &'static str, o: &str) -> (&'static str, String) {
 
 #[test]
 fn ops_come_in_commands_to_ask_abouts_order() {
-    // written in another order: sorted by KINDS (strings, hashes, …, server, KEYS), stable within a kind
+    // written in another order: sorted by RedisKind's rows (strings, hashes, …, server, KEYS), stable within a kind
     let (o, unknown) = ops("EXPIRE c 10\nSET a 1\nFLUSHDB\nHSET h f v\nKEYS *\nCONFIG SET maxmemory 1gb\nZADD z 1 m\nAPPEND a x");
     assert_eq!(o, vec![op("strings", "SET"), op("strings", "APPEND"), op("hashes", "HSET"), op("zsets", "ZADD"), op("expire", "EXPIRE"), op("flush", "FLUSHDB"), op("server", "CONFIG SET"), op("KEYS", "KEYS")]);
     assert!(!unknown);

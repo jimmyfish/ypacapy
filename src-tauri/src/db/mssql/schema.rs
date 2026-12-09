@@ -96,14 +96,14 @@ pub(super) async fn query_rows(c: &mut MsClient, sql: &str, binds: &[&str]) -> R
 /// A catalog read on a pooled client: one console history entry
 pub(in crate::db) async fn catalog(open: &SOpen, sql: &str, binds: &[&str]) -> Result<TextRows, String> {
     let fetch = async {
-        let mut l = open.lease().await?;
+        let mut l = open.checkout().await.map_err(|e| checkout_text(e, open.wait))?;
         let r = query_rows(&mut l, sql, binds).await;
         if r.as_ref().is_err_and(is_lost) {
             l.spoil();
         }
-        r
+        r.map_err(|e| ms_err(&e))
     };
-    console::sent(console::with_binds(sql, binds, console::Binds::AtP)).run(fetch, rows_text, ms_err).await.map_err(|e| ms_err(&e))
+    console::sent(console::with_binds(sql, binds, console::Binds::AtP)).run(fetch, rows_text, String::clone).await
 }
 
 /// A column's type as T-SQL writes it: nvarchar(50), varchar(max), decimal(12,2), datetime2(3)
@@ -125,7 +125,7 @@ pub(in crate::db) fn is_pk(c: &str) -> String {
     )
 }
 
-pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &str) -> Result<SchemaObjects, String> {
+pub(super) async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &str) -> Result<SchemaObjects, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     // sys.partitions' row count is metadata: an estimate, like the other engines', nothing is counted
     let tables = catalog(
@@ -152,7 +152,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &st
     })
 }
 
-pub async fn table_columns(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<Vec<ColumnBrief>, String> {
+pub(super) async fn table_columns(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<Vec<ColumnBrief>, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     let rows = catalog(
         &open,
@@ -172,7 +172,7 @@ pub(super) fn default_sql(d: Option<String>) -> Option<String> {
     })
 }
 
-pub async fn table_info(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<TableInfo, String> {
+pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: &str, t: &str) -> Result<TableInfo, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     let cols = catalog(
         &open,

@@ -78,9 +78,6 @@ impl Steps for RedisSteps {
             _ => None,
         }
     }
-    fn server(open: &ROpen) -> String {
-        open.server.clone()
-    }
     fn history_db(open: &ROpen, _begun: &Begun<'_>) -> String {
         open.db.to_string()
     }

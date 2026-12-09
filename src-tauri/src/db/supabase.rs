@@ -1,14 +1,17 @@
 //! Supabase's Transaction pooler (Supavisor on 6543): each run can get another server connection, so the tab's schema
 //! goes in the same text as the run, and a SET from an earlier run is gone by the next one. What's here reads a run's
 //! text and its error for that: the SET a run made, the table an error names, the fix that names the schema.
-//! The sqlx run reaches all of it through an Open's TxPooler, and never asks which way a connection went in.
+//! The sqlx run reaches all of it through an Open's Backend::Pooled, chosen once when the Open is made.
 
 use std::sync::Mutex;
 
+use sqlparser::dialect::PostgreSqlDialect;
+use sqlparser::tokenizer::{Token, Tokenizer};
 use sqlx::postgres::PgConnectOptions;
 
 use super::{quote_ident, Recover, RunError};
 use crate::conns::{Conn, Engine};
+use crate::console;
 
 /// Test's answer on Supabase: the server and which way it went in, "PostgreSQL 17.6 on Supabase, Session pooler";
 /// any other engine's server as it is
@@ -19,9 +22,9 @@ pub(in crate::db) fn served(conn: &Conn, server: String) -> String {
     }
 }
 
-/// The Transaction pooler's part of an Open whose connection goes through it (Conn::tx_pooler): the tab's schema
-/// goes in the run's own text, there's no backend to cancel, and a run that only set search_path is remembered for
-/// the next run's missing table
+/// The Transaction pooler's part of an Open whose connection goes through it (Conn::tx_pooler, Backend::Pooled): the
+/// tab's schema goes in the run's own text, there's no backend to cancel, and a run that only set search_path is
+/// remembered for the next run's missing table
 #[derive(Default)]
 pub(in crate::db) struct TxPooler {
     /// the schema the last run that was only a `set search_path` named, after it ran. The next run can't see that
@@ -30,25 +33,16 @@ pub(in crate::db) struct TxPooler {
 }
 
 impl TxPooler {
-    /// The pooler's part for a connection that goes through it, None for any other
-    pub fn of(conn: &Conn) -> Option<TxPooler> {
-        conn.tx_pooler().then(TxPooler::default)
-    }
-
-    /// Supavisor's Transaction pooler can't keep a prepared statement between transactions: sqlx then uses unnamed
-    /// ones only
-    pub fn options(conn: &Conn, o: PgConnectOptions) -> PgConnectOptions {
-        if conn.tx_pooler() {
-            o.statement_cache_capacity(0)
-        } else {
-            o
-        }
+    /// A pool for a connection through it: Supavisor's Transaction pooler can't keep a prepared statement between
+    /// transactions, so sqlx uses unnamed ones only
+    pub fn options(o: PgConnectOptions) -> PgConnectOptions {
+        o.statement_cache_capacity(0)
     }
 
     /// A run starts: the SET that goes before its text for the tab's `schema`, and the schema an earlier run's own SET
     /// named, read before this run
     pub fn start(&self, schema: Option<&str>) -> TxSent {
-        TxSent { lead: tx_lead(schema), remembered: self.path.lock().ok().and_then(|p| p.clone()) }
+        TxSent { lead: tx_lead(schema), remembered: self.path.lock().ok().and_then(|p| p.clone()), lead_done: None }
     }
 
     /// A run that went through: the pooler forgets a SET by the next run, so the schema a run that was only a
@@ -65,12 +59,33 @@ impl TxPooler {
 /// One run on the Transaction pooler, from TxPooler::start
 pub(in crate::db) struct TxSent {
     /// tx_lead's SET, sent before the person's text
-    pub lead: Option<String>,
+    lead: Option<String>,
     /// the schema the last run's own SET named (TxPooler::path), when one did
-    pub remembered: Option<String>,
+    remembered: Option<String>,
+    /// the lead SET's own CommandComplete, which isn't one of the person's statements: when it came, and how long
+    lead_done: Option<(console::Started, f64)>,
 }
 
 impl TxSent {
+    /// One of the run's CommandCompletes came, the person's statement starting at `mark`: true when it's the lead
+    /// SET's (the first, when one was sent), which isn't one of theirs. Its time is kept for the console history,
+    /// and the person's first statement starts its clock now.
+    pub fn lead_ends(&mut self, mark: &mut console::Started) -> bool {
+        if self.lead.is_none() || self.lead_done.is_some() {
+            return false;
+        }
+        self.lead_done = Some((*mark, mark.ms()));
+        *mark = console::start();
+        true
+    }
+
+    /// The lead SET in the console history, as part of connecting, once it went through
+    pub async fn log_lead(&self) {
+        if let (Some(l), Some((at, ms))) = (&self.lead, self.lead_done) {
+            console::again("Connect", async { console::log(&at, l.trim()).took(ms).send() }).await;
+        }
+    }
+
     /// What goes to the server: the lead, then the run's text
     pub fn wrap(&self, sql: &str) -> String {
         match &self.lead {
@@ -84,21 +99,23 @@ impl TxSent {
         self.lead.as_ref().map_or(0, |l| l.chars().count())
     }
 
-    /// A missing table (42P01) in the run's error, worded for the pooler (undefined_table). `schema`: the tab's, None
-    /// for none; `typed`: the text as typed, without the row limit ypacapy adds: what the Fix rewrites.
-    pub fn word(&self, e: &mut RunError, message: &str, at: Option<usize>, schema: Option<&str>, typed: &str) {
-        undefined_table(e, message, at, &TxRun { schema: schema.filter(|s| !s.is_empty()), remembered: self.remembered.as_deref(), typed });
-    }
 }
 
 /// A run on the Transaction pooler, as its error needs it
-struct TxRun<'a> {
+pub(in crate::db) struct PooledRun<'a> {
+    /// what went to the server (the lead before the text) and what an earlier run's SET named
+    pub sent: &'a TxSent,
     /// the schema picked for the tab, None for none
-    schema: Option<&'a str>,
-    /// the schema the last run's own SET named (TxSent::remembered), when one did
-    remembered: Option<&'a str>,
+    pub schema: Option<&'a str>,
     /// the text as typed, without the row limit ypacapy adds: what the Fix rewrites
-    typed: &'a str,
+    pub typed: &'a str,
+}
+
+impl PooledRun<'_> {
+    /// A missing table (42P01) in the run's error, worded for the pooler (undefined_table)
+    pub fn word(&self, e: &mut RunError, message: &str, at: Option<usize>) {
+        undefined_table(e, message, at, self);
+    }
 }
 
 /// What goes before the run's text on the Transaction pooler: the tab's schema, set in the same text so it lands on
@@ -122,59 +139,23 @@ enum Piece {
     Semicolon,
 }
 
-/// The text cut into Pieces, comments dropped; None for anything a SET of search_path never holds
+/// The text as Pieces, from sqlparser's tokenizer (PostgreSQL dialect), comments dropped; None for text that doesn't
+/// tokenize, or holds anything a SET of search_path never does
 fn pieces(sql: &str) -> Option<Vec<Piece>> {
+    let tokens = Tokenizer::new(&PostgreSqlDialect {}, sql).tokenize().ok()?;
     let mut out = vec![];
-    let mut it = sql.chars().peekable();
-    while let Some(c) = it.next() {
-        match c {
-            c if c.is_whitespace() => {}
-            '-' if it.peek() == Some(&'-') => {
-                for c in it.by_ref() {
-                    if c == '\n' {
-                        break;
-                    }
-                }
-            }
-            '/' if it.peek() == Some(&'*') => {
-                it.next();
-                let mut prev = ' ';
-                loop {
-                    let c = it.next()?;
-                    if prev == '*' && c == '/' {
-                        break;
-                    }
-                    prev = c;
-                }
-            }
-            '"' | '\'' => {
-                let mut inside = String::new();
-                loop {
-                    match it.next()? {
-                        // a doubled quote is the quote itself
-                        q if q == c && it.peek() == Some(&c) => {
-                            it.next();
-                            inside.push(c);
-                        }
-                        q if q == c => break,
-                        x => inside.push(x),
-                    }
-                }
-                out.push(Piece::Quoted(inside));
-            }
-            ',' => out.push(Piece::Comma),
-            '=' => out.push(Piece::Equals),
-            ';' => out.push(Piece::Semicolon),
-            c if c.is_alphanumeric() || c == '_' || c == '$' => {
-                let mut w = c.to_lowercase().to_string();
-                while let Some(&n) = it.peek().filter(|n| n.is_alphanumeric() || **n == '_' || **n == '$') {
-                    w.extend(n.to_lowercase());
-                    it.next();
-                }
-                out.push(Piece::Word(w));
-            }
+    for t in tokens {
+        out.push(match t {
+            Token::Whitespace(_) | Token::EOF => continue,
+            Token::Word(w) if w.quote_style.is_none() => Piece::Word(w.value.to_lowercase()),
+            Token::Word(w) if w.quote_style == Some('"') => Piece::Quoted(w.value),
+            Token::SingleQuotedString(s) => Piece::Quoted(s),
+            Token::Number(n, _) => Piece::Word(n.to_lowercase()),
+            Token::Comma => Piece::Comma,
+            Token::Eq => Piece::Equals,
+            Token::SemiColon => Piece::Semicolon,
             _ => return None,
-        }
+        });
     }
     Some(out)
 }
@@ -256,7 +237,7 @@ fn schema_sql(schema: &str) -> String {
 /// The text with `schema.` put before the character at `pos` (1-based, in characters, as PostgreSQL's error
 /// position counts): the missing table, named with its schema
 pub(in crate::db) fn qualify_at(sql: &str, pos: usize, schema: &str) -> String {
-    let at = sql.char_indices().nth(pos.saturating_sub(1)).map_or(sql.len(), |(i, _)| i);
+    let at = crate::text_pos::char_offset(sql, pos.saturating_sub(1));
     format!("{}{}.{}", &sql[..at], schema_sql(schema), &sql[at..])
 }
 
@@ -265,15 +246,16 @@ pub(in crate::db) fn qualify_at(sql: &str, pos: usize, schema: &str) -> String {
 /// before it taken off). With the earlier SET's schema and a position, the app offers the run with the table named
 /// in it. A table the run named with its schema, or a run whose own SET named that schema already, keeps the
 /// server's wording: the table just isn't there.
-fn undefined_table(e: &mut RunError, message: &str, pos: Option<usize>, tx: &TxRun) {
+fn undefined_table(e: &mut RunError, message: &str, pos: Option<usize>, tx: &PooledRun) {
     let Some(name) = missing_relation(message).filter(|n| !n.contains('.')) else { return };
     let schema = tx.schema.filter(|s| !s.is_empty());
-    if tx.remembered.is_some() && tx.remembered == schema {
+    let remembered = tx.sent.remembered.as_deref();
+    if remembered.is_some() && remembered == schema {
         return;
     }
     e.title = format!("There's no table {name} in {}", schema.unwrap_or("public"));
     let why = "On the Transaction pooler each run can get another server connection, so a SET lasts only for the run it's in.";
-    match tx.remembered {
+    match remembered {
         Some(s) => {
             e.hint = Some(format!("The set search_path from the run before didn't carry over. {why} Name the schema ({s}.{name}), or put the SET in this run."));
             if let Some(pos) = pos.filter(|p| *p <= tx.typed.chars().count()) {

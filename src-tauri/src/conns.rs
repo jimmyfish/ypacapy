@@ -6,6 +6,8 @@
 //! - commands: what the app calls (Save, Duplicate, Remove, groups, pins, levels)
 
 pub mod commands;
+#[cfg(test)]
+mod compat_tests;
 mod engine;
 mod file;
 mod model;

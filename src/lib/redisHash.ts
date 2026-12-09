@@ -20,7 +20,6 @@ export function redisHashEdit(tab: KeyTab, conn: Conn, database: string): GridEd
     way: {
       row: "field",
       nulls: false,
-      items: false,
       saveTitle: "Write the changes with HSET and HDEL",
       lock: (_, set, r) => (looksBinary(set.rows[r][0]) || looksBinary(set.rows[r][1]) ? "This field may hold raw bytes (shown as \\xHH), so edit it in a query tab." : null),
       save: (base, e) => {

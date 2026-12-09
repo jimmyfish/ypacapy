@@ -9,7 +9,7 @@ use std::sync::Mutex as StdMutex;
 
 use super::*;
 
-const WORDS: Words = Words { token: "the test's token", things: "rows" };
+const WORDS: Words = Words { token: "the test's token", things: "rows", from: |n| format!("page {n}'s token"), lost: |n| format!("page {n}'s token") };
 
 /// A query of `total` rows in pages of 10: each read is counted, and where it started recorded
 struct Pages {
@@ -128,4 +128,10 @@ fn pages_count_from_one() {
     assert_eq!(page_no(10, 0), 1);
     assert_eq!(page_no(10, 10), 2);
     assert_eq!(page_no(25, 100), 5);
+}
+
+#[test]
+fn a_later_page_names_the_token_it_came_from() {
+    assert_eq!(WORDS.later(2, false), "Page 2, from page 1's token.");
+    assert_eq!(WORDS.later(4, true), "Page 4: ypacapy no longer had page 3's token, so it read pages 1 to 3 again to reach it.");
 }

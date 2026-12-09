@@ -1,10 +1,10 @@
 // ClickHouse over its HTTP interface: its own SQL, read only tables, KILL QUERY
 import { CH_SQL } from "../dialect";
-import { authority, dec, genUrl, login, portDb, SQL, TLS_OFF } from "./kit";
+import { authority, dec, ENGINE_FACTS, facts, genUrl, login, portDb, SQL, TLS_OFF } from "./kit";
 import type { EngineDef } from "./types";
 
 /** its HTTP interface's ports, http and https */
-const PORT = 8123;
+const PORT = ENGINE_FACTS.clickhouse.port;
 const TLS_PORT = 8443;
 /** its native protocol's ports, which ypacapy doesn't talk, plain and with TLS */
 const NATIVE = "9000";
@@ -16,14 +16,12 @@ const GEN = genUrl(SCHEMES);
 export const clickhouse: EngineDef = {
   group: "Columnar",
   caps: {
-    ...SQL, stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
-    name: "ClickHouse",
+    ...SQL, ...facts("clickhouse"), stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
     label: "CH",
     words: "clickhouse ch olap columnar analytics",
     aliases: ["clickhouse", "ch"],
     drivers: /clickhouse/,
     schemes: SCHEMES,
-    port: PORT,
     dialect: "clickhouse",
     sql: CH_SQL,
     columnTypes: [],
@@ -31,8 +29,7 @@ export const clickhouse: EngineDef = {
     write: /^(optimize|system|detach|attach|exchange)\b/i,
     readOnly: "ClickHouse changes rows by rewriting whole data parts, so its tables are read only here. Write ALTER TABLE … in a query if you mean it.",
     diagram: false,
-    dbIsSchema: true,
-    tree: "db",
+    scope: "dbTree",
     tlsTab: "TLS",
     help: { db: "Empty uses default. Switch databases from the query line." },
     cancelled: "Capy sent KILL QUERY for this query's id on a second request. A select leaves nothing behind. A stopped insert may have written part of its rows: ClickHouse has no transactions.",
@@ -76,8 +73,9 @@ export const clickhouse: EngineDef = {
     dbField: () => ({ placeholder: "default" }),
     tlsPanel: { kind: "tls", help: "On uses https, on port 8443. ClickHouse Cloud needs it.", ca: "~/certs/clickhouse-ca.pem", caOff: TLS_OFF, ports: [String(PORT), String(TLS_PORT)] },
   },
-  // read only here (caps' readOnly says so first): its column editor reads as SQLite's, the plainest
-  alter: "sqlite",
+  // read only here (caps' readOnly says so first): its column editor reads as the plainest, SQLite's without its note
+  alter: "plain",
+  color: "light-dark(var(--tag-carrot), var(--tag-sunflower))",
   // REPLACE TABLE; OPTIMIZE merges parts; SYSTEM runs the server's own commands
   /** its bar tile */
   glyph: "<g transform=\"translate(8 8) scale(1.45) translate(-8.3 -4.6)\"><rect x=\"4.4\" y=\"0.8\" width=\"7.2\" height=\"7.2\" rx=\"1.3\" style=\"fill:light-dark(#161616, #2b2b2b)\"/><g style=\"fill:#fcff74\"><rect x=\"5.6\" y=\"2\" width=\"0.9\" height=\"4.8\" rx=\"0.1\"/><rect x=\"7.1\" y=\"2\" width=\"0.9\" height=\"4.8\" rx=\"0.1\"/><rect x=\"8.6\" y=\"2\" width=\"0.9\" height=\"4.8\" rx=\"0.1\"/><rect x=\"10.1\" y=\"3.6\" width=\"0.9\" height=\"1.6\" rx=\"0.1\"/></g></g>",

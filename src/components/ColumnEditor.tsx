@@ -24,7 +24,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
   const engine = conn.engine;
   // one statement (MySQL), one transaction, or each ALTER on its own (Oracle, CockroachDB): a failed one leaves those
-  // before it done. How the statements land, in words (atomicLine)
+  // before it done. How the statements land, in words (atomicLine). null: no column editor (alterLock says why)
   const dialect = alterDialect(engine);
   const info = tab.info!;
   const saved = useStore((s) => s.colEdits[tab.id]);
@@ -56,7 +56,7 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
    * Apply sends them with apply_edits (ddl), behind the guard; an error keeps the edits.
    */
   const review = async () => {
-    if (!n || bad.length || applying) return;
+    if (!dialect || !n || bad.length || applying) return;
     const statements = alterStatements(engine, tab.schema, tab.table, ds);
     if (!statements.length) return;
     const text = alterText(engine, statements);
@@ -171,10 +171,11 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
           </div>
         )}
       </div>
-      {engine === "sqlite" && (
+      {/* what the editor can't do that the fields offer (SQLite's), in the dialect's words */}
+      {dialect?.note && (
         <p className="col-note">
           <Info {...ico} />
-          <span>SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console.</span>
+          <span>{dialect.note}</span>
         </p>
       )}
       {ro && (

@@ -845,3 +845,20 @@ fn the_messages_line_names_the_release_short() {
     assert_eq!(short_server("Oracle Database 23ai Free (23.26.0.0.0)"), "Oracle Database 23ai, 23.26");
     assert_eq!(short_server("Oracle"), "Oracle");
 }
+
+/// A stop Oracle refused, its query's socket not shut either, ends the run as the error it always was: Oracle's
+/// title, what happened and what ends it, the hint about ALTER SYSTEM; nothing to reconnect
+#[test]
+fn a_stop_that_stopped_nothing_reads_as_before() {
+    use crate::db::driver::EngineDriver;
+    let hint = "Oracle stops a statement from another session only for a user with ALTER SYSTEM. Without it, a statement timeout (Settings › Queries) lets the driver break the call itself.";
+    let e = EngineDriver::running(&Oracle, Stop::new(Why::Cancel).running(), 0);
+    assert_eq!(e.title, "Oracle didn't stop the statement");
+    assert_eq!(e.message, "You cancelled, but Oracle refused alter system cancel sql and ypacapy couldn't close the query's connection, so the statement runs on the server until it ends. Its session closes then, which rolls back what the run wrote.");
+    assert_eq!(e.hint.as_deref(), Some(hint));
+    assert!(e.says.is_none() && e.recover.is_none() && !e.lost() && e.messages.is_empty());
+    // a statement timeout set: the driver gives up on the call CALL_GRACE past it
+    let e = EngineDriver::running(&Oracle, Stop::new(Why::Timeout).running(), 30);
+    assert_eq!(e.message, "The statement timeout passed, but Oracle refused alter system cancel sql and ypacapy couldn't close the query's connection, so the driver gives up on the call 10 s past the statement timeout. Its session closes then, which rolls back what the run wrote.");
+    assert_eq!(e.hint.as_deref(), Some(hint));
+}

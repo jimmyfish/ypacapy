@@ -177,8 +177,7 @@ pub(super) fn starts(sql: &str, all: &[TokenWithSpan]) -> Vec<usize> {
 
 /// The byte offset of a 1-based line and character column in `sql` (as sqlparser's spans give them)
 pub(super) fn offset_of(sql: &str, line: u64, column: u64) -> usize {
-    let start = line_starts(sql).get(line.saturating_sub(1) as usize).copied().unwrap_or(sql.len());
-    sql[start..].char_indices().nth(column.saturating_sub(1) as usize).map_or(sql.len(), |(i, _)| start + i)
+    crate::text_pos::offset_at(sql, &line_starts(sql), line, column)
 }
 
 /// The range from..to of `sql` without the whitespace at either end
@@ -207,10 +206,11 @@ pub(super) fn is_word(t: Option<&Token>, w: &str) -> bool {
     matches!(t, Some(Token::Word(x)) if x.quote_style.is_none() && w.split('|').any(|w| x.value.eq_ignore_ascii_case(w)))
 }
 
-/// The indices of the statement's tokens outside any parentheses (the parentheses themselves left out)
-pub(super) fn top_level(s: &[Token]) -> impl Iterator<Item = usize> + '_ {
+/// The indices of the statement's tokens outside any parentheses (the parentheses themselves left out): a statement's
+/// tokens, or a whole text's as tokenized (whitespace and comments too)
+pub(super) fn top_level<'a>(s: impl IntoIterator<Item = &'a Token> + 'a) -> impl Iterator<Item = usize> + 'a {
     let mut depth = 0i32;
-    s.iter().enumerate().filter_map(move |(i, t)| {
+    s.into_iter().enumerate().filter_map(move |(i, t)| {
         match t {
             Token::LParen => depth += 1,
             Token::RParen => depth -= 1,
@@ -302,6 +302,4 @@ pub(super) fn ends_number(next: Option<&Token>) -> bool {
 }
 
 /// The byte offset each line of `sql` starts at, the first line's 0 included
-pub(super) fn line_starts(sql: &str) -> Vec<usize> {
-    std::iter::once(0).chain(sql.match_indices('\n').map(|(i, _)| i + 1)).collect()
-}
+pub(super) use crate::text_pos::line_starts;

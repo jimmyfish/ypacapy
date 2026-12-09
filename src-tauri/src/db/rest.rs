@@ -131,20 +131,19 @@ pub enum Sign {
     Header(&'static str, String),
 }
 
-/// A connection's HTTP side: the client, the address, how it signs in, and its heartbeat. C is the engine, whose
-/// words the console history uses for each request it sends.
+/// A connection's HTTP side: the client, the address and how it signs in. C is the engine, whose words the console
+/// history uses for each request it sends.
 pub struct Http<C> {
     client: Client,
     /// https://host:port/prefix, no slash at the end
     pub base: String,
     sign: Sign,
-    pub heartbeat: Option<bool>,
     engine: PhantomData<fn() -> C>,
 }
 
 impl<C> Http<C> {
     pub fn new(conn: &Conn, base: String, sign: Sign) -> Result<Self, String> {
-        Ok(Http { client: client(conn)?, base, sign, heartbeat: conn.heartbeat, engine: PhantomData })
+        Ok(Http { client: client(conn)?, base, sign, engine: PhantomData })
     }
 
     /// One request to base/path, signed in
@@ -191,6 +190,8 @@ pub trait RestClient: Send + Sync + Sized + 'static {
     /// (`lost`, or a read's PageErr::Lost).
     fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, OpenErr>> + Send;
     fn http(&self) -> &Http<Self>;
+    /// what the server says it is, as connecting read it (Kept::server): "Elasticsearch 8.15.1", "Qdrant 1.16.2"
+    fn served(&self) -> &str;
     /// the heartbeat's request: a method and a path
     const PING: (Method, &'static str);
     /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
@@ -204,7 +205,7 @@ pub trait RestClient: Send + Sync + Sized + 'static {
 /// Opening the connection: the kept client, and what stands in for a database and a schema
 pub(super) async fn open_info<C: Console>(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
     let open = state.open::<C>(conn, "").await?;
-    Ok(OpenInfo::single(open.server(), open.stand_in()))
+    Ok(OpenInfo::single(open.server().to_string(), open.stand_in()))
 }
 
 /// One read a tab (or a tree row) makes, in the console history as "<name> · <what>": the name as a path segment
@@ -217,7 +218,7 @@ where
     Fut: Future<Output = Result<T, PageErr>>,
 {
     let seg = path(name)?;
-    super::page::tab_read::<C, _, _, _>(state, id, <C as RestClient>::ENGINES, format!("{name} · {what}"), |open, _| read(open, seg)).await
+    super::page::tab_read::<C, _, _, _>(state, id, format!("{name} · {what}"), |open, _| read(open, seg)).await
 }
 
 /// A REST console's driver, one per client type: Elasticsearch and OpenSearch (`EOpen`), Qdrant (`QOpen`). Each

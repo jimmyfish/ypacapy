@@ -8,7 +8,7 @@ use aws_sdk_dynamodb::types::{ParameterizedStatement, ReturnConsumedCapacity};
 use super::super::edits::{save, timed, Applied, EditOutcome, EditRequest};
 use super::super::Capacity;
 use super::super::sql_run::{self, Failed};
-use super::errors::{cancel_index, words, Said};
+use super::errors::{cancel_index, words, Code, Said};
 use super::run::units_text;
 use super::*;
 
@@ -16,8 +16,8 @@ use super::*;
 const MAX_CHANGES: usize = 100;
 
 /// The statements as one transaction, in the console history as one entry. Ok: Done, or the change a cancelled
-/// transaction blames; Err: the transaction failed as a whole. `used`: the write units it took.
-async fn transact(o: &DyOpen, stmts: &[String], used: &StdMutex<Option<f64>>) -> Result<Applied<DErr>, DErr> {
+/// transaction blames; Err: the transaction failed as a whole. `used`: the write units it took, once it's done.
+async fn transact(o: &DyOpen, stmts: &[String], used: &mut Option<f64>) -> Result<Applied<DErr>, DErr> {
     let items = stmts
         .iter()
         .map(|s| ParameterizedStatement::builder().statement(s).build().map_err(|e| DErr::Other(e.to_string())))
@@ -33,10 +33,7 @@ async fn transact(o: &DyOpen, stmts: &[String], used: &StdMutex<Option<f64>>) ->
         .await;
     match r {
         Ok(out) => {
-            let w: f64 = out.consumed_capacity().iter().map(|c| c.write_capacity_units().or(c.capacity_units()).unwrap_or(0.0)).sum();
-            if let Ok(mut u) = used.lock() {
-                *u = Some(w);
-            }
+            *used = Some(out.consumed_capacity().iter().map(|c| c.write_capacity_units().or(c.capacity_units()).unwrap_or(0.0)).sum());
             Ok(Applied::Done(n as u64))
         }
         Err(e) => {
@@ -45,7 +42,8 @@ async fn transact(o: &DyOpen, stmts: &[String], used: &StdMutex<Option<f64>>) ->
                 let codes: Vec<Option<String>> = reasons.iter().map(|r| r.code().map(String::from)).collect();
                 if let Some(index) = cancel_index(&codes) {
                     let r = &reasons[index];
-                    let err = DErr::Server(DyDb::Service { code: r.code().unwrap_or_default().to_string(), message: r.message().unwrap_or_default().to_string() });
+                    let code = r.code().unwrap_or_default();
+                    let err = DErr::Server(DyDb::Cancelled { code: code.to_string(), kind: Code::of(code), message: r.message().unwrap_or_default().to_string() });
                     return Ok(Applied::Failed { index, err });
                 }
             }
@@ -60,10 +58,10 @@ pub(in crate::db) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_
     if req.statements.len() > MAX_CHANGES {
         return Err(format!("Save at most {MAX_CHANGES} changes at a time."));
     }
-    let used = StdMutex::new(None::<f64>);
-    let used_at = &used;
+    // the write units the transaction took: save() hands back the outcome only, so the apply step leaves them here
+    let mut used = None::<f64>;
     let apply = async |open: &DyOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<DErr>, Failed<DErr>> {
-        timed(timeout_s, transact(open, &req.statements, used_at), || {}).await.map_err(Failed::Run)
+        timed(timeout_s, transact(open, &req.statements, &mut used), || {}).await.map_err(Failed::Run)
     };
     let region = trimmed(&conn.region);
     let table = req.table.clone();
@@ -72,7 +70,7 @@ pub(in crate::db) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_
         RunOutcome::Error(sql_run::error_of(e, conn, ms, &[], |d| words(d, &said)))
     };
     let mut out = save(req, conn, cx, apply, failed).await?;
-    if let (RunOutcome::Done(d), Some(w)) = (&mut out.outcome, used.lock().ok().and_then(|u| *u)) {
+    if let (RunOutcome::Done(d), Some(w)) = (&mut out.outcome, used) {
         d.capacity = Some(Capacity { read: 0.0, write: w });
         d.messages.push(Note::new(NoteKind::Note, format!("One transaction, for {} write units.", units_text(w))));
     }

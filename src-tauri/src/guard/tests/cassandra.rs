@@ -1,4 +1,5 @@
-//! Cassandra: a batch is one statement, read inside; the page size is the row limit. Its kinds are in `cases`.
+//! Cassandra: a batch is one statement, read inside and run whole by ⌘↵; the page size is the row limit. Its kinds are
+//! in `cases`.
 
 use super::*;
 
@@ -25,4 +26,15 @@ fn the_page_size_reaches_one_select_without_a_limit() {
     assert!(classify("select * from orders per partition limit 1", CS).limitable);
     assert!(!classify("select * from a; select * from b", CS).limitable);
     assert!(!classify("insert into a (k) values (1) if not exists", CS).last_is_query);
+}
+
+#[test]
+fn statement_at_keeps_a_cassandra_batch_whole() {
+    let batch = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch";
+    let text = format!("{batch};\nselect * from orders");
+    // anywhere in the batch, its own lines included: the whole batch
+    for at in [u16("begin"), u16("begin batch\n  delete"), u16("begin batch\n  delete from orders where id = 1;\n  upd"), u16("begin batch\n")] {
+        assert_eq!(picked(&text, at, CS).as_deref(), Some(batch), "{at}");
+    }
+    assert_eq!(picked(&text, u16(&text), CS).as_deref(), Some("select * from orders"));
 }

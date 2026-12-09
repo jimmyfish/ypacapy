@@ -6,9 +6,10 @@ import type { Conn, Consistency, Engine, OraclePrivilege, SecurityLevel, TlsMode
 import type { MissingField } from "./connImport";
 import type { UrlParts } from "./connUrl";
 import type { Addr } from "./engine/types";
-import { ENGINES, PORTS } from "./caps";
+import { caps, ENGINES, PORTS } from "./caps";
 import { family, kindsOf } from "./engines";
 import { addrOf, connSpec, optNum, portless, tlsDefault } from "./connSpec";
+import { optStr } from "./engine/kit";
 
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
@@ -16,8 +17,6 @@ export type ConnDraft = Required<
   Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
 > &
   Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
-
-const optStr = (s: string) => s.trim() || undefined;
 
 export { optNum };
 
@@ -102,7 +101,7 @@ export function savedOptions(o: ConnOptions, e: Engine): Partial<Conn> {
     warnUpdateAll: sql && !spec.noUpdateAll ? fromTri(o.warn.update) : undefined,
     consistency: spec.consistency && o.consistency !== "LOCAL_ONE" ? o.consistency : undefined,
     // DynamoDB: missing reads eventually consistent
-    strongReads: spec.reads && o.strongReads ? true : undefined,
+    strongReads: caps(e).itemReads?.consistent && o.strongReads ? true : undefined,
   };
 }
 
@@ -162,6 +161,65 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
  *  with an SRV record or a certificate. */
 export const draftTls = (d: ConnDraft, savedRest: boolean): TlsMode =>
   d.tls || tlsDefault(d.engine, { port: Number(d.port) || undefined, srv: d.srv, sslCa: d.sslCa, tlsCert: d.tlsCert }, savedRest);
+
+/** The fields as the URL field builds its URL from them (connUrl). tls: TLS as it will be (draftTls); the URL says
+ *  only on or off, and SQL Server's and Oracle's strings the mode. A REST engine signed in with an API key or nothing
+ *  writes no user. */
+export const urlParts = (d: ConnDraft, tls: TlsMode): UrlParts => ({
+  engine: d.engine,
+  host: d.host,
+  port: d.port,
+  user: addrOf(d.engine) === "rest" && d.auth !== "basic" ? "" : d.user,
+  database: d.database,
+  file: d.file,
+  sslMode: d.sslMode,
+  srv: d.srv,
+  authSource: d.authSource,
+  replicaSet: d.replicaSet,
+  readPref: d.readPref,
+  tls: tls !== "off",
+  prefix: d.pathPrefix,
+  instance: d.instance,
+  tlsMode: tls,
+  readIntent: d.readIntent,
+  readOnly: d.readOnly,
+  oracleSid: d.oracleSid,
+  descriptor: d.descriptor,
+});
+
+/** What Save and Test send of a connection's secrets (connSecret) */
+export interface ConnSecret {
+  /** the password Save stores: null keeps the keychain's, "" stores none */
+  save: string | null;
+  /** the password Test signs in with: null, none */
+  test: string | null;
+  /** DynamoDB's session token over the one buildConn put on the Conn, on an edit only; {} leaves buildConn's */
+  token: Partial<Pick<Conn, "sessionToken">>;
+}
+
+/**
+ * What Save and Test send of a connection's secrets, from the fields as d has them. conn: the connection being
+ * edited; password: the Password field as typed (an edit starts it empty, Unchanged).
+ *
+ * Save: a new connection without a password stores none; an edit keeps the keychain's when the field is empty. A file
+ * on this Mac (SQLite, DuckDB) has no password, so nothing changes in the keychain. DynamoDB with a profile keeps no
+ * secret: one kept from an access key goes. Test: a DynamoDB profile signs in with no secret of ypacapy's.
+ *
+ * The session token, on an edit of a DynamoDB connection (Rust keeps it in the keychain: missing keeps it, "" deletes
+ * it): a profile has none, so one kept from an access key goes; a new secret typed without a token drops the old
+ * secret's token.
+ */
+export function connSecret(d: ConnDraft, o: { conn?: Conn; password: string }): ConnSecret {
+  const { conn, password } = o;
+  const addr = addrOf(d.engine);
+  const profile = addr === "aws" && d.awsAuth !== "keys";
+  const keptKeys = conn?.awsAuth === "keys";
+  return {
+    save: addr === "file" ? null : profile ? (conn ? (keptKeys ? "" : null) : "") : password || (conn ? null : ""),
+    test: profile ? null : password || null,
+    token: addr === "aws" && conn ? { sessionToken: profile ? (keptKeys ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined) } : {},
+  };
+}
 
 /**
  * What a URL typed into the dialog changes in the fields, d being the fields as they were (its engine the one picked

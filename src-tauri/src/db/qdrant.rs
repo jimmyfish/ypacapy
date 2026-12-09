@@ -76,6 +76,9 @@ impl RestClient for QOpen {
     fn http(&self) -> &Http<Self> {
         &self.http
     }
+    fn served(&self) -> &str {
+        &self.server
+    }
     const PING: (Method, &'static str) = (Method::GET, "healthz");
     /// "Qdrant 1.16.2, 3 peers", and "4 collections" as the note
     async fn tested(&self) -> Result<(String, Option<String>), String> {

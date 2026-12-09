@@ -1,17 +1,88 @@
-//! PostgreSQL, MySQL, SQLite and CockroachDB on sqlx: a pool per connection and database. Connecting, Test, the
-//! query line's info and the heartbeat are here; what sets each engine apart in `dialect`, the tree and a table's
-//! catalog in `catalog`, the console's run in `run`. db.rs keeps what the other engines share.
+//! PostgreSQL, MySQL, SQLite and CockroachDB on sqlx: a pool per connection and database. The pool and the
+//! connection limited to one database, connecting, Test, the query line's info and the heartbeat are here; what sets
+//! each engine apart in `dialect`, the tree and a table's catalog in `catalog`, the console's run in `run`, a grid
+//! save in `edits`. db.rs keeps what the other engines share.
 
-use super::*;
+use futures_util::stream::BoxStream;
+pub(in crate::db) use sqlx::mysql::{MySqlConnectOptions, MySqlDatabaseError, MySqlPool, MySqlPoolOptions, MySqlQueryResult, MySqlRow, MySqlSslMode};
+pub(in crate::db) use sqlx::postgres::{PgConnectOptions, PgDatabaseError, PgErrorPosition, PgPool, PgPoolOptions, PgQueryResult, PgRow, PgSslMode};
+pub(in crate::db) use sqlx::sqlite::{SqliteConnectOptions, SqliteError, SqlitePool, SqlitePoolOptions, SqliteQueryResult, SqliteRow};
+pub(in crate::db) use sqlx::{Column, Either, Executor, Row, TypeInfo, ValueRef};
+
 use super::supabase::{self, TxPooler};
+use super::*;
+use crate::conns::SslMode;
+
+/// A sqlx pool, by the driver it speaks. Which engine is behind it (PostgreSQL or CockroachDB, MySQL or MariaDB) is
+/// the Open's dialect, not the pool's.
+pub enum Pool {
+    /// PostgreSQL, CockroachDB and Supabase
+    Pg(PgPool),
+    /// MySQL and MariaDB
+    My(MySqlPool),
+    Lite(SqlitePool),
+}
+
+/// Runs the same block once per driver, with `$p` bound to that driver's pool (concrete types per arm). Declared
+/// before the modules below, which use it by its textual scope.
+macro_rules! on_pool {
+    ($pool:expr, $p:ident => $body:expr) => {
+        match $pool {
+            Pool::Pg($p) => $body,
+            Pool::My($p) => $body,
+            Pool::Lite($p) => $body,
+        }
+    };
+}
 
 mod catalog;
 mod dialect;
 pub(in crate::db) mod driver;
+pub(in crate::db) mod edits;
 mod run;
 pub(in crate::db) use catalog::*;
 pub(in crate::db) use dialect::*;
 pub(in crate::db) use run::*;
+
+/// A pool for a connection and database, and what connecting read off it
+/// (its fields are the db module's, as when it lived there: the ERD and the edits read them)
+pub struct Open {
+    pub(in crate::db) pool: Pool,
+    /// what sets the engine apart; MySQL's is MariaDB's once the server's version says so
+    pub(in crate::db) dialect: &'static Dialect,
+    /// "PostgreSQL 16.4"
+    pub(in crate::db) server: String,
+    /// how runs reach the server's session behind a connection: their own, or Supabase's Transaction pooler's
+    pub(in crate::db) backend: Backend,
+}
+
+/// The database a connection is limited to: its Database field, when filled (PostgreSQL and MySQL).
+/// Which engines limit is EngineSpec::pins_database.
+pub(in crate::db) fn pinned(conn: &Conn) -> Option<&str> {
+    conn.database.as_deref().map(str::trim).filter(|d| conn.engine.spec().pins_database && !d.is_empty())
+}
+
+fn outside(db: &str) -> String {
+    format!("This connection is limited to the database {db}.")
+}
+
+/// The database a pool opens: the one asked for, or the connection's own when it is limited to one (Err: asked for
+/// another)
+fn pool_db<'a>(conn: &'a Conn, database: &'a str) -> Result<&'a str, String> {
+    match pinned(conn) {
+        Some(db) if !database.is_empty() && database != db => Err(outside(db)),
+        Some(db) => Ok(db),
+        None => Ok(database),
+    }
+}
+
+/// MySQL and MariaDB: a schema is a database, so a connection limited to one database reads only that schema.
+pub(in crate::db) fn check_schema(conn: &Conn, schema: &str) -> Result<(), String> {
+    match pinned(conn) {
+        Some(db) if conn.engine.my() && schema != db => Err(outside(db)),
+        _ => Ok(()),
+    }
+}
 
 pub(in crate::db) trait Cells {
     fn cells(&self) -> Vec<Option<String>>;
@@ -178,7 +249,7 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             if read_only {
                 o = o.options([("default_transaction_read_only", "on")]);
             }
-            let o = TxPooler::options(conn, o);
+            let o = if conn.tx_pooler() { TxPooler::options(o) } else { o };
             Pool::Pg(PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
         Wire::My => {
@@ -262,7 +333,7 @@ impl Open {
     pub(in crate::db) async fn new(conn: &Conn, pool: Pool) -> Result<Open, String> {
         let d = Dialect::of_conn(conn)?;
         let (server, dialect) = server_version(&pool, d).await.unwrap_or_else(|_| (conn.engine.label().to_string(), d));
-        Ok(Open { pool, dialect, server, heartbeat: conn.heartbeat, tx: TxPooler::of(conn) })
+        Ok(Open { pool, dialect, server, backend: Backend::of(conn, dialect) })
     }
 }
 
@@ -318,7 +389,8 @@ pub(in crate::db) fn select_1(_: &()) -> String {
     "1 row".into()
 }
 
-/// A pool for a connection and database, kept for the session
+/// A pool for a connection and database, kept for the session. SQLite's is never pinged nor opened again by the
+/// heartbeat: a file doesn't drop like a server does.
 impl Kept for Open {
     type Key = (String, String);
     /// a connection with a Database field opens that database only
@@ -329,18 +401,11 @@ impl Kept for Open {
         let pool = connect(conn, &key.1, secret, false, 4).await.map_err(|e| OpenErr::new(err_text(&e), is_lost(&e)))?;
         Open::new(conn, pool).await.map_err(|e| OpenErr::new(e, false))
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
-    }
-    /// SQLite is never pinged
-    fn beats(&self) -> bool {
-        self.dialect.beats
+    fn server(&self) -> &str {
+        &self.server
     }
     async fn beat(&self) -> Option<bool> {
         on_pool!(&self.pool, p => beat_pool!(p))
-    }
-    fn reopens(conn: &Conn) -> bool {
-        Dialect::of(conn.engine).is_some_and(|d| d.beats)
     }
     /// close() waits for every checked-out connection (a query still running) to come back: the closing tab doesn't
     /// wait for that. Off the map already, so reopening gets a fresh pool.
@@ -350,12 +415,6 @@ impl Kept for Open {
                 on_pool!(&o.pool, p => p.close().await);
             }
         });
-    }
-}
-
-impl sql_run::Served for Open {
-    fn server(&self) -> &str {
-        &self.server
     }
 }
 

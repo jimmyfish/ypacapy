@@ -18,9 +18,7 @@ impl TextErr {
 
     /// At a byte offset into `src`
     pub fn at(message: impl Into<String>, src: &str, pos: usize) -> Self {
-        let before = &src[..floor_char(src, pos.min(src.len()))];
-        let line = before.matches('\n').count();
-        let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count());
+        let (line, col) = crate::text_pos::line_col(src, pos);
         TextErr::new(message, line, Some(col))
     }
 
@@ -32,14 +30,6 @@ impl TextErr {
             None => format!("{} at line {}\n{text}", self.message, self.line + 1),
         }
     }
-}
-
-/// The nearest char boundary at or before `i`
-fn floor_char(s: &str, mut i: usize) -> usize {
-    while !s.is_char_boundary(i) {
-        i -= 1;
-    }
-    i
 }
 
 #[cfg(test)]

@@ -1,10 +1,10 @@
-import "./Sidebar.css";
+import "./SchemaSide.css";
 import { useState } from "react";
 import { useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { qualified } from "../lib/sql";
 import type { Engine, TreeTable } from "../types";
-import { caps } from "../lib/caps";
+import { caps, treeOfDbs } from "../lib/caps";
 import { copyText } from "../lib/copyText";
 import { listOr } from "../lib/words";
 import { mongoColl } from "../lib/mongosh";
@@ -17,12 +17,12 @@ type TreeKind = TreeTable["kind"];
 
 /** What DROP calls a tree object; a materialized view is the engine's to say (ClickHouse drops one as a view) */
 const DROP_WORD: Partial<Record<TreeKind, string>> = { view: "view", foreign: "foreign table", dictionary: "dictionary" };
-const dropWord = (engine: Engine, kind: TreeKind): string => (kind === "matview" ? caps(engine).matview : (DROP_WORD[kind] ?? "table"));
+const dropWord = (engine: Engine, kind: TreeKind): string => (kind === "matview" ? (caps(engine).relational?.matview ?? "view") : (DROP_WORD[kind] ?? "table"));
 /** a table proper, with rows of its own: the diagram draws it and Truncate empties it */
 const isTable = (kind: TreeKind) => kind === "table" || kind === "foreign";
 
 /** what the schema tree lists, in its words and icons: tables and their rows, or MongoDB's collections and their
- *  documents (caps' `leaf`) */
+ *  documents (caps' schemaTree `leaf`) */
 const LEAF = {
   table: { group: "Tables", icon: Table2, open: "rows", est: "From the catalog's statistics, never a count", noDbs: "Create one in a query tab, then refresh." },
   collection: { group: "Collections", icon: Braces, open: "documents", est: "Estimated from collection metadata", noDbs: "A database shows here once something writes to it." },
@@ -64,12 +64,17 @@ export function SchemaSide() {
   // ClickHouse: databases are the tree's top level, as MongoDB's are; no foreign keys, so no diagram. Cassandra's
   // keyspaces are, the same way.
   const can = caps(engine);
-  const leaf = LEAF[can.leaf];
-  const dbs = can.tree === "db";
+  // the tree's own facts: only an engine that has them (SQL, MongoDB) has this sidebar
+  const tree = can.schemaTree;
+  if (!tree) return null;
+  // SQL's views and functions; MongoDB has none of these
+  const rel = can.relational;
+  const leaf = LEAF[tree.leaf];
+  const dbs = treeOfDbs(engine);
   // a database or keyspace, in the tree's words
   const top = can.db.toLowerCase();
   // the engine's own databases (MongoDB), keyspaces (Cassandra) or schemas (Supabase's): last, folded
-  const { system } = can;
+  const { system } = tree;
   // MongoDB: a collection's menu. Drop opens db.x.drop() in a query tab, behind the write guard, never run here.
   const collMenu = (db: string, name: string, view: boolean): MenuItem[] => [
     { label: "Open documents", icon: <Braces {...ico} />, run: () => st.openTable(db, name) },
@@ -80,7 +85,7 @@ export function SchemaSide() {
     { label: view ? "Drop view" : "Drop collection", danger: true, run: () => st.newQueryTab(`${mongoColl(name)}.drop()\n`, `Drop ${name}`) },
   ];
   // one region per connection, as the tree's one schema (DynamoDB), with only tables in it, counted by the engine itself
-  const region = can.regionIsSchema;
+  const region = can.scope === "region";
   const est = can.estimateTitle ?? leaf.est;
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
@@ -102,9 +107,9 @@ export function SchemaSide() {
   // MongoDB: admin, config and local go last, under System databases, folded until opened; Cassandra's system_*
   const sysOpen = !!session.expanded["~system/"] || !!q;
   // what the filter searches, in the tree's words
-  const { objects, names } = can.treeWords;
+  const { objects, names } = tree.words;
   // a materialized view is listed with the tables unless the engine has no other kind of view (Cassandra)
-  const isView = (k: TreeKind) => k === "view" || (k === "matview" && can.matviewsIn === "views");
+  const isView = (k: TreeKind) => k === "view" || (k === "matview" && rel?.matviewsIn === "views");
   // each schema's groups, and what of them the filter finds: filtered before anything is drawn, so "Nothing matches"
   // knows up front
   const shape = (schema: string) => {
@@ -119,12 +124,12 @@ export function SchemaSide() {
     const groups: Group[] = [
       ["tables", leaf.group, tables.map((t) => ({ name: t.name, est: t.estimate, kind: t.kind }))],
       // DynamoDB has no views
-      ...(region ? [] : [["views", can.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))] as Group]),
+      ...(region ? [] : [["views", rel?.matviewsIn === "views" ? "Materialized views" : "Views", views.map((t) => ({ name: t.name, kind: t.kind }))] as Group]),
       // Oracle's packages, before its procedures and functions, as SQL Developer has them
       ...(pkgs ? [["packages", "Packages", pkgs.map((p) => ({ name: p, kind: "package" }))] as Group] : []),
       // stored procedures, from engines that list them (SQL Server), between views and functions as SSMS has them
       ...(procs ? [["procs", "Procedures", procs.map((p) => ({ name: p, kind: "procedure" }))] as Group] : []),
-      ...(can.functions ? [["functions", can.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group] : []),
+      ...(rel?.functions ? [["functions", rel.functions, fns.map((f) => ({ name: f, kind: "function" }))] as Group] : []),
       ...(seqs ? [["sequences", "Sequences", seqs.map((q) => ({ name: q, kind: "sequence" }))] as Group] : []),
     ];
     const matching = groups.map(([k, l, items]) => [k, l, items.filter((i) => hits(i.name))] as const);
@@ -198,7 +203,7 @@ export function SchemaSide() {
                         indent={base + 40}
                         current={cur}
                         name={it.name}
-                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : can.leaf === "collection" ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
+                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : tree.leaf === "collection" ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
                       >
                         <button type="button" className="row-main" onClick={() => (isFn ? copy(it.name) : st.openTable(schema, it.name))} title={isFn ? "Copy the name" : `Open the ${leaf.open} of ${it.name}`}>
                           <Kind {...icoC("kind")} />
@@ -221,9 +226,9 @@ export function SchemaSide() {
   const refreshAll = dbs ? `Refresh ${top}s` : region ? "Refresh tables" : "Refresh schema";
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
-  // an engine's own schemas fold in one group under its name and glyph (Supabase's, Oracle's): caps' systemGroup is
+  // an engine's own schemas fold in one group under its name and glyph (Supabase's, Oracle's): caps' schemaTree.systemGroup is
   // its tooltip. Any other engine's fold under System databases (or keyspaces)
-  const ownGroup = can.systemGroup;
+  const ownGroup = tree.systemGroup;
   const body = (
     <>
       {/* no schema (database, keyspace) of the person's own: MongoDB still lists admin, config and local below */}
@@ -254,7 +259,7 @@ export function SchemaSide() {
           <Search {...ico} />
           <input
             className="field"
-            placeholder={`Filter ${can.leaf}s`}
+            placeholder={`Filter ${tree.leaf}s`}
             aria-label={`Filter ${objects}`}
             autoComplete="off"
             spellCheck={false}

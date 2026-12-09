@@ -5,8 +5,8 @@
 import type { Conn } from "../../types";
 import type { TestLine } from "../testLine";
 import { kindOf } from "../cells";
-import { sqlDialect } from "../dialect";
-import { optStr, portDb, ROLLS_BACK, SQL } from "./kit";
+import { sqlDialect, sqlStr } from "../dialect";
+import { dec, ENGINE_FACTS, facts, optStr, portDb, relational, ROLLS_BACK, SQL, sqlTree } from "./kit";
 import type { EngineDef } from "./types";
 
 /** The schemas Oracle makes and maintains (ORACLE_MAINTAINED = 'Y' in dba_users), 12c to 26ai. Only the ones a
@@ -73,8 +73,8 @@ export const ORACLE_TLS_HELP = "On talks TCPS, usually on port 2484. The certifi
 /** Advanced › Sign in as */
 export const ORACLE_PRIV_HELP = "SYSDBA and SYSOPER work only for a user granted them. They can change anything in the database, so give the connection a Security level on Options.";
 
-/** Oracle's listener ports: plain TCP, and TCPS */
-export const ORACLE_PORTS = ["1521", "2484"] as const;
+/** Oracle's listener ports: plain TCP (its default port, Rust's), and TCPS */
+export const ORACLE_PORTS = [`${ENGINE_FACTS.oracle.port}`, "2484"] as const;
 
 /** a whole TNS descriptor: (DESCRIPTION=…) */
 export const isDescriptor = (v: string | null | undefined): boolean => /^\(\s*DESCRIPTION\s*=/i.test((v ?? "").trim());
@@ -111,14 +111,6 @@ const EASY = /^(?:(tcps?):\/\/|\/\/)?(\[[^\]]+\]|[^:/\s@?]+)(?::(\d+))?\/([^:/?\
 const HOST_PORT_SID = /^(\[[^\]]+\]|[^:/\s@?]+):(\d+):([^:/?\s]+)$/i;
 /** oracle://user:password@host:port/name?service_name=…, as SQLAlchemy and others write it */
 const ORACLE_URL = /^oracle:\/\/(?:([^@/:]*)(?::([^@]*))?@)?(\[[^\]]+\]|[^:/?]*)(?::(\d+))?(?:\/([^?]*))?(?:\?(.*))?$/i;
-
-const dec = (s?: string) => {
-  try {
-    return decodeURIComponent(s ?? "");
-  } catch {
-    return s ?? "";
-  }
-};
 
 /**
  * Reads an Oracle connection string back: a TNS descriptor, Easy Connect, JDBC's thin URL (oracle:thin:[user/pass]@…,
@@ -230,24 +222,22 @@ function oraFormat(v: string, frac: boolean, zone: boolean): string | null {
   return f;
 }
 
-const oraStr = (x: string) => `'${x.replace(/'/g, "''")}'`;
-
 /** A value as Oracle writes it in a column of this type, from its text; undefined: a plain string (the dialect's own),
  *  for Oracle to judge */
 export function oraLiteral(type: string, v: string): string | undefined {
   const s = v.trim();
   if (ORA_NUM.test(type)) return ORA_NUM_VALUE.test(s) ? s : undefined;
   // RAW and LONG RAW come as hex and go back through hextoraw (cells' kind "hex")
-  if (kindOf(type) === "hex") return /^[0-9a-f]*$/i.test(s) ? `hextoraw(${oraStr(s.toUpperCase())})` : undefined;
+  if (kindOf(type) === "hex") return /^[0-9a-f]*$/i.test(s) ? `hextoraw(${sqlStr(s.toUpperCase())})` : undefined;
   // 2026-12-08T10:06 reads as 2026-12-08 10:06, and Z or UTC as +00:00
   const n = s.replace(/^(\d{4}-\d{2}-\d{2})T/, "$1 ").replace(/\s*(Z|UTC)$/, " +00:00");
   if (/^DATE$/i.test(type)) {
     const f = oraFormat(n, false, false);
-    return f ? `to_date(${oraStr(n)}, ${oraStr(f)})` : undefined;
+    return f ? `to_date(${sqlStr(n)}, ${sqlStr(f)})` : undefined;
   }
   if (/^TIMESTAMP\b/i.test(type)) {
     const f = oraFormat(n, true, /\bTIME ZONE\b/i.test(type));
-    return f ? `${f.includes(" TZ") ? "to_timestamp_tz" : "to_timestamp"}(${oraStr(n)}, ${oraStr(f)})` : undefined;
+    return f ? `${f.includes(" TZ") ? "to_timestamp_tz" : "to_timestamp"}(${sqlStr(n)}, ${sqlStr(f)})` : undefined;
   }
   return undefined;
 }
@@ -279,32 +269,31 @@ export const ORACLE_SQL = sqlDialect({
 export const oracle: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, stop: { via: "alter system cancel sql", write: ROLLS_BACK },
+    ...SQL, ...facts("oracle"), stop: { via: "alter system cancel sql", write: ROLLS_BACK },
     cancelled: "ypacapy sent alter system cancel sql from a second session, and Oracle stopped the statement with ORA-01013. Anything it wrote is rolled back. The connection stays open.",
-    name: "Oracle",
     label: "OR",
     words: "oracle ora pl/sql plsql tns sid service name pdb",
     aliases: ["oracle"],
     drivers: /oracle|oci8/,
     schemes: ["oracle"],
-    port: Number(ORACLE_PORTS[0]),
     dialect: "plsql",
     sql: ORACLE_SQL,
-    schemaPick: true,
+    scope: "schemaPick",
     columnTypes: ["number(10)", "number(19)", "number(12,2)", "binary_double", "varchar2(255)", "nvarchar2(255)", "char(3)", "clob", "blob", "raw(16)", "date", "timestamp", "timestamp with time zone", "interval day to second"],
     queries: ["Row limit", "Added to a select that has no limit of its own. On Oracle it goes in as fetch first n rows only", "Statement timeout", "0 lets a statement run as long as it takes. Then ypacapy cancels it the way Cancel does", "Keeps idle connections open with select 1 from dual"],
     write: /^(begin|declare|purge|flashback|comment|analyze)\b/i,
-    system: ORACLE_SCHEMAS,
-    treeWords: { objects: "tables, views, packages, procedures and functions", names: "table, view, package, procedure and function names" },
+    schemaTree: sqlTree({
+      words: { objects: "tables, views, packages, procedures and functions", names: "table, view, package, procedure and function names" },
+      system: ORACLE_SCHEMAS,
+      systemGroup: ORACLE_GROUP_TITLE,
+    }),
     tlsTab: "TLS",
     help: { password: ORACLE_PASSWORD_HELP },
-    matview: "materialized view",
     // the user's own schema, from the server (open_info's defaultSchema)
-    defaultSchema: "",
+    relational: relational({ matview: "materialized view", defaultSchema: "" }),
     closed: ORACLE_CLOSED,
     // one service (or SID) per connection: a chip, nothing to pick
     ctx: { title: oracleCtxTitle, text: (db) => db, look: "pill" },
-    systemGroup: ORACLE_GROUP_TITLE,
   },
   // Oracle: host and port 1521 (2484 with TLS, which is TCPS), a service name or a SID. Its connection string is Easy
   // Connect, or a TNS descriptor for a SID; a descriptor pasted whole is kept and connects as written. TLS written
@@ -364,6 +353,7 @@ export const oracle: EngineDef = {
     },
   },
   alter: "oracle",
+  color: "var(--tag-alizarin)",
   // a block (begin, declare, call) runs whatever it holds; PURGE empties the recycle bin for good; FLASHBACK turns a
   // table back in time
   /** a crystal ball on its stand */

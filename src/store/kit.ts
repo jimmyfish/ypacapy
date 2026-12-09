@@ -64,8 +64,9 @@ export const editsAt = (st: Pick<State, "edits">, tabId: string, setIdx: number)
 /** how many grid edits wait on a tab, over its result sets */
 export const editsIn = (edits: State["edits"], tabId: string): number => Object.values(edits[tabId] ?? {}).reduce((n, e) => n + editCount(e), 0);
 
-/** The store's maps kept by tab id beside the tab itself: grid edits, column drafts, DynamoDB's Reads, rows per page */
-type TabMaps = Pick<State, "edits" | "colEdits" | "strongReads" | "pageRows">;
+/** The store's maps kept by tab id beside the tab itself: grid edits and column drafts. What lives on the tab (a
+ *  query tab's Reads, the rows per page) leaves with it. */
+type TabMaps = Pick<State, "edits" | "colEdits">;
 
 /** The per-tab maps without `ids`: what closing those tabs leaves (store.ts dropTabs sets it). A map that has none
  *  of them is returned as it was, so what reads it doesn't draw again. */
@@ -76,7 +77,7 @@ export function withoutTabs(st: TabMaps, ids: string[]): TabMaps {
     for (const id of ids) delete next[id];
     return next;
   };
-  return { edits: drop(st.edits), colEdits: drop(st.colEdits), strongReads: drop(st.strongReads), pageRows: drop(st.pageRows) };
+  return { edits: drop(st.edits), colEdits: drop(st.colEdits) };
 }
 
 /** The sessions with tab `tabId` changed by f, when it is of `kind`; {} when there's no such tab */
@@ -145,12 +146,11 @@ export function landRun<K extends LandKind>({ get, set }: Pick<Ctx, "get" | "set
   const run: RunState = { status: "done", runId: l.runId, outcome: o, sql: l.sql };
   set((st) => {
     const { [l.tabId]: _gone, ...edits } = st.edits;
-    const pageRows =
-      o.kind === "done" && l.byState ? { ...st.pageRows, [l.tabId]: { ...(l.first ? {} : st.pageRows[l.tabId]), [l.offset]: last?.rows.length ?? 0 } } : st.pageRows;
+    // paged by state: this page's rows beside the pages before it (a first page starts them over)
+    const seen = (t: TabOf<LandKind>) => (o.kind === "done" && l.byState ? { seenRows: { ...(l.first ? {} : t.seenRows), [l.offset]: last?.rows.length ?? 0 } } : {});
     return {
-      ...withTab(st, l.tabId, l.kind, (t) => ({ ...t, ...l.patch?.(t), run, ...(cols.length ? { pageCols: cols } : l.fresh ? { pageCols: undefined } : {}) })),
+      ...withTab(st, l.tabId, l.kind, (t) => ({ ...t, ...l.patch?.(t), run, ...(cols.length ? { pageCols: cols } : l.fresh ? { pageCols: undefined } : {}), ...seen(t) })),
       edits: l.tabId in st.edits ? edits : st.edits,
-      pageRows,
     };
   });
   return true;

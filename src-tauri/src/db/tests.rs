@@ -1,6 +1,7 @@
 //! db.rs's tests: the shared outcome shapes, and live runs on the sqlx engines (ignored without a server)
 
-use super::edits::apply;
+use super::pools::edits::apply;
+use crate::conns::SslMode;
 use super::*;
 
 /// A failed save keeps the outcome's own shape (kind and fields at the top) and adds the statement's index.
@@ -30,10 +31,13 @@ fn a_stop_says_why_and_whether_it_closed() {
     assert_eq!(v["timeout"], true);
     // the race hands a stop over open; closing keeps why
     let s = Stop::new(Why::Timeout);
-    assert!(!s.closed && s.timed_out());
+    assert!(!s.closed() && s.timed_out());
     let s = s.closing();
-    assert!(s.closed && s.timed_out() && s.why == Why::Timeout);
+    assert!(s.closed() && s.timed_out() && s.why == Why::Timeout);
     assert!(!Stop::new(Why::Cancel).timed_out());
+    // a stop that left the statement running keeps why, and isn't a closed one
+    let s = Stop::new(Why::Cancel).running();
+    assert!(s.ended == super::outcome::Ended::Running && !s.closed() && !s.timed_out());
 }
 
 /// Where it ran and how the limit reads go to the app in camelCase, and only when the engine says
@@ -528,10 +532,10 @@ fn file_based_engines_are_sqlite_and_duckdb() {
     }
 }
 
-/// The engines that run SQL (CQL too), which the write guard classifies by statement: their Vocab is SQL_VOCAB
+/// The engines that run SQL (CQL too), which the write guard classifies by statement (guard::spec)
 #[test]
 fn sql_engines() {
-    let is_sql = |e: Engine| std::ptr::eq(e.vocab(), &guard::SQL_VOCAB);
+    let is_sql = |e: Engine| guard::spec(e).reads_sql();
     let sql = [
         Engine::Postgres,
         Engine::Mysql,

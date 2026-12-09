@@ -13,24 +13,47 @@ pub(in crate::db) enum Why {
     Timeout,
 }
 
-/// What stopped a run before it ended, and `closed`: the engine couldn't stop the statement on its connection, so
-/// ypacapy closed the connection to stop it. The race hands it over with `closed` false (`Stop::new`); an engine
-/// that closed the connection says so with `closing()`.
+/// How a stop left the statement it was meant for
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::db) enum Ended {
+    /// it stopped, and its connection stays
+    Stopped,
+    /// the engine couldn't stop it on its connection, so ypacapy closed the connection to stop it
+    Closed,
+    /// the engine couldn't stop it and ypacapy couldn't close its connection either (Oracle refusing the cancel, the
+    /// socket not shut): it may still be running. Not a cancel: the run ends as the engine's error for it
+    /// (EngineDriver::running).
+    Running,
+}
+
+/// What stopped a run before it ended, and how that left its statement (`ended`). The race hands it over Stopped
+/// (`Stop::new`); an engine that closed the connection says so with `closing()`, one that couldn't stop it at all with
+/// `running()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::db) struct Stop {
     pub why: Why,
-    pub closed: bool,
+    pub ended: Ended,
 }
 
 impl Stop {
     /// Stopped by `why`, the connection still open
     pub fn new(why: Why) -> Stop {
-        Stop { why, closed: false }
+        Stop { why, ended: Ended::Stopped }
     }
 
     /// The same stop, the engine having closed the connection to get it
     pub fn closing(self) -> Stop {
-        Stop { closed: true, ..self }
+        Stop { ended: Ended::Closed, ..self }
+    }
+
+    /// The same stop, the statement still running: the engine couldn't stop it nor close its connection
+    pub fn running(self) -> Stop {
+        Stop { ended: Ended::Running, ..self }
+    }
+
+    /// ypacapy closed the connection to stop it
+    pub fn closed(&self) -> bool {
+        self.ended == Ended::Closed
     }
 
     /// The statement timeout stopped it, not Cancel
@@ -221,9 +244,10 @@ pub enum RunOutcome {
 }
 
 impl RunOutcome {
-    /// Cancel or the timeout stopped the run after `ms`
+    /// Cancel or the timeout stopped the run after `ms`. A stop that left the statement running isn't one:
+    /// SqlRun::finish words it as the engine's error.
     pub(in crate::db) fn cancelled(ms: u64, stop: Stop) -> RunOutcome {
-        RunOutcome::Cancelled { ms, timeout: stop.timed_out(), closed: stop.closed }
+        RunOutcome::Cancelled { ms, timeout: stop.timed_out(), closed: stop.closed() }
     }
 
     /// The connection is gone: the session drops it and the app offers Reconnect
@@ -312,14 +336,6 @@ impl RunError {
     pub(in crate::db) fn said(bare: String, says: String, ends: &[char]) -> RunError {
         RunError { title: super::capitalise(bare.trim_end_matches(ends)), message: bare, says: Some(says), ..Default::default() }
     }
-}
-
-/// How a run of one request or command after another ended: every reply (the item, its reply, its ms); the replies
-/// before the one that failed, its index and why; or Cancel or the timeout stopped it
-pub(in crate::db) enum Step<I, R, E> {
-    Done(Vec<(I, R, u64)>),
-    Failed(Vec<(I, R, u64)>, usize, E),
-    Cancelled(Stop),
 }
 
 /// The one way on the app offers under an error

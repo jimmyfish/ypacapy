@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { shortCount } from "../lib/cells";
 import { duration } from "../lib/time";
 import { capacityText, outcomeOf, runMs } from "../lib/runState";
-import { caps } from "../lib/caps";
+import { limitCountsReads } from "../lib/caps";
 import { copyText } from "../lib/copyText";
 import { lostRun, type Engine, type RunOutcome, type RunState } from "../types";
 import { useDismiss } from "../lib/usePopover";
@@ -76,7 +76,7 @@ export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNo
   const ms = runMs(o);
   const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : o.recover?.kind === "signIn" ? "Signed out" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
   // a limit that counts the items read, not the rows returned (DynamoDB's), isn't a "limit n"
-  const readsLimit = caps(engine).limitCountsReads;
+  const readsLimit = limitCountsReads(engine);
   return (
     <span className="push meta">
       <span className={cls}>{text}</span>

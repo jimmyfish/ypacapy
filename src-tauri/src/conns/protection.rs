@@ -26,14 +26,14 @@ pub(super) fn refuse_lowering(old: &Conn, new: &Conn) -> Result<(), String> {
 }
 
 /// The passphrase was disabled: Strict connections become Low, so they still ask before the same statements.
-pub fn strict_to_low(lock: &ConnLock) -> Result<(), String> {
+pub async fn strict_to_low(lock: &ConnLock) -> Result<(), String> {
     update(lock, |all| {
         for c in all.iter_mut().filter(|c| c.level == SecurityLevel::Strict) {
             c.level = SecurityLevel::Low;
         }
         Ok(())
-    })?;
-    Ok(())
+    })
+    .await
 }
 
 #[cfg(test)]

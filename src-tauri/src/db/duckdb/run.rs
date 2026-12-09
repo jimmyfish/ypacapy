@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ::duckdb::Connection;
 
 use super::super::outcome::ProgressEvent;
-use super::super::sql_run::{self, Answer, Failed, Fault, Gathered, Ran, RunErr};
+use super::super::sql_run::{self, Answer, Failed, Gathered, Ran, ServerErr};
 use super::*;
 
 /// How long a run waits for DuckDB to stop after the interrupt before it reports the stop anyway
@@ -19,16 +19,9 @@ const TICK: Duration = Duration::from_millis(100);
 pub(in crate::db) struct DkErr(pub String);
 
 /// DuckDB runs in-process: every error is DuckDB's own, never a lost connection
-impl RunErr for DkErr {
-    type Server = DkErr;
+impl ServerErr for DkErr {
     fn text(&self) -> String {
         self.0.clone()
-    }
-    fn fault(&self) -> Fault<&DkErr> {
-        Fault::Server(self)
-    }
-    fn lost_hint(_: &Conn) -> String {
-        String::new()
     }
     fn said(&self) -> Vec<String> {
         vec![self.0.clone()]
@@ -93,16 +86,14 @@ pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> Run
 /// into the one query without a limit, progress, the interrupt on Cancel and the timeout, history
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx);
-    // only comments: nothing to send
-    run.nothing_to_run()?;
+    let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx)?;
     let mut stmts = guard::split(&run.text, Engine::Duckdb);
     let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
-    let (adds, notes) = sql_run::plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit, "limit", Some(first));
+    let (adds, notes) = (run.adds, run.limit_notes("limit", Some(first)));
     if adds {
         stmts = vec![sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset())];
     }
-    if let Some(ask) = run.ask(adds).await? {
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let (cap, row_limit) = (if adds { run.row_limit } else { HARD_CAP }, run.row_limit);
@@ -171,7 +162,6 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
 /// Each statement in turn, until one fails or `stop` is set: what each gave to `g.col`, its line to `g.notes`;
 /// Ok(false) when `stop` came before the last one. Blocking.
 fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
-    g.col.mark = console::start();
     for sql in stmts {
         if stop.load(Ordering::Relaxed) {
             return Ok(false);

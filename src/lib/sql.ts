@@ -3,7 +3,7 @@
  * statement does is decided in Rust (sqlparser) before anything runs. The colouring is lib/dialect.ts's.
  */
 import { format } from "sql-formatter";
-import { caps } from "./caps";
+import { caps, dbIsSchema } from "./caps";
 import { PLAIN_SQL } from "./dialect";
 import type { Engine } from "../types";
 
@@ -89,13 +89,14 @@ export function tableSelect(engine: Engine, schema: string, table: string, { whe
 /** A table's primary key columns, from its info; undefined until the info is read */
 export const tableKey = (info?: { columns: { name: string; primary: boolean }[] }) => info?.columns.filter((c) => c.primary).map((c) => c.name);
 
-/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main; PostgreSQL, SQL Server
- *  and DuckDB take the session's (search_path, the login's default schema, the picked schema), else their own default. */
+/** The schema an unqualified table name means: MySQL's and ClickHouse's is the database, SQLite's main (caps'
+ *  relational schemaFixed); PostgreSQL, SQL Server and DuckDB take the session's (search_path, the login's default
+ *  schema, the picked schema), else their own default. */
 export function homeSchema(engine: Engine, s: { database: string; schema: string; info?: { defaultSchema: string } | null }): string {
-  const c = caps(engine);
-  if (c.dbIsSchema) return s.database;
-  if (engine === "sqlite") return c.defaultSchema;
-  return s.schema || s.info?.defaultSchema || c.defaultSchema;
+  if (dbIsSchema(engine)) return s.database;
+  const r = caps(engine).relational;
+  if (r?.schemaFixed) return r.defaultSchema;
+  return s.schema || s.info?.defaultSchema || r?.defaultSchema || "";
 }
 
 /** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */

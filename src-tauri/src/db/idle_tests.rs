@@ -5,8 +5,9 @@
 //!
 //! Written before the code, against: `Idle::checkout(&self, wait, ping, dial) -> Result<Lease<C>, Checkout<E>>`,
 //! `ping: AsyncFnMut(C) -> Option<C>` (Some: it answered, back to use), `dial: AsyncFnOnce(Permit) -> Result<(C, Permit),
-//! E>` (the slot goes with the dial and comes back with the connection), and `enum Checkout<E> { Closed, Busy, Dial(E) }`.
-//! The adapter below is the only place that names them.
+//! E>` (the slot goes with the dial and comes back with the connection), and `enum Checkout<E> { Shut(Shut), Dial(E) }`
+//! (`Shut::{Closed, Busy}`). The adapter below is the only place that names them. `Checkout::into_failed` makes a run's
+//! failure of it, the same for both engines.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -85,7 +86,7 @@ async fn every_slot_busy_after_the_wait_is_busy_not_a_dial_error() {
     let _held = i.permit(Duration::from_secs(1)).await.unwrap();
     let calls = Calls::default();
     let r = checkout(&i, &closed, Duration::from_millis(20), &[], Err("refused"), &calls).await;
-    assert!(matches!(r, Err(Checkout::Busy)), "busy, not the dial's error");
+    assert!(matches!(r, Err(Checkout::Shut(Shut::Busy))), "busy, not the dial's error");
     assert_eq!(calls.dials.load(Ordering::SeqCst), 0, "nothing dialled without a slot");
 }
 
@@ -95,7 +96,7 @@ async fn a_closed_store_is_closed() {
     let closed = Closed::default();
     i.close();
     let calls = Calls::default();
-    assert!(matches!(checkout(&i, &closed, Duration::from_secs(1), &[], Ok(9), &calls).await, Err(Checkout::Closed)));
+    assert!(matches!(checkout(&i, &closed, Duration::from_secs(1), &[], Ok(9), &calls).await, Err(Checkout::Shut(Shut::Closed))));
     assert_eq!(calls.dials.load(Ordering::SeqCst), 0);
 }
 
@@ -162,4 +163,17 @@ async fn the_lease_holds_the_slot_until_it_ends() {
     assert!(i.try_permit().is_none());
     drop(l);
     assert!(i.try_permit().is_some());
+}
+
+#[test]
+fn a_failed_checkout_as_a_run_failure() {
+    let failed = |c: Checkout<&'static str>| c.into_failed::<()>(|| "All 4 busy.".into(), |e| OpenErr::new(e, false));
+    // busy is the run's own error, in the engine's words: never "Couldn't connect"
+    assert!(matches!(failed(Checkout::Shut(Shut::Busy)), Failed::Busy(w) if w == "All 4 busy."));
+    // closed reads as lost, so the outcome offers Reconnect
+    assert!(matches!(failed(Checkout::Shut(Shut::Closed)), Failed::Connect(e) if e.lost && e.message == "The connection was closed."));
+    assert!(matches!(failed(Checkout::Dial("Connection refused")), Failed::Connect(e) if !e.lost && e.message == "Connection refused"));
+    // a catalog read's line
+    assert_eq!(Checkout::<&str>::Shut(Shut::Busy).into_text(|| "All 4 busy.".into(), str::to_string), "All 4 busy.");
+    assert_eq!(Checkout::<&str>::Shut(Shut::Closed).into_text(|| "All 4 busy.".into(), str::to_string), "The connection was closed.");
 }

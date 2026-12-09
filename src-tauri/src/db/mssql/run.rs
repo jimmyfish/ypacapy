@@ -112,9 +112,6 @@ impl RunErr for TError {
             e => Fault::Other(ms_err(e)),
         }
     }
-    fn lost_hint(conn: &Conn) -> String {
-        format!("{}:{} stopped answering while the query ran.", host_of(conn), conn.port.unwrap_or(1433))
-    }
     /// "Msg 208, Level 16, State 1, Line 2" and the message, a Messages line each
     fn said(&self) -> Vec<String> {
         match self {
@@ -174,17 +171,14 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
 }
 
 /// The console's run: the guard, GO batches, the row limit, attention on Cancel and the timeout, history.
-pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let (mut batches, c) = guard::script::<guard::Batch>(&req.sql);
-    let mut run = SqlRun::classified(req, Engine::Mssql, &conn, cx, c);
-    if batches.is_empty() {
-        return Err("Nothing to run.".into());
-    }
+    let mut run = SqlRun::classified(req, Engine::Mssql, &conn, cx, c)?;
     let page = match plan_page(&run.c, &mut batches, run.rows.adds(), run.rows.offset(), run.row_limit) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
-    if let Some(ask) = run.ask(page.adds).await? {
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let Page { limit, no_paging, notes, limit_says, .. } = page;
@@ -204,10 +198,9 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(stop)): Cancel or the timeout stopped it, `closed`
 /// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be opened is
-/// a failed connect, every client busy the run's error (lease_failed): the run never sent a batch.
+/// a failed connect, every client busy the run's error (SOpen::lease): the run never sent a batch.
 async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
-    let mut lease = open.lease().await.map_err(lease_failed)?;
-    g.col.mark = console::start();
+    let mut lease = open.lease().await?;
     let outcome = race(run_batches(&mut lease, batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {
         lease.spoil();

@@ -195,21 +195,12 @@ impl Kept for DkOpen {
         .map_err(OpenErr::refused)?;
         Ok(DkOpen { db, server })
     }
-    fn heartbeat(&self) -> Option<bool> {
-        None
-    }
-    /// A file doesn't drop like a server does: never pinged, as SQLite isn't
-    fn beats(&self) -> bool {
-        false
-    }
-    async fn beat(&self) -> Option<bool> {
-        None
-    }
-}
-
-impl sql_run::Served for DkOpen {
     fn server(&self) -> &str {
         &self.server
+    }
+    /// Never asked: a file doesn't drop like a server does, so the heartbeat doesn't ping it (as SQLite's)
+    async fn beat(&self) -> Option<bool> {
+        None
     }
 }
 

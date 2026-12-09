@@ -90,7 +90,7 @@ pub(super) fn vectors_of(info: &Value) -> Vec<QdVector> {
 /// aliases, and the server
 #[tauri::command]
 pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, PageErr> {
-    page::tab_read(&state, &id, <QOpen as RestClient>::ENGINES, "Collection tree", |open: Arc<QOpen>, _| async move {
+    page::tab_read(&state, &id, "Collection tree", |open: Arc<QOpen>, _| async move {
         // two reads, neither waits on the other
         let (list, aliases) = tokio::join!(open.http.read(Method::GET, "collections", None), open.http.read(Method::GET, "aliases", None));
         let list = list?;

@@ -2,18 +2,18 @@ import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
-import { caps, ENGINE_LABEL, ENGINE_NAME, PORTS } from "../lib/caps";
+import { caps, ENGINE_NAME } from "../lib/caps";
 import { addrOf } from "../lib/connSpec";
-import { supabaseWay } from "../lib/engine/supabase";
 import { applyEdit } from "../lib/textEdit";
 import { scanHint } from "../lib/complete";
 import { api, errText } from "../lib/api";
-import { pagesOn } from "../lib/runState";
+import { pagesOn, readsStrong } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
 import { CodeEditor, type Completer } from "./CodeEditor";
 import { ChevronDown, CircleCheck, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
+import { EngineTag } from "./EngineIcon";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
 import { useRunKey } from "../lib/useRunKey";
@@ -46,66 +46,62 @@ function CtxSelect({ label, value, options, onChange }: { label: string; value: 
 /** Reads on the query line, where reads pick their consistency (DynamoDB), in its words */
 const READS = ["Eventually consistent", "Strongly consistent"];
 
-/** tabId: the query tab whose line this is (Reads are kept per query tab) */
-export function QueryContext({ tabId }: { tabId?: string }) {
+/** tab: the query tab whose line this is (Reads are kept per query tab) */
+export function QueryContext({ tab }: { tab?: QueryTab }) {
   const { conn, session } = useCurrent();
-  const strong = useStore((s) => (tabId ? s.strongReads[tabId] : undefined));
   const st = useStore.getState();
   if (!conn || !session) return null;
   const info = session.info;
   // the engine's own chip over its family's (Oracle: the service or SID, titled from the connection): family() has it
   const ctx = family(conn.engine).ctx;
-  const way = conn.engine === "supabase" ? supabaseWay(conn.host, conn.port ?? PORTS.supabase) : null;
-  const sbPool = way === "direct" ? null : way;
   const can = caps(conn.engine);
-  // one region per connection (DynamoDB), nothing to pick; Reads is the query tab's, starting at the connection's own
-  if (can.regionIsSchema)
-    return (
-      <div className="ctx">
-        <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
-        <strong>{conn.name}</strong>
-        {info && (
+  // Supabase: which pooler the connection goes through; nothing for the direct host
+  const chip = can.chip?.(conn);
+  return (
+    <div className="ctx">
+      <EngineTag engine={conn.engine} />
+      <strong>{conn.name}</strong>
+      {chip && (
+        <span className="ctx-chip" title={chip.title}>
+          {chip.text}
+        </span>
+      )}
+      {can.scope === "region" ? (
+        // one region per connection (DynamoDB), nothing to pick
+        info && (
           <>
             <span className="sep">/</span>
             <span className="dy-region">{session.schema || info.defaultSchema}</span>
           </>
-        )}
-        {can.consistentReads && tabId && <CtxSelect label="Reads" value={READS[(strong ?? conn.strongReads) ? 1 : 0]} options={READS} onChange={(v) => st.setStrongReads(tabId, v === READS[1])} />}
-      </div>
-    );
-  return (
-    <div className="ctx">
-      <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
-      <strong>{conn.name}</strong>
-      {/* Supabase: which pooler the connection goes through (a SET lasts only on the Session one); nothing for the
-          direct host */}
-      {sbPool && (
-        <span className="ctx-chip" title={`${conn.host ?? "localhost"}:${conn.port ?? PORTS.supabase}`}>
-          {sbPool}
-        </span>
-      )}
-      {/* Redis: the connection's own database; Elasticsearch: the cluster's name; Qdrant: its version; Oracle: the
-          service (or SID) it goes to, as a chip, then the schema picker. None to pick */}
-      {ctx && info && ctx.text(session.database) && (
+        )
+      ) : (
         <>
-          {ctx.look === "slash" && <span className="sep">/</span>}
-          <span className={ctx.look === "pill" ? "ctx-chip ctx-db" : "ctx-db"} title={ctx.title(conn)}>
-            {ctx.text(session.database)}
-          </span>
+          {/* Redis: the connection's own database; Elasticsearch: the cluster's name; Qdrant: its version; Oracle: the
+              service (or SID) it goes to, as a chip, then the schema picker. None to pick */}
+          {ctx && info && ctx.text(session.database) && (
+            <>
+              {ctx.look === "slash" && <span className="sep">/</span>}
+              <span className={ctx.look === "pill" ? "ctx-chip ctx-db" : "ctx-db"} title={ctx.title(conn)}>
+                {ctx.text(session.database)}
+              </span>
+            </>
+          )}
+          {!ctx && addrOf(conn.engine) !== "file" && info && (
+            <>
+              <span className="sep">/</span>
+              <CtxSelect label={can.db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
+            </>
+          )}
         </>
       )}
-      {!ctx && addrOf(conn.engine) !== "file" && info && (
-        <>
-          <span className="sep">/</span>
-          <CtxSelect label={can.db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
-        </>
-      )}
-      {can.schemaPick && info && (
+      {can.scope === "schemaPick" && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label="Schema" value={session.schema} options={info.schemas} onChange={(v) => st.setSchema(v)} />
         </>
       )}
+      {/* Reads is the query tab's, starting at the connection's own */}
+      {can.itemReads?.consistent && tab && <CtxSelect label="Reads" value={READS[readsStrong(tab, conn) ? 1 : 0]} options={READS} onChange={(v) => st.updateTab(tab.id, "query", { strongReads: v === READS[1] })} />}
     </div>
   );
 }
@@ -134,7 +130,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   // an engine that scans (DynamoDB): a select whose where doesn't give the table's partition key reads with a scan;
   // said before it runs, from what autocomplete knows (the tree and the columns cache). A table not in the cache yet
   // is read once, as autocomplete would read it
-  const scans = caps(engine).scans;
+  const scans = caps(engine).itemReads?.scans;
   const scan = useMemo(() => {
     if (!scans || status !== "open" || !schema || !tree || !columns) return null;
     return scanHint(tab.sql, { schema, tables: (s) => (tree[s]?.state === "loaded" ? tree[s].data?.tables : undefined), columns: (s, t) => columns[`${s}.${t}`] });
@@ -267,7 +263,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       <div className="req-pane" style={fold ? undefined : { flexGrow: ratio }}>
         <div className="request-line">
           <div className="url-field">
-            <QueryContext tabId={tab.id} />
+            <QueryContext tab={tab} />
           </div>
           {/* Saved and unchanged, Save reads "Saved" and does nothing; one width either way, so Run stays put */}
           <button

@@ -3,14 +3,16 @@
 // speaks of its scans, its writes, its keys and its capacity units; then the engine itself. Pure: no React, no store.
 //
 // The registry (lib/engine/registry.ts) reads this file, caps.ts reads the registry, and lib/edit.ts reads caps.ts: so
-// only edit.ts's types are imported here, never a value.
+// only edit.ts's types are imported here, never a value (keyCols comes from lib/editKey.ts, which imports nothing).
 
 import type { Conn, ResultSet, RunOutcome, TableColumn, TableInfo, TestResult } from "../../types";
 import type { TestLine } from "../testLine";
 import type { EditPlan, EditTarget, EditWay, Edits, Source } from "../edit";
+import { keyCols } from "../editKey";
 import { boolOf, estimate, kindOf } from "../cells";
+import { sqlStr } from "../dialect";
 import { listAnd } from "../words";
-import { optStr, SQL } from "./kit";
+import { facts, optStr, relational, SQL, sqlTree } from "./kit";
 import type { EngineDef } from "./types";
 
 /** DynamoDB's region as a line says it: the field's, else the profile's own (an access key has none of its own) */
@@ -82,7 +84,6 @@ export function awsFail(c: Conn, raw: string): TestLine {
 // fails the whole save instead of being overwritten.
 
 const dq = (n: string) => `"${n.replace(/"/g, '""')}"`;
-const sq = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 /** a column's DynamoDB type tags, NULL apart ("S, NULL" is an S column some items hold NULL in) */
 const dyTags = (type: string) => type.split(", ").filter((t) => t && t !== "NULL");
@@ -92,13 +93,13 @@ const dyWriteType = (type: string): string | null => {
   return t.length > 1 ? null : (t[0] ?? "S");
 };
 
-/** a JSON value as PartiQL writes it: strings S, numbers N, objects maps, arrays lists */
+/** a JSON value as PartiQL writes it (a string as SQL's, quotes doubled): strings S, numbers N, objects maps, arrays lists */
 function dyJson(v: unknown): string {
   if (v === null) return "null";
-  if (typeof v === "string") return sq(v);
+  if (typeof v === "string") return sqlStr(v);
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   if (Array.isArray(v)) return `[${v.map(dyJson).join(", ")}]`;
-  return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${sq(k)}: ${dyJson(x)}`).join(", ")}}`;
+  return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${sqlStr(k)}: ${dyJson(x)}`).join(", ")}}`;
 }
 
 const NUM = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
@@ -139,13 +140,13 @@ function dyLit(col: string, ty: string, v: string | null): string {
       if (!Array.isArray(a) || !a.every((x) => (num ? (typeof x === "number" || (typeof x === "string" && NUM.test(x))) : typeof x === "string")))
         throw new Error(`${col} takes a set of ${num ? "numbers" : "strings"}, written as a JSON array.`);
       if (!a.length) throw new Error(`${col} needs at least one value: DynamoDB has no empty set.`);
-      return `<<${a.map((x) => (num ? String(x) : sq(x as string))).join(", ")}>>`;
+      return `<<${a.map((x) => (num ? String(x) : sqlStr(x as string))).join(", ")}>>`;
     }
     case "B":
     case "BS":
       throw new Error(`${col} holds bytes, so change it in a query.`);
     default:
-      return sq(v);
+      return sqlStr(v);
   }
 }
 
@@ -162,11 +163,15 @@ function dyCheck(set: ResultSet, c: number, v: string | null): string | null {
   }
 }
 
-/** the result columns of a target's key (edit.ts's keyCols, which this file can't import) */
-const keyCols = (t: EditTarget): number[] => (t.by.kind === "pk" ? t.by.cols : []);
+/** a key attribute's role: the first of the target's key is the partition key, the second the sort key; undefined:
+ *  not a key (the grid's key marks, its EditWay's keyRole) */
+const keyRole = (t: EditTarget, c: number): "partition" | "sort" | undefined => {
+  const at = keyCols(t).indexOf(c);
+  return at === 0 ? "partition" : at === 1 ? "sort" : undefined;
+};
 
-/** a key attribute's place: the first key is the partition key, the second the sort key */
-const keyWord = (t: EditTarget, set: ResultSet, c: number) => set.columns[c].key ?? (keyCols(t).indexOf(c) === 0 ? "partition" : "sort");
+/** a key attribute's place, as the result says it, else as the target's key has it */
+const keyWord = (t: EditTarget, set: ResultSet, c: number) => set.columns[c].key ?? keyRole(t, c) ?? "sort";
 
 /** The inspector's note on a key cell of an item read from the table; null: not a key. */
 function dyKeyNote(t: EditTarget, set: ResultSet, r: number, c: number): string | null {
@@ -251,7 +256,7 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): EditPlan | string {
       const attrs = set.columns
         .map((_, c) => c)
         .filter((c) => c in rec)
-        .map((c) => `${sq(name(c))}: ${lit(c, rec[c])}`);
+        .map((c) => `${sqlStr(name(c))}: ${lit(c, rec[c])}`);
       out.push({ sql: `insert into ${t.from} value {${attrs.join(", ")}}`, row: n + k });
     });
   } catch (err) {
@@ -281,7 +286,16 @@ function editSummary(set: ResultSet, e: Edits): string {
 export const DYNAMO_EDIT: EditWay = {
   row: "item",
   nulls: true,
-  items: true,
+  attribute: "attribute",
+  keyRole,
+  // a save goes as one transaction: a failed item means nothing in it was written
+  failed: {
+    byNumber: true,
+    whole: " Nothing in this save was written: it all goes as one transaction.",
+    changed: { match: /changed since/i, line: "DynamoDB refused the change and nothing in this save was written: it all goes as one transaction. Read the page again to see it as it is." },
+    goTo: "Go to the item that changed",
+    discard: "Revert",
+  },
   saveTitle: "Write every change in one transaction",
   indexNames: true,
   target: dyTarget,
@@ -342,9 +356,13 @@ export function scanNote(o: Done, n: number, offset: number, limit: number): { t
   };
 }
 
+/** The statement as typed, from the command that runs it on the scan's index: the index taken back out of it (Rust
+ *  only adds ."index" after the table); "": the run's scan offered no index */
+export const indexTyped = (o: Done, command: string): string => (o.scan?.index ? command.replace(`"${o.scan.table}"."${o.scan.index}"`, `"${o.scan.table}"`) : "");
+
 const VERB = { insert: ["Inserted", "into"], update: ["Updated", "in"], delete: ["Deleted", "from"] } as const;
 
-/** A PartiQL write's Done, in its words (its caps' writeDone): what it did to which table ("Updated 1 item in", then
+/** A PartiQL write's Done, in its words (its caps' itemReads.writeDone): what it did to which table ("Updated 1 item in", then
  *  the table), and the write units it took. The run's last write statement says which; null: none was found */
 export function writeDone(sql: string, o: Done): { title: string; table: string; line: string } | null {
   const all = [...sql.matchAll(/(?:^|;)\s*(insert\s+into|update|delete\s+from)\s+("(?:[^"]|"")+"|[\w.-]+)/gi)];
@@ -447,41 +465,38 @@ export const AWS_REGIONS: readonly (readonly [string, string])[] = [
 export const dynamodb: EngineDef = {
   group: "Key-value",
   caps: {
-    ...SQL, stop: { write: "DynamoDB can't take back a write it already got, so this one may land after you stop it." },
-    name: "DynamoDB",
+    ...SQL, ...facts("dynamodb"), stop: { write: "DynamoDB can't take back a write it already got, so this one may land after you stop it." },
     fullName: "Amazon DynamoDB",
     label: "DDB",
     words: "dynamodb dynamo ddb aws amazon partiql key value",
     aliases: ["dynamodb", "dynamo", "ddb"],
     drivers: /dynamo/,
-    // HTTPS: never asked about, but not a file either (its addr is "aws")
-    port: 443,
     dialect: "sql",
     lang: "PartiQL",
     columnTypes: [],
     queries: ["Row limit", "Sent as DynamoDB's Limit: how many items it reads per page, not how many it returns. Next page sends NextToken back", "Statement timeout", "0 lets a statement run as long as it takes. ypacapy stops waiting then. A write DynamoDB already took still lands", "Keeps idle connections open with ListTables"],
     diagram: false,
-    functions: null,
-    treeWords: { objects: "tables", names: "table names" },
+    // one region per connection, as the tree's one schema, with only tables in it
+    scope: "region",
+    schemaTree: sqlTree({ words: { objects: "tables", names: "table names" } }),
+    // the region comes from open_info, as the tree's one schema
+    relational: relational({ functions: null, defaultSchema: "" }),
     paging: "state",
     tlsTab: "TLS",
     // its sign-in's help lines are the AWS fields' own (ConnBlocks' AwsFields): it has no Host, Password or database
     help: {},
-    // the region comes from open_info, as the tree's one schema
-    defaultSchema: "",
     cancelled: "DynamoDB answers each page in one request, so ypacapy stopped before asking for the next one. A write that was already sent has landed.",
     timedOut: "DynamoDB answers each page in one request, so ypacapy stopped waiting at the statement timeout. A write that was already sent has landed.",
     // what's DynamoDB's own beyond its words: above
-    row: "item",
     estimateTitle: "DynamoDB's own count, updated about every six hours",
-    limitCountsReads: true,
-    regionIsSchema: true,
-    consistentReads: true,
-    // its first note says the time, the connection and the region already
-    notesTimed: true,
-    scans: { why: scanWhy, note: scanNote, tableWay: tableReadWay },
-    writeDone,
-    keyTable: { cols: KEY_COLS, rows: keyRows },
+    itemReads: {
+      consistent: true,
+      // its first note says the time, the connection and the region already
+      notesTimed: true,
+      scans: { why: scanWhy, note: scanNote, typed: indexTyped, tableWay: tableReadWay },
+      writeDone,
+      keyTable: { cols: KEY_COLS, rows: keyRows },
+    },
     // the region is never written: "orders"."by_status" is an index of orders
     qualify: (_, t, q) => q(t),
     gridEdit: DYNAMO_EDIT,
@@ -513,7 +528,6 @@ export const dynamodb: EngineDef = {
       };
     },
     placeholder: { name: "shop_dynamo" },
-    reads: true,
     noUpdateAll: true,
     test: { testing: awsTesting, ok: awsOk, fail: awsFail },
     // the endpoint (DynamoDB Local), or the region and who signs in: a profile's name, or an access key
@@ -522,6 +536,7 @@ export const dynamodb: EngineDef = {
   },
   // items have no columns to alter
   alter: null,
+  color: "var(--tag-amethyst)",
   // PartiQL only reads and writes items (IAM grants, not SQL)
   /** a lightning bolt, for the dynamo, with a lighter facet */
   glyph: "<g transform=\"translate(8 8) scale(1.45) translate(-8.3 -4.6)\"><path d=\"M10.4 0.6L4.4 5.3H7.5L5.9 8.6L12.2 3.6H9Z\" style=\"fill:light-dark(#4053d6, #8c9cff)\"/><path d=\"M10.4 0.6L7.5 5.3H4.4Z\" style=\"fill:light-dark(#7b8cff, #c3cbff)\"/></g>",

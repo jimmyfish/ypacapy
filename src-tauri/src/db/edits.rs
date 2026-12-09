@@ -1,8 +1,8 @@
 //! Saving changes on any SQL engine: grid edits and the column editor's ALTERs. The request, the write guard, the
-//! statement timeout, the outcome and History, around each driver's own `apply` (sqlx here, SQL Server in
-//! mssql/edits.rs, DuckDB in duckdb/edits.rs).
+//! statement timeout, the outcome and History, around each driver's own `apply` (sqlx in pools/edits.rs, SQL Server
+//! in mssql/edits.rs, DuckDB in duckdb/edits.rs).
 
-use super::sql_run::{conclude, Entry, Failed, Served};
+use super::sql_run::{busy_error, conclude, Entry, Failed};
 use super::*;
 
 /// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
@@ -18,39 +18,6 @@ pub struct EditRequest {
     pub(in crate::db) ddl: bool,
     /// the console history's label: the table's name ("orders" gives "orders · Save")
     pub(in crate::db) table: String,
-}
-
-/// All statements in one transaction; each must change exactly one row, or nothing is kept. DDL changes no
-/// rows: it only has to run. (MySQL commits DDL on its own; the column editor sends it one ALTER.)
-/// Console history: BEGIN, each statement (flag write), then COMMIT, or ROLLBACK after the one that missed; the one
-/// the timeout stopped, as timed out.
-pub(super) async fn apply(open: &Open, stmts: &[String], timeout_s: u64, ddl: bool) -> Result<Applied<sqlx::Error>, sqlx::Error> {
-    let work = async {
-        on_pool!(&open.pool, p => {
-            let mut c = Settled { c: p.acquire().await?, settled: false };
-            let out = transaction(&mut c, &TX, stmts, ddl, |c, s| c.c.changed(s), err_text).await;
-            // a commit or a rollback that ran leaves the connection clean; anything else (an error on begin or
-            // commit, the timeout dropping this) closes it, which ends the transaction on the server
-            c.settled = out.is_ok();
-            out
-        })
-    };
-    timed(timeout_s, work, || {}).await
-}
-
-/// A pooled connection a save's transaction runs on: closed instead of going back to the pool unless the
-/// transaction settled
-struct Settled<DB: sqlx::Database> {
-    c: sqlx::pool::PoolConnection<DB>,
-    settled: bool,
-}
-
-impl<DB: sqlx::Database> Drop for Settled<DB> {
-    fn drop(&mut self) {
-        if !self.settled {
-            self.c.close_on_drop();
-        }
-    }
 }
 
 /// The words a save's transaction goes by on an engine: what opens it, keeps it and drops it
@@ -137,13 +104,6 @@ pub async fn apply_edits(
     console::scope(&conn.id, Who::App, what, driver(conn.engine).apply_edits(req, &conn, cx)).await
 }
 
-/// A save on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB)
-pub(in crate::db) async fn sqlx_apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
-    let d = Dialect::of_conn(conn)?;
-    let on = async |open: &Open, req: &EditRequest, timeout_s: u64| apply(open, &req.statements, timeout_s, req.ddl).await.map_err(Failed::Run);
-    save(req, conn, cx, on, |e, stmt, ms| run_error(e, stmt, d, conn, ms)).await
-}
-
 /// What the write guard would ask before this SQL runs, without running it or touching the database: None when
 /// it runs as is (level None, nothing protected, or Strict still unlocked). The column editor's Review shows the
 /// passphrase well from this, and then sends its approval with apply_edits.
@@ -160,7 +120,7 @@ pub(in crate::db) enum Applied<E> {
     /// statement `index` changed `n` rows, not one: rolled back
     Miss { index: usize, n: u64 },
     Failed { index: usize, err: E },
-    /// the statement timeout stopped it (Stop.closed: ypacapy closed the connection to stop it)
+    /// the statement timeout stopped it (Stop.ended: whether ypacapy closed the connection to stop it)
     Stopped(Stop),
 }
 
@@ -179,7 +139,7 @@ pub(in crate::db) fn missed<E>(index: usize, ddl: bool, n: u64) -> Option<Applie
 /// timeout in seconds; then the outcome (the row a miss or an error stopped on) and the run's end (`conclude`: a
 /// failed connect worded, a lost connection marked, the history entry). `failed` words the driver's error for the
 /// statement it stopped on (or the whole save's text).
-pub(in crate::db) async fn save<K: Kept + Served, E>(
+pub(in crate::db) async fn save<K: Kept, E>(
     mut req: EditRequest,
     conn: &Conn,
     cx: Ctx<'_>,
@@ -235,6 +195,7 @@ pub(in crate::db) async fn save<K: Kept + Served, E>(
         }
         Ok((Applied::Stopped(stop), _)) => Ok(RunOutcome::cancelled(ms, stop)),
         Err(Failed::Connect(e)) => Err(e),
+        Err(Failed::Busy(words)) => Ok(RunOutcome::Error(busy_error(words, ms, &[]))),
         Err(Failed::Run(e)) => Ok(failed(&e, &sql, ms)),
     };
     let outcome = conclude(cx, conn, ms, ended, Some(Entry { database, text: sql, started_at, rows: sql_rows })).await;

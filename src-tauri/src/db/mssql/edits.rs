@@ -11,9 +11,9 @@ const TX: TxWords = TxWords { begin: "set xact_abort on; begin tran", commit: "c
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
 /// the last one: a trigger's counts come before it.
-pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+pub(super) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let apply = async |open: &SOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<TError>, Failed<TError>> {
-        let mut lease = open.lease().await.map_err(lease_failed)?;
+        let mut lease = open.lease().await?;
         let work = transaction(&mut lease, &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
         let out = timed(timeout_s, work, || {}).await;
         match &out {

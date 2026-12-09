@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
+use super::ops::{Ops, WriteKind};
 use super::Classified;
 use crate::auth::Verdict;
 use crate::conns::{Conn, SecurityLevel};
@@ -187,40 +188,35 @@ pub async fn check_sql(c: &Classified, conn: &Conn, settings: &crate::settings::
 /// None runs; Low asks to confirm; Strict asks for the passphrase, or Touch ID when the connection allows
 /// it, and the connection then stays unlocked for its own window. Other statements run.
 pub async fn check(c: &Classified, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
-    ask_about(c.names(), c.unreadable, None, conn, approval, guard).await
+    ask_about(c.kinds.iter().copied().collect(), c.unreadable, None, conn, approval, guard).await
 }
 
-/// The kinds a run's ops (kind, what asks) write, each once, in `kinds`' order; a kind not in `kinds` goes last, in the
-/// order it first appears. What check_ops asks about.
-pub(super) fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&'static str> {
-    let mut out: Vec<&'static str> = vec![];
-    for (k, _) in ops {
-        if !out.contains(k) {
-            out.push(k);
-        }
-    }
-    // stable: kinds not in the list keep their order
-    out.sort_by_key(|k| kinds.iter().position(|x| x == k).unwrap_or(kinds.len()));
-    out
-}
-
-/// check() for a run read as ops, (kind, what asks), each kind one of the connection's engine's Vocab: MongoDB's
-/// methods, Redis's commands, the HTTP engines' requests. The ask shows the ops behind the kinds it asks about.
+/// check() for a run read as ops, (kind, what asks), each kind one of the connection's engine's: MongoDB's methods,
+/// Redis's commands, the HTTP engines' requests. The ask shows the ops behind the kinds it asks about.
 /// `targets`: what the ops that name one act on (op, target), for the ask's words when it asks about one op.
-pub async fn check_ops(ops: Vec<(&'static str, String)>, targets: &[(String, Target)], unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
-    let writes = writes_in(&ops, conn.engine.vocab().kinds);
+pub(crate) async fn check_ops<K: WriteKind>(ops: Ops<K>, targets: &[(String, Target)], unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+    let writes = ops.iter().map(|&(k, _)| k).collect();
     let ask = ask_about(writes, unreadable, Some(ops), conn, approval, guard).await?;
     Ok(ask.map(|a| Ask { target: target_of(a.ops.as_deref().unwrap_or_default(), targets), ..a }))
 }
 
-/// check() for any engine: `writes` are kinds of the engine's Vocab; `ops` what's behind them, as (kind, what asks),
-/// shown in the ask for the kinds it asks about.
-async fn ask_about(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<(&'static str, String)>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+/// The kinds a connection asks about of those a run writes (`writes`): each once, in What to protect's order. Its
+/// engine's own kinds as its What to protect keeps them, and every kind that list doesn't hold (Vocab::asks).
+pub(super) fn asked<K: WriteKind>(writes: impl IntoIterator<Item = K>, conn: &Conn) -> Vec<K> {
+    let (vocab, protect) = (conn.engine.vocab(), conn.protect.as_deref());
+    let mut out: Vec<K> = writes.into_iter().filter(|k| vocab.asks(protect, k.at())).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// check() for any engine: `writes` are kinds of the engine's; `ops` what's behind them, as (kind, what asks), shown
+/// in the ask for the kinds it asks about.
+async fn ask_about<K: WriteKind>(writes: Vec<K>, unreadable: bool, ops: Option<Ops<K>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
     if conn.level == SecurityLevel::None || (writes.is_empty() && !unreadable) {
         return Ok(None);
     }
-    let list = conn.protect_list();
-    let asked: Vec<&'static str> = writes.iter().copied().filter(|k| list.contains(k)).collect();
+    let asked = asked(writes, conn);
     if asked.is_empty() && !unreadable {
         return Ok(None);
     }
@@ -229,8 +225,8 @@ async fn ask_about(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<
         return Ok(None);
     }
     let ops = ops.map(|o| o.into_iter().filter(|(k, _)| asked.contains(k)).map(|(_, m)| m).collect::<Vec<_>>());
-    let final_ = (conn.engine.vocab().is_final)(&asked, ops.as_deref().unwrap_or_default());
-    let mut ask = Ask::confirm(asked, ops, unreadable, final_);
+    let final_ = K::any_final(&asked, ops.as_deref().unwrap_or_default());
+    let mut ask = Ask::confirm(asked.iter().map(|k| k.name()).collect(), ops, unreadable, final_);
     // Strict without a passphrase (it was disabled meanwhile) asks as Low does
     let strict = conn.level == SecurityLevel::Strict && crate::keychain::has_passphrase().await?;
     if !strict {
@@ -245,19 +241,5 @@ async fn ask_about(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<
         }
         Verdict::Refused(why) => Ok(Some(Ask { error: Some(why), ..ask })),
         Verdict::Missing => Ok(Some(ask)),
-    }
-}
-
-#[cfg(test)]
-mod target_tests {
-    use super::*;
-
-    #[test]
-    fn only_one_op_asked_about_gets_its_target() {
-        let targets = vec![("DELETE logs".to_string(), Target::Index { name: "logs".into() })];
-        assert_eq!(target_of(&["DELETE logs".into()], &targets), Some(Target::Index { name: "logs".into() }));
-        assert_eq!(target_of(&["DELETE logs".into(), "_bulk".into()], &targets), None);
-        assert_eq!(target_of(&["_bulk".into()], &targets), None);
-        assert_eq!(target_of(&[], &targets), None);
     }
 }

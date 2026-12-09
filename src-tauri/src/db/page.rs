@@ -68,35 +68,61 @@ impl From<PageErr> for String {
     }
 }
 
+/// A driver's error, as a tab's read words it (MongoDB's, Redis's): its words, and whether the connection is gone
+pub(in crate::db) trait DriverErr {
+    fn lost(&self) -> bool;
+    fn text(&self) -> String;
+}
+
+/// A tab's read that failed on the driver: lost when the connection is gone, else the server's
+pub(in crate::db) fn page_err<E: DriverErr>(e: E) -> PageErr {
+    if e.lost() {
+        PageErr::lost(e.text())
+    } else {
+        PageErr::server(e.text())
+    }
+}
+
 /// One read a tab makes, in the console history as `what`: the connection (refused when its engine isn't one of
-/// `engines`), its open `K`, then `read` with both. One that fails to open is lost to the tab: opening is part of
-/// connecting. A lost read (or an open nothing answered) drops the connection, once, for the heartbeat to open again. A box the read needs is checked before
-/// this, so one that's refused is refused before the client opens.
-pub(in crate::db) async fn tab_read<K, T, F, Fut>(state: &DbState, id: &str, engines: &[Engine], what: impl Into<String>, read: F) -> Result<T, PageErr>
+/// `K::ENGINES`), its open `K`, then `read` with both (read_on). A box the read needs is checked before this, so one
+/// that's refused is refused before the client opens.
+pub(in crate::db) async fn tab_read<K, T, F, Fut>(state: &DbState, id: &str, what: impl Into<String>, read: F) -> Result<T, PageErr>
 where
-    K: Kept,
+    K: KeptClient,
     F: FnOnce(Arc<K>, Conn) -> Fut,
     Fut: Future<Output = Result<T, PageErr>>,
 {
     console::scope(id, Who::App, what, async {
         let conn = conns::find(id).map_err(PageErr::server)?;
-        if !engines.contains(&conn.engine) {
-            let names: Vec<&str> = engines.iter().map(|e| e.label()).collect();
+        if !K::ENGINES.contains(&conn.engine) {
+            let names: Vec<&str> = K::ENGINES.iter().map(|e| e.label()).collect();
             return Err(PageErr::server(format!("This connection isn't {}", names.join(" or "))));
         }
-        let (got, lost) = match state.open::<K>(&conn, "").await {
-            Ok(open) => {
-                let got = read(open, conn.clone()).await;
-                let lost = matches!(got, Err(PageErr::Lost { .. }));
-                (got, lost)
-            }
-            // nothing was kept: dropped only when nothing answered, as a run's open is
-            Err(e) => (Err(PageErr::lost(e.message)), e.lost),
-        };
-        if lost {
-            state.lose(&conn).await;
-        }
-        got
+        read_on::<K, _, _, _>(state, &conn, |open| read(open, conn.clone())).await
     })
     .await
+}
+
+/// A read on the connection's open `K` (a tab's, or the tree's, whose caller has the connection and the console's
+/// label already). One that fails to open is lost to the read: opening is part of connecting. A lost read (or an open
+/// nothing answered) drops the connection, once, for the heartbeat to open again.
+pub(in crate::db) async fn read_on<K, T, F, Fut>(state: &DbState, conn: &Conn, read: F) -> Result<T, PageErr>
+where
+    K: Kept,
+    F: FnOnce(Arc<K>) -> Fut,
+    Fut: Future<Output = Result<T, PageErr>>,
+{
+    let (got, lost) = match state.open::<K>(conn, "").await {
+        Ok(open) => {
+            let got = read(open).await;
+            let lost = matches!(got, Err(PageErr::Lost { .. }));
+            (got, lost)
+        }
+        // nothing was kept: dropped only when nothing answered, as a run's open is
+        Err(e) => (Err(PageErr::lost(e.message)), e.lost),
+    };
+    if lost {
+        state.lose(conn);
+    }
+    got
 }

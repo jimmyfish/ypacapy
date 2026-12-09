@@ -55,7 +55,7 @@ pub struct EsTree {
 /// The tree: every index (_cat/indices, hidden ones marked), data streams and aliases, and the cluster's health
 #[tauri::command]
 pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, PageErr> {
-    page::tab_read(&state, &id, <EOpen as RestClient>::ENGINES, "Index tree", |open: Arc<EOpen>, _| async move {
+    page::tab_read(&state, &id, "Index tree", |open: Arc<EOpen>, _| async move {
         // four reads that don't wait on each other; only the index list's failure fails the tree
         let (cat, streams, alias, health) = tokio::join!(
             open.http.read(Method::GET, "_cat/indices?format=json&h=index,health,status,docs.count,store.size&expand_wildcards=all&s=index", None),

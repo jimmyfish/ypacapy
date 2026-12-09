@@ -2,10 +2,11 @@
 //! ConnLock, and the parsed copy every find() reads.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, RwLock};
+use std::sync::RwLock;
 use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::{Mutex, MutexGuard};
 
 use super::{Conn, LegacyGuard, SecurityLevel};
 use crate::keychain;
@@ -17,17 +18,23 @@ struct ConnFile {
     connections: Vec<Conn>,
 }
 
-/// Serialises read-modify-write of connections.toml.
+/// Serialises read-modify-write of connections.toml. An async lock, so a Save holds it across its keychain changes
+/// and the file write: two Saves of one connection never interleave their secrets.
 #[derive(Default)]
 pub struct ConnLock(Mutex<()>);
+
+/// The lock held (hold): no other read-modify-write of connections.toml runs meanwhile, and `change` may write
+pub(super) struct Holding<'a> {
+    _guard: MutexGuard<'a, ()>,
+}
 
 fn path() -> Result<PathBuf, String> {
     Ok(config_dir()?.join("connections.toml"))
 }
 
-/// The lock held: no other read-modify-write of connections.toml runs meanwhile
-pub(super) fn hold(lock: &ConnLock) -> Result<MutexGuard<'_, ()>, String> {
-    lock.0.lock().map_err(|e| e.to_string())
+/// Waits for the lock and holds it until the Holding is dropped
+pub(super) async fn hold(lock: &ConnLock) -> Holding<'_> {
+    Holding { _guard: lock.0.lock().await }
 }
 
 /// What a file looked like when it was read: its modified time and length, None when there was no file.
@@ -87,9 +94,9 @@ pub fn find(id: &str) -> Result<Conn, String> {
 }
 
 /// Writes a file from before security levels back with levels, once at startup and under the lock, so no later read
-/// writes.
+/// writes. Nothing else can hold the lock yet (no command has run), so it is taken without waiting.
 pub fn migrate_legacy(lock: &ConnLock) -> Result<(), String> {
-    let _g = hold(lock)?;
+    let _g = lock.0.try_lock().map_err(|_| "connections.toml is busy".to_string())?;
     let (all, legacy) = read(&path()?)?;
     if legacy {
         store(all)?;
@@ -163,13 +170,18 @@ fn conns_back(text: &str) -> Option<Vec<Conn>> {
     toml::from_str::<ConnFile>(text).ok().map(|f| f.connections)
 }
 
-/// Every connection changed by `f` and written back, under the lock.
-pub(super) fn update(lock: &ConnLock, f: impl FnOnce(&mut Vec<Conn>) -> Result<(), String>) -> Result<Vec<Conn>, String> {
-    let _g = hold(lock)?;
+/// Every connection changed by `f` and written back, by a caller already holding the lock (a Save, across its
+/// keychain changes too). Nothing is written when `f` fails.
+pub(super) fn change(_held: &Holding<'_>, f: impl FnOnce(&mut Vec<Conn>) -> Result<(), String>) -> Result<(), String> {
     let mut all = load()?;
     f(&mut all)?;
-    store(all.clone())?;
-    Ok(all)
+    store(all)
+}
+
+/// Every connection changed by `f` and written back, under the lock.
+pub(super) async fn update(lock: &ConnLock, f: impl FnOnce(&mut Vec<Conn>) -> Result<(), String>) -> Result<(), String> {
+    let held = hold(lock).await;
+    change(&held, f)
 }
 
 #[cfg(test)]

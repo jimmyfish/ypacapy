@@ -7,10 +7,11 @@ use aws_sdk_dynamodb::types::{AttributeValue, ConsumedCapacity, ReturnConsumedCa
 use super::super::{Capacity, ScanNote};
 use super::super::page_memo;
 use super::super::run_log::Outcome;
-use super::super::sql_run::{self, Failed, Gathered, Ran};
+use super::super::sql_run::{Failed, Gathered, Ran};
 use super::errors::{words, Said};
 use super::partiql::{self, Target, Verb};
 use super::*;
+use crate::guard::{self, PartiqlUnit};
 
 /// What a run keeps beside its result sets: the capacity it used, the last scan, whether a page follows, and the
 /// statement now running (its table, verb and shape), for its error's words
@@ -70,8 +71,13 @@ async fn send(o: &DyOpen, sql: &str, limit: Option<usize>, token: Option<String>
     Ok(Answer { items: out.items().to_vec(), next: out.next_token().map(String::from), read, write })
 }
 
-/// How the walk back to a page names what it's missing
-const WALK: page_memo::Words = page_memo::Words { token: "DynamoDB's LastEvaluatedKey", things: "items" };
+/// How the walk back to a page names what it's missing, and the page notes the token it came from
+const WALK: page_memo::Words = page_memo::Words {
+    token: "DynamoDB's LastEvaluatedKey",
+    things: "items",
+    from: |n| format!("page {n}'s LastEvaluatedKey"),
+    lost: |n| format!("page {n}'s LastEvaluatedKey"),
+};
 
 /// The paged select's page at `offset`, from the NextToken kept for it; one that wasn't kept is reached by reading
 /// the pages before it again. Also: the page's number, and whether it had to walk there.
@@ -90,10 +96,11 @@ async fn read_page(o: &DyOpen, sql: &str, size: usize, offset: u64, strong: bool
     Ok((a, page_memo::page_no(size, offset), !walked.is_empty()))
 }
 
-/// The select read with a scan: its target's partition key (the table's, or the index's it names) isn't given with
-/// = or IN. The note names what the where filters on besides the keys, and the first index whose partition key the
-/// where does give, with the statement on it. None: a Query, or an index the shape doesn't know.
-pub(crate) fn scan_of(stmt: &str, t: &Target, s: &Shape) -> Option<ScanNote> {
+/// The select (unit `u` of the run's text `sql`) read with a scan: its target's partition key (the table's, or the
+/// index's it names) isn't given with = or IN. The note names what the where filters on besides the keys, and the
+/// first index whose partition key the where does give, with the statement on it. None: a Query, or an index the
+/// shape doesn't know.
+fn scan_of(sql: &str, u: &PartiqlUnit, t: &Target, s: &Shape) -> Option<ScanNote> {
     let (pk, sk) = match &t.index {
         Some(i) => {
             let ix = s.index(i)?;
@@ -115,7 +122,7 @@ pub(crate) fn scan_of(stmt: &str, t: &Target, s: &Shape) -> Option<ScanNote> {
         read_full: false,
         limit: None,
         index: index.map(|i| i.name.clone()),
-        command: index.map(|i| partiql::with_index(stmt, &t.table, &i.name)),
+        command: index.map(|i| partiql::with_index(sql, u, &t.table, &i.name)),
     })
 }
 
@@ -126,25 +133,33 @@ fn page_words(page: Option<(u64, bool)>, more: bool, table: &str) -> Option<Stri
     match page {
         None if more => Some("DynamoDB answers 1 MB of items at a time, and there's more. Run this select on its own to page through it.".into()),
         None | Some((1, _)) => None,
-        Some((n, false)) => Some(format!("Page {n}, from page {}'s LastEvaluatedKey.{end}", n - 1)),
-        Some((n, true)) => Some(format!("Page {n}: ypacapy no longer had page {}'s LastEvaluatedKey, so it read pages 1 to {} again to reach it.{end}", n - 1, n - 1)),
+        Some((n, walked)) => Some(format!("{}{end}", WALK.later(n, walked))),
     }
+}
+
+/// How a select read its table, as Messages says it: a Query (the table's shape names its key), a scan (its note), or
+/// unknown (no shape, so no way to tell the two apart)
+enum Read<'a> {
+    Query(&'a Shape),
+    Scan(&'a Shape, ScanNote),
+    Unknown,
 }
 
 /// The console's run: the guard, each statement in turn, the row limit as the paged select's Limit, NextTokens, the
 /// capacity, Cancel and the timeout as stopping the wait, history
 pub(in crate::db) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let strong = req.strong.or(conn.strong_reads).unwrap_or(false);
-    let mut run = SqlRun::new(req, Engine::Dynamodb, &conn, cx);
-    let stmts = partiql::statements(&run.text);
+    // the statements the guard reads are the ones sent: one cut
+    let (units, c) = guard::script::<PartiqlUnit>(&req.sql);
+    let mut run = SqlRun::classified(req, Engine::Dynamodb, &conn, cx, c)?;
     // the console's row limit, or a table tab's page: one select reads one page by NextToken
-    let paged = sql_run::adds_limit(run.rows.adds(), &run.c, run.row_limit);
-    if let Some(ask) = run.ask(paged).await? {
+    let paged = run.adds;
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let row_limit = run.row_limit;
     let open = cx.db.open::<DyOpen>(&conn, "");
-    let run_on = async |o: &DyOpen, r: &SqlRun<'_>, token, g: &mut Gathered<Own>| run_on(o, r, &stmts, paged, strong, token, g).await;
+    let run_on = async |o: &DyOpen, r: &SqlRun<'_>, token, g: &mut Gathered<Own>| run_on(o, r, &units, paged, strong, token, g).await;
     // a next page only while DynamoDB gave back a NextToken for one
     let then = |_: &Ran<Failed<DErr>>, g: &mut Gathered<Own>| Finish {
         limit: paged.then_some(row_limit),
@@ -159,11 +174,11 @@ pub(in crate::db) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Resu
 
 /// The statements in turn. The paged one (the run's only statement, a select) reads the page at the run's offset;
 /// every other select reads what DynamoDB answers in one call (1 MB at most).
-async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, strong: bool, token: CancellationToken, g: &mut Gathered<Own>) -> Ran<Failed<DErr>> {
+async fn run_on(o: &DyOpen, run: &SqlRun<'_>, units: &[PartiqlUnit], paged: bool, strong: bool, token: CancellationToken, g: &mut Gathered<Own>) -> Ran<Failed<DErr>> {
     g.own.region = Some(o.region.clone());
-    g.col.mark = console::start();
-    for sql in stmts {
-        let target = partiql::target(sql);
+    for u in units {
+        let sql = &run.text[u.range.clone()];
+        let target = partiql::target(u);
         let verb = target.as_ref().map_or(Verb::Other, |t| t.verb);
         let reads = matches!(verb, Verb::Select | Verb::Exists);
         g.own.table = target.as_ref().map(|t| t.table.clone());
@@ -216,7 +231,7 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, str
             continue;
         }
         let keys = shape.as_ref().map(|s| s.keys()).unwrap_or_default();
-        let mut set = values::to_set(&a.items, &keys, partiql::projection(sql).as_deref());
+        let mut set = values::to_set(&a.items, &keys, partiql::projection(u).as_deref());
         set.truncated = more;
         let n = a.items.len();
         let ru = units_text(a.read);
@@ -228,15 +243,16 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, str
                 None => format!("{} in {ms} ms, {from}", console::count(n, "item")),
             },
         ));
-        let scan = match (&target, &shape) {
-            (Some(t), Some(s)) => Some(scan_of(sql, t, s)),
-            _ => None,
+        let read = match (&target, &shape) {
+            (Some(t), Some(s)) => match scan_of(&run.text, u, t, s) {
+                None => Read::Query(s),
+                Some(note) => Read::Scan(s, note),
+            },
+            _ => Read::Unknown,
         };
         let pages = page_words(page, more, table);
-        match scan {
-            // a Query
-            Some(None) => {
-                let s = shape.as_ref().expect("a Query has a shape");
+        match read {
+            Read::Query(s) => {
                 let mut text = match &index {
                     Some(i) => format!("A Query on {i}. Consumed {ru} RCU.{}", if global { " A global index is always read eventually consistent, whatever the query line says." } else { "" }),
                     None => format!("A Query: {} is the partition key, so DynamoDB read only the items under the one given. Consumed {ru} RCU.", s.partition.0),
@@ -247,25 +263,24 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, str
                 g.notes.push(Note::new(NoteKind::Note, text));
                 g.notes.extend(pages.map(|p| Note::new(NoteKind::Note, p)));
             }
-            Some(Some(mut note)) => {
+            Read::Scan(s, mut note) => {
                 g.notes.push(Note::new(NoteKind::Info, format!("Count: {n}, ConsumedCapacity: {ru} RCU")));
                 let first = match page {
                     Some((1, _)) if more => Some(format!("A scan. The row limit ({}) is how many items DynamoDB reads per page, not how many it returns, so a filtered page can come back short. Next page sends LastEvaluatedKey back and reads on.", run.row_limit)),
                     Some((1, _)) => Some(format!("A scan. DynamoDB read the whole of {table} in this one page.")),
                     Some(_) => None,
-                    None => Some(format!("A scan: the where doesn't give {} with =, so DynamoDB read {table} item by item to find these.", shape.as_ref().map(|s| s.partition.0.as_str()).unwrap_or("the partition key"))),
+                    None => Some(format!("A scan: the where doesn't give {} with =, so DynamoDB read {table} item by item to find these.", s.partition.0)),
                 };
                 g.notes.extend(first.or(pages).map(|p| Note::new(NoteKind::Note, p)));
                 if let Some(ix) = &note.index {
-                    let key = shape.as_ref().and_then(|s| s.index(ix)).map(|i| i.partition.clone()).unwrap_or_default();
+                    let key = s.index(ix).map(|i| i.partition.clone()).unwrap_or_default();
                     g.notes.push(Note::new(NoteKind::Note, format!("{ix} has {key} as its key, so a Query on it reads only the items with that {key}.")));
                 }
                 note.read_full = more;
                 note.limit = (paged && page.is_some()).then_some(run.row_limit as u32);
                 g.own.scan = Some(note);
             }
-            // the shape isn't known: no way to tell a Query from a scan
-            None => {
+            Read::Unknown => {
                 g.notes.push(Note::new(NoteKind::Note, format!("Consumed {ru} RCU.")));
                 g.notes.extend(pages.map(|p| Note::new(NoteKind::Note, p)));
             }

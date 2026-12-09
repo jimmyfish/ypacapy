@@ -5,6 +5,8 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_ROW_LIMIT, DEFAULT_STATEMENT_TIMEOUT, newConnLevel, pageLimit, rowLimitOf } from "../src/lib/connDefaults";
 import { DEFAULT_LEVEL, type SecurityLevel } from "../src/types";
+import { ENGINE_FACTS } from "../src/bindings/engineFacts";
+import { ENGINES, caps } from "../src/lib/caps";
 
 const BOTH = [false, true];
 
@@ -92,5 +94,14 @@ describe("pageLimit", () => {
 
   test("no limit key on the tab: the row limit", () => {
     expect(pageLimit(conn, settings, {})).toBe(50);
+  });
+});
+
+// ---------- engine facts ----------
+
+describe("engine facts from Rust (src/bindings/engineFacts.ts)", () => {
+  test.each([...ENGINES])("%s reads its name, port and wire from Rust's row", (e) => {
+    const f = ENGINE_FACTS[e];
+    expect([caps(e).name, caps(e).port, caps(e).wire]).toEqual([f.name, f.port ?? undefined, f.wire]);
   });
 });

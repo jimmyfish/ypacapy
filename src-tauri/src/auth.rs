@@ -95,7 +95,7 @@ pub async fn disable_passphrase(current: String, guard: State<'_, GuardState>, l
     verify(Some(Approval::Passphrase { passphrase: current }), None).await?.or("Enter the current passphrase.")?;
     keychain::clear_passphrase().await?;
     guard.reset();
-    crate::conns::strict_to_low(&lock)
+    crate::conns::strict_to_low(&lock).await
 }
 
 /// Why Forgot passphrase can't reset it in the app, and where to remove the passphrase item by hand instead; None

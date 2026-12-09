@@ -74,13 +74,13 @@ export const alterLock = (conn: Conn): string | null =>
 /** Why a field of a column can't be changed on this connection; null: it can. */
 export function locked(conn: Conn, d: ColDraft, f: ColField, info: TableInfo): string | null {
   if (!d.from) return null;
-  return alterLock(conn) ?? alterDialect(conn.engine).lock(f, d.from, info);
+  return alterLock(conn) ?? alterDialect(conn.engine)?.lock(f, d.from, info) ?? null;
 }
 
 /** Why a column can't be dropped on this connection; null: it can. */
 export function noDrop(conn: Conn, d: ColDraft, info: TableInfo): string | null {
   if (!d.from) return null;
-  return alterLock(conn) ?? alterDialect(conn.engine).noDrop(d.from, info, caps(conn.engine).name);
+  return alterLock(conn) ?? alterDialect(conn.engine)?.noDrop(d.from, info, caps(conn.engine).name) ?? null;
 }
 
 export interface Problem {
@@ -102,7 +102,7 @@ export function problems(engine: Engine, ds: ColDraft[]): Problem[] {
     if (!d.name.trim()) out.push({ index, field: "name", message: "Every column needs a name" });
     else if (live.filter((o) => key(o.d.name) === key(d.name)).length > 1) out.push({ index, field: "name", message: `There are two columns named ${d.name.trim()}` });
     if (!d.type.trim()) out.push({ index, field: "type", message: `${label} needs a type` });
-    if (dialect.needsDefault === "refuse" && !d.from && !d.nullable && !d.def.trim()) out.push({ index, field: "def", message: `${caps(engine).name} needs a default for ${label}, since it's NOT NULL` });
+    if (dialect?.needsDefault === "refuse" && !d.from && !d.nullable && !d.def.trim()) out.push({ index, field: "def", message: `${caps(engine).name} needs a default for ${label}, since it's NOT NULL` });
   }
   return out;
 }
@@ -270,12 +270,25 @@ export interface AlterDialect {
   dropsKeys: boolean;
   /** dropping a column changes or drops the indexes on it: Review says so */
   dropsIndexes: boolean;
+  /** what the Columns tab says above the columns of every table, where the editor can do less than the fields offer
+   *  (SQLite rebuilds a table to change a type) */
+  note?: string;
 }
 
 const inTx = { tx: (body: string) => `BEGIN;\n${body}\nCOMMIT;` };
 const copies = (table: string, name: string) => `${name} copies ${table} for that and blocks writes till it's done.`;
 const free = () => null;
 const SQL_DIALECT = { lock: free, noDrop: free, atomic: inTx, typeChange: copies, needsDefault: "warn", dropsKeys: false, dropsIndexes: true } as const;
+
+/** SQLite's: one ALTER TABLE per change, in one transaction; it can only add, rename and drop columns */
+const SQLITE: AlterDialect = {
+  ...SQL_DIALECT,
+  lock: (f) => (f !== "name" ? "SQLite can't change this without rebuilding the table. Do that one in a console." : null),
+  noDrop: (c, info) => (c.primary || c.references || info.indexes.some((i) => holds(i.columns, c.name)) ? "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console." : null),
+  statements: sqliteStatements,
+  needsDefault: "refuse",
+  dropsIndexes: false,
+};
 
 export const ALTER: Record<AlterKey, AlterDialect> = {
   // renames first, then one ALTER TABLE with every other change, all in one transaction
@@ -316,14 +329,9 @@ export const ALTER: Record<AlterKey, AlterDialect> = {
     typeChange: (table) => `SQL Server checks every row of ${table} for that and blocks writes till it's done. Values that don't convert make it fail.`,
   },
   // one ALTER TABLE per change, in one transaction: it can only add, rename and drop columns
-  sqlite: {
-    ...SQL_DIALECT,
-    lock: (f) => (f !== "name" ? "SQLite can't change this without rebuilding the table. Do that one in a console." : null),
-    noDrop: (c, info) => (c.primary || c.references || info.indexes.some((i) => holds(i.columns, c.name)) ? "SQLite won't drop a column that's a key or indexed. Rebuild the table in a console." : null),
-    statements: sqliteStatements,
-    needsDefault: "refuse",
-    dropsIndexes: false,
-  },
+  sqlite: { ...SQLITE, note: "SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console." },
+  // the plainest, for an engine whose columns show read only (ClickHouse, Cassandra: caps' readOnly locks them all)
+  plain: SQLITE,
   // renames first, then one ALTER TABLE per change, all in one transaction
   duckdb: {
     ...SQL_DIALECT,
@@ -358,20 +366,23 @@ export const ALTER: Record<AlterKey, AlterDialect> = {
   },
 };
 
-/** An engine's dialect, as its module names it (EngineDef's alter). An engine without a column editor reads as SQLite's,
- *  the plainest */
-export const alterDialect = (engine: Engine): AlterDialect => ALTER[ENGINE_DEFS[engine].alter ?? "sqlite"];
+/** An engine's dialect, as its module names it (EngineDef's alter); null: it has no column editor (caps' alter is
+ *  false, and alterLock says why) */
+export const alterDialect = (engine: Engine): AlterDialect | null => {
+  const key = ENGINE_DEFS[engine].alter;
+  return key ? ALTER[key] : null;
+};
 
-/** The statements that make the table match the drafts, in the order they run. */
+/** The statements that make the table match the drafts, in the order they run; none without a column editor. */
 export function alterStatements(engine: Engine, schema: string, table: string, ds: ColDraft[]): string[] {
-  return alterDialect(engine).statements(qualified(engine, schema, table), (n) => quoteIdent(engine, n), ds.filter(touched));
+  return alterDialect(engine)?.statements(qualified(engine, schema, table), (n) => quoteIdent(engine, n), ds.filter(touched)) ?? [];
 }
 
 /** The SQL as Review shows it and Open in a console writes it: the transaction spelled out where there is one. */
 export function alterText(engine: Engine, statements: string[]): string {
   const d = alterDialect(engine);
   const body = statements.map((s) => `${s};`).join("\n");
-  return typeof d.atomic === "object" ? d.atomic.tx(body) : body;
+  return d && typeof d.atomic === "object" ? d.atomic.tx(body) : body;
 }
 
 /** Several ALTERs that land each on its own: one that fails or is stopped may leave some done, so the drafts no
@@ -408,15 +419,15 @@ export function alterWarnings(engine: Engine, table: string, ds: ColDraft[], inf
     if (d.drop && c) {
       if (c.primary) w.push(`${c.name} is in the primary key. Dropping it drops the key, and whatever references it stops working.`);
       const fks = info.foreignKeys.filter((k) => k.column.split(", ").includes(c.name)).map((k) => k.name);
-      if (fks.length && dialect.dropsKeys) w.push(`${c.name} is a foreign key. ${fks.join(" and ")} goes with it.`);
+      if (fks.length && dialect?.dropsKeys) w.push(`${c.name} is a foreign key. ${fks.join(" and ")} goes with it.`);
       const idx = info.indexes.filter((i) => !i.primary && i.columns.split(", ").includes(c.name)).map((i) => i.name);
-      if (idx.length && dialect.dropsIndexes) w.push(`Indexes on ${c.name} change or go with it: ${idx.join(", ")}.`);
+      if (idx.length && dialect?.dropsIndexes) w.push(`Indexes on ${c.name} change or go with it: ${idx.join(", ")}.`);
       continue;
     }
     const n = d.name.trim();
-    if (c && changed(d, "type")) w.push(`${n} changes type. ${dialect.typeChange(table, caps(engine).name)}`);
+    if (c && dialect && changed(d, "type")) w.push(`${n} changes type. ${dialect.typeChange(table, caps(engine).name)}`);
     if (c && changed(d, "nullable") && !d.nullable) w.push(`${n} becomes NOT NULL. If any row holds null there, it fails.`);
-    if (!c && !d.nullable && !d.def.trim() && dialect.needsDefault === "warn") w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
+    if (!c && !d.nullable && !d.def.trim() && dialect?.needsDefault === "warn") w.push(`${n} is NOT NULL with no default, so it fails if ${table} has any rows.`);
   }
   return w;
 }

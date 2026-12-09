@@ -20,7 +20,7 @@ import { DocCards } from "./DocCards";
  */
 
 /** The result-set picker on a run with more than one: Result 1, Result 2, … in the engine's noun */
-export function SetPicker({ sets, shown, onPick, noun, label = noun }: { sets: ResultSet[]; shown?: ResultSet; onPick: (i: number) => void; noun: string; label?: string }) {
+export function ResultSetSeg({ sets, shown, onPick, noun, label = noun }: { sets: ResultSet[]; shown?: ResultSet; onPick: (i: number) => void; noun: string; label?: string }) {
   return (
     <div className="seg" role="group" aria-label={label}>
       {sets.map((_, i) => (
@@ -78,7 +78,7 @@ export function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, 
       <div className="state">
         <Toolbar>
           {sets.length > 1 ? (
-            <SetPicker sets={sets} shown={shown} onPick={onPick} noun="Request" />
+            <ResultSetSeg sets={sets} shown={shown} onPick={onPick} noun="Request" />
           ) : (
             <span className="muted">As the server sent it</span>
           )}
@@ -98,7 +98,7 @@ export function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, 
       <div className="state">
         <Toolbar>
           {asSeg}
-          {sets.length > 1 && <SetPicker sets={sets} shown={shown} onPick={onPick} noun="Request" />}
+          {sets.length > 1 && <ResultSetSeg sets={sets} shown={shown} onPick={onPick} noun="Request" />}
           <DocsActions set={shown} exportName={tab.title} formats={fam.docs} />
         </Toolbar>
         {shown.note && <p className="el-from">{shown.note}</p>}
@@ -124,7 +124,7 @@ export function redisBody({ tab, o, sets, shown, onPick, as, asSeg }: DoneView):
       <div className="state">
         <Toolbar>
           {sets.length > 1 ? (
-            <SetPicker sets={sets} shown={shown} onPick={onPick} noun="Reply" />
+            <ResultSetSeg sets={sets} shown={shown} onPick={onPick} noun="Reply" />
           ) : (
             <span className="muted">As redis-cli prints it</span>
           )}

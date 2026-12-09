@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { useStore } from "../store";
 import type { ConnOptions as Options } from "../lib/connDraft";
+import { caps } from "../lib/caps";
 import { addrOf, connSpec } from "../lib/connSpec";
 import { family, queryWords } from "../lib/engines";
 import { heartbeatOn } from "../lib/heartbeat";
@@ -72,7 +73,7 @@ export function ConnOptions({
               </SetItem>
             )}
             {connSpec(engine).consistency && <ConsistencyItem id={`${id}-cl`} value={value.consistency} onChange={(consistency) => onChange({ consistency })} />}
-            {connSpec(engine).reads && <ReadsItem id={`${id}-reads`} value={value.strongReads} onChange={(strongReads) => onChange({ strongReads })} />}
+            {caps(engine).itemReads?.consistent && <ReadsItem id={`${id}-reads`} value={value.strongReads} onChange={(strongReads) => onChange({ strongReads })} />}
             <SetItem label="Keep query history" desc="Off keeps this connection's runs out of History" htmlFor={`${id}-hist`}>
               <TriSelect id={`${id}-hist`} value={value.keepHistory} onChange={(keepHistory) => onChange({ keepHistory })} on={settings.keepHistory !== false} />
             </SetItem>

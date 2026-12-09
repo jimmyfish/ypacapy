@@ -13,14 +13,13 @@
 //! console, `find` is a find as both the console and the tab send it, `run` is the console's run and the collection
 //! tab's find.
 
-use std::future::Future;
 
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
 use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, Tls, TlsOptions};
 use mongodb::{Client, Database, IndexModel};
 
-use super::page::PageErr;
+use super::page::{self, page_err, DriverErr, PageErr};
 use super::*;
 use crate::conns::TlsMode;
 
@@ -47,7 +46,6 @@ pub struct MOpen {
     pub client: Client,
     /// "MongoDB 7.0.14"
     pub server: String,
-    pub heartbeat: Option<bool>,
 }
 
 /// maxTimeMS for the statement timeout: a day when there is none, so the server never waits on its own
@@ -162,10 +160,10 @@ impl Kept for MOpen {
     type Key = PerConn;
     async fn connect(conn: &Conn, _key: &PerConn, password: Option<String>) -> Result<Self, OpenErr> {
         let (client, server) = connect(conn, password).await?;
-        Ok(MOpen { client, server, heartbeat: conn.heartbeat })
+        Ok(MOpen { client, server })
     }
-    fn heartbeat(&self) -> Option<bool> {
-        self.heartbeat
+    fn server(&self) -> &str {
+        &self.server
     }
     /// The optional heartbeat's ping. The driver opens its connections again on its own, so a ping that answers
     /// after a drop is the reconnect.
@@ -179,6 +177,14 @@ impl Kept for MOpen {
         for o in gone {
             tauri::async_runtime::spawn(async move { o.client.clone().shutdown().immediate(true).await });
         }
+    }
+}
+
+/// Test: connecting reads what the server is (buildInfo, then hello); closing shuts the client down
+impl KeptClient for MOpen {
+    const ENGINES: &'static [Engine] = &[Engine::Mongo];
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        Ok((self.server.clone(), None))
     }
 }
 
@@ -220,6 +226,16 @@ fn code_name(e: &MError) -> Option<&str> {
 
 fn lost(e: &MError) -> bool {
     matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. } | ErrorKind::Io(_) | ErrorKind::ConnectionPoolCleared { .. } | ErrorKind::DnsResolve { .. })
+}
+
+/// The tree's and a tab's reads: lost when nothing answered
+impl DriverErr for MError {
+    fn lost(&self) -> bool {
+        lost(self)
+    }
+    fn text(&self) -> String {
+        err_text(self)
+    }
 }
 
 /// The server's error in its own words: a command's message, without the code name err_text puts first
@@ -272,14 +288,6 @@ fn database_of(conn: &Conn, database: Option<&str>) -> String {
 
 // ---------- connections and catalog ----------
 
-pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let (client, server) = connect(conn, password).await?;
-    let ms = t.elapsed().as_millis() as u64;
-    client.shutdown().immediate(true).await;
-    Ok(TestResult { server, ms, note: None, mismatch: None })
-}
-
 /// The databases the user may see (listDatabases with authorizedDatabases), or only the connection's own
 /// database when even that is not allowed. admin, config and local are listed; the sidebar folds them away.
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
@@ -301,39 +309,10 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
     Ok(OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur })
 }
 
-/// The server's error for a tab or the tree: lost when nothing answered
-fn page_err(e: MError) -> PageErr {
-    if lost(&e) {
-        PageErr::lost(err_text(&e))
-    } else {
-        PageErr::server(err_text(&e))
-    }
-}
-
-/// A read of the tree on the connection's client, as page::tab_read does a tab's (the tree's caller has the
-/// connection and the console's label already): one that couldn't open, or that nothing answered, drops the
-/// connection, for the heartbeat to open again
-async fn tree_read<T, Fut>(state: &DbState, conn: &Conn, read: impl FnOnce(Arc<MOpen>) -> Fut) -> Result<T, String>
-where
-    Fut: Future<Output = Result<T, PageErr>>,
-{
-    let (got, lost) = match state.open::<MOpen>(conn, "").await {
-        Ok(open) => {
-            let got = read(open).await;
-            let lost = matches!(got, Err(PageErr::Lost { .. }));
-            (got, lost)
-        }
-        Err(e) => (Err(PageErr::lost(e.message)), e.lost),
-    };
-    if lost {
-        state.lose(conn).await;
-    }
-    got.map_err(String::from)
-}
-
-/// One database of the tree: its collections and views, loaded when it is expanded
+/// One database of the tree: its collections and views, loaded when it is expanded (page::read_on: one that couldn't
+/// open, or that nothing answered, drops the connection, for the heartbeat to open again)
 pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result<SchemaObjects, String> {
-    tree_read(state, conn, |open| collections_in(open, database)).await
+    Ok(page::read_on(state, conn, |open: Arc<MOpen>| collections_in(open, database)).await?)
 }
 
 async fn collections_in(open: Arc<MOpen>, database: &str) -> Result<SchemaObjects, PageErr> {
@@ -383,7 +362,7 @@ async fn collections_in(open: Arc<MOpen>, database: &str) -> Result<SchemaObject
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
 pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &str) -> Result<TableInfo, String> {
-    tree_read(state, conn, |open| indexes_in(open, database, collection)).await
+    Ok(page::read_on(state, conn, |open: Arc<MOpen>| indexes_in(open, database, collection)).await?)
 }
 
 async fn indexes_in(open: Arc<MOpen>, database: &str, collection: &str) -> Result<TableInfo, PageErr> {
@@ -437,7 +416,7 @@ pub(in crate::db) struct Mongo;
 impl EngineDriver for Mongo {
     type Open = MOpen;
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        test(conn, password).await
+        client::test::<MOpen>(conn, password).await
     }
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         open_info(state, conn, database).await
@@ -492,7 +471,7 @@ pub async fn mongo_find(req: FindRequest, state: State<'_, DbState>, settings: S
 pub async fn mongo_count(id: String, database: String, collection: String, filter: String, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<u64, PageErr> {
     let filter = shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
     let settings = settings.inner();
-    page::tab_read(&state, &id, &[Engine::Mongo], format!("{collection} · Count"), |open: Arc<MOpen>, conn| async move {
+    page::tab_read(&state, &id, format!("{collection} · Count"), |open: Arc<MOpen>, conn| async move {
         let coll = open.client.database(&database_of(&conn, Some(&database))).collection::<Document>(&collection);
         let text = format!("{}.countDocuments({})", coll_text(&collection), shell(&Bson::Document(filter.clone())));
         console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(settings))), |n| console::thousands(*n), err_text).await.map_err(page_err)
@@ -532,7 +511,7 @@ pub struct CollInfo {
 #[tauri::command]
 pub async fn mongo_stats(id: String, database: Option<String>, collection: String, state: State<'_, DbState>) -> Result<CollInfo, String> {
     let what = format!("{collection} · Info");
-    let got = page::tab_read(&state, &id, &[Engine::Mongo], what, |open: Arc<MOpen>, conn| async move { stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await }).await;
+    let got = page::tab_read(&state, &id, what, |open: Arc<MOpen>, conn| async move { stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await }).await;
     // the Info dialog shows the words
     got.map_err(String::from)
 }

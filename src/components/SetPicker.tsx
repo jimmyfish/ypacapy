@@ -1,5 +1,6 @@
 import "./SetPicker.css";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
+import { useBeside, useDismiss } from "../lib/usePopover";
 import { Check, ChevronDown, Plus, Search, ico } from "./Icon";
 
 /** One row of a SetPicker menu. `use` marks a "Use "…"" row that takes what was typed. */
@@ -56,7 +57,6 @@ export function SetPicker(p: {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
   const [active, setActive] = useState(0);
-  const wrap = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -72,53 +72,18 @@ export function SetPicker(p: {
     if (pick !== undefined) p.onPick(pick);
     if (refocus) trigger.current?.focus();
   };
-  const closeRef = useRef(close);
-  closeRef.current = close;
   const move = (i: number) => {
     setActive(i);
     peek.current?.(list[i] && !list[i].use ? list[i].value : null);
   };
 
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: MouseEvent) => !wrap.current?.contains(e.target as Node) && closeRef.current(undefined, false);
-    // capture on document, ahead of the Dialog's Escape on window; preventDefault tells it this key is used
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.preventDefault();
-      closeRef.current();
-    };
-    // fixed where it opened, so the page moving under it closes it; its own list may scroll
-    const drift = (e: Event) => !(e.target instanceof Node && menuRef.current?.contains(e.target)) && closeRef.current(undefined, false);
-    document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc, true);
-    window.addEventListener("scroll", drift, true);
-    window.addEventListener("resize", drift);
-    return () => {
-      document.removeEventListener("mousedown", away);
-      document.removeEventListener("keydown", esc, true);
-      window.removeEventListener("scroll", drift, true);
-      window.removeEventListener("resize", drift);
-    };
-  }, [open]);
+  // a press outside closes it; Escape closes it (marked used, so Settings stays open) and gives focus back to the trigger
+  const wrap = useDismiss(open, () => close(undefined, false), { onEscape: () => close() });
   // Settings closing with the menu open must not leave a peek on show
   useEffect(() => () => peek.current?.(null), []);
-  // beside the trigger, right edges lined up; above it (pinned by its bottom edge) when only that side has room. Every
-  // render: the menu's height follows the search
-  useLayoutEffect(() => {
-    const m = menuRef.current, t = trigger.current;
-    if (!open || !m || !t) return;
-    const a = t.getBoundingClientRect(), r = m.getBoundingClientRect();
-    const room = innerHeight - a.bottom - 12;
-    m.style.left = `${Math.max(8, a.right - r.width)}px`;
-    if (r.height > room && a.top - 12 > room) {
-      m.style.top = "";
-      m.style.bottom = `${innerHeight - a.top + 4}px`;
-    } else {
-      m.style.bottom = "";
-      m.style.top = `${a.bottom + 4}px`;
-    }
-  });
+  // beside the trigger, right edges lined up; above it when only that side has room. Fixed where it opened, so the page
+  // moving under it closes it
+  useBeside(open, trigger, menuRef, () => close(undefined, false));
   // opening focuses the search, or the list when there is none
   useEffect(() => {
     if (open) (findRef.current ?? listRef.current)?.focus();

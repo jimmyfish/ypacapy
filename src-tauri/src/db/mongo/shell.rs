@@ -8,9 +8,8 @@
 
 use mongodb::bson::{oid::ObjectId, spec::BinarySubtype, Binary, Bson, DateTime, Decimal128, Document, Regex, Timestamp};
 
-use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::kinds::{write_kinds, Class, OpGuard, Row};
 use crate::db::text_err::TextErr;
-use crate::guard::Vocab;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
@@ -554,37 +553,21 @@ fn command_of(src: &str) -> R<Command> {
 
 // ---------- what a statement does, for the write guard ----------
 
-/// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
-/// `kinds` maps each method (and each runCommand) to one of these; reads never ask.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MongoKind {
-    Insert,
-    Update,
-    Delete,
-    FindAndModify,
-    BulkWrite,
-    OutMerge,
-    Drop,
-    Create,
-    Rename,
-    Users,
-}
-
-impl WriteKind for MongoKind {
-    const ROWS: &'static [Row<Self>] = &[
-        Row::of(Self::Insert, "insert"),
-        Row::of(Self::Update, "update").final_(),
-        Row::of(Self::Delete, "delete").final_(),
-        Row::of(Self::FindAndModify, "findAndModify").final_(),
-        Row::of(Self::BulkWrite, "bulkWrite").final_(),
-        Row::of(Self::OutMerge, "$out/$merge").final_(),
-        Row::of(Self::Drop, "drop").final_(),
-        Row::of(Self::Create, "create"),
-        Row::of(Self::Rename, "rename"),
-        Row::of(Self::Users, "users"),
-    ];
-    fn at(self) -> usize {
-        self as usize
+write_kinds! {
+    /// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order (the
+    /// engine's guard Vocab). `kinds` maps each method (and each runCommand) to one of these; reads never ask. What a
+    /// run drops or creates is told by what ran (db/mongo's ddl), not by kind.
+    pub enum MongoKind {
+        Insert => Row::of("insert"),
+        Update => Row::of("update").final_(),
+        Delete => Row::of("delete").final_(),
+        FindAndModify => Row::of("findAndModify").final_(),
+        BulkWrite => Row::of("bulkWrite").final_(),
+        OutMerge => Row::of("$out/$merge").final_(),
+        Drop => Row::of("drop").final_(),
+        Create => Row::of("create"),
+        Rename => Row::of("rename"),
+        Users => Row::of("users"),
     }
 }
 
@@ -594,12 +577,6 @@ impl MongoKind {
         matches!(self, Self::Drop | Self::Create | Self::Rename)
     }
 }
-
-/// The kinds' names, in Writes to ask about's order (Engine::vocab)
-pub const MONGO_KINDS: [&str; 10] = kinds::names(MongoKind::ROWS);
-
-/// MongoDB's write methods. What a run drops or creates is told by what ran (db/mongo's ddl), not by kind.
-pub static MONGO_VOCAB: Vocab = Vocab { kinds: &MONGO_KINDS, is_final: |asked, _| kinds::any_final(MongoKind::ROWS, asked) };
 
 /// A collection's reads besides find and aggregate
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -816,6 +793,7 @@ impl OpGuard for MongoGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::kinds::{self, WriteKind};
     use mongodb::bson::doc;
 
     #[test]

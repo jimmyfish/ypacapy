@@ -1,8 +1,12 @@
-//! PartiQL as ypacapy reads it, with no I/O: the run cut into statements, and what one statement reads or writes
-//! (its table, the index it names, the attributes its where gives with = and the ones it filters on). Read from
-//! tokens, never a regex: quotes, `<<…>>` bags and `{'k': v}` tuples are taken whole. DynamoDB parses the text
-//! itself; this is only enough to say whether a select is a Query or a scan, and to name the index that would make
-//! it one.
+//! PartiQL as ypacapy reads it, with no I/O: what one statement reads or writes (its table, the index it names, the
+//! attributes its where gives with = and the ones it filters on). The statements are the guard's (`PartiqlUnit`, cut
+//! once by `guard::script`), read from sqlparser's tokens, never a regex: quotes, `<<…>>` bags and `{'k': v}` tuples
+//! are tokens of their own. DynamoDB parses the text itself; this is only enough to say whether a select is a Query
+//! or a scan, and to name the index that would make it one.
+
+use sqlparser::tokenizer::Token;
+
+use crate::guard::PartiqlUnit;
 
 /// What a statement does, by its first word
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +48,6 @@ enum Kind {
     Open,
     /// ) ] }
     Close,
-    Semi,
     /// anything else, one character: , . ? * :
     Punct,
 }
@@ -54,7 +57,7 @@ struct Tok {
     kind: Kind,
     /// the word, the name or the text without its quotes; a punctuation mark as itself
     text: String,
-    /// where it is in the statement, in bytes
+    /// where it is in the run's text, in bytes
     start: usize,
     end: usize,
     /// how many brackets it is inside
@@ -75,101 +78,33 @@ impl Tok {
     }
 }
 
-/// A quoted run ('…' or "…", the quote doubled inside): its text, and where it ends
-fn quoted(s: &str, from: usize, q: char) -> (String, usize) {
-    let mut text = String::new();
-    let mut it = s[from + 1..].char_indices().peekable();
-    while let Some((i, c)) = it.next() {
-        if c == q {
-            if it.peek().is_some_and(|&(_, n)| n == q) {
-                it.next();
-                text.push(q);
-                continue;
-            }
-            return (text, from + 1 + i + 1);
-        }
-        text.push(c);
-    }
-    // never closed: the rest is the text
-    (text, s.len())
-}
-
-/// The statement's tokens, comments (-- and /* */) left out
-fn tokens(s: &str) -> Vec<Tok> {
-    let mut out = vec![];
+/// The unit's tokens as the reading below takes them, each with how many brackets it is inside
+fn tokens(u: &PartiqlUnit) -> Vec<Tok> {
     let mut depth = 0usize;
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < s.len() {
-        let c = s[i..].chars().next().unwrap_or(' ');
-        let n = c.len_utf8();
-        let next = b.get(i + 1).copied().map(char::from);
-        if c.is_whitespace() {
-            i += n;
-            continue;
-        }
-        if c == '-' && next == Some('-') {
-            i = s[i..].find('\n').map_or(s.len(), |e| i + e);
-            continue;
-        }
-        if c == '/' && next == Some('*') {
-            i = s[i + 2..].find("*/").map_or(s.len(), |e| i + 2 + e + 2);
-            continue;
-        }
-        let mut push = |kind: Kind, text: String, end: usize, depth: usize| out.push(Tok { kind, text, start: i, end, depth });
-        if c == '\'' || c == '"' {
-            let (text, end) = quoted(s, i, c);
-            push(if c == '\'' { Kind::Str } else { Kind::Quoted }, text, end, depth);
-            i = end;
-        } else if c.is_alphabetic() || c == '_' {
-            let end = s[i..].find(|x: char| !(x.is_alphanumeric() || x == '_' || x == '$')).map_or(s.len(), |e| i + e);
-            push(Kind::Word, s[i..end].to_string(), end, depth);
-            i = end;
-        } else if c.is_ascii_digit() {
-            let end = s[i..].find(|x: char| !(x.is_ascii_alphanumeric() || x == '.')).map_or(s.len(), |e| i + e);
-            push(Kind::Num, s[i..end].to_string(), end, depth);
-            i = end;
-        } else if matches!((c, next), ('<', Some('<' | '=' | '>')) | ('>', Some('>' | '=')) | ('!', Some('='))) {
-            push(Kind::Op, s[i..i + 2].to_string(), i + 2, depth);
-            i += 2;
-        } else if matches!(c, '=' | '<' | '>') {
-            push(Kind::Op, c.to_string(), i + 1, depth);
-            i += 1;
-        } else if matches!(c, '(' | '[' | '{') {
-            push(Kind::Open, c.to_string(), i + 1, depth);
-            depth += 1;
-            i += 1;
-        } else if matches!(c, ')' | ']' | '}') {
-            depth = depth.saturating_sub(1);
-            push(Kind::Close, c.to_string(), i + 1, depth);
-            i += 1;
-        } else if c == ';' {
-            push(Kind::Semi, ";".into(), i + 1, depth);
-            i += 1;
-        } else {
-            push(Kind::Punct, c.to_string(), i + n, depth);
-            i += n;
-        }
-    }
-    out
-}
-
-/// The run's statements: cut at each `;` outside quotes, trimmed, blank ones (and ones of comments only) dropped
-pub fn statements(text: &str) -> Vec<String> {
-    let mut out = vec![];
-    let mut from = 0;
-    let mut piece = |a: usize, b: usize| {
-        let p = text[a..b].trim();
-        if !tokens(p).is_empty() {
-            out.push(p.to_string());
-        }
-    };
-    for t in tokens(text).iter().filter(|t| t.kind == Kind::Semi) {
-        piece(from, t.start);
-        from = t.end;
-    }
-    piece(from, text.len());
-    out
+    u.tokens
+        .iter()
+        .zip(&u.spans)
+        .map(|(t, span)| {
+            let (kind, text) = match t {
+                Token::Word(w) if w.quote_style.is_none() => (Kind::Word, w.value.clone()),
+                Token::Word(w) => (Kind::Quoted, w.value.clone()),
+                Token::SingleQuotedString(s) | Token::DoubleQuotedString(s) | Token::NationalStringLiteral(s) | Token::EscapedStringLiteral(s) => (Kind::Str, s.clone()),
+                Token::Number(n, _) => (Kind::Num, n.clone()),
+                Token::Eq | Token::DoubleEq | Token::Neq | Token::Lt | Token::Gt | Token::LtEq | Token::GtEq | Token::ShiftLeft | Token::ShiftRight => (Kind::Op, t.to_string()),
+                Token::LParen | Token::LBracket | Token::LBrace => (Kind::Open, t.to_string()),
+                Token::RParen | Token::RBracket | Token::RBrace => (Kind::Close, t.to_string()),
+                _ => (Kind::Punct, t.to_string()),
+            };
+            if kind == Kind::Close {
+                depth = depth.saturating_sub(1);
+            }
+            let tok = Tok { kind, text, start: span.start, end: span.end, depth };
+            if kind == Kind::Open {
+                depth += 1;
+            }
+            tok
+        })
+        .collect()
 }
 
 /// The verb a first word gives
@@ -252,8 +187,8 @@ fn read_where(w: &[Tok], base: usize) -> (Vec<String>, Vec<String>) {
 }
 
 /// What the statement reads or writes; None when it names no table
-pub fn target(stmt: &str) -> Option<Target> {
-    let t = tokens(stmt);
+pub fn target(u: &PartiqlUnit) -> Option<Target> {
+    let t = tokens(u);
     let verb = verb_of(t.first());
     // EXISTS(SELECT …): the select inside is what it reads
     let start = match verb {
@@ -280,8 +215,8 @@ pub fn target(stmt: &str) -> Option<Target> {
 }
 
 /// The attributes a select lists, in its order; None for `*`, or a list with more than plain names in it
-pub fn projection(stmt: &str) -> Option<Vec<String>> {
-    let t = tokens(stmt);
+pub fn projection(u: &PartiqlUnit) -> Option<Vec<String>> {
+    let t = tokens(u);
     if verb_of(t.first()) != Verb::Select {
         return None;
     }
@@ -302,15 +237,13 @@ fn quote(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-/// The statement reading `index` of `table` instead: the first FROM's `"orders"` becomes `"orders"."by_status"`.
-/// The text is unchanged when it has no FROM.
-pub fn with_index(stmt: &str, table: &str, index: &str) -> String {
-    let t = tokens(stmt);
-    let Some(from) = t.iter().position(|x| x.is("FROM")) else {
-        return stmt.to_string();
-    };
-    match name_at(&t, from + 1) {
-        Some((_, _, start, end)) => format!("{}{}.{}{}", &stmt[..start], quote(table), quote(index), &stmt[end..]),
-        None => stmt.to_string(),
+/// The statement (unit `u` of the run's text `sql`) reading `index` of `table` instead: the first FROM's `"orders"`
+/// becomes `"orders"."by_status"`, the rest byte for byte. The text is unchanged when it has no FROM.
+pub fn with_index(sql: &str, u: &PartiqlUnit, table: &str, index: &str) -> String {
+    let t = tokens(u);
+    let (from, to) = (u.range.start, u.range.end);
+    match t.iter().position(|x| x.is("FROM")).and_then(|f| name_at(&t, f + 1)) {
+        Some((_, _, start, end)) => format!("{}{}.{}{}", &sql[from..start], quote(table), quote(index), &sql[end..to]),
+        None => sql[from..to].to_string(),
     }
 }

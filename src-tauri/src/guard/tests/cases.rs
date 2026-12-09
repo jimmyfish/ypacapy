@@ -1,5 +1,5 @@
 //! Every engine's statements and the kinds they ask about, as one table: each case is read through `classify`, and
-//! every kind it gives must be one its engine's What to protect lists (`kinds_of`). The stray kinds (a word that lands
+//! every kind it gives must be one its engine's What to protect lists (`own`). The stray kinds (a word that lands
 //! on a kind its engine doesn't list) are the last table, which skips that check.
 
 use super::*;
@@ -215,7 +215,7 @@ fn every_engine_asks_about_its_kinds() {
     for &(e, sql, want) in KINDS {
         let got = kinds(sql, e);
         assert_eq!(got, want, "{e:?}: {sql}");
-        let list: Vec<&str> = kinds_of(e).iter().map(|k| k.name()).collect();
+        let list = own(e);
         assert!(got.iter().all(|k| list.contains(k)), "{e:?}: {sql} gave {got:?}, its What to protect lists {list:?}");
     }
 }
@@ -231,14 +231,14 @@ const STRAYS: &[(Engine, &str, &[&str])] = &[
 fn a_stray_kind_still_asks() {
     for &(e, sql, want) in STRAYS {
         assert_eq!(kinds(sql, e), want, "{e:?}: {sql}");
-        assert!(!want.iter().all(|k| kinds_of(e).iter().any(|l| l.name() == *k)), "{e:?}: {sql} isn't a stray");
+        assert!(!want.iter().all(|k| own(e).contains(k)), "{e:?}: {sql} isn't a stray");
     }
 }
 
 /// What each engine's What to protect lists, in its order, mirrors the window's (src/types/vocab.ts)
 #[test]
 fn each_engine_lists_its_kinds() {
-    let names = |e: Engine| kinds_of(e).iter().map(|k| k.name()).collect::<Vec<_>>();
+    let names = own;
     assert_eq!(names(PG), ["INSERT", "UPDATE", "DELETE", "MERGE", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"]);
     assert_eq!(names(Engine::Supabase), names(PG));
     assert_eq!(names(Engine::Mariadb), names(MY));
@@ -257,12 +257,15 @@ fn each_engine_lists_its_kinds() {
         assert!(!names(e).contains(&"MERGE"), "{e:?}");
     }
     assert!(names(OR).contains(&"PL/SQL block") && names(OR).contains(&"PURGE") && names(OR).contains(&"FLASHBACK"));
-    // in What to protect's order, each a kind the guard knows
-    for e in shared::SQL_ENGINES {
-        assert!(kinds_of(e).windows(2).all(|w| w[0] < w[1]), "{e:?}");
-    }
-    // the engines read as ops list none
+    // in What to protect's order, whatever order the engine's list is written in
+    assert_eq!(names(OR), ["INSERT", "UPDATE", "DELETE", "PL/SQL block", "MERGE", "PURGE", "FLASHBACK", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"]);
+    // the engines read as ops list their own kinds, and the guard never reads their text as SQL
+    assert_eq!(names(Engine::Mongo)[..3], ["insert", "update", "delete"]);
+    assert_eq!(names(Engine::Opensearch), names(Engine::Elasticsearch));
     for e in [Engine::Mongo, Engine::Redis, Engine::Elasticsearch, Engine::Opensearch, Engine::Qdrant] {
-        assert!(kinds_of(e).is_empty(), "{e:?}");
+        assert!(!spec(e).reads_sql(), "{e:?}");
+    }
+    for e in shared::SQL_ENGINES {
+        assert!(spec(e).reads_sql(), "{e:?}");
     }
 }

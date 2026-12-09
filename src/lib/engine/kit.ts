@@ -1,19 +1,37 @@
-// What engine modules share: the facts a SQL engine has unless it says otherwise, and the connection pieces a kind of
+// What engine modules share: the facts every engine, and every SQL engine, has unless it says otherwise, and the connection pieces a kind of
 // engine is built from (a SQL engine over the network, a file on this Mac, a REST engine), and the bits of a URL every
 // reader takes apart. Imports only leaves (lib/dialect.ts), so the engine modules and the registry stay leaves too:
 // lib/caps.ts, lib/sql.ts and lib/engines.ts read the registry without a cycle.
 
-import type { Conn, SslMode, TlsMode } from "../../types";
+import type { Conn, Engine, SslMode, TlsMode } from "../../types";
+import { ENGINE_FACTS } from "../../bindings/engineFacts";
 import type { UrlParts } from "../connUrl";
 import { PLAIN_SQL } from "../dialect";
-import type { ConnSpec, RestForm, TlsInputs } from "./types";
+import type { ConnSpec, EngineCaps, RelationalCaps, RestForm, SchemaTreeCaps, TlsInputs } from "./types";
 
 // ---------- facts ----------
 
+/** what every engine is unless it says otherwise */
+export const BASE = { readOnly: null, diagram: false, scope: "schemas", db: "Database", paging: "offset", tlsTab: "TLS", help: {}, cancelled: null, closed: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, schemes: [], schemeAliases: [], dialect: "sql", columnTypes: [] } as const satisfies Partial<EngineCaps>;
+/** Rust's rows (src/bindings/engineFacts.ts), for an engine module that reads one more than its caps' share */
+export { ENGINE_FACTS };
+/** what Rust's row for the engine says (EngineSpec, written to src/bindings/engineFacts.ts by `cargo test`): its name,
+ *  its default port (none for a file on this Mac) and the wire it shares. An engine module spreads it into its caps
+ *  after BASE or SQL, so these are never typed twice */
+export const facts = (e: Engine) => {
+  const f = ENGINE_FACTS[e];
+  return { name: f.name, port: f.port ?? undefined, wire: f.wire };
+};
+/** the schema tree a SQL engine has unless it says otherwise */
+export const SQL_TREE = { leaf: "table", words: { objects: "tables, views and functions", names: "table, view and function names" }, system: [] } as const satisfies SchemaTreeCaps;
+/** what only the SQL family has, as a SQL engine has it unless it says otherwise */
+export const RELATIONAL = { matview: "view", matviewsIn: "tables", functions: "Functions", defaultSchema: "public" } as const satisfies RelationalCaps;
 /** what a SQL engine is unless it says otherwise */
-export const SQL = { family: "sql", row: "row", limitCountsReads: false, regionIsSchema: false, consistentReads: false, notesTimed: false, lang: "SQL", readOnly: null, diagram: true, dbIsSchema: false, tree: "schema", db: "Database", system: [], matviewsIn: "tables", schemaPick: false, functions: "Functions", leaf: "table", treeWords: { objects: "tables, views and functions", names: "table, view and function names" }, paging: "offset", tlsTab: "SSL", help: {}, matview: "view", cancelled: null, closed: null, stop: null, timedOut: null, queries: undefined, write: undefined, wire: null, defaultSchema: "public", schemes: [], schemeAliases: [], sql: PLAIN_SQL } as const;
-/** engines with a sidebar of their own: none of the SQL questions are asked of them, but each answers */
-export const OWN = { ...SQL, sql: undefined, diagram: false, dialect: "sql", columnTypes: [], tlsTab: "TLS" } as const;
+export const SQL = { ...BASE, family: "sql", lang: "SQL", diagram: true, tlsTab: "SSL", sql: PLAIN_SQL, schemaTree: SQL_TREE, relational: RELATIONAL } as const;
+/** a SQL engine's schema tree, with what it says otherwise */
+export const sqlTree = (own: Partial<SchemaTreeCaps>): SchemaTreeCaps => ({ ...SQL_TREE, ...own });
+/** what only the SQL family has, with what the engine says otherwise */
+export const relational = (own: Partial<RelationalCaps>): RelationalCaps => ({ ...RELATIONAL, ...own });
 
 export const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
 export const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];

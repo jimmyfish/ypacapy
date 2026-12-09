@@ -57,7 +57,7 @@ fn schema_of(ks: &str) -> &'static str {
 
 /// The keyspaces, as the tree's schemas, by name (the tree puts Cassandra's own last). The query line starts in the
 /// one asked for, else the connection's own, else the first that isn't Cassandra's.
-pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<OpenInfo, String> {
+pub(super) async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<OpenInfo, String> {
     let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await?;
     let mut all = names(query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await?);
@@ -78,7 +78,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<O
 
 /// One keyspace of the tree: its tables, then its materialized views, and its functions and aggregates. No
 /// row counts: Cassandra has none to read without scanning.
-pub async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Result<SchemaObjects, String> {
+pub(super) async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Result<SchemaObjects, String> {
     let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await?;
     let schema = schema_of(ks);
@@ -127,7 +127,7 @@ async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, Str
     Ok(cols)
 }
 
-pub async fn table_columns(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+pub(super) async fn table_columns(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<COpen>(conn, "").await?;
     Ok(columns_of(&o, ks, table).await?.into_iter().map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty }).collect())
 }
@@ -146,7 +146,7 @@ fn primary_key(cols: &[CqlCol]) -> String {
 
 /// A table's columns (the partition key and clustering columns marked, static ones named), its primary key and
 /// secondary indexes. Cassandra has no foreign keys.
-pub async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<TableInfo, String> {
+pub(super) async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<TableInfo, String> {
     let o = state.open::<COpen>(conn, "").await?;
     let cols = columns_of(&o, ks, table).await?;
     let columns = cols

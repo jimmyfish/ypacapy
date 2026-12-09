@@ -171,9 +171,6 @@ impl Console for EOpen {
             _ => console::count(r.body.len(), "byte"),
         }
     }
-    fn server(&self) -> String {
-        self.server.clone()
-    }
     fn product(&self) -> &'static str {
         self.product
     }

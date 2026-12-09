@@ -1,5 +1,5 @@
-//! The databases the person added: one sqlx pool per connection and database, opened on demand,
-//! kept for the session. ypacapy only ever runs catalog lookups and limited reads on its own;
+//! The databases the person added: what each engine keeps per connection (a sqlx pool per database, a client, a
+//! file), opened on demand, kept for the session. ypacapy only ever runs catalog lookups and limited reads on its own;
 //! everything else is what the person typed. No polling: a pooled connection is tested when it is
 //! acquired, and the heartbeat (Settings > Queries, on by default) is the only timer. With it on, the
 //! heartbeat also tells the window each connection's status, and opens again one that dropped.
@@ -8,18 +8,13 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures_util::future::BoxFuture;
-use futures_util::stream::BoxStream;
+use futures_util::future::{join_all, BoxFuture};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
-use sqlx::mysql::{MySqlConnectOptions, MySqlDatabaseError, MySqlPool, MySqlPoolOptions, MySqlQueryResult, MySqlRow, MySqlSslMode};
-use sqlx::postgres::{PgConnectOptions, PgDatabaseError, PgErrorPosition, PgPool, PgPoolOptions, PgQueryResult, PgRow, PgSslMode};
-use sqlx::sqlite::{SqliteConnectOptions, SqliteError, SqlitePool, SqlitePoolOptions, SqliteQueryResult, SqliteRow};
-use sqlx::{Column, Either, Executor, Row, TypeInfo, ValueRef};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
-use crate::conns::{self, Conn, Engine, SslMode};
+use crate::conns::{self, Conn, Engine};
 use crate::console::{self, Flag, Who};
 use crate::guard::{self, Approval, GuardState};
 use crate::settings::SettingsState;
@@ -73,9 +68,9 @@ mod supabase;
 mod supabase_tests;
 /// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
 mod step_run;
-/// The kinds of write of the engines whose guard reads a list (Redis, the REST engines, MongoDB), typed, and the
-/// guard's Vocab derived from them
-pub(crate) mod kinds;
+/// The kinds of write of the engines whose guard reads a list (Redis, the REST engines, MongoDB), typed: the guard's
+/// own framework (guard/ops.rs), named here where those engines' runs use it
+pub(crate) use crate::guard::ops as kinds;
 /// Why console text didn't parse, and where: one error for every console that reads its own text
 pub(crate) mod text_err;
 /// A tab's own reads: why one didn't come (PageErr), and the one way each runs
@@ -85,11 +80,12 @@ mod client;
 /// The TLS files a connection names, read for the engines that build their own TLS
 mod tls;
 
+use client::KeptClient;
 use history::{remember, sql_rows};
 use kept::{Keep, Kept, OpenErr, PerConn};
 use page::PageErr;
 pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
-use outcome::{infos, Step, Stop, Why};
+use outcome::{infos, Stop, Why};
 use run_log::{Collected, End, Outcome};
 pub use shapes::*;
 use sql_run::{Finish, SqlRun};
@@ -99,43 +95,11 @@ use edits::{Applied, EditOutcome, EditRequest};
 /// Rows kept from one result set when no row limit could be added to the query itself.
 const HARD_CAP: usize = 10_000;
 
-/// A sqlx pool, by the driver it speaks. Which engine is behind it (PostgreSQL or CockroachDB, MySQL or MariaDB) is
-/// the Open's dialect, not the pool's.
-pub enum Pool {
-    /// PostgreSQL, CockroachDB and Supabase
-    Pg(PgPool),
-    /// MySQL and MariaDB
-    My(MySqlPool),
-    Lite(SqlitePool),
-}
-
-/// Runs the same block once per driver, with `$p` bound to that driver's pool (concrete types per arm).
-macro_rules! on_pool {
-    ($pool:expr, $p:ident => $body:expr) => {
-        match $pool {
-            Pool::Pg($p) => $body,
-            Pool::My($p) => $body,
-            Pool::Lite($p) => $body,
-        }
-    };
-}
-
-// after on_pool!, which they use
+/// Saving changes on any SQL engine: the request, the guard, the outcome and History around each driver's apply
 pub mod edits;
+/// PostgreSQL, MySQL, MariaDB, SQLite, CockroachDB and Supabase on sqlx: a pool per connection and database
 mod pools;
 use pools::*;
-
-pub struct Open {
-    pool: Pool,
-    /// what sets the engine apart; MySQL's is MariaDB's once the server's version says so
-    dialect: &'static Dialect,
-    /// "PostgreSQL 16.4"
-    server: String,
-    /// the connection's own heartbeat choice; None follows Settings
-    heartbeat: Option<bool>,
-    /// Supabase's Transaction pooler (Conn::tx_pooler), None on any other way in
-    tx: Option<supabase::TxPooler>,
-}
 
 /// What a run or a save reads besides its request: the open connections, the settings, the write guard and the
 /// local store (History)
@@ -247,34 +211,6 @@ fn first(rows: &[Vec<Option<String>>]) -> String {
     rows.first().and_then(|r| r.first().cloned().flatten()).unwrap_or_default()
 }
 
-/// The database a connection is limited to: its Database field, when filled (PostgreSQL and MySQL).
-/// Which engines limit is EngineSpec::pins_database.
-fn pinned(conn: &Conn) -> Option<&str> {
-    conn.database.as_deref().map(str::trim).filter(|d| conn.engine.spec().pins_database && !d.is_empty())
-}
-
-fn outside(db: &str) -> String {
-    format!("This connection is limited to the database {db}.")
-}
-
-/// The database a pool opens: the one asked for, or the connection's own when it is limited to one (Err: asked for
-/// another)
-fn pool_db<'a>(conn: &'a Conn, database: &'a str) -> Result<&'a str, String> {
-    match pinned(conn) {
-        Some(db) if !database.is_empty() && database != db => Err(outside(db)),
-        Some(db) => Ok(db),
-        None => Ok(database),
-    }
-}
-
-/// MySQL and MariaDB: a schema is a database, so a connection limited to one database reads only that schema.
-fn check_schema(conn: &Conn, schema: &str) -> Result<(), String> {
-    match pinned(conn) {
-        Some(db) if conn.engine.my() && schema != db => Err(outside(db)),
-        _ => Ok(()),
-    }
-}
-
 /// A run Cancel can reach: its token stays in `DbState.runs` until this drops
 pub(super) struct Running<'a> {
     state: &'a DbState,
@@ -328,22 +264,25 @@ impl DbState {
         kept::open::<K>(self, conn, database).await
     }
 
-    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again
-    pub(super) async fn lose(&self, conn: &Conn) {
-        self.drop_conn(&conn.id).await;
-        if let Ok(mut l) = self.lost.lock() {
-            l.insert(conn.id.clone(), conn.clone());
-        }
+    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again. `lost` is held
+    /// across the swap, so a heartbeat tick finds the connection open or lost, never neither.
+    pub(super) fn lose(&self, conn: &Conn) {
+        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.close_all(&conn.id);
+        lost.insert(conn.id.clone(), conn.clone());
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {
         driver(conn.engine).reopen(self, conn).await
     }
+    /// The connection closed (its tab, or Reconnect before opening again): nothing open, and not lost either
+    fn drop_conn(&self, id: &str) {
+        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lost.remove(id);
+        self.close_all(id);
+    }
     /// Drop everything the connection has open, on every engine (only its own has anything)
-    async fn drop_conn(&self, id: &str) {
-        if let Ok(mut l) = self.lost.lock() {
-            l.remove(id);
-        }
+    fn close_all(&self, id: &str) {
         for d in driver::ALL {
             d.close(self, id);
         }
@@ -389,7 +328,7 @@ async fn open_connection_in(id: &str, database: Option<String>, state: &DbState)
 /// Closes every pool of a connection (closing its tab, or Reconnect before opening again).
 #[tauri::command]
 pub async fn close_connection(id: String, state: State<'_, DbState>) -> Result<(), String> {
-    state.drop_conn(&id).await;
+    state.drop_conn(&id);
     Ok(())
 }
 
@@ -563,22 +502,31 @@ pub fn start_heartbeat(app: AppHandle) {
             let global = app.state::<SettingsState>().enforced().heartbeat;
             let state = app.state::<DbState>();
             let mut beat = Beat { app: &app, down: &mut down };
-            // the ones a run lost: down by definition, so this check is a reconnect
+            // the ones a run lost: down by definition, so this check is a reconnect. Every reopen at once, each up to
+            // BEAT_WAIT; what they found is told after.
             let lost: Vec<Conn> = state.lost.lock().map(|l| l.values().filter(|c| c.heartbeat.unwrap_or(global)).cloned().collect()).unwrap_or_default();
-            for c in lost {
+            for c in &lost {
                 beat.down.insert(c.id.clone());
                 beat.start(&c.id);
-                // the spawned loop has no console scope of its own: one per connection checked
-                let up = matches!(console::scope(&c.id, Who::App, "Heartbeat", tokio::time::timeout(BEAT_WAIT, state.reopen(&c))).await, Ok(Ok(())));
+            }
+            // the spawned loop has no console scope of its own: one per connection checked
+            let reopened = join_all(lost.iter().map(|c| async {
+                let up = matches!(console::scope(&c.id, Who::App, "Heartbeat", tokio::time::timeout(BEAT_WAIT, state.reopen(c))).await, Ok(Ok(())));
+                (c.id.clone(), up)
+            }))
+            .await;
+            for (id, up) in reopened {
                 if up {
                     if let Ok(mut l) = state.lost.lock() {
-                        l.remove(&c.id);
+                        l.remove(&id);
                     }
                 }
-                beat.done(&c.id, Some(up));
+                beat.done(&id, Some(up));
             }
-            for d in driver::ALL {
-                d.heartbeat(&state, global, &mut beat).await;
+            // every driver's open connections at once
+            let checked = join_all(driver::ALL.iter().map(|d| d.heartbeat(&state, global, &beat))).await;
+            for (id, up) in checked.into_iter().flatten() {
+                beat.done(&id, up);
             }
         }
     });

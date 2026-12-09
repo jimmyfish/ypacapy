@@ -88,8 +88,6 @@ pub(in crate::db) struct Dialect {
     pub version: fn(&str) -> (String, Option<&'static Dialect>),
     /// None: no server to ask (SQLite; a cancelled run stops at the worker's next row step)
     pub cancel: Option<Cancel>,
-    /// a server, which drops idle sessions: pinged by the heartbeat, opened again after a lost run (not a file)
-    pub beats: bool,
     /// a client certificate (with its key, maybe in the same file) signs the user in (CockroachDB)
     pub client_cert: bool,
     /// the SQLSTATE of a transaction the server rolled back and asks to be run again (CockroachDB's 40001)
@@ -174,7 +172,6 @@ const POSTGRES: Dialect = Dialect {
     version_sql: "select version()",
     version: pg_version,
     cancel: Some(Cancel { session_id: "select pg_backend_pid()::text", stop: pg_cancel }),
-    beats: true,
     client_cert: false,
     retry: None,
     places: |o, c| Box::pin(catalog::pg_places(o, c)),
@@ -207,7 +204,6 @@ const MYSQL: Dialect = Dialect {
     version_sql: "select version()",
     version: my_version,
     cancel: Some(Cancel { session_id: "select cast(connection_id() as char)", stop: my_cancel }),
-    beats: true,
     client_cert: false,
     retry: None,
     places: |o, c| Box::pin(catalog::my_places(o, c)),
@@ -237,7 +233,6 @@ const SQLITE: Dialect = Dialect {
     // TODO: SQLite has no server to ask; a cancelled run stops at the worker's next row step
     // (sqlite3_interrupt through the raw handle would stop a long single step too).
     cancel: None,
-    beats: false,
     client_cert: false,
     retry: None,
     places: |o, _| Box::pin(async move { Ok(OpenInfo { server: o.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() }) }),

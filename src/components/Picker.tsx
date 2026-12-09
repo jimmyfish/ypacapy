@@ -1,7 +1,7 @@
 import "./Picker.css";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { usePopover, type Place } from "../lib/usePopover";
+import { useBeside, usePopover, type Place } from "../lib/usePopover";
 import type { Engine } from "../types";
 import { CONN_COLORS, connColor } from "../lib/connColors";
 import { ConnTile } from "./ConnTile";
@@ -309,8 +309,6 @@ export function SearchPicker<T>({
     highlight.current?.(null);
     pop.close(refocus);
   };
-  const closeRef = useRef(close);
-  closeRef.current = close;
   const pick = (x: T) => {
     onPick(x);
     close();
@@ -333,36 +331,8 @@ export function SearchPicker<T>({
   // the picker going away (Settings closing) with the list open takes the preview with it
   useEffect(() => () => highlight.current?.(null), []);
 
-  // beside the field, fixed to the window (every render: the list's height follows the search), pinned by its bottom
-  // edge when above so the list shrinking as the search narrows keeps it against the field
-  useLayoutEffect(() => {
-    const m = menuRef.current, t = triggerRef.current;
-    if (place || !open || !m || !t) return;
-    const a = t.getBoundingClientRect(), r = m.getBoundingClientRect();
-    const room = innerHeight - a.bottom - 12;
-    m.style.left = `${Math.max(8, a.right - r.width)}px`;
-    if (r.height > room && a.top - 12 > room) {
-      m.style.top = "";
-      m.style.bottom = `${innerHeight - a.top + 4}px`;
-    } else {
-      m.style.bottom = "";
-      m.style.top = `${a.bottom + 4}px`;
-    }
-  });
-  // ...so the page moving under it (scroll, resize) closes it, while its own list may scroll
-  const inline = !place;
-  useEffect(() => {
-    if (!inline || !open) return;
-    const drift = (e: Event) => {
-      if (!(e.target instanceof Node && menuRef.current?.contains(e.target))) closeRef.current(false);
-    };
-    window.addEventListener("scroll", drift, true);
-    window.addEventListener("resize", drift);
-    return () => {
-      window.removeEventListener("scroll", drift, true);
-      window.removeEventListener("resize", drift);
-    };
-  }, [inline, open, menuRef]);
+  // without `place`: beside the field, fixed to the window, so the page moving under it (scroll, resize) closes it
+  useBeside(!place && open, triggerRef, menuRef, () => close(false));
 
   // "highlight": scroll the list only (scrollIntoView could move the page, and the page moving closes it); a group's
   // first option brings its heading along (every render; it moves the list only when the highlight is out of view)

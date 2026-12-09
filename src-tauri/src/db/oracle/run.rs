@@ -15,6 +15,7 @@ use super::quoted::{drop_quotes_fix, quoted_at};
 use super::*;
 use crate::db::sql_run::{self, Answer, Failed, NoNextPage, OffsetLimit, Page, Ran};
 use crate::guard::{Classified, OraFlavor, OraUnit};
+use crate::text_pos;
 
 /// Oracle's own line after an anonymous block, as SQL*Plus prints it
 const BLOCK_DONE: &str = "PL/SQL procedure successfully completed.";
@@ -72,13 +73,14 @@ impl Stmt {
         if offset == 0 {
             return None;
         }
-        let in_sent = self.text.char_indices().nth(offset).map_or(self.text.len(), |(b, _)| b);
+        let in_sent = text_pos::char_offset(&self.text, offset);
         let (sent, written) = self.map;
         let at = (written + in_sent.saturating_sub(sent)).clamp(self.range.start, self.range.end);
-        let before = text.get(..at)?;
-        let line = before.matches('\n').count() + 1;
-        let col = before.rsplit('\n').next().unwrap_or("").chars().count() + 1;
-        Some((line, col))
+        if !text.is_char_boundary(at) {
+            return None;
+        }
+        let (line, col) = text_pos::line_col(text, at);
+        Some((line + 1, col + 1))
     }
 }
 
@@ -209,15 +211,14 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     // the script cut once: the guard's reading and the run's statements come from the same units
     let (units, c) = crate::guard::script::<OraUnit>(&req.sql);
     let taker = c.limit_at;
-    let mut run = SqlRun::classified(req, Engine::Oracle, &conn, cx, c);
-    run.nothing_to_run()?;
+    let mut run = SqlRun::classified(req, Engine::Oracle, &conn, cx, c)?;
     let text = run.text.clone();
     let mut stmts = statements_of(&text, &units);
     let page = match plan_page(&run.c, taker, &units, &mut stmts, run.rows.adds(), run.rows.offset(), run.row_limit) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
-    if let Some(ask) = run.ask(page.adds).await? {
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let Page { limit, no_paging, notes: page_notes, limit_says, .. } = page;
@@ -265,8 +266,8 @@ impl From<oracledb::Error> for Halt {
 }
 
 /// The statements on a session of the run's own, off the async threads. Ok(None): done (also when they finished
-/// before Cancel reached them); Ok(Some(stop)): Cancel or the timeout stopped them, `closed` when ypacapy shut the
-/// session's socket to do it; Err(Stuck): Oracle refused the cancel and the socket couldn't be shut.
+/// before Cancel reached them); Ok(Some(stop)): Cancel or the timeout stopped them, Closed when ypacapy shut the
+/// session's socket to do it, Running when Oracle refused the cancel and the socket couldn't be shut.
 async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<OrErr>> {
     g.own.at = at_line(o, w.schema.as_ref().map_or(&o.schema, |m| &m.to));
     // Cancel while it waits for a session: nothing ran
@@ -276,7 +277,6 @@ async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &
     };
     let stop = Arc::new(AtomicBool::new(false));
     let timeout_s = w.timeout_s;
-    let armed = timeout_s > 0;
     let job = g.off_thread({
         let (s, stop) = (session.clone(), stop.clone());
         move |g| work(&s, &w, &stop, g)
@@ -303,49 +303,27 @@ async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &
         Err((stop, how, _)) => match how {
             Stopping::Shut => Ok(Some(stop.closing())),
             Stopping::Cancelled => Ok(Some(stop)),
-            Stopping::Stuck => Err(Failed::Run(OrErr::Stuck(stuck_words(stop.timed_out(), armed)))),
+            Stopping::Stuck => Ok(Some(stop.running())),
         },
     }
 }
 
-/// What a stop that stopped nothing says. `armed`: the driver breaks the call itself, CALL_GRACE past the timeout.
-fn stuck_words(timeout: bool, armed: bool) -> String {
-    let what = if timeout { "The statement timeout passed" } else { "You cancelled" };
-    let until = if armed {
-        format!("the driver gives up on the call {} s past the statement timeout", CALL_GRACE.as_secs())
-    } else {
-        "the statement runs on the server until it ends".to_string()
-    };
-    format!("{what}, but Oracle refused alter system cancel sql and ypacapy couldn't close the query's connection, so {until}. Its session closes then, which rolls back what the run wrote.")
-}
-
-/// Before the first statement: the run's call timeout in place of the idle one (CALL_GRACE past the statement
-/// timeout; none without one), and the query line's schema. Blocking.
-fn setup(c: &Connection, w: &Work) -> Result<(), oracledb::Error> {
-    c.set_call_timeout(call_wait(w.timeout_s))?;
-    if let Some(m) = &w.schema {
-        c.execute(&format!("alter session set current_schema = {}", quote_ident(Engine::Oracle, &m.to)), &[])?;
-    }
-    Ok(())
-}
-
-/// After the last statement, on a session the run didn't change: the idle call timeout again, and back in the schema
-/// it starts in when the run moved it. Blocking.
-fn tidy(c: &Connection, w: &Work) -> Result<(), oracledb::Error> {
-    c.set_call_timeout(Some(IDLE_CALL))?;
-    if let Some(m) = &w.schema {
-        c.execute(&format!("alter session set current_schema = {}", quote_ident(Engine::Oracle, &m.back)), &[])?;
-    }
-    Ok(())
-}
-
-/// The statements in turn, until one fails or `stop` is set, on `s`; then the run's commit, or its rollback. A session
-/// that can't be trusted after, or that the run may have changed, is spoiled (it closes instead of going back).
+/// Puts the session in `schema` (the query line's before the first statement, the one it starts in after the last).
 /// Blocking.
+fn move_to(c: &Connection, schema: &str) -> Result<(), oracledb::Error> {
+    c.execute(&format!("alter session set current_schema = {}", quote_ident(Engine::Oracle, schema)), &[]).map(|_| ())
+}
+
+/// The statements in turn, until one fails or `stop` is set, on `s` (its calls giving up CALL_GRACE past the statement
+/// timeout, none without one; in the query line's schema); then the run's commit, or its rollback. A session that
+/// can't be trusted after, or that the run may have changed, is spoiled (it closes instead of going back). One that
+/// goes back gets the idle call timeout again first, then the schema it starts in. Blocking.
 fn work(s: &Leased, w: &Work, stop: &AtomicBool, g: &mut Gathered) -> Result<(), Halt> {
     let c = &s.conn;
     let mut output = false;
-    let res = setup(c, w).map_err(Halt::from).and_then(|()| statements(c, w, stop, g, &mut output));
+    let calls = s.calls_within(call_wait(w.timeout_s));
+    let moved = w.schema.as_ref().map_or(Ok(()), |m| move_to(c, &m.to));
+    let res = moved.map_err(Halt::from).and_then(|()| statements(c, w, stop, g, &mut output));
     // what the run wrote since its last DDL lands here, or not at all: Oracle commits around each DDL on its own, so
     // what ran before one already stayed
     let res = res.and_then(|()| c.commit().map_err(Halt::from));
@@ -370,8 +348,11 @@ fn work(s: &Leased, w: &Work, stop: &AtomicBool, g: &mut Gathered) -> Result<(),
     if w.state || output {
         s.spoil();
     }
-    if s.kept() && tidy(c, w).is_err() {
-        s.spoil();
+    drop(calls);
+    if let (true, Some(m)) = (s.kept(), &w.schema) {
+        if move_to(c, &m.back).is_err() {
+            s.spoil();
+        }
     }
     res
 }
@@ -389,7 +370,6 @@ struct Aside {
 /// Each statement in turn: what it gave to `g.col`, its lines to `g.notes`. DBMS_OUTPUT goes on before the first piece
 /// of PL/SQL and is read back after each. Blocking.
 fn statements(c: &Connection, w: &Work, stop: &AtomicBool, g: &mut Gathered, output: &mut bool) -> Result<(), Halt> {
-    g.col.mark = console::start();
     let n = w.stmts.len();
     let mut blocks = false;
     for (i, st) in w.stmts.iter().enumerate() {
@@ -432,7 +412,7 @@ fn statements(c: &Connection, w: &Work, stop: &AtomicBool, g: &mut Gathered, out
         }
         match &answer {
             Answer::Rows(set) => lob_notes(set, &aside.lobs, aside.cut, &mut g.notes),
-            Answer::Count(k) => g.own.changed |= *k > 0,
+            Answer::Count(k) | Answer::Wrote(k, _) => g.own.changed |= *k > 0,
             Answer::Done(_) if aside.ddl => (g.own.changed, g.own.ddl) = (false, true),
             Answer::Done(_) => {}
         }

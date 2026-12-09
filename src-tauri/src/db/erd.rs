@@ -409,7 +409,7 @@ mod tests {
         .execute(&p)
         .await
         .unwrap();
-        let open = Open { pool: Pool::Lite(p), dialect: Dialect::of(Engine::Sqlite).unwrap(), server: String::new(), heartbeat: None, tx: None };
+        let open = Open { pool: Pool::Lite(p), dialect: Dialect::of(Engine::Sqlite).unwrap(), server: String::new(), backend: Backend::Pinned { cancel: None } };
         let d = diagram(&open, "main", None, true).await.unwrap();
         // views are left out
         let names: Vec<&str> = d.tables.iter().map(|t| t.name.as_str()).collect();

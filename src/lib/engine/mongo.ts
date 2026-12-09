@@ -1,10 +1,10 @@
 // MongoDB: mongodb:// and mongodb+srv://, collections and documents, its own sidebar
 import type { ReadPref } from "../../types";
-import { authority, certTls, dec, LOGIN, login, optNum, optStr, OWN, portDb, schemeAlt } from "./kit";
+import { authority, BASE, certTls, dec, ENGINE_FACTS, facts, LOGIN, login, optNum, optStr, portDb, schemeAlt } from "./kit";
 import type { EngineDef } from "./types";
 
 const SCHEMES = ["mongodb", "mongodb+srv"];
-const PORT = 27017;
+const PORT = ENGINE_FACTS.mongo.port;
 
 export const READ_PREFS: [ReadPref, string][] = [
   ["primary", "Primary"],
@@ -19,7 +19,7 @@ const MONGO_URL = new RegExp(String.raw`^(${schemeAlt(SCHEMES)}):\/\/${LOGIN}([^
 
 export const mongo: EngineDef = {
   group: "Document",
-  caps: { ...OWN, stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", name: "MongoDB", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: SCHEMES, port: PORT, lang: "mongosh", tree: "db", system: ["admin", "config", "local"], functions: null, leaf: "collection", treeWords: { objects: "collections and views", names: "collection and view names" } },
+  caps: { ...BASE, ...facts("mongo"), stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: SCHEMES, lang: "mongosh", scope: "docTree", schemaTree: { leaf: "collection", words: { objects: "collections and views", names: "collection and view names" }, system: ["admin", "config", "local"] } },
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
   conn: {
     addr: "net",
@@ -95,6 +95,7 @@ export const mongo: EngineDef = {
     },
   },
   alter: null,
+  color: "var(--m-get)",
   /** a leaf */
   glyph: "<g transform=\"translate(8 8) scale(1.45) translate(-8.3 -4.6)\"><path d=\"M8 0.8C8 0.8 5 3.2 5 5.9C5 7.4 6.3 8.2 8 8.2C9.7 8.2 11 7.4 11 5.9C11 3.2 8 0.8 8 0.8Z\" style=\"fill:light-dark(#00684a, #00a35c)\"/><path d=\"M8 2.6V8.2\" style=\"stroke:light-dark(#c1f2d6, #0b3b2a)\" stroke-width=\"0.6\" stroke-linecap=\"round\"/></g>",
 };

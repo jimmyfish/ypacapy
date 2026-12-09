@@ -57,10 +57,10 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const target = edit?.target && typeof edit.target === "object" ? edit.target : null;
   // how the changes are written and spoken of: the grid's own (a Redis hash's), else the target engine's (lib/edit.ts)
   const way = edit?.way ?? editWay(target?.engine);
-  // items (DynamoDB's, edited as PartiQL: lib/engine/dynamodb.ts); and, edited or not, their look: absent attributes hatched,
-  // the type tags' icons, the partition and sort keys marked
-  const items = way.items;
-  const dyLook = items || set.columns.some((c) => c.key) || (set.columns.length > 0 && set.columns.every((c) => isDyType(c.type)));
+  // rows whose values are attributes (DynamoDB's items, edited as PartiQL: lib/engine/dynamodb.ts) that can be removed and
+  // added; and, edited or not, their look: absent attributes hatched, the type tags' icons, the partition and sort keys marked
+  const attr = way.attribute;
+  const dyLook = !!attr || set.columns.some((c) => c.key) || (set.columns.length > 0 && set.columns.every((c) => isDyType(c.type)));
 
   // The primary key's columns, in SELECT order, are drawn first and stay on screen while the rest scrolls.
   // Only the drawing order changes: a column keeps its index everywhere else (selection, edits, copy, export).
@@ -192,7 +192,9 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   /** Remove attribute marks it (hatched, green until saved); again, it stays. A value only just set is dropped. */
   const flipRemove = (r: number, c: number) => putEdits(toggleRemove(latest(), set, r, c));
   /** whether Remove attribute applies: an item's attribute it has (or was given), not a key of a read item */
-  const canRemove = (r: number, c: number) => items && !lockedWhy(r, c) && removable(edits, set, r, c);
+  const canRemove = (r: number, c: number) => !!attr && !lockedWhy(r, c) && removable(edits, set, r, c);
+  /** Remove attribute, or Keep attribute once it's marked */
+  const removeLabel = (r: number, c: number) => `${removedAt(r, c) ? "Keep" : "Remove"} ${attr}`;
   /** Add item puts a new row last and starts on its partition key */
   const newItem = () => {
     if (!target) return;
@@ -448,11 +450,12 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     setSel({ r: dr, c });
     wrap.current?.focus();
   };
-  // the failed row by its key's values, else its number; an item by its number, as the edit summary says it
-  const failName = failRow === null ? "" : items ? String(failRow + 1) : keyCols(target).map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
+  // the failed row by its key's values, else its number; by its number where the engine's words say (an item, as the
+  // edit summary says it)
+  const failName = failRow === null ? "" : way.failed?.byNumber ? String(failRow + 1) : keyCols(target).map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
   // the inspector's note on the selected cell (DynamoDB: a key of an item read from the table)
   const keyNote = target && sel && order[sel.r] !== undefined ? way.keyNote?.(target, set, order[sel.r], sel.c) : null;
-  const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} item={items} />;
+  const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} rowWord={way.row} words={way.failed} />;
 
   /**
    * A cell's right-click menu, for display row dr, column c: its edits (when the rows can be edited), Copy value,
@@ -472,7 +475,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
         { label: "Edit value", kbd: "↵", disabled: locked, run: back(() => startEdit(dr, c)) },
         ...(way.nulls ? [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: back(() => setCell(r, c, null)) }] : []),
         // an item's attribute leaves it (not NULL: gone); marked, it can be kept again
-        ...(items ? [{ label: removedAt(r, c) ? "Keep attribute" : "Remove attribute", disabled: !canRemove(r, c), run: back(() => flipRemove(r, c)) }] : []),
+        ...(attr ? [{ label: removeLabel(r, c), disabled: !canRemove(r, c), run: back(() => flipRemove(r, c)) }] : []),
         ...(changed ? [{ label: "Revert value", run: back(() => revert(r, c)) }] : []),
         { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${way.row}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: back(() => flipDelete(r)) },
         SEP,
@@ -494,7 +497,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
         <div className="edit-bar" role="group" aria-label="Unsaved changes">
           {saveErr && !saving ? (
             failRow !== null ? (
-              <button type="button" className="edit-fail" title={items ? "Go to the item that changed" : "Go to the row that wasn't saved"} onClick={goToFail}>
+              <button type="button" className="edit-fail" title={way.failed?.goTo ?? "Go to the row that wasn't saved"} onClick={goToFail}>
                 <CircleAlert {...icoC("edit-fail-ico")} />
                 Save failed
               </button>
@@ -514,7 +517,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
             Save
           </button>
           <button type="button" className="btn" disabled={saving} title="Discard the changes" onClick={revertAll}>
-            {items && saveErr && !saving ? "Revert" : "Discard"}
+            {way.failed && saveErr && !saving ? way.failed.discard : "Discard"}
           </button>
         </div>
       )}
@@ -555,8 +558,9 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                 // an enum's type is its own name: the one-of glyph says what it is
                 const TI = c.enumValues ? CircleDot : dyLook ? dyIcon(c.type) : TYPE_ICON[kinds[i]];
                 const k = keys?.[c.name] ?? (keyCols(target).includes(i) ? { primary: true } : undefined);
-                // DynamoDB: the partition key (a key) and the sort key (the order items come in under it)
-                const dk = c.key ?? (items && target ? (keyCols(target).indexOf(i) === 0 ? "partition" : keyCols(target).indexOf(i) === 1 ? "sort" : undefined) : undefined);
+                // DynamoDB: the partition key (a key) and the sort key (the order items come in under it), as the result
+                // says it, else as the target's key has it (the way's keyRole)
+                const dk = c.key ?? (target ? way.keyRole?.(target, i) : undefined);
                 const dir = onOrderBy ? (orderBy?.col === c.name ? (orderBy.desc ? -1 : 1) : 0) : sort?.col === i ? sort.dir : 0;
                 return (
                   <th key={i} scope="col" data-c={i} data-enum={c.enumValues ? "" : undefined} className={[kinds[i] === "num" ? "num" : "", pins[i] ?? ""].join(" ").trim() || undefined} aria-sort={dir === 1 ? "ascending" : dir === -1 ? "descending" : "none"}>
@@ -631,13 +635,13 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
           <div className={`ins-value${value === null || selMissing ? " is-null" : ""}`}>
             {selMissing ? (dyLook ? (removedAt(order[sel.r], sel.c) ? "Removed from this item" : "Not on this item") : "missing, this document has no such field") : value === null ? "null, no value" : value}
           </div>
-          {items ? (
+          {attr ? (
             <div className="dy-ins-btns">
               <button
                 type="button"
                 className="icon-btn"
-                title={removedAt(order[sel.r], sel.c) ? "Keep attribute" : "Remove attribute"}
-                aria-label={removedAt(order[sel.r], sel.c) ? "Keep attribute" : "Remove attribute"}
+                title={removeLabel(order[sel.r], sel.c)}
+                aria-label={removeLabel(order[sel.r], sel.c)}
                 disabled={!canRemove(order[sel.r], sel.c)}
                 onClick={() => {
                   flipRemove(order[sel.r], sel.c);
@@ -665,11 +669,11 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       ) : (
         failBlock && <div className="inspector">{failBlock}</div>
       )}
-      {items && edit && (
+      {attr && edit && (
         <div className="grid-foot dy-foot">
           <button type="button" className="btn btn--quiet grid-add" disabled={saving} onClick={newItem}>
             <Plus {...ico} />
-            Add item
+            {`Add ${way.row}`}
           </button>
           {pending > 0 && way.summary && <span className="edit-what">{way.summary(set, edits)}</span>}
         </div>

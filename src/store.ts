@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { api, errText } from "./lib/api";
-import { caps } from "./lib/caps";
+import { caps, dbIsSchema } from "./lib/caps";
 import { changeCount } from "./lib/alter";
 import { editCount } from "./lib/edit";
 import { esHidden } from "./lib/esTab";
@@ -133,8 +133,6 @@ export const useStore = create<State>()((set, get) => {
     pass: { set: false, touchIdAvailable: false, resetAvailable: false },
     edits: {},
     colEdits: {},
-    strongReads: {},
-    pageRows: {},
     ...tabActions(ctx),
     ...writeActions(ctx),
     ...connActions(ctx),
@@ -161,10 +159,6 @@ export const useStore = create<State>()((set, get) => {
         else delete edits[tabId];
         return { edits };
       });
-    },
-
-    setStrongReads(tabId, strong) {
-      set((st) => ({ strongReads: { ...st.strongReads, [tabId]: strong } }));
     },
 
     replaceSet(tabId, index, rs) {
@@ -289,7 +283,7 @@ export const useStore = create<State>()((set, get) => {
         const info = await api.openConnection(id, db);
         const conn = get().conns.find((c) => c.id === id);
         // MySQL and ClickHouse: a database is a schema, so the picked one becomes the open schema too
-        const schema = caps(conn?.engine).dbIsSchema ? db : info.defaultSchema;
+        const schema = dbIsSchema(conn?.engine) ? db : info.defaultSchema;
         patchSession(id, () => ({ info, database: info.database || db, schema, tree: {}, columns: {}, expanded: { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } }));
         if (schema) void get().loadSchema(schema, id);
       } catch (e) {
@@ -442,7 +436,7 @@ export const useStore = create<State>()((set, get) => {
       const offset = opts.offset ?? 0;
       patchTab(tabId, "query", { run: { status: "running", runId, startedAt: Date.now(), text: sql } });
       const out = await api
-        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset }, approval: opts.approval, history: !opts.page, label: tab.title, strong: get().strongReads[tabId] })
+        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset }, approval: opts.approval, history: !opts.page, label: tab.title, strong: tab.strongReads })
         .catch(failed);
       const landed = landRun(ctx, {
         tabId,

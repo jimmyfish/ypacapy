@@ -3,14 +3,13 @@
 // editor's dialect, its guard's statement kinds and its glyph. Types only, so every module can read them.
 
 import type { SqlLanguage } from "sql-formatter";
-import type { Conn, SslMode, TestResult, TlsMode } from "../../types";
+import type { Conn, RunOutcome, SslMode, TableInfo, TestResult, TlsMode } from "../../types";
 import type { Ctx, Family, FamilySpec } from "../engines";
 import type { EditWay } from "../edit";
 import type { SqlDialect } from "../dialect";
 import type { ConnDraft } from "../connDraft";
 import type { ParsedUrl, UrlParts } from "../connUrl";
 import type { TestLine } from "../testLine";
-import type { keyRows, scanNote, scanWhy, tableReadWay, writeDone } from "./dynamodb";
 
 /** One engine, whole: lib/engine/registry.ts lists every one, and caps(), connSpec(), alterDialect() and
  *  EngineIcon read it from there */
@@ -24,12 +23,16 @@ export interface EngineDef {
   /** the column editor's dialect (lib/alter.ts' ALTER): how its ALTERs are written and how they land. null: there's no
    *  column editor (caps' alter is false) */
   alter: AlterKey | null;
+  /** its short tag's colour (EngineTag, the query line's PG or MYSQL): a token, or a light-dark() pair of them, so it
+   *  follows the theme. Coloured text like voidHTTP's method labels, never a chip */
+  color: string;
   /** its glyph for EngineIcon: fixed SVG markup, 16x16 (see components/EngineIcon.tsx) */
   glyph: string;
 }
 
-/** lib/alter.ts' column editor dialects */
-export type AlterKey = "pg" | "crdb" | "my" | "mssql" | "sqlite" | "duckdb" | "oracle";
+/** lib/alter.ts' column editor dialects. plain: SQLite's statements without its note, for an engine whose columns
+ *  show read only (ClickHouse, Cassandra) */
+export type AlterKey = "pg" | "crdb" | "my" | "mssql" | "sqlite" | "plain" | "duckdb" | "oracle";
 
 /** where a connection's server is, as the dialog asks for it: a file on this Mac (SQLite, DuckDB), AWS's sign-in and
  *  region (DynamoDB), a REST engine's http(s)://host:port/prefix (Elasticsearch, OpenSearch, Qdrant), or a host and
@@ -46,6 +49,92 @@ export interface RestForm {
   tlsHelp: string;
   caHelp: string;
   certHelp: string;
+}
+
+/**
+ * How a connection's databases and schemas lay out, for the tree, the query line and what an unqualified name means.
+ * schemas: a database holds schemas, which the tree lists; the query line picks the database only (SQL Server,
+ * SQLite, and the engines with a sidebar of their own). schemaPick: the same, and the query line picks the session's
+ * schema too (PostgreSQL's search_path, DuckDB's SET schema). dbSchema: a database is the schema, with no schemas
+ * inside it (MySQL): the tree lists the databases as its schemas, the query line's database picks the tree's schema,
+ * and an unqualified name means the database's. dbTree: the same, but the tree's top level is the databases
+ * (keyspaces) themselves, in `db`'s words (ClickHouse, Cassandra). docTree: the tree's top level is the databases,
+ * which hold collections, not schemas (MongoDB). region: one region per connection, as the tree's one schema
+ * (DynamoDB): the query line shows it with nothing to pick, a table's Reading and a history entry's place say it.
+ * caps.ts reads the questions asked of it (dbIsSchema, treeOfDbs)
+ */
+export type Scope = "schemas" | "schemaPick" | "dbSchema" | "dbTree" | "docTree" | "region";
+
+/** The schema tree's facts (components/SchemaSide.tsx), for the engines it's the sidebar of: SQL's and MongoDB's */
+export interface SchemaTreeCaps {
+  /** what the tree lists: tables (their rows), or MongoDB's collections (their documents) */
+  leaf: "table" | "collection";
+  /** what the tree's filter searches, in its words: the objects, and their names */
+  words: { objects: string; names: string };
+  /** its own databases, keyspaces or schemas: listed last in the tree, folded under System databases (or keyspaces) */
+  system: readonly string[];
+  /** the tooltip of the tree's group its own schemas fold into, under its name and glyph (`system`); missing: they
+   *  fold under System databases (or keyspaces) */
+  systemGroup?: string;
+}
+
+/** What only the SQL family has (DynamoDB's PartiQL too): its tree's views and functions, and the schema an
+ *  unqualified name means */
+export interface RelationalCaps {
+  /** what DROP calls a materialized view */
+  matview: "materialized view" | "view";
+  /** where the tree lists a materialized view: with the tables (it holds rows of its own: PostgreSQL, ClickHouse),
+   *  or as a view (Cassandra's only kind of view) */
+  matviewsIn: "tables" | "views";
+  /** what the tree calls its functions group: DuckDB's are macros; null: the tree has none (SQLite, DynamoDB) */
+  functions: "Functions" | "Macros" | null;
+  /** the schema an unqualified name means when the session names none (and the database isn't the schema) */
+  defaultSchema: string;
+  /** an unqualified name always means defaultSchema, whatever the session names (SQLite's main: an attached
+   *  database is always named) */
+  schemaFixed?: boolean;
+}
+
+type Done = Extract<RunOutcome, { kind: "done" }>;
+
+/** the index the line above a scan's rows offers, where a Query on it would read only the items that match */
+export interface ScanIndexOffer {
+  /** what the line says before the button */
+  offer: string;
+  /** the index, as the button names it */
+  name: string;
+  /** the statement on the index that the button runs */
+  command: string;
+}
+
+/**
+ * How an engine whose rows are items reads them (DynamoDB). Its row limit counts the items read, not the rows
+ * returned (DynamoDB's Limit): a run's meta has no "limit n", a page that came full says how many were read, a query
+ * tab pages only when there's a page to go to, and a table page can find nothing though the table goes on (its range
+ * has no total). lib/engine/dynamodb.ts has the functions.
+ */
+export interface ItemReads {
+  /** reads are eventually or strongly consistent: Options' Reads on the connection, then the query line's Reads per
+   *  query tab (Running says which) */
+  consistent: boolean;
+  /** a run's notes say its time, the connection and where itself: Messages adds no timing line */
+  notesTimed: boolean;
+  /** a select whose where doesn't give the partition key reads every item (DynamoDB's scan) */
+  scans: {
+    /** why it's a scan, in the editor before it runs (of complete.ts's scanHint) */
+    why: (s: { table: string; attrs: string[]; key: string }) => string;
+    /** the line above its rows, and the index a Query could use; n: the rows on the page */
+    note: (o: Done, n: number, offset: number, limit: number) => { text: string; index?: ScanIndexOffer } | null;
+    /** the statement as typed, from the command that reads it through the index; "": the run had no index */
+    typed: (o: Done, command: string) => string;
+    /** how a table tab reads, under its name */
+    tableWay: (o: RunOutcome | undefined, where: string, pk: string | undefined, limit: number) => string;
+  };
+  /** a write's Done in its own words: a title before the table, and a line; null: the shared Done, rows affected */
+  writeDone: (sql: string, o: Done) => { title: string; table: string; line: string } | null;
+  /** a table tab's view besides the rows: its keys and indexes, read from table_info this way (DescribeTable's), in
+   *  place of Columns and Indexes */
+  keyTable: { cols: readonly string[]; rows: (info: TableInfo, table: string, est: number | null | undefined) => { rows: string[][]; note: string } };
 }
 
 export interface EngineCaps {
@@ -89,28 +178,16 @@ export interface EngineCaps {
   diagram: boolean;
   /** the column editor changes its tables' columns (ALTER TABLE); false: there's no column editor */
   alter: boolean;
-  /** a database is the schema, with no schemas inside it: the query line's database picks the tree's schema, and
-   *  an unqualified name means the database's */
-  dbIsSchema: boolean;
-  /** what the tree's top level is: the database's schemas, or the databases (keyspaces) themselves. The sidebar's
-   *  heading, its Refresh and its filter's words follow it, in `db`'s words */
-  tree: "schema" | "db";
+  /** how its databases and schemas lay out (Scope) */
+  scope: Scope;
   /** a database, in its own words: the tree's Refresh, the query line's picker, the connection's field (where the
    *  engine words its field its own way, connSpec's dbField: Oracle's Service name or SID) */
   db: "Database" | "Keyspace";
-  /** its own databases or keyspaces: listed last in the tree, folded under System databases (or keyspaces) */
-  system: readonly string[];
-  /** where the tree lists a materialized view: with the tables (it holds rows of its own: PostgreSQL, ClickHouse),
-   *  or as a view (Cassandra's only kind of view) */
-  matviewsIn: "tables" | "views";
-  /** the query line picks the session's schema (PostgreSQL's search_path, DuckDB's SET schema) */
-  schemaPick: boolean;
-  /** what the tree calls its functions group: DuckDB's are macros; null: the tree has none (SQLite, MongoDB) */
-  functions: "Functions" | "Macros" | null;
-  /** what the tree lists: tables (their rows), or MongoDB's collections (their documents) */
-  leaf: "table" | "collection";
-  /** what the tree's filter searches, in its words: the objects, and their names */
-  treeWords: { objects: string; names: string };
+  /** its schema tree, where that's its sidebar (SQL, MongoDB); undefined: a sidebar of its own (Redis, the REST
+   *  engines) */
+  schemaTree?: SchemaTreeCaps;
+  /** what only the SQL family has; undefined: not SQL */
+  relational?: RelationalCaps;
   /** how a later page is reached: an offset written into the text, or the paging state the server gave back
    *  (Cassandra). By state a table tab's text has no limit or order by, and there's no sorting by a column head; the
    *  run says whether a next page follows (RunOutcome's `more`) */
@@ -121,8 +198,6 @@ export interface EngineCaps {
    *  engine has something to say there (the database field's is read through connSpec's dbField, which can word it
    *  apart) */
   help: { host?: string; user?: string; password?: string; db?: string };
-  /** what DROP calls a materialized view */
-  matview: "materialized view" | "view";
   /** what Cancel did, under Cancelled; null: the database was asked to stop the statement */
   cancelled: string | null;
   /** what happened, under "Stopped by closing the connection": ypacapy closed the query's connection because the
@@ -140,43 +215,23 @@ export interface EngineCaps {
   /** the wire protocol and SQL of an engine it shares a driver with: "pg" (PostgreSQL, CockroachDB), "my" (MySQL,
    *  MariaDB); null: its own */
   wire: "pg" | "my" | null;
-  /** the schema an unqualified name means when the session names none (and the database isn't the schema) */
-  defaultSchema: string;
   /** the query line's chip for the database, where the engine's says more than its family's (FamilySpec.ctx): Oracle's
    *  service or SID, titled from the connection, as a pill */
   ctx?: Ctx;
-  /** the tooltip of the tree's group its own schemas fold into, under its name and glyph (`system`); missing: they
-   *  fold under System databases (or keyspaces) */
-  systemGroup?: string;
-  /** what a table's row is called: a table tab's Rows, its pager and its empty states (DynamoDB's are items) */
-  row: "row" | "item";
+  /** the query line's chip right after the connection's name, from the connection (Supabase: the pooler it goes
+   *  through); null or missing: none */
+  chip?: (c: Conn) => { text: string; title: string } | null;
   /** the tooltip on a table's estimate, in the tree and on a table tab's Rows, where the engine counts it itself;
    *  missing: the catalog's statistics */
   estimateTitle?: string;
-  /** its row limit counts the items read, not the rows returned (DynamoDB's Limit): a run's meta has no "limit n", a
-   *  page that came full says how many were read, a query tab pages only when there's a page to go to, and a table
-   *  page can find nothing though the table goes on (its range has no total) */
-  limitCountsReads: boolean;
-  /** one region per connection, as the tree's one schema (DynamoDB): the query line shows it with nothing to pick, a
-   *  table's Reading and a history entry's place say it */
-  regionIsSchema: boolean;
-  /** reads are eventually or strongly consistent, picked per query tab (the query line's Reads; Running says which) */
-  consistentReads: boolean;
-  /** a run's notes say its time, the connection and where itself: Messages adds no timing line */
-  notesTimed: boolean;
-  /** a select whose where doesn't give the partition key reads every item (DynamoDB's scan): why, in the editor before
-   *  it runs (`why`, of complete.ts's scanHint); the line above its rows (`note`); how a table tab reads (`tableWay`) */
-  scans?: { why: typeof scanWhy; note: typeof scanNote; tableWay: typeof tableReadWay };
-  /** a write's Done in its own words: a title before the table, and a line; null: the shared Done, rows affected */
-  writeDone?: typeof writeDone;
-  /** a table tab's view besides the rows: its keys and indexes, read from table_info this way (DynamoDB: DescribeTable's;
-   *  no columns to alter); missing: Columns and Indexes */
-  keyTable?: { cols: readonly string[]; rows: typeof keyRows };
   /** how a statement names a table where it isn't schema.table, the names quoted by `q` (lib/sql.ts's qualified):
    *  SQLite leaves its main schema out; DynamoDB its region, as in PartiQL "orders"."by_status" names an index */
   qualify?: (schema: string, table: string, q: (name: string) => string) => string;
-  /** how its grid edits are written, where it isn't SQL's UPDATE and DELETE (lib/edit.ts's EditWay) */
+  /** how its grid edits are written, where it isn't SQL's UPDATE and DELETE (lib/edit.ts's EditWay); its `row` is
+   *  what a table's row is called everywhere (DynamoDB's are items) */
   gridEdit?: EditWay;
+  /** its rows are items, read as DynamoDB reads them (ItemReads) */
+  itemReads?: ItemReads;
 }
 
 export interface TlsInputs {
@@ -302,8 +357,6 @@ export interface ConnSpec {
   cloud?: boolean;
   /** Options has its consistency level (Cassandra) */
   consistency?: boolean;
-  /** Options has Reads, eventually or strongly consistent (DynamoDB) */
-  reads?: boolean;
   /** an UPDATE can't change every row, so there's no warning about one without WHERE (a PartiQL update names one
    *  item by its whole key) */
   noUpdateAll?: boolean;

@@ -10,6 +10,7 @@ mod migrate;
 mod paths;
 mod settings;
 mod store;
+mod text_pos;
 
 use tauri::Manager;
 

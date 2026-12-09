@@ -45,9 +45,39 @@ impl Session {
 }
 
 /// Sets a leased session's call timeout (None: none); one that won't take it is spoiled
-pub(super) fn call_timeout(s: &Leased, wait: Option<Duration>) {
+fn call_timeout(s: &Leased, wait: Option<Duration>) {
     if s.conn.set_call_timeout(wait).is_err() {
         s.spoil();
+    }
+}
+
+/// What a run, a save or a catalog read does with the session it leased, around its own calls
+impl Lease<Session> {
+    /// Its calls give up after `wait` (None: never) until the guard drops, then after IDLE_CALL again, if it's still
+    /// kept (a spoiled one closes, and nothing waits on it). One that won't take either is spoiled. The driver only
+    /// sets the timeout here: no call goes to Oracle.
+    pub(super) fn calls_within(&self, wait: Option<Duration>) -> CallWait<'_> {
+        call_timeout(self, wait);
+        CallWait(self)
+    }
+
+    /// `r` as it came, the session spoiled when `r` says it's lost
+    pub(super) fn spoil_lost<T>(&self, r: Result<T, OrErr>) -> Result<T, OrErr> {
+        if matches!(&r, Err(e) if e.lost()) {
+            self.spoil();
+        }
+        r
+    }
+}
+
+/// A leased session's own call timeout, while it lives (Leased::calls_within)
+pub(super) struct CallWait<'a>(&'a Leased);
+
+impl Drop for CallWait<'_> {
+    fn drop(&mut self) {
+        if self.0.kept() {
+            call_timeout(self.0, Some(IDLE_CALL));
+        }
     }
 }
 
@@ -89,7 +119,7 @@ impl Sessions {
 
     /// A session of its own for one run, save or catalog read: once one of LIVE is free (waiting `wait` at most), an
     /// idle one that still answers, else a new one, with the error as it came (lost or not)
-    pub(super) async fn session(&self) -> Result<Leased, OrErr> {
+    pub(super) async fn session(&self) -> Result<Leased, Checkout<OrErr>> {
         // one idle past STALE answers a ping first, PING_WAIT at most (its IDLE_CALL ends the call about then too);
         // one that doesn't closes on its thread
         let answers = |s: Session| async move {
@@ -108,14 +138,12 @@ impl Sessions {
                 Err(_) => Err(OrErr::Timeout),
             }
         };
-        self.idle.checkout(self.wait, answers, fresh).await.map_err(|e| match e {
-            Checkout::Closed => OrErr::Lost("The connection was closed.".into()),
-            Checkout::Busy => OrErr::Busy(format!(
-                "All {LIVE} of this connection's sessions stayed busy for {} s. A statement Oracle wouldn't cancel keeps its session until it ends.",
-                self.wait.as_secs()
-            )),
-            Checkout::Dial(e) => e,
-        })
+        self.idle.checkout(self.wait, answers, fresh).await
+    }
+
+    /// Every session staying out for the whole wait, in words (a checkout's Busy)
+    pub(super) fn busy(&self) -> String {
+        format!("All {LIVE} of this connection's sessions stayed busy for {} s. A statement Oracle wouldn't cancel keeps its session until it ends.", self.wait.as_secs())
     }
 
     /// The heartbeat under `permit`: `select 1 from dual` on an idle session; one that doesn't answer closes, and a

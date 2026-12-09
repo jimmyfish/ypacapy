@@ -21,10 +21,6 @@ pub(in crate::db) enum OrErr {
     Timeout,
     /// TLS failed: the cause
     Tls(String),
-    /// every session of the connection stayed out for the whole wait: the words
-    Busy(String),
-    /// Oracle refused the cancel and the query's socket couldn't be shut: the statement runs on. The words.
-    Stuck(String),
     /// anything else on the way, not Oracle's answer (a thread that didn't come back, a missing password)
     Other(String),
 }
@@ -32,7 +28,7 @@ pub(in crate::db) enum OrErr {
 impl std::fmt::Display for OrErr {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            OrErr::Db { text, .. } | OrErr::Lost(text) | OrErr::Busy(text) | OrErr::Stuck(text) | OrErr::Other(text) => f.write_str(text),
+            OrErr::Db { text, .. } | OrErr::Lost(text) | OrErr::Other(text) => f.write_str(text),
             OrErr::Timeout => f.write_str("Oracle didn't answer in time."),
             OrErr::Tls(cause) => write!(f, "TLS: {cause}"),
         }
@@ -102,30 +98,20 @@ pub(super) fn joined(e: tokio::task::JoinError) -> OrErr {
 }
 
 impl RunErr for OrErr {
-    /// Oracle's own and the stuck cancel's, worded by `words`
+    /// Oracle's own, worded by `words`
     type Server = OrErr;
     fn text(&self) -> String {
         self.to_string()
     }
     fn fault(&self) -> Fault<&OrErr> {
         match self {
-            OrErr::Db { .. } | OrErr::Stuck(_) => Fault::Server(self),
+            OrErr::Db { .. } => Fault::Server(self),
             OrErr::Lost(_) | OrErr::Timeout => Fault::Lost(self.to_string()),
-            OrErr::Tls(_) | OrErr::Busy(_) | OrErr::Other(_) => Fault::Other(self.to_string()),
-        }
-    }
-    fn lost_hint(conn: &Conn) -> String {
-        match trimmed(&conn.descriptor) {
-            Some(_) => "The database closed the connection while the query ran. Oracle rolls back anything the statement wrote.".into(),
-            None => format!("{}:{} closed the connection while the query ran. Oracle rolls back anything the statement wrote.", trimmed(&conn.host).unwrap_or_default(), port_of(conn)),
+            OrErr::Tls(_) | OrErr::Other(_) => Fault::Other(self.to_string()),
         }
     }
     fn said(&self) -> Vec<String> {
-        match self {
-            // its words are the error's message already
-            OrErr::Stuck(_) => vec![],
-            e => e.to_string().lines().map(String::from).collect(),
-        }
+        self.to_string().lines().map(String::from).collect()
     }
 }
 
@@ -139,15 +125,25 @@ pub(super) fn bare(text: &str) -> String {
     line.trim().to_string()
 }
 
-/// An error Oracle answered with, in its words: the message as the title, the code and the whole text as it said it.
-/// A cancel that stopped nothing says so.
+/// An error Oracle answered with, in its words: the message as the title, the code and the whole text as it said it
 pub(super) fn words(e: &OrErr) -> RunError {
-    if let OrErr::Stuck(text) = e {
-        let hint = "Oracle stops a statement from another session only for a user with ALTER SYSTEM. Without it, a statement timeout (Settings › Queries) lets the driver break the call itself.";
-        return RunError { title: "Oracle didn't stop the statement".into(), message: text.clone(), hint: Some(hint.into()), ..Default::default() };
-    }
     let text = e.to_string();
     RunError::said(bare(&text), text, &['.'])
+}
+
+/// A stop that stopped nothing (Ended::Running: Oracle refused alter system cancel sql and the query's socket couldn't
+/// be shut), as the run's error. `armed`: a statement timeout is set, so the driver breaks the call itself, CALL_GRACE
+/// past it.
+pub(super) fn still_running(stop: Stop, armed: bool) -> RunError {
+    let what = if stop.timed_out() { "The statement timeout passed" } else { "You cancelled" };
+    let until = if armed {
+        format!("the driver gives up on the call {} s past the statement timeout", CALL_GRACE.as_secs())
+    } else {
+        "the statement runs on the server until it ends".to_string()
+    };
+    let message = format!("{what}, but Oracle refused alter system cancel sql and ypacapy couldn't close the query's connection, so {until}. Its session closes then, which rolls back what the run wrote.");
+    let hint = "Oracle stops a statement from another session only for a user with ALTER SYSTEM. Without it, a statement timeout (Settings › Queries) lets the driver break the call itself.";
+    RunError { title: "Oracle didn't stop the statement".into(), message, hint: Some(hint.into()), ..Default::default() }
 }
 
 /// A save's error, with the lines the save gave before it in Messages

@@ -19,7 +19,7 @@ use serde_json::Value;
 
 use super::outcome::ProgressEvent;
 use super::rest::{cell, num, Http, RestClient, Sign};
-use super::sql_run::{self, Failed, Fault, Ran, RunErr};
+use super::sql_run::{self, Failed, Fault, Ran, RunErr, ServerErr};
 use super::*;
 use crate::guard::Classified;
 
@@ -59,16 +59,9 @@ pub(super) struct ChServer {
 pub(super) type ChErr = Fault<ChServer>;
 
 /// Only ever the server's: ChErr is it with a lost connection and an error on the way
-impl RunErr for ChServer {
-    type Server = ChServer;
+impl ServerErr for ChServer {
     fn text(&self) -> String {
         self.text.clone()
-    }
-    fn fault(&self) -> Fault<&ChServer> {
-        Fault::Server(self)
-    }
-    fn lost_hint(_: &Conn) -> String {
-        "The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into()
     }
     fn said(&self) -> Vec<String> {
         vec![self.text.clone()]
@@ -351,6 +344,7 @@ fn connect_err(e: &ChErr) -> String {
         ChErr::Server(ChServer { code: 516, text }) => format!("{} Check the user and password.", bare(text)),
         ChErr::Server(ChServer { text, .. }) => bare(text),
         ChErr::Lost(t) | ChErr::Other(t) => t.clone(),
+        ChErr::Stopped(_) => e.text(),
     }
 }
 
@@ -368,6 +362,9 @@ impl RestClient for CHOpen {
     fn http(&self) -> &Http<Self> {
         &self.http
     }
+    fn served(&self) -> &str {
+        &self.server
+    }
     const PING: (Method, &'static str) = (Method::GET, "ping");
     /// The version connect read
     async fn tested(&self) -> Result<(String, Option<String>), String> {
@@ -376,7 +373,7 @@ impl RestClient for CHOpen {
 }
 
 /// The databases, as the tree's schemas: the person's first, then system and the information schemas
-pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name from system.databases order by name in ('system', 'INFORMATION_SCHEMA', 'information_schema'), name", &[])
@@ -394,7 +391,7 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
 
 /// One database of the tree: tables and views with total_rows (the rows in the table's parts), and the
 /// person's own SQL functions
-pub async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<SchemaObjects, String> {
+pub(super) async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<SchemaObjects, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name, engine, toString(total_rows) from system.tables where database = {db:String} and not is_temporary order by name", &[("db", db)])
@@ -416,7 +413,7 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Result<Sc
     Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
-pub async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+pub(super) async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
         .rows("select name, type, toString(is_in_primary_key) from system.columns where database = {db:String} and table = {t:String} order by position", &[("db", db), ("t", table)])
@@ -449,7 +446,7 @@ fn key_exprs(key: &str) -> Vec<String> {
 
 /// A table's columns (the primary key from its ORDER BY), its sorting key and data skipping indexes. ClickHouse
 /// has no foreign keys.
-pub async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<TableInfo, String> {
+pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<TableInfo, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
     let p = [("db", db), ("t", table)];
     let cols = o
@@ -543,15 +540,11 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 
 /// The console's run: the guard, each statement in turn in one session, the row limit as settings, progress,
 /// KILL QUERY on Cancel and the timeout, history.
-pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx);
+pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+    let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx)?;
     let stmts = guard::split(&run.text, Engine::Clickhouse);
-    // only comments: nothing to send
-    if stmts.is_empty() {
-        return Err("Nothing to run.".into());
-    }
     let (limit, notes) = plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit);
-    if let Some(ask) = run.ask(limit.is_some()).await? {
+    if let Some(ask) = run.ask().await? {
         return Ok(RunOutcome::Ask(ask));
     }
     let timeout_s = run.timeout_s;
@@ -591,11 +584,8 @@ impl EngineDriver for Clickhouse {
     fn read_only(&self, conn: &Conn) -> String {
         driver::tables_read_only(conn)
     }
-}
-
-impl sql_run::Served for CHOpen {
-    fn server(&self) -> &str {
-        &self.server
+    fn lost_hint(&self, _conn: &Conn) -> String {
+        "The server stopped answering while the query ran. It may still finish there. A select leaves nothing behind.".into()
     }
 }
 
@@ -609,7 +599,6 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(u
     let progress = |read, total, bytes| ProgressEvent { run_id: &run.run_id, read, total, bytes, percent: None }.emit();
     // ClickHouse stops at max_execution_time itself; the wait here is the backstop when it doesn't answer
     let backstop = if run.timeout_s > 0 { run.timeout_s + 5 } else { 0 };
-    g.col.mark = console::start();
     for (i, sql) in stmts.iter().enumerate() {
         let query_id = fresh_id();
         // the row limit is the last statement's: the query the person runs
@@ -631,13 +620,10 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(u
         if let Some(f) = &a.own_format {
             g.notes.push(Note::new(NoteKind::Note, format!("FORMAT {f} is the text's own, so the rows are its lines as ClickHouse wrote them.")));
         }
-        match a.set {
-            Some(set) => g.col.finish_set(set),
-            None => {
-                g.notes.push(Note::new(NoteKind::Info, if a.written > 0 { format!("{} written", console::count(a.written as usize, "row")) } else { "Ok.".into() }));
-                g.col.finish(run_log::Outcome::Affected(a.written));
-            }
-        }
+        g.answer(match a.set {
+            Some(set) => sql_run::Answer::Rows(set),
+            None => sql_run::Answer::Wrote(a.written, if a.written > 0 { format!("{} written", console::count(a.written as usize, "row")) } else { "Ok.".into() }),
+        });
     }
     Ok(None)
 }

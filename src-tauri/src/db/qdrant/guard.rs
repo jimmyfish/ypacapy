@@ -5,48 +5,29 @@
 //! the guard reads the endpoint, not the method. GET and HEAD always read. A POST, PUT, PATCH or DELETE that none
 //! of the lists below knows is "other", which asks too: a new endpoint is never let through as a read.
 
-use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::kinds::{write_kinds, Class, OpGuard, Row};
 use crate::db::rest::req::{Examples, Req};
-use crate::guard::{Target, Vocab};
+use crate::guard::Target;
 
 /// The examples a parse error gives
 pub const EXAMPLES: Examples = Examples { request: "GET collections", first: "GET collections" };
 
-/// What the guard asks about, in Requests to ask about's order
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QdKind {
-    Upsert,
-    Payload,
-    Delete,
-    Drop,
-    Create,
-    Settings,
-    Snapshots,
-    Cluster,
-    Other,
-}
-
-/// Final: an upsert replaces a point with the same id, a payload PUT replaces the whole payload, recovering a snapshot
-/// replaces the collection. After a drop, create or settings change the tree is stale.
-impl WriteKind for QdKind {
-    const ROWS: &'static [Row<Self>] = &[
-        Row::of(QdKind::Upsert, "upsert").final_(),
-        Row::of(QdKind::Payload, "payload").final_(),
-        Row::of(QdKind::Delete, "delete").final_(),
-        Row::of(QdKind::Drop, "drop").final_().ddl(),
-        Row::of(QdKind::Create, "create").ddl(),
-        Row::of(QdKind::Settings, "settings").ddl(),
-        Row::of(QdKind::Snapshots, "snapshots").final_(),
-        Row::of(QdKind::Cluster, "cluster"),
-        Row::of(QdKind::Other, "other"),
-    ];
-    fn at(self) -> usize {
-        self as usize
+write_kinds! {
+    /// What the guard asks about, in Requests to ask about's order (the engine's guard Vocab). Final: an upsert replaces
+    /// a point with the same id, a payload PUT replaces the whole payload, recovering a snapshot replaces the collection.
+    /// After a drop, create or settings change the tree is stale.
+    pub enum QdKind {
+        Upsert => Row::of("upsert").final_(),
+        Payload => Row::of("payload").final_(),
+        Delete => Row::of("delete").final_(),
+        Drop => Row::of("drop").final_().ddl(),
+        Create => Row::of("create").ddl(),
+        Settings => Row::of("settings").ddl(),
+        Snapshots => Row::of("snapshots").final_(),
+        Cluster => Row::of("cluster"),
+        Other => Row::of("other"),
     }
 }
-
-/// Every kind's name, in Requests to ask about's order
-pub const KINDS: [&str; 9] = kinds::names(QdKind::ROWS);
 
 /// points/<this>: endpoints that only read (and their /batch and /groups kin)
 const READ_POINTS: &[&str] = &["query", "search", "scroll", "count", "recommend", "discover"];
@@ -102,9 +83,6 @@ fn kind(r: &Req) -> Class<QdKind> {
     }
 }
 
-/// Requests to ask about, for the guard: final and stale by the rows above
-pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |asked, _| kinds::any_final(QdKind::ROWS, asked) };
-
 /// Qdrant's guard: a request's kind, and how the ask names it
 pub struct QdGuard;
 
@@ -140,6 +118,7 @@ impl OpGuard for QdGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::kinds::{self, WriteKind};
     use crate::db::rest::req::parse;
 
     fn one(src: &str) -> Req {
@@ -159,12 +138,6 @@ mod tests {
         assert_eq!(t("PUT collections/support_kb/index?wait=true\n{\"field_name\": \"a\", \"field_schema\": \"float\"}"), Some(Target::PayloadIndex));
         assert_eq!(t("POST collections/support_kb/points/delete\n{\"points\": [1]}"), None);
         assert_eq!(t("DELETE collections/support_kb/index/a"), None);
-    }
-
-    #[test]
-    fn rows_make_the_vocab() {
-        kinds::rows_in_order::<QdKind>();
-        kinds::vocab_matches::<QdKind>(&VOCAB);
     }
 
     #[test]
@@ -213,7 +186,7 @@ mod tests {
             ops,
             vec![(QdKind::Delete, "points/delete".to_string()), (QdKind::Drop, "DELETE collections/kb".to_string()), (QdKind::Upsert, "PUT points".to_string()), (QdKind::Other, "POST collections/p/points/migrate".to_string())]
         );
-        assert!((VOCAB.is_final)(&["delete"], &[]));
-        assert!(!(VOCAB.is_final)(&["create", "settings", "other"], &[]));
+        assert!(QdKind::any_final(&[QdKind::Delete], &[]));
+        assert!(!QdKind::any_final(&[QdKind::Create, QdKind::Settings, QdKind::Other], &[]));
     }
 }

@@ -14,6 +14,9 @@ fn sql_server_splits_at_go() {
     assert_eq!(go_batches("go\ngo").len(), 0);
     // an open string can't be tokenized: GO alone on a line still splits
     assert_eq!(go_batches("select 'oops\ngo\nselect 2").len(), 2);
+    // read a line at a time then, by the same rule: a count and a comment after it, never a GO with more on its line
+    let b = go_batches("select 'oops\n  go 2 -- twice\nselect 2\ngo; select 3");
+    assert_eq!(b.iter().map(|b| b.repeat).collect::<Vec<_>>(), [2, 1]);
     // the batches the run sends and the guard's reading come from one cut
     let (batches, c) = script::<Batch>("select 1\ngo\nexec dbo.p");
     assert_eq!(batches.len(), 2);
@@ -52,6 +55,16 @@ fn sql_server_row_limit() {
     let text = "\n\nselect a from t order by a\ngo";
     let c = classify(text, MS);
     assert_eq!(&text[..c.end], "\n\nselect a from t order by a");
+}
+
+/// OFFSET … FETCH is a query's own limit, as on the shared reading
+#[test]
+fn sql_server_offset_fetch_is_its_own_limit() {
+    let c = classify("select * from orders order by id offset 10 rows fetch next 5 rows only", MS);
+    assert!(!c.limitable);
+    assert_eq!(c.limits, [Some(5)]);
+    let c = classify("select * from orders order by id offset 0 rows fetch first 1 row only", MS);
+    assert_eq!(c.limits, [Some(1)]);
 }
 
 #[test]

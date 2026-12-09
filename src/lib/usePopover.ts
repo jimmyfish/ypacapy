@@ -36,6 +36,43 @@ export function useDismiss<T extends HTMLElement = HTMLDivElement>(open: boolean
 }
 
 /**
+ * A menu kept in its field's box but fixed to the window beside the field: right edges lined up, under it, or above it
+ * when only that side has room (pinned by its bottom edge, so the menu shrinking as a search narrows keeps it against
+ * the field). Placed every render while `on` (the menu's height follows the search); the page moving under it (a scroll
+ * outside it, a resize) calls `drift`, while its own list may scroll.
+ */
+export function useBeside(on: boolean, triggerRef: RefObject<HTMLElement | null>, menuRef: RefObject<HTMLElement | null>, drift: () => void) {
+  const latest = useRef(drift);
+  latest.current = drift;
+  useLayoutEffect(() => {
+    const m = menuRef.current, t = triggerRef.current;
+    if (!on || !m || !t) return;
+    const a = t.getBoundingClientRect(), r = m.getBoundingClientRect();
+    const room = innerHeight - a.bottom - 12;
+    m.style.left = `${Math.max(8, a.right - r.width)}px`;
+    if (r.height > room && a.top - 12 > room) {
+      m.style.top = "";
+      m.style.bottom = `${innerHeight - a.top + 4}px`;
+    } else {
+      m.style.bottom = "";
+      m.style.top = `${a.bottom + 4}px`;
+    }
+  });
+  useEffect(() => {
+    if (!on) return;
+    const onMove = (e: Event) => {
+      if (!(e.target instanceof Node && menuRef.current?.contains(e.target))) latest.current();
+    };
+    window.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", onMove);
+    return () => {
+      window.removeEventListener("scroll", onMove, true);
+      window.removeEventListener("resize", onMove);
+    };
+  }, [on, menuRef]);
+}
+
+/**
  * A menu that opens from a field or button: open and close, a press outside closes it, Escape closes it and gives focus
  * back to its field (useDismiss: Escape is marked used, so the dialog under it stays open).
  * The menu sits in `rootRef` with its field, or in `menuRef` when it's portalled to <body>; then `place` puts it

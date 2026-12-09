@@ -1,5 +1,6 @@
 //! The guard's tests, one file per engine plus the shared reading (`shared`), the table-driven kinds of every engine
-//! (`cases`) and What to protect's lock (`protect`). The fixtures below are the only helpers they share.
+//! (`cases`), what a connection asks about and What to protect's lock (`protect`), and the window's kind lists
+//! (`export`). The fixtures below are the only helpers they share.
 
 use std::collections::BTreeSet;
 
@@ -8,8 +9,10 @@ use super::*;
 mod cases;
 mod cassandra;
 mod clickhouse;
+mod cockroach;
 mod duckdb;
 mod dynamodb;
+mod export;
 mod mssql;
 mod oracle;
 mod protect;
@@ -19,6 +22,11 @@ mod shared;
 /// What the guard asks about in `sql` on engine `e`, in What to protect's order
 fn kinds(sql: &str, e: Engine) -> Vec<&'static str> {
     classify(sql, e).names()
+}
+
+/// The kinds engine `e`'s What to protect lists, in its order
+fn own(e: Engine) -> Vec<&'static str> {
+    spec(e).vocab.kinds().collect()
 }
 
 /// The kinds as a set, where their order isn't the point

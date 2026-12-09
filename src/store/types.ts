@@ -144,13 +144,6 @@ export interface State {
   setColEdits(tabId: string, d: ColDraft[] | null): void;
   /** a result set as it is after its edits were saved */
   replaceSet(tabId: string, index: number, set: ResultSet): void;
-  /** DynamoDB: a query tab's Reads on the query line, by tab id (true: strongly consistent). Unset: the connection's
-   *  own default (Options › Reads), which Rust applies when the run sends none */
-  strongReads: Record<string, boolean>;
-  setStrongReads(tabId: string, strong: boolean): void;
-  /** a query tab paged by state: how many rows each page came back with, by the page's offset, for the run on screen.
-   *  DynamoDB's offset counts items read, not found, so the range on screen adds up the pages before it */
-  pageRows: Record<string, Record<number, number>>;
 
   init(): Promise<void>;
   /** with an approval (a passphrase ask), a failure is thrown back to the ask instead of a toast */
@@ -312,7 +305,7 @@ export interface Ctx {
   pendingIn: (tabId: string) => number;
   dropEdits: (tabId: string) => void;
   /**
-   * Tabs closing: everything kept for them by tab id goes (the store's edits, colEdits, strongReads and pageRows, a
+   * Tabs closing: everything kept for them by tab id goes (the store's edits and colEdits, a
    * REST tab's cursors, a table tab's Info read), in one set together with what `also` changes (the tabs leaving
    * their session, the session itself). Their ids can come back with the workspace, so nothing may wait under them.
    */

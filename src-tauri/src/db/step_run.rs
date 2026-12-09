@@ -5,13 +5,18 @@
 //! through Steps.
 //!
 //! A MongoDB run is a list of one call: an item can be refused before it's sent (an argument ypacapy can't pass), the
-//! server can stop it at the statement timeout itself, and the client waits a little longer than the server does.
+//! server can stop it at the statement timeout itself (Fault::Stopped), and the client waits a little longer than the
+//! server does.
+//!
+//! The run ends as every run does (sql_run::conclude): a connect that failed worded, a lost connection dropped, the
+//! History row.
 
 use std::future::Future;
 
 use super::kinds::{self, Class, OpGuard, WriteKind};
 use super::outcome::Finish;
 use super::*;
+use sql_run::{conclude, Entry};
 pub(in crate::db) use sql_run::Fault;
 
 /// The hint under a lost connection when nothing ran before the item that lost it
@@ -48,19 +53,12 @@ impl<'a> Begun<'a> {
         self.cx.settings
     }
 
-    /// The write guard on the run's ops (kind's name, what asks), in the engine's Vocab: Some(the ask) when it wants
+    /// The write guard on the run's ops (kind, what asks), the kinds being the engine's: Some(the ask) when it wants
     /// an approval first. The run's approval is spent here.
     /// `targets`: what the ops that name one act on, for the ask's words.
-    pub async fn ask(&mut self, ops: Vec<(&'static str, String)>, targets: &[(String, guard::Target)], unknown: bool) -> Result<Option<RunOutcome>, String> {
+    pub async fn ask<K: WriteKind>(&mut self, ops: kinds::Ops<K>, targets: &[(String, guard::Target)], unknown: bool) -> Result<Option<RunOutcome>, String> {
         let ask = guard::check_ops(ops, targets, unknown, self.conn, self.req.approval.take(), self.cx.guard).await?;
         Ok(ask.map(RunOutcome::Ask))
-    }
-
-    /// The run's row in History, when the run and the connection keep one
-    pub async fn remember(&self, database: String, started_at: i64, ms: u64, outcome: &RunOutcome) {
-        if self.req.history && self.conn.keeps_history(self.cx.settings) {
-            remember(self.cx.store, self.conn, database, self.req.sql.clone(), started_at, ms, outcome, doc_rows).await;
-        }
     }
 }
 
@@ -85,10 +83,14 @@ pub(in crate::db) enum Ended {
     Error(RunError),
     /// the engine wouldn't send it (an argument it can't pass): these words, and nothing was sent
     NotSent(String),
-    /// the connection is gone, in the engine's words: the run drops it like Fault::Lost
-    Lost(RunError),
-    /// the server itself stopped it (MongoDB's maxTimeMS: Why::Timeout)
-    Stopped(Why),
+}
+
+/// How a run of one request or command after another ended: every reply (the item, its reply, its ms); the replies
+/// before the one that failed, its index and why; or Cancel or the timeout stopped it (or the server, for them)
+enum Step<I, R, E> {
+    Done(Vec<(I, R, u64)>),
+    Failed(Vec<(I, R, u64)>, usize, E),
+    Cancelled(Stop),
 }
 
 /// The kind an engine's guard reads its items as
@@ -126,6 +128,12 @@ pub(in crate::db) trait Steps {
     fn given_up(_open: &Self::Open) -> impl Future<Output = ()> + Send {
         async {}
     }
+    /// The error box when the connection went during an item (Fault::Lost, `message` the transport's words): "Lost
+    /// the connection to …", what ran before it (`ran`) under it, else RESEND. `session`: the run's, when it opened
+    /// (what an engine read on the way: MongoDB's server that never answered).
+    fn lost(_session: Option<&Self::Session>, conn: &Conn, message: String, ran: Option<String>) -> RunError {
+        RunError::connection_lost(conn, message, ran.unwrap_or_else(|| RESEND.into()), 0)
+    }
     /// The server's refusal of `item`; `ran` says what ran before it
     fn refused(open: &Self::Open, sql: &str, item: &Self::Item, refusal: Self::Refusal, ran: Option<String>) -> impl Future<Output = Ended> + Send;
     fn shown(open: &Self::Open, conn: &Conn, item: &Self::Item, write: bool, reply: &Self::Reply, ms: u64) -> Shown;
@@ -144,8 +152,7 @@ pub(in crate::db) trait Steps {
     }
     /// how many the last item changed, when it wrote and the server says
     fn affected(item: &Self::Item, reply: &Self::Reply) -> Option<u64>;
-    fn server(open: &Self::Open) -> String;
-    /// what the history row names as the database
+    /// what the history row names as the database (a run whose connection didn't open names the one it asked for)
     fn history_db(open: &Self::Open, begun: &Begun<'_>) -> String;
 }
 
@@ -173,71 +180,72 @@ pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'
     }
     let ops = kinds::ops_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
     let targets = kinds::targets_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
-    if let Some(ask) = begun.ask(kinds::named(ops), &targets, classes.contains(&Class::Unknown)).await? {
+    if let Some(ask) = begun.ask(ops, &targets, classes.contains(&Class::Unknown)).await? {
         return Ok(ask);
     }
-    let wrote = |i: usize| matches!(classes[i], Class::Write(_));
     let (token, running) = cx.db.track(&begun.req.run_id);
     let started_at = conns::now_ms();
-    let open = match cx.db.open::<S::Open>(conn, "").await {
-        Ok(o) => o,
-        Err(e) => {
-            // nothing answered: dropped like a lost run, so the heartbeat opens it again
-            let e = RunError::couldnt_connect(conn, e.message, begun.ms(), e.lost);
-            if e.lost() {
-                cx.db.lose(conn).await;
-            }
-            return Ok(RunOutcome::Error(e));
+    let (ended, ms, database) = match cx.db.open::<S::Open>(conn, "").await {
+        Ok(open) => {
+            let (outcome, ms) = steps::<S>(&open, &begun, &items, &classes, &token).await;
+            (Ok(outcome), ms, S::history_db(&open, &begun))
         }
+        // nothing was sent: the History row names the database the run asked for
+        Err(e) => (Err(e), begun.ms(), begun.req.database.clone().unwrap_or_default()),
     };
+    drop(running);
+    let entry = begun.req.history.then(|| Entry { database, text: begun.req.sql.clone(), started_at, rows: doc_rows });
+    Ok(conclude(cx, conn, ms, ended, entry).await)
+}
+
+/// The items in order on the engine's open client, under Cancel and the timeout: the outcome they make, and the
+/// run's ms when they ended
+async fn steps<S: Steps>(open: &S::Open, begun: &Begun<'_>, items: &[S::Item], classes: &[Class<KindOf<S>>], token: &CancellationToken) -> (RunOutcome, u64) {
+    let conn = begun.conn();
+    let wrote = |i: usize| matches!(classes[i], Class::Write(_));
     // console history: one entry per item, as each replies; the one in flight when Cancel or the timeout drops the
-    // work is told by race. Step holds each reply by its item's index.
+    // work is told by race. Step holds each reply by its item's index. The session outlives the work, for the words
+    // of a lost connection.
+    let mut session = None;
     let work = async {
-        let mut session = match S::session(&open, &begun).await {
-            Ok(s) => s,
+        let session = match S::session(open, begun).await {
+            Ok(s) => session.insert(s),
             Err(f) => return Step::Failed(vec![], 0, f),
         };
         let mut done = vec![];
         for (i, item) in items.iter().enumerate() {
             let t1 = Instant::now();
-            match S::send(&open, &mut session, item, wrote(i)).await {
+            match S::send(open, session, item, wrote(i)).await {
                 Ok(r) => done.push((i, r, t1.elapsed().as_millis() as u64)),
+                // the server stopped it itself, as the timeout would have
+                Err(Fault::Stopped(why)) => return Step::Cancelled(Stop::new(why)),
                 Err(f) => return Step::Failed(done, i, f),
             }
         }
         Step::Done(done)
     };
-    let step = race(work, &token, S::wait_s(begun.timeout_s())).await.unwrap_or_else(Step::Cancelled);
-    drop(running);
+    let step = race(work, token, S::wait_s(begun.timeout_s())).await.unwrap_or_else(Step::Cancelled);
     let elapsed = begun.ms();
     let outcome = match step {
         Step::Cancelled(stop) => {
-            S::given_up(&open).await;
+            S::given_up(open).await;
             RunOutcome::cancelled(elapsed, stop)
         }
         Step::Failed(before, i, fault) => {
             let ran = ran_before(before.len(), S::NOUN);
             let e = match fault {
+                // dropped by the run's end (conclude), for the heartbeat to open again
                 Fault::Lost(message) => {
-                    S::given_up(&open).await;
-                    cx.db.lose(conn).await;
-                    RunError::connection_lost(conn, message, ran.unwrap_or_else(|| RESEND.into()), elapsed)
+                    S::given_up(open).await;
+                    S::lost(session.as_ref(), conn, message, ran)
                 }
                 Fault::Other(message) => RunError { title: format!("The {} didn't get an answer", S::NOUN), message, hint: ran, ..Default::default() },
-                Fault::Server(r) => match S::refused(&open, &begun.req.sql, &items[i], r, ran.clone()).await {
+                Fault::Server(r) => match S::refused(open, &begun.req.sql, &items[i], r, ran.clone()).await {
                     Ended::Error(e) => e,
-                    Ended::NotSent(message) => RunError { title: message.clone(), message, hint: Some(ran.unwrap_or_else(|| format!("Nothing was sent to {}.", conn.name))), ..Default::default() },
-                    Ended::Lost(e) => {
-                        S::given_up(&open).await;
-                        cx.db.lose(conn).await;
-                        e
-                    }
-                    Ended::Stopped(why) => {
-                        let outcome = RunOutcome::cancelled(elapsed, Stop::new(why));
-                        begun.remember(S::history_db(&open, &begun), started_at, elapsed, &outcome).await;
-                        return Ok(outcome);
-                    }
+                    Ended::NotSent(message) => not_sent(conn, message, ran),
                 },
+                // the work ends a stop as Cancelled before it gets here
+                Fault::Stopped(why) => return (RunOutcome::cancelled(elapsed, Stop::new(why)), elapsed),
             };
             RunOutcome::Error(RunError { ms: elapsed, ..e })
         }
@@ -246,21 +254,26 @@ pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'
             let mut sets = vec![];
             let (mut ddl, mut limit) = (false, None);
             for (i, r, t1) in &replies {
-                let shown = S::shown(&open, conn, &items[*i], wrote(*i), r, *t1);
+                let shown = S::shown(open, conn, &items[*i], wrote(*i), r, *t1);
                 messages.extend(shown.messages);
                 ddl |= S::ddl(&classes[*i], r);
                 limit = shown.limit;
                 sets.extend(shown.set);
             }
-            messages.extend(S::footer(&open, conn));
+            messages.extend(S::footer(open, conn));
             let (last, last_reply, _) = replies.last().expect("at least one item");
             let wrote = wrote(*last);
             let affected = if wrote { S::affected(&items[*last], last_reply) } else { None };
-            RunOutcome::Done(RunDone { affected, last_is_query: S::ends_with_rows(wrote, last_reply), sets, messages: infos(messages), ms: elapsed, ddl, server: S::server(&open), finish: Finish { limit, ..Default::default() } })
+            RunOutcome::Done(RunDone { affected, last_is_query: S::ends_with_rows(wrote, last_reply), sets, messages: infos(messages), ms: elapsed, ddl, server: open.server().to_string(), finish: Finish { limit, ..Default::default() } })
         }
     };
-    begun.remember(S::history_db(&open, &begun), started_at, elapsed, &outcome).await;
-    Ok(outcome)
+    (outcome, elapsed)
+}
+
+/// An item the engine wouldn't send (Ended::NotSent): its words as the title and the message, and what ran before it
+/// (else that nothing was sent)
+fn not_sent(conn: &Conn, message: String, ran: Option<String>) -> RunError {
+    RunError { title: message.clone(), message, hint: Some(ran.unwrap_or_else(|| format!("Nothing was sent to {}.", conn.name))), ..Default::default() }
 }
 
 #[cfg(test)]

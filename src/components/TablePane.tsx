@@ -3,9 +3,9 @@ import { useMemo } from "react";
 import { useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
-import { caps } from "../lib/caps";
-import { targetOf } from "../lib/edit";
-import { capacityText, pageStart, runMs } from "../lib/runState";
+import { caps, dbIsSchema } from "../lib/caps";
+import { editWay, targetOf } from "../lib/edit";
+import { capacityText, pageView, runMs } from "../lib/runState";
 import { useRunKey } from "../lib/useRunKey";
 import type { ResultSet, TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./RunKit";
@@ -44,32 +44,28 @@ export function TablePane({ tab }: { tab: TableTab }) {
 
   // ⌘↵ re-reads the rows
   useRunKey(() => void st.readTable(tab.id));
-  // paged by state, a page can come back short (DynamoDB's limit counts items read, not found): the pages before
-  // this one, as the store kept what each came back with
-  const seen = useStore((s) => s.pageRows[tab.id]);
 
   if (!conn || !session) return null;
   const can = caps(conn.engine);
-  const path = [conn.name, session.database, can.dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
-  const byState = can.paging === "state";
-  const rows = set?.rows.length ?? 0;
+  const path = [conn.name, session.database, dbIsSchema(conn.engine) ? "" : tab.schema].filter(Boolean).join(" / ");
   // what a row is called (DynamoDB's are items): "Rows", "rows"
-  const Rows = `${upFirst(can.row)}s`;
-  const before = byState ? pageStart(seen, tab.offset, limit) : tab.offset;
-  const from = before + 1;
-  const to = before + rows;
-  // a limit that counts items read (DynamoDB): a page that found nothing, though the table goes on (NextToken came back)
-  const noMatch = can.limitCountsReads && o?.kind === "done" && rows === 0 && o.more === true;
+  const row = editWay(conn.engine).row;
+  const Rows = `${upFirst(row)}s`;
+  // the page's place and range (lib/runState.ts): paged by state, a page can come back short (DynamoDB's limit counts
+  // items read, not found), so the rows before it are what the pages before it came back with, as the tab kept them.
+  // noMatch: a limit that counts items read found nothing in this page, though the table goes on (NextToken came back).
+  // An empty page past the first shows the grid with the columns of the last page that had rows (none come with no
+  // rows), else the catalog's
+  const page = pageView(tab, o, { engine: conn.engine, limit, rows: set?.rows.length ?? 0, cols: (tab.info?.columns ?? []).map((c) => ({ name: c.name, type: c.type })) });
+  const { byState, rows, noMatch } = page;
+  const from = page.before + 1;
+  const to = page.before + rows;
   const where = tab.where.trim();
   /** the table's partition key, as its catalog gives it first (DynamoDB's where hint) */
   const pkName = tab.info?.columns.find((c) => c.primary)?.name;
   const view = tab.view;
   const setView = (v: TableTab["view"]) => st.updateTab(tab.id, "table", { view: v });
-  const emptyPage = o?.kind === "done" && tab.offset > 0 && rows === 0;
-  // an empty page past the first shows the grid with the columns of the last page that had rows (none come with no
-  // rows), else the catalog's
-  const cols = tab.pageCols ?? (tab.info?.columns ?? []).map((c) => ({ name: c.name, type: c.type }));
-  const shownSet: ResultSet | undefined = set && rows > 0 ? set : emptyPage && !noMatch ? { columns: cols, rows: [], truncated: false } : undefined;
+  const shownSet: ResultSet | undefined = set && rows > 0 ? set : !noMatch ? page.empty : undefined;
   const edit: GridEdit = {
     target,
     connId: conn.id,
@@ -88,7 +84,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       reading={{
         title: `Reading ${tab.table}`,
         // DynamoDB: the schema is the region, which holds the table rather than naming it
-        children: can.regionIsSchema ? (
+        children: can.scope === "region" ? (
           <span>
             {conn.name}, {tab.schema}
           </span>
@@ -119,12 +115,12 @@ export function TablePane({ tab }: { tab: TableTab }) {
               <Pager
                 lead={<RowPick tab={tab} rowLimit={rowLimit} label={Rows} />}
                 range={
-                  can.limitCountsReads ? (
-                    <span title="No total: a Scan doesn't count, it only says whether there's more">{rows > 0 ? `${from} – ${to}` : `No more ${can.row}s`}</span>
+                  can.itemReads ? (
+                    <span title="No total: a Scan doesn't count, it only says whether there's more">{rows > 0 ? `${from} – ${to}` : `No more ${row}s`}</span>
                   ) : rows > 0 ? (
                     `${from} – ${to}`
                   ) : (
-                    `No more ${can.row}s`
+                    `No more ${row}s`
                   )
                 }
                 onPrev={tab.offset === 0 ? undefined : () => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}
@@ -141,7 +137,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 tone="match"
                 icon={SearchX}
                 title="Nothing matched in this page"
-                line={`${can.name} read ${limit} ${can.row}s and none ${where ? `had ${where}` : "matched"}. That isn't the end of ${tab.table}: Next page reads on.`}
+                line={`${can.name} read ${limit} ${row}s and none ${where ? `had ${where}` : "matched"}. That isn't the end of ${tab.table}: Next page reads on.`}
                 actions={
                   <button type="button" className="btn" onClick={() => void st.readTable(tab.id, { offset: tab.offset + limit })}>
                     <ChevronRight {...ico} />
@@ -155,7 +151,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 icon={SearchX}
                 title={
                   <>
-                    No {can.row} of <Obj>{tab.table}</Obj> matches this filter
+                    No {row} of <Obj>{tab.table}</Obj> matches this filter
                   </>
                 }
                 line="The where clause is sent as you typed it."
@@ -175,7 +171,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 icon={Rows3}
                 title={
                   <>
-                    <Obj>{tab.table}</Obj> has no {can.row}s
+                    <Obj>{tab.table}</Obj> has no {row}s
                   </>
                 }
               />
@@ -187,7 +183,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   );
 
   const info = tab.info;
-  const keyTable = can.keyTable;
+  const keyTable = can.itemReads?.keyTable;
   const structure =
     view === "rows" ? null : !info ? (
       <InfoState what="catalog" error={tab.infoError} />
@@ -247,7 +243,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
     );
   // the keys view is one subtab for every view besides the rows
   const shownView = keyTable && view !== "rows" ? "indexes" : view;
-  const scans = can.scans;
+  const scans = can.itemReads?.scans;
 
   return (
     <div className="work-body">

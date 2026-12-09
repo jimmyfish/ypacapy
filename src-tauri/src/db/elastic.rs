@@ -99,6 +99,9 @@ impl RestClient for EOpen {
     fn http(&self) -> &Http<Self> {
         &self.http
     }
+    fn served(&self) -> &str {
+        &self.server
+    }
     const PING: (Method, &'static str) = (Method::HEAD, "");
     /// "Elasticsearch 8.15.1, cluster logs-prod (green, 3 nodes)": _cluster/health, when it can be read
     async fn tested(&self) -> Result<(String, Option<String>), String> {

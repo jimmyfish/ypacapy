@@ -93,7 +93,7 @@ pub async fn es_search(req: SearchRequest, state: State<'_, DbState>) -> Result<
     let label = req.label.clone().unwrap_or_else(|| format!("{} · Documents", req.index));
     // every box is read before the client opens
     let (path, body) = search_request(&req)?;
-    page::tab_read(&state, &req.id, <EOpen as RestClient>::ENGINES, label, |open: Arc<EOpen>, _| async move {
+    page::tab_read(&state, &req.id, label, |open: Arc<EOpen>, _| async move {
         let t = Instant::now();
         let v = open.http.read(Method::POST, &path, Some(body)).await?;
         let hits = v.pointer("/hits/hits").and_then(Value::as_array).cloned().unwrap_or_default();

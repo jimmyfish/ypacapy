@@ -1,4 +1,4 @@
-import "./Sidebar.css";
+import "./RedisSide.css";
 import { useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { clockOf } from "../lib/time";

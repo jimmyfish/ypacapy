@@ -2,11 +2,11 @@
 import type { TlsMode } from "../../types";
 import type { ParsedUrl, UrlParts } from "../connUrl";
 import { TSQL } from "../dialect";
-import { dec, genUrl, login, optStr, portDb, schemeAlt, SQL } from "./kit";
+import { dec, ENGINE_FACTS, facts, genUrl, login, optStr, portDb, relational, schemeAlt, SQL, sqlTree } from "./kit";
 import type { EngineDef } from "./types";
 
 const SCHEMES = ["sqlserver", "mssql"];
-const PORT = 1433;
+const PORT = ENGINE_FACTS.mssql.port;
 
 /** SQL Server's Encrypt: off still encrypts the sign-in, as SQL Server's own clients do */
 const MS_ENCRYPT: [TlsMode, string][] = [["off", "Off, only the sign-in is encrypted"], ["on", "On"], ["insecure", "On, without checking the certificate"]];
@@ -74,15 +74,13 @@ function parseMssql(t: string): ParsedUrl | null {
 export const mssql: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
-    name: "SQL Server",
+    ...SQL, ...facts("mssql"), stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
     label: "MS",
     words: "sql server sqlserver mssql microsoft azure t-sql tsql",
     aliases: ["mssql", "sqlserver"],
     drivers: /sqlsrv|mssql|sqlserver|tedious/,
     schemes: SCHEMES,
-    treeWords: { objects: "tables, views, procedures and functions", names: "table, view, procedure and function names" },
-    port: PORT,
+    schemaTree: sqlTree({ words: { objects: "tables, views, procedures and functions", names: "table, view, procedure and function names" } }),
     dialect: "transactsql",
     sql: TSQL,
     lang: "T-SQL",
@@ -92,7 +90,7 @@ export const mssql: EngineDef = {
       db: "Empty opens the login's default database, usually master. Switch databases from the query line.",
     },
     columnTypes: ["tinyint", "smallint", "int", "bigint", "decimal(12,2)", "float", "bit", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "char(3)", "date", "time", "datetime2", "datetimeoffset", "uniqueidentifier", "varbinary(max)"],
-    defaultSchema: "dbo",
+    relational: relational({ defaultSchema: "dbo" }),
     queries: ["Row limit", "Added as top to a select that has no top or offset of its own", "Statement timeout", "0 lets a statement run as long as it takes. A timeout stops it the way Cancel does", "Keeps idle connections open with select 1"],
     closed: "SQL Server didn't answer the attention signal within 5 s, so ypacapy closed the query's connection. Anything the statement wrote is rolled back.",
   },
@@ -121,6 +119,7 @@ export const mssql: EngineDef = {
     },
   },
   alter: "mssql",
+  color: "var(--tag-alizarin)",
   /** a database cylinder with a slash */
   glyph: "<g transform=\"translate(8 8) scale(1.45) translate(-8.3 -4.6)\"><path d=\"M5 2.8V7C5 7.7 6.3 8.3 8 8.3C9.7 8.3 11 7.7 11 7V2.8\" style=\"fill:light-dark(#b52e31, #e5484d)\"/><ellipse cx=\"8\" cy=\"2.8\" rx=\"3\" ry=\"1.2\" style=\"fill:light-dark(#d9474b, #ff6b6f)\"/><path d=\"M6.5 6.8L9.5 4.3\" style=\"stroke:light-dark(#ffffff, #2a1011)\" stroke-width=\"1\" stroke-linecap=\"round\"/></g>",
 };

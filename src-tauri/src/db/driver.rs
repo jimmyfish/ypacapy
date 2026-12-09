@@ -43,6 +43,20 @@ pub(super) trait EngineDriver: Sync + 'static {
     fn info_label(&self) -> &'static str {
         "Columns"
     }
+    /// The hint under "Lost the connection to …" when a run's statement lost it: where it was. By default the
+    /// server's host and port (a file's path), "… stopped answering while the query ran."
+    fn lost_hint(&self, conn: &Conn) -> String {
+        let at = if conn.engine.file_based() { conn.file.clone().unwrap_or_default() } else { format!("{}:{}", host_of(conn), port_of(conn)) };
+        format!("{at} stopped answering while the query ran.")
+    }
+    /// The title of a run's error on the way, not the server's: what didn't run
+    const DID_NOT_RUN: &'static str = "The query did not run";
+    /// A stop that left the statement running (Ended::Running: the engine couldn't stop it nor close its connection),
+    /// as the run's error: its title, words and hint. `timeout_s`: the run's statement timeout, 0 for none. Only
+    /// Oracle's runs end so (its own words); the default says it plainly.
+    fn running(&self, _stop: Stop, _timeout_s: u64) -> RunError {
+        RunError { title: "The statement may still be running".into(), message: "ypacapy couldn't stop the statement or close its connection, so it runs until it ends.".into(), ..Default::default() }
+    }
     /// Why the grid doesn't save on this engine, for the default apply_edits
     fn read_only(&self, conn: &Conn) -> String {
         format!("Editing in the grid is not available for {} yet.", conn.engine.label())
@@ -90,6 +104,9 @@ pub(super) trait Driver: Sync {
     async fn table_columns(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String>;
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String>;
     fn info_label(&self) -> &'static str;
+    fn lost_hint(&self, conn: &Conn) -> String;
+    fn did_not_run(&self) -> &'static str;
+    fn running(&self, stop: Stop, timeout_s: u64) -> RunError;
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String>;
     async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String>;
     async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String>;
@@ -97,8 +114,8 @@ pub(super) trait Driver: Sync {
     async fn reopen(&self, state: &DbState, conn: &Conn) -> Result<(), String>;
     /// Drop what the connection has open; a run still holding it keeps it until it ends
     fn close(&self, state: &DbState, id: &str);
-    /// The optional heartbeat, on each open connection
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>);
+    /// The optional heartbeat, on each open connection at once: what each connection's checks found
+    async fn heartbeat(&self, state: &DbState, global: bool, beat: &Beat<'_>) -> Vec<(String, Option<bool>)>;
 }
 
 #[async_trait]
@@ -123,6 +140,15 @@ impl<E: EngineDriver> Driver for E {
     }
     fn info_label(&self) -> &'static str {
         EngineDriver::info_label(self)
+    }
+    fn lost_hint(&self, conn: &Conn) -> String {
+        EngineDriver::lost_hint(self, conn)
+    }
+    fn did_not_run(&self) -> &'static str {
+        E::DID_NOT_RUN
+    }
+    fn running(&self, stop: Stop, timeout_s: u64) -> RunError {
+        EngineDriver::running(self, stop, timeout_s)
     }
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         EngineDriver::apply_edits(self, req, conn, cx).await
@@ -149,39 +175,37 @@ impl<E: EngineDriver> Driver for E {
     fn close(&self, state: &DbState, id: &str) {
         kept::close::<E::Open>(state, id);
     }
-    async fn heartbeat(&self, state: &DbState, global: bool, beat: &mut Beat<'_>) {
-        kept::heartbeat::<E::Open>(state, global, beat).await;
+    async fn heartbeat(&self, state: &DbState, global: bool, beat: &Beat<'_>) -> Vec<(String, Option<bool>)> {
+        kept::heartbeat::<E::Open>(state, global, beat).await
     }
 }
 
-/// Every driver once, for what goes over all of them: the heartbeat and closing. `driver` below names each engine's.
-pub(super) const ALL: [&dyn Driver; 11] = [
-    &pools::driver::Pools,
-    &mongo::Mongo,
-    &redis::Redis,
-    &rest::Rest::<elastic::EOpen>::NEW,
-    &rest::Rest::<qdrant::QOpen>::NEW,
-    &mssql::Mssql,
-    &clickhouse::Clickhouse,
-    &cassandra::Cassandra,
-    &duckdb::Duckdb,
-    &dynamodb::Dynamodb,
-    &oracle::Oracle,
-];
+/// Each driver with the engines it serves, written once: `ALL` (every driver once, for what goes over all of them:
+/// the heartbeat and closing) and `driver` (the engine's, an exhaustive match) both come from the one list.
+macro_rules! drivers {
+    ($($engines:pat => $driver:expr),* $(,)?) => {
+        /// Every driver once, for what goes over all of them: the heartbeat and closing
+        pub(super) const ALL: &[&dyn Driver] = &[$($driver),*];
 
-/// The engine's driver
-pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
-    match engine {
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach | Engine::Supabase => &pools::driver::Pools,
-        Engine::Mongo => &mongo::Mongo,
-        Engine::Redis => &redis::Redis,
-        Engine::Elasticsearch | Engine::Opensearch => &rest::Rest::<elastic::EOpen>::NEW,
-        Engine::Qdrant => &rest::Rest::<qdrant::QOpen>::NEW,
-        Engine::Mssql => &mssql::Mssql,
-        Engine::Clickhouse => &clickhouse::Clickhouse,
-        Engine::Cassandra => &cassandra::Cassandra,
-        Engine::Duckdb => &duckdb::Duckdb,
-        Engine::Dynamodb => &dynamodb::Dynamodb,
-        Engine::Oracle => &oracle::Oracle,
-    }
+        /// The engine's driver
+        pub(super) fn driver(engine: Engine) -> &'static dyn Driver {
+            match engine {
+                $($engines => $driver),*
+            }
+        }
+    };
+}
+
+drivers! {
+    Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Sqlite | Engine::Cockroach | Engine::Supabase => &pools::driver::Pools,
+    Engine::Mongo => &mongo::Mongo,
+    Engine::Redis => &redis::Redis,
+    Engine::Elasticsearch | Engine::Opensearch => &rest::Rest::<elastic::EOpen>::NEW,
+    Engine::Qdrant => &rest::Rest::<qdrant::QOpen>::NEW,
+    Engine::Mssql => &mssql::Mssql,
+    Engine::Clickhouse => &clickhouse::Clickhouse,
+    Engine::Cassandra => &cassandra::Cassandra,
+    Engine::Duckdb => &duckdb::Duckdb,
+    Engine::Dynamodb => &dynamodb::Dynamodb,
+    Engine::Oracle => &oracle::Oracle,
 }

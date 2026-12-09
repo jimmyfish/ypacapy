@@ -57,8 +57,6 @@ pub trait Console: RestClient {
     fn short(r: &Resp) -> String;
     /// the examples a parse error gives: Elasticsearch's, unless the engine has its own
     const EXAMPLES: &'static Examples = &req::ES_EXAMPLES;
-    /// "Elasticsearch 8.15.1", "Qdrant 1.16.2"
-    fn server(&self) -> String;
     /// "Elasticsearch", "OpenSearch", "Qdrant"
     fn product(&self) -> &'static str;
     /// "from orders (Elasticsearch 8.15.1, cluster c)"
@@ -121,9 +119,6 @@ impl<C: Console> Steps for RestSteps<C> {
     }
     fn affected(_c: &Call, resp: &Resp) -> Option<u64> {
         C::affected(resp)
-    }
-    fn server(open: &C) -> String {
-        open.server()
     }
     fn history_db(open: &C, _begun: &Begun<'_>) -> String {
         open.history_db()

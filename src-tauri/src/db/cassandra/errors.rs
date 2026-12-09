@@ -2,8 +2,7 @@
 
 use scylla::errors::{DbError, ExecutionError, NewSessionError, RequestAttemptError};
 
-use crate::conns::Conn;
-use crate::db::sql_run::{Fault, RunErr};
+use crate::db::sql_run::{Fault, RunErr, ServerErr};
 
 /// Cassandra's own error: its code and its words
 #[derive(Debug)]
@@ -15,20 +14,12 @@ pub(super) struct CDb {
 /// What went wrong: Cassandra's own error, a connection that's gone, or anything else on the way
 pub(super) type CErr = Fault<CDb>;
 
-impl RunErr for CDb {
-    type Server = CDb;
+impl ServerErr for CDb {
     fn text(&self) -> String {
         says(&self.e, &self.msg)
     }
-    fn fault(&self) -> Fault<&CDb> {
-        Fault::Server(self)
-    }
-    fn lost_hint(_: &Conn) -> String {
-        "Cassandra stopped answering while the statement ran. A write may still have landed.".into()
-    }
-    const DID_NOT_RUN: &'static str = "The statement did not run";
     fn said(&self) -> Vec<String> {
-        vec![self.text()]
+        vec![says(&self.e, &self.msg)]
     }
 }
 

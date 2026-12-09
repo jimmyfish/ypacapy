@@ -1,6 +1,7 @@
 import "./EngineIcon.css";
 import type { Engine } from "../types";
 import { ENGINE_DEFS } from "../lib/engine/registry";
+import { ENGINE_LABEL } from "../lib/caps";
 
 /**
  * Connection type icons in capy style: ypacapy's own flat drawings, one animal or object per engine in its brand
@@ -22,5 +23,15 @@ export function EngineIcon({ engine, size = 16, className }: { engine: Engine; s
       focusable="false"
       dangerouslySetInnerHTML={{ __html: ENGINE_DEFS[engine].glyph }}
     />
+  );
+}
+
+/** An engine's short tag (caps' label: PG, MYSQL) in its colour (its module's `color`): coloured text like voidHTTP's
+ *  method labels, never a chip. Its size is the shared .e rule's (src/styles.css) */
+export function EngineTag({ engine }: { engine: Engine }) {
+  return (
+    <span className="e" style={{ color: ENGINE_DEFS[engine].color }}>
+      {ENGINE_LABEL[engine]}
+    </span>
   );
 }

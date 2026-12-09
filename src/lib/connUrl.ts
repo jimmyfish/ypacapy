@@ -3,7 +3,8 @@
 // reads its own strings (its module's read.parse); a URL on a scheme engines share is read here, and its engine is
 // the one whose host or port says so (read.sniff), or the one picked.
 
-import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
+import type { Conn, Engine, TlsMode, SslMode } from "../types";
+import type { ConnDraft } from "./connDraft";
 import { ENGINES, PORTS, SCHEME_ENGINE, caps } from "./caps";
 import { addrOf, connSpec } from "./connSpec";
 import { AUTHORITY, dec, genUrl, login, schemeAlt } from "./engine/kit";
@@ -26,33 +27,22 @@ const defaultPort = (e: Engine, tls = false) => {
 /** Where the server is, in one line: host:port, host\instance, or the host alone for an SRV name or a seed list */
 export const serverOf = (c: Conn): string => connSpec(c.engine).noPort?.(c) ?? `${c.host || "localhost"}:${portOf(c)}`;
 
-export interface UrlParts {
-  engine: Engine;
-  host: string;
-  port: string;
-  user: string;
-  database: string;
-  file: string;
-  sslMode: SslMode;
-  /** MongoDB */
-  srv: boolean;
-  authSource: string;
-  replicaSet: string;
-  readPref: ReadPref;
-  /** Redis: rediss://. Elasticsearch and OpenSearch: https:// */
-  tls: boolean;
-  /** Elasticsearch and OpenSearch: the path prefix */
-  prefix?: string;
-  /** SQL Server: the named instance, Encrypt and ApplicationIntent=ReadOnly */
-  instance?: string;
-  tlsMode?: TlsMode;
-  readIntent?: boolean;
-  /** DuckDB: ?access_mode=read_only */
-  readOnly?: boolean;
-  /** Oracle: the database is a SID, not a service name; a TNS descriptor pasted whole, used as written */
-  oracleSid?: boolean;
-  descriptor?: string;
-}
+/**
+ * A connection's address as its URL writes and reads it: the dialog's fields of the same names (ConnDraft), with TLS
+ * as on or off and the path prefix under the URL's own names. urlParts (connDraft.ts) builds one from the fields.
+ * Optional, as only some engines' URLs carry them: SQL Server's named instance and ApplicationIntent=ReadOnly,
+ * DuckDB's ?access_mode=read_only, Oracle's SID (the database is one, not a service name) and a TNS descriptor pasted
+ * whole, used as written.
+ */
+export type UrlParts = Pick<ConnDraft, "engine" | "host" | "port" | "user" | "database" | "file" | "sslMode" | "srv" | "authSource" | "replicaSet" | "readPref"> &
+  Partial<Pick<ConnDraft, "instance" | "readIntent" | "readOnly" | "oracleSid" | "descriptor">> & {
+    /** Redis: rediss://. Elasticsearch and OpenSearch: https:// */
+    tls: boolean;
+    /** Elasticsearch and OpenSearch: the path prefix */
+    prefix?: string;
+    /** SQL Server: Encrypt */
+    tlsMode?: TlsMode;
+  };
 
 /** A URL read back into fields: the password apart (it goes to the keychain field), and note: what the reading changed,
  *  to tell the user (ClickHouse's native port read as its HTTP one) */

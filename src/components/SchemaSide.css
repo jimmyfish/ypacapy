@@ -1,0 +1,6 @@
+/* SchemaSide.tsx: its own rules, moved out of Sidebar.css. The head, tools and tree note it shares with the other
+ * sidebars are in src/styles.css. */
+/* an engine's own schemas (Supabase's, Oracle's: caps' systemGroup), folded in one group with its glyph in place of a
+   folder and a hairline above it, so the person's own schemas read as one block */
+.tree .row.collection.tree-owngroup { margin-top: var(--space-2xs); border-top: 1px solid var(--color-rule); padding-top: var(--space-3xs, 4px); }
+.tree .row.collection.tree-owngroup .engine-ico { flex-shrink: 0; }

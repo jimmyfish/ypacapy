@@ -2,51 +2,27 @@
 //! and HEAD read; so does a POST to a search endpoint. Any other POST, PUT or DELETE that is in none of the lists is
 //! "other", which asks too.
 
-use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::kinds::{write_kinds, Class, OpGuard, Row};
 use crate::db::rest::req::Req;
-use crate::guard::{Target, Vocab};
+use crate::guard::Target;
 
-/// What the guard asks about, in Requests to ask about's order
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum EsKind {
-    Index,
-    Update,
-    Delete,
-    Bulk,
-    Reindex,
-    Drop,
-    Create,
-    Settings,
-    Security,
-    Snapshot,
-    Other,
-}
-
-/// Final: what deletes or overwrites. The tree is stale after a drop, a create, a settings change or a reindex.
-impl WriteKind for EsKind {
-    const ROWS: &'static [Row<Self>] = &[
-        Row::of(EsKind::Index, "index"),
-        Row::of(EsKind::Update, "update").final_(),
-        Row::of(EsKind::Delete, "delete").final_(),
-        Row::of(EsKind::Bulk, "_bulk").final_(),
-        Row::of(EsKind::Reindex, "_reindex").final_().ddl(),
-        Row::of(EsKind::Drop, "drop").final_().ddl(),
-        Row::of(EsKind::Create, "create").ddl(),
-        Row::of(EsKind::Settings, "settings").ddl(),
-        Row::of(EsKind::Security, "security"),
-        Row::of(EsKind::Snapshot, "_snapshot"),
-        Row::of(EsKind::Other, "other"),
-    ];
-    fn at(self) -> usize {
-        self as usize
+write_kinds! {
+    /// What the guard asks about, in Requests to ask about's order (the engine's guard Vocab). Final: what deletes or
+    /// overwrites. The tree is stale after a drop, a create, a settings change or a reindex.
+    pub enum EsKind {
+        Index => Row::of("index"),
+        Update => Row::of("update").final_(),
+        Delete => Row::of("delete").final_(),
+        Bulk => Row::of("_bulk").final_(),
+        Reindex => Row::of("_reindex").final_().ddl(),
+        Drop => Row::of("drop").final_().ddl(),
+        Create => Row::of("create").ddl(),
+        Settings => Row::of("settings").ddl(),
+        Security => Row::of("security"),
+        Snapshot => Row::of("_snapshot"),
+        Other => Row::of("other"),
     }
 }
-
-/// Every kind's name, in Requests to ask about's order
-pub const KINDS: [&str; 11] = kinds::names(EsKind::ROWS);
-
-/// Requests to ask about, for the guard: the kinds that delete or overwrite, and the ones after which the tree is stale
-pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |asked, _| kinds::any_final(EsKind::ROWS, asked) };
 
 /// POST endpoints that only read
 const READ_POST: &[&str] = &[
@@ -145,6 +121,7 @@ impl OpGuard for EsGuard {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::db::kinds::{self, WriteKind};
     use crate::db::rest::req::parse;
 
     fn one(src: &str) -> Req {
@@ -169,9 +146,7 @@ mod tests {
     }
 
     #[test]
-    fn rows_make_the_vocab() {
-        kinds::rows_in_order::<EsKind>();
-        kinds::vocab_matches::<EsKind>(&VOCAB);
+    fn the_tree_is_stale_after_these() {
         let ddl: Vec<&str> = EsKind::ROWS.iter().filter(|r| r.ddl).map(|r| r.name).collect();
         assert_eq!(ddl, ["_reindex", "drop", "create", "settings"]);
     }
@@ -215,7 +190,7 @@ mod tests {
         let (ops, unknown) = kinds::ops_of::<EsGuard>(&reqs);
         assert_eq!(ops, vec![(EsKind::Delete, "_delete_by_query".to_string()), (EsKind::Drop, "DELETE customers".to_string()), (EsKind::Other, "POST _transform/x/_reset".to_string())]);
         assert!(!unknown);
-        assert!((VOCAB.is_final)(&["delete"], &[]));
-        assert!(!(VOCAB.is_final)(&["index", "other"], &[]));
+        assert!(EsKind::any_final(&[EsKind::Delete], &[]));
+        assert!(!EsKind::any_final(&[EsKind::Index, EsKind::Other], &[]));
     }
 }

@@ -1,50 +1,29 @@
-//! The engines that keep one client per connection, opened on demand and kept for the session: Redis, and every REST
-//! client (Elasticsearch, OpenSearch, Qdrant, ClickHouse). Each says how it connects, what Test reads and how its
-//! heartbeat pings; keeping it (kept.rs), Test's timing and opening it for the context bar are here, once.
+//! The engines that keep one client per connection, opened on demand and kept for the session: MongoDB, Redis, and
+//! every REST client (Elasticsearch, OpenSearch, Qdrant, ClickHouse). Each says how it connects, what Test reads and
+//! how its heartbeat pings; keeping it (kept.rs), Test's timing and opening it for the context bar are here, once.
 
 use std::future::Future;
 
 use super::rest::RestClient;
 use super::*;
 
-/// One client per connection, whatever database is asked for
-pub(in crate::db) trait KeptClient: Send + Sync + Sized + 'static {
+/// One client per connection, whatever database is asked for, kept like any driver's open one (kept::open, close,
+/// heartbeat). MongoDB and Redis are one through their own Kept; every REST client through RestClient (below).
+pub(in crate::db) trait KeptClient: Kept<Key = PerConn> {
     /// the engines this client serves: a tab's read on any other connection is refused
     const ENGINES: &'static [Engine];
-    /// opens a client, signed in with the keychain's secret. Lost when nothing answered.
-    fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, OpenErr>> + Send;
     /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
     fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send;
-    fn heartbeat(&self) -> Option<bool>;
-    /// the optional heartbeat's ping
-    fn beat(&self) -> impl Future<Output = Option<bool>> + Send;
 }
 
-/// Such a client is kept like any driver's open one (kept::open, close, heartbeat): one per connection
-impl<C: KeptClient> Kept for C {
+/// A REST client is kept like any driver's open one: RestClient::PING is its heartbeat
+impl<C: RestClient> Kept for C {
     type Key = PerConn;
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
-        <C as KeptClient>::connect(conn, secret).await
-    }
-    fn heartbeat(&self) -> Option<bool> {
-        <C as KeptClient>::heartbeat(self)
-    }
-    async fn beat(&self) -> Option<bool> {
-        <C as KeptClient>::beat(self).await
-    }
-}
-
-/// A REST client is one: RestClient::PING is its heartbeat
-impl<C: RestClient> KeptClient for C {
-    const ENGINES: &'static [Engine] = <C as RestClient>::ENGINES;
-    async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, OpenErr> {
         <C as RestClient>::connect(conn, secret).await
     }
-    async fn tested(&self) -> Result<(String, Option<String>), String> {
-        <C as RestClient>::tested(self).await
-    }
-    fn heartbeat(&self) -> Option<bool> {
-        self.http().heartbeat
+    fn server(&self) -> &str {
+        self.served()
     }
     async fn beat(&self) -> Option<bool> {
         let (method, path) = C::PING;
@@ -55,12 +34,24 @@ impl<C: RestClient> KeptClient for C {
     }
 }
 
-/// New connection > Test: a client of its own (not kept), the engine's own read, timed together
+/// A REST client is one: its engines and Test's read are RestClient's
+impl<C: RestClient> KeptClient for C {
+    const ENGINES: &'static [Engine] = <C as RestClient>::ENGINES;
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        <C as RestClient>::tested(self).await
+    }
+}
+
+/// New connection > Test: a client of its own (not kept), the engine's own read, timed together, then closed the
+/// engine's way (MongoDB's shutdown)
 pub(in crate::db) async fn test<C: KeptClient>(conn: &Conn, secret: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
-    let open = <C as KeptClient>::connect(conn, secret).await?;
-    let (server, note) = <C as KeptClient>::tested(&open).await?;
-    Ok(TestResult { server, ms: t.elapsed().as_millis() as u64, note, mismatch: None })
+    let open = <C as Kept>::connect(conn, &PerConn(conn.id.clone()), secret).await?;
+    let tested = <C as KeptClient>::tested(&open).await;
+    let ms = t.elapsed().as_millis() as u64;
+    C::closed(vec![Arc::new(open)]);
+    let (server, note) = tested?;
+    Ok(TestResult { server, ms, note, mismatch: None })
 }
 
 impl OpenInfo {

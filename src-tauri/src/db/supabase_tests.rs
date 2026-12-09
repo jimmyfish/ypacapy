@@ -1,7 +1,7 @@
 //! supabase.rs's tests: the engine on the PostgreSQL driver, which way a connection reaches Supabase (Session pooler,
 //! Transaction pooler, direct), and the search_path helpers the transaction pooler's runs lean on
 
-use super::supabase::{missing_relation, qualify_at, search_path_set};
+use super::supabase::{missing_relation, qualify_at, search_path_set, TxPooler};
 use super::Dialect;
 use crate::conns::{Conn, Engine, SupabaseWay};
 
@@ -132,6 +132,33 @@ fn search_path_set_ignores_anything_else() {
     assert_eq!(search_path_set("select 1; set search_path to storage"), None);
     assert_eq!(search_path_set("set statement_timeout = 5"), None);
     assert_eq!(search_path_set(""), None);
+}
+
+#[test]
+fn search_path_set_reads_past_comments_and_quotes() {
+    // read from sqlparser's tokens: comments are no part of the SET, and a quote doubled inside is the quote
+    assert_eq!(search_path_set("set search_path to storage -- for the bucket tables\n").as_deref(), Some("storage"));
+    assert_eq!(search_path_set("/* here */ set search_path = 'auth';").as_deref(), Some("auth"));
+    assert_eq!(search_path_set("set search_path to \"we\"\"re\", public").as_deref(), Some("we\"re"));
+    assert_eq!(search_path_set("set search_path to \"$user\", storage").as_deref(), Some("storage"));
+    // text that doesn't tokenize, and a qualified name, are no SET of search_path
+    assert_eq!(search_path_set("set search_path to 'storage"), None);
+    assert_eq!(search_path_set("set search_path to a.b"), None);
+}
+
+#[test]
+fn only_the_lead_sets_completion_is_kept_out() {
+    let pooler = TxPooler::default();
+    let mut sent = pooler.start(Some("storage"));
+    assert_eq!(sent.wrap("select 1"), "set local search_path to \"storage\"; select 1");
+    let mut mark = crate::console::start();
+    // the first CommandComplete is the lead SET's; the person's own come after it
+    assert!(sent.lead_ends(&mut mark));
+    assert!(!sent.lead_ends(&mut mark));
+    // public, or no schema: nothing goes before the text, so every CommandComplete is the person's
+    let mut plain = pooler.start(Some("public"));
+    assert_eq!(plain.wrap("select 1"), "select 1");
+    assert!(!plain.lead_ends(&mut mark));
 }
 
 #[test]

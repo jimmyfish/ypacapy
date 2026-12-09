@@ -1,6 +1,7 @@
 # Checks every push to master or a release branch (v0.1.5 …) and every pull request:
 # package.json, Cargo.toml and tauri.conf.json agree on the version, the frontend
-# typechecks, passes Biome lint and its tests, Rust passes clippy and its tests on Linux,
+# typechecks, passes Biome lint and its tests, Rust passes clippy and its tests on Linux
+# (src/bindings still matching the Rust types after them),
 # and the Windows and macOS cfg code compiles before release.yml ever builds it.
 
 name: check
@@ -56,6 +57,12 @@ jobs:
         working-directory: src-tauri
       - run: cargo test
         working-directory: src-tauri
+      # cargo test writes src/bindings/ (ts-rs) from the Rust types the window reads: a Rust change whose TypeScript
+      # wasn't run and committed fails here
+      - name: src/bindings matches the Rust types
+        run: |
+          git status --porcelain src/bindings
+          test -z "$(git status --porcelain src/bindings)"
 
   # Compiles only: the Windows and macOS halves of every cfg(target_os)
   compile:

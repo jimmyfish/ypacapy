@@ -1,6 +1,6 @@
 // ClickHouse over its HTTP interface: its own SQL, read only tables, KILL QUERY
 import { CH_SQL } from "../dialect";
-import { authority, dec, ENGINE_FACTS, facts, genUrl, login, portDb, SQL, TLS_OFF } from "./kit";
+import { authority, certSet, dec, ENGINE_FACTS, facts, genUrl, login, portDb, SQL, TLS_OFF } from "./kit";
 import type { EngineDef } from "./types";
 
 /** its HTTP interface's ports, http and https */
@@ -38,7 +38,7 @@ export const clickhouse: EngineDef = {
   // interface takes it. TLS on for its HTTPS port or a certificate
   conn: {
     addr: "net",
-    tlsDefault: (f) => (f.port === TLS_PORT || f.sslCa || f.tlsCert ? "on" : "off"),
+    tlsDefault: (f) => (f.port === TLS_PORT || certSet(f) ? "on" : "off"),
     appName: false,
     url: {
       word: "URL",

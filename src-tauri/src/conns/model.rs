@@ -360,14 +360,17 @@ impl Conn {
         self.engine.vocab().kinds().filter(|k| self.protect.as_ref().is_none_or(|l| l.iter().any(|x| x == k))).collect()
     }
 
-    /// Its TLS: its own choice, else its engine's. What missing means is each engine's own: MongoDB on for an SRV
-    /// record (Atlas requires it) or a CA or client certificate file, else off; Redis and Elasticsearch off; SQL Server
-    /// (Encrypt) on, and its off still encrypts the sign-in.
+    /// Its TLS: its own choice, else its engine's, as the connection dialog shows it (lib/engine/*.ts tlsDefault).
+    /// What missing means is each engine's own: MongoDB on for an SRV record (Atlas requires it) or a CA or client
+    /// certificate file; ClickHouse on for its HTTPS port 8443 or either file; Oracle on for its TCPS port 2484; SQL
+    /// Server (Encrypt) on, and its off still encrypts the sign-in; the rest off.
     pub fn tls_mode(&self) -> TlsMode {
         let set = |f: &Option<String>| f.as_deref().is_some_and(|f| !f.trim().is_empty());
         self.tls.unwrap_or(match self.engine {
             Engine::Mssql => TlsMode::On,
             Engine::Mongo if self.srv || set(&self.ssl_ca) || set(&self.tls_cert) => TlsMode::On,
+            Engine::Clickhouse if self.port == Some(8443) || set(&self.ssl_ca) || set(&self.tls_cert) => TlsMode::On,
+            Engine::Oracle if self.port == Some(2484) => TlsMode::On,
             _ => TlsMode::Off,
         })
     }
@@ -471,5 +474,23 @@ mod tests {
         assert!(!off.keeps_history(&app(true)));
         let on = Conn { keep_history: Some(true), ..conn(false, None) };
         assert!(on.keeps_history(&app(false)));
+    }
+
+    #[test]
+    fn tls_without_a_choice_follows_the_engine_as_the_dialog_shows_it() {
+        let c = |engine, port, ssl_ca: Option<&str>| Conn { engine, port, ssl_ca: ssl_ca.map(str::to_string), ..conn(false, None) };
+        let on = |c: Conn| c.tls_mode() == TlsMode::On;
+        // ClickHouse: its HTTPS port or a certificate file
+        assert!(on(c(Engine::Clickhouse, Some(8443), None)));
+        assert!(on(c(Engine::Clickhouse, Some(8123), Some("/ca.pem"))));
+        assert!(!on(c(Engine::Clickhouse, Some(8123), None)));
+        // Oracle: its TCPS port
+        assert!(on(c(Engine::Oracle, Some(2484), None)));
+        assert!(!on(c(Engine::Oracle, Some(1521), None)));
+        // a file path of only spaces isn't a file
+        assert!(!on(c(Engine::Mongo, None, Some("  "))));
+        assert!(on(c(Engine::Mongo, None, Some("/ca.pem"))));
+        // its own choice wins
+        assert!(!on(Conn { tls: Some(TlsMode::Off), ..c(Engine::Oracle, Some(2484), None) }));
     }
 }

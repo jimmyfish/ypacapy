@@ -78,7 +78,6 @@ pub enum SecurityLevel {
 
 /// connections.toml before security levels: the write guard. Turned into a level when read, never written.
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
-#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum LegacyGuard {
     Run,
@@ -165,8 +164,10 @@ pub struct Conn {
     /// Before security levels: the write guard and Protect with passphrase. Reading turns them into
     /// `level` and drops them (migrate_legacy writes that back); never written.
     #[serde(default, skip_serializing)]
+    #[cfg_attr(test, ts(skip))]
     pub guard: Option<LegacyGuard>,
     #[serde(default, skip_serializing)]
+    #[cfg_attr(test, ts(skip))]
     pub pass_protect: bool,
     /// Low and Strict: the statements they ask about; missing = every kind
     #[serde(default, skip_serializing_if = "Option::is_none")]

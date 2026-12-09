@@ -84,13 +84,10 @@ export function TablePane({ tab }: { tab: TableTab }) {
       reading={{
         title: `Reading ${tab.table}`,
         // DynamoDB: the schema is the region, which holds the table rather than naming it
-        children: can.scope === "region" ? (
+        children: (
           <span>
             {conn.name}, {tab.schema}
-          </span>
-        ) : (
-          <span>
-            {conn.name}, {tab.schema}.{tab.table}
+            {can.scope === "region" ? "" : `.${tab.table}`}
           </span>
         ),
       }}

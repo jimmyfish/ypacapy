@@ -24,10 +24,8 @@
 //! (`rownum <= n`, `< n`, `= 1`, `n >= rownum`, `between 1 and n`, under ANDs only) is a limit of its own, read by its
 //! words whether the dialect parses the query or not (`limit`); FOR UPDATE takes no limit (`veto`).
 
-use std::collections::BTreeSet;
 use std::ops::Range;
 
-use sqlparser::ast::Statement;
 use sqlparser::dialect::OracleDialect;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Whitespace};
 
@@ -43,7 +41,7 @@ use super::{lead, lead_of, Bound, Classified, Cuts, EngineGuard, Kind, Lead, Rea
 /// - PURGE TABLE/INDEX/RECYCLEBIN/DBA_RECYCLEBIN/TABLESPACE: PURGE. FLASHBACK TABLE (and DATABASE): FLASHBACK.
 /// - RENAME a TO b renames a table, view or sequence: ALTER (MySQL's RENAME TABLE reads the same).
 /// - ALTER SESSION sets this session's own settings (NLS formats, CURRENT_SCHEMA), as SET does on other engines: it
-///   asks nothing (`own_kind` when the dialect parses it). SET ROLE neither. Both change the session's state.
+///   asks nothing. SET ROLE neither. Both change the session's state.
 ///   ALTER SYSTEM is an ALTER (the shared reading reads it).
 /// - COMMENT ON changes a table's or column's description, not its data or structure: it asks nothing, as on PostgreSQL.
 /// - ANALYZE gathers or drops statistics, EXPLAIN PLAN only plans: neither asks.
@@ -58,12 +56,6 @@ pub(super) const LEAD: &[Lead] = &[
     lead(&["ANALYZE"], &[], Rows::No),
     lead(&["EXPLAIN", "PLAN"], &[], Rows::No),
 ];
-
-/// A parsed statement of Oracle's own that asks nothing (SqlGuard::own_kind): ALTER SESSION, should the dialect
-/// parse it
-pub(super) fn own_kind(s: &Statement, _: &mut BTreeSet<Kind>) -> bool {
-    matches!(s, Statement::AlterSession { .. })
-}
 
 /// How a statement of a script is cut and read
 #[derive(Clone, PartialEq, Eq, Debug)]

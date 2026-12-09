@@ -1,6 +1,9 @@
 import type { Conn, Settings } from "../types";
 import { addrOf } from "./connSpec";
 
+/** seconds between checks when Settings doesn't say (settings.rs has the same 30) */
+export const DEFAULT_HEARTBEAT_EVERY = 30;
+
 /** Settings > Queries > Connection heartbeat: on unless turned off */
 export const heartbeatOn = (s: Settings) => s.heartbeat !== false;
 

@@ -2,7 +2,6 @@
 import type { AwsAuth } from "./AwsAuth";
 import type { Consistency } from "./Consistency";
 import type { Engine } from "./Engine";
-import type { LegacyGuard } from "./LegacyGuard";
 import type { OraclePrivilege } from "./OraclePrivilege";
 import type { SearchAuth } from "./SearchAuth";
 import type { SecurityLevel } from "./SecurityLevel";
@@ -26,11 +25,6 @@ group?: string,
  * Home shows it in Pinned, above every group, whatever group it's in
  */
 pinned?: boolean, level: SecurityLevel, 
-/**
- * Before security levels: the write guard and Protect with passphrase. Reading turns them into
- * `level` and drops them (migrate_legacy writes that back); never written.
- */
-guard?: LegacyGuard | null, passProtect?: boolean, 
 /**
  * Low and Strict: the statements they ask about; missing = every kind
  */

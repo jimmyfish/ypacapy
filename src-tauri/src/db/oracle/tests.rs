@@ -131,16 +131,13 @@ fn the_service_label_takes_any_text() {
 // ---------- the row limit ----------
 
 #[test]
-fn the_row_limit_goes_in_as_fetch_first_then_offset() {
+fn the_row_limit_goes_in_as_fetch_first() {
     let sql = "select * from invoices order by issued_on desc;";
     let end = sql.len() - 1;
-    assert_eq!(limited(sql, end, 100, 0), "select * from invoices order by issued_on desc fetch first 100 rows only");
-    assert_eq!(limited(sql, end, 20, 20), "select * from invoices order by issued_on desc\noffset 20 rows fetch next 20 rows only");
+    assert_eq!(limited(sql, end, 100), "select * from invoices order by issued_on desc fetch first 100 rows only");
     // what follows the statement's end (a comment) is left off
     let sql = "select * from invoices -- open ones";
-    assert_eq!(limited(sql, "select * from invoices".len(), 20, 0), "select * from invoices fetch first 20 rows only");
-    let sql = "select level from dual connect by level <= 500";
-    assert_eq!(limited(sql, sql.len(), 100, 300), "select level from dual connect by level <= 500\noffset 300 rows fetch next 100 rows only");
+    assert_eq!(limited(sql, "select * from invoices".len(), 20), "select * from invoices fetch first 20 rows only");
 }
 
 // ---------- ORA-00942 on a quoted name ----------

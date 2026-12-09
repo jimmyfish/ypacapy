@@ -1,6 +1,6 @@
 import { useStore } from "../../store";
-import { DEFAULT_ROW_LIMIT } from "../../lib/connDefaults";
-import { heartbeatOn } from "../../lib/heartbeat";
+import { DEFAULT_ROW_LIMIT, DEFAULT_STATEMENT_TIMEOUT } from "../../lib/connDefaults";
+import { DEFAULT_HEARTBEAT_EVERY, heartbeatOn } from "../../lib/heartbeat";
 import { SetItem } from "../ConnFields";
 import { NumField, digits, inRange } from "../NumField";
 
@@ -16,7 +16,7 @@ export function QueriesPane() {
           <NumField id="set-limit" value={s.rowLimit ?? DEFAULT_ROW_LIMIT} unit="rows" clean={digits} accept={inRange(1, 100000)} onCommit={(n) => void set({ rowLimit: n === DEFAULT_ROW_LIMIT ? undefined : n })} />
         </SetItem>
         <SetItem label="Statement timeout" htmlFor="set-timeout" desc="0 lets a statement run as long as it takes">
-          <NumField id="set-timeout" value={s.statementTimeout ?? 30} unit="s" clean={digits} accept={inRange(0, 86400)} onCommit={(n) => void set({ statementTimeout: n === 30 ? undefined : n })} />
+          <NumField id="set-timeout" value={s.statementTimeout ?? DEFAULT_STATEMENT_TIMEOUT} unit="s" clean={digits} accept={inRange(0, 86400)} onCommit={(n) => void set({ statementTimeout: n === DEFAULT_STATEMENT_TIMEOUT ? undefined : n })} />
         </SetItem>
         <SetItem label="Keep query history" desc="Every statement you run, in the History rail" htmlFor="set-hist">
           <input id="set-hist" className="switch" type="checkbox" role="switch" checked={s.keepHistory !== false} onChange={(e) => void set({ keepHistory: e.target.checked ? undefined : false })} />
@@ -26,7 +26,7 @@ export function QueriesPane() {
         </SetItem>
         {heartbeatOn(s) && (
           <SetItem label="Every" desc="Below the server idle timeout" htmlFor="set-beat-every" sub>
-            <NumField id="set-beat-every" value={s.heartbeatEvery ?? 30} unit="s" clean={digits} accept={inRange(5, 3600)} onCommit={(n) => void set({ heartbeatEvery: n === 30 ? undefined : n })} />
+            <NumField id="set-beat-every" value={s.heartbeatEvery ?? DEFAULT_HEARTBEAT_EVERY} unit="s" clean={digits} accept={inRange(5, 3600)} onCommit={(n) => void set({ heartbeatEvery: n === DEFAULT_HEARTBEAT_EVERY ? undefined : n })} />
           </SetItem>
         )}
       </div>

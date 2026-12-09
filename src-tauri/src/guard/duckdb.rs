@@ -1,13 +1,12 @@
-//! DuckDB's part of the write guard. sqlparser's DuckDB dialect reads plain SQL; what it reads as a statement of
-//! DuckDB's own is mapped here, and what it can't parse (FROM-first queries, SUMMARIZE, COPY with DuckDB's options …)
-//! goes to the keyword scan every engine shares, with DuckDB's leading words read first:
+//! DuckDB's part of the write guard. sqlparser's DuckDB dialect reads plain SQL; DuckDB's own statements are read by
+//! their leading words (`LEAD`), whether the dialect parses them or not, and what it can't parse (FROM-first queries,
+//! SUMMARIZE, COPY with DuckDB's options …) goes to the keyword scan every engine shares, with DuckDB's leading words
+//! read first:
 //! - COPY … TO and EXPORT DATABASE write files on this Mac: COPY … TO, a kind of its own. COPY … FROM and IMPORT
 //!   DATABASE load rows: INSERT (IMPORT DATABASE also CREATE, it makes the tables).
 //! - INSTALL (and FORCE INSTALL) downloads an extension: INSTALL. LOAD runs one inside ypacapy: LOAD.
 //! - FROM-first queries, DESCRIBE, SUMMARIZE, PIVOT, UNPIVOT, SHOW, CALL and PRAGMA return rows.
 //! - ATTACH, DETACH, USE, SET, RESET and CHECKPOINT change nothing the guard asks about.
-
-use std::collections::BTreeSet;
 
 use sqlparser::ast::Statement;
 use sqlparser::tokenizer::Token;
@@ -15,27 +14,6 @@ use sqlparser::tokenizer::Token;
 use super::read::{scan, Scan};
 use super::tokens::{is_word, top_level};
 use super::{lead, Kind, Lead, Rows, Stmt};
-
-/// A parsed statement of DuckDB's own: true when it was one (its kind, if any, is in `out`)
-pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
-    match s {
-        Statement::Copy { to: true, .. } => {
-            out.insert(Kind::CopyTo);
-            true
-        }
-        Statement::Install { .. } => {
-            out.insert(Kind::Install);
-            true
-        }
-        Statement::Load { .. } => {
-            out.insert(Kind::Load);
-            true
-        }
-        // ATTACH opens another database file (making it when it isn't there), DETACH closes it: neither writes rows
-        Statement::AttachDuckDBDatabase { .. } | Statement::DetachDuckDBDatabase { .. } => true,
-        _ => false,
-    }
-}
 
 /// DESCRIBE t, PRAGMA table_info(…) and CALL a_table_function() answer with rows too
 pub(super) fn returns_rows(s: &Statement) -> bool {

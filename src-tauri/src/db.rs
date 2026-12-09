@@ -510,17 +510,19 @@ pub fn start_heartbeat(app: AppHandle) {
                 beat.start(&c.id);
             }
             // the spawned loop has no console scope of its own: one per connection checked
+            // each one leaves lost as soon as its own reopen answers: a run that loses it again while the others are
+            // still reopening puts it back, and that stays
             let reopened = join_all(lost.iter().map(|c| async {
                 let up = matches!(console::scope(&c.id, Who::App, "Heartbeat", tokio::time::timeout(BEAT_WAIT, state.reopen(c))).await, Ok(Ok(())));
+                if up {
+                    if let Ok(mut l) = state.lost.lock() {
+                        l.remove(&c.id);
+                    }
+                }
                 (c.id.clone(), up)
             }))
             .await;
             for (id, up) in reopened {
-                if up {
-                    if let Ok(mut l) = state.lost.lock() {
-                        l.remove(&id);
-                    }
-                }
                 beat.done(&id, Some(up));
             }
             // every driver's open connections at once

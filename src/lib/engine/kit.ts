@@ -58,9 +58,9 @@ const sqlUrl =
     return `${wire === "my" ? p.engine : "postgresql"}://${authority(p)}${p.database ? `/${encodeURIComponent(p.database)}` : ""}${q}`;
   };
 
-/** TLS on with an SRV record or a certificate */
 /** a CA or client certificate file is given: a path of only spaces isn't one (conns::Conn::tls_mode trims too) */
 export const certSet = (f: TlsInputs) => !!(f.sslCa?.trim() || f.tlsCert?.trim());
+/** TLS on with an SRV record or a certificate */
 export const certTls = (f: TlsInputs): TlsMode => (f.srv || certSet(f) ? "on" : "off");
 
 /** the port and the database after it: ":5432 / shop" */

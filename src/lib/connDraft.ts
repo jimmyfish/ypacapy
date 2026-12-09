@@ -8,8 +8,8 @@ import type { UrlParts } from "./connUrl";
 import type { Addr } from "./engine/types";
 import { caps, ENGINES, PORTS } from "./caps";
 import { family, kindsOf } from "./engines";
-import { addrOf, connSpec, optNum, portless, tlsDefault } from "./connSpec";
-import { optStr } from "./engine/kit";
+import { addrOf, connSpec, portless, tlsDefault } from "./connSpec";
+import { optNum, optStr } from "./engine/kit";
 
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
@@ -17,8 +17,6 @@ export type ConnDraft = Required<
   Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
 > &
   Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
-
-export { optNum };
 
 /** A per-connection switch that may follow Settings: missing = "app" (Use Settings). */
 export type Tri = "app" | "on" | "off";

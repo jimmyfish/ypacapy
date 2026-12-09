@@ -11,7 +11,6 @@ import { AUTHORITY, dec, genUrl, login, schemeAlt } from "./engine/kit";
 import { ADO_SERVER, MSSQL_JDBC } from "./engine/mssql";
 
 export { connUrl } from "./connSpec";
-export { dec } from "./engine/kit";
 export { READ_PREFS } from "./engine/mongo";
 export { ADO_SERVER, MSSQL_JDBC } from "./engine/mssql";
 

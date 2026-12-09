@@ -1,7 +1,7 @@
 import "./ConnStatus.css";
 import { useStore } from "../store";
 import { clockOf } from "../lib/time";
-import { beatOn } from "../lib/heartbeat";
+import { beatOn, DEFAULT_HEARTBEAT_EVERY } from "../lib/heartbeat";
 import { serverOf } from "../lib/connUrl";
 import { lostRun, type Conn, type Link, type RunOutcome } from "../types";
 import { RefreshCw, Unplug } from "./Icon";
@@ -52,7 +52,7 @@ export function LinkBar() {
   const id = useStore((s) => s.currentId);
   const conn = useStore((s) => s.conns.find((c) => c.id === s.currentId));
   const session = useStore((s) => (s.currentId ? s.sessions[s.currentId] : undefined));
-  const every = useStore((s) => s.settings.heartbeatEvery ?? 30);
+  const every = useStore((s) => s.settings.heartbeatEvery ?? DEFAULT_HEARTBEAT_EVERY);
   const link = useLink(id);
   if (!conn || !session || session.status !== "open" || (link !== "disconnected" && link !== "reconnecting")) return null;
   const tab = session.tabs.find((t) => t.id === session.activeTabId);
@@ -76,7 +76,7 @@ export function LinkBar() {
 /** Under a lost run's Reconnect: the heartbeat keeps trying meanwhile. */
 export function LinkNote() {
   const id = useStore((s) => s.currentId);
-  const every = useStore((s) => s.settings.heartbeatEvery ?? 30);
+  const every = useStore((s) => s.settings.heartbeatEvery ?? DEFAULT_HEARTBEAT_EVERY);
   const link = useLink(id);
   if (link !== "disconnected" && link !== "reconnecting") return null;
   return <span className="hint-line">Heartbeat keeps trying every {every} s. The sidebar says Connected when the server's back.</span>;

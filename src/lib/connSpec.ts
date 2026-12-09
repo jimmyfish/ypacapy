@@ -12,7 +12,6 @@ import { ENGINE_DEFS } from "./engine/registry";
 import type { Addr, ConnSpec, DbField, TlsInputs } from "./engine/types";
 
 export type { Addr, ConnBlock, ConnSpec, ConnUrlSpec, DbField, RestForm, TlsInputs, TlsPanel, UrlRead } from "./engine/types";
-export { optNum } from "./engine/kit";
 export { AWS_REGIONS } from "./engine/dynamodb";
 
 /** An engine's row */

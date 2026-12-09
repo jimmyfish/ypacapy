@@ -422,13 +422,12 @@ fn typed_keys(s: &Shape, partition: &str, sort: Option<&String>) -> Vec<String> 
 /// key (its billing, TTL and stream in the method) followed by each index. DynamoDB has no foreign keys.
 pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Result<TableInfo, String> {
     let o = state.open::<DyOpen>(conn, "").await?;
-    // read fresh: this tab is where the shape is looked at
-    let s = o.describe(table).await.map_err(|e| e.text())?;
-    let ttl = {
-        let call = async { o.client.describe_time_to_live().table_name(table).send().await.map_err(from_sdk) };
-        console::sent(format!("DescribeTimeToLive {table}")).run(call, console::ok, DErr::text).await.ok()
-    };
+    // read fresh: this tab is where the shape is looked at. Its TTL alongside, neither waits for the other
+    let ttl_call = async { o.client.describe_time_to_live().table_name(table).send().await.map_err(from_sdk) };
+    let (s, ttl) = tokio::join!(o.describe(table), console::sent(format!("DescribeTimeToLive {table}")).run(ttl_call, console::ok, DErr::text));
+    let s = s.map_err(|e| e.text())?;
     let ttl = ttl
+        .ok()
         .and_then(|t| t.time_to_live_description().cloned())
         .filter(|d| d.time_to_live_status() == Some(&TimeToLiveStatus::Enabled))
         .and_then(|d| d.attribute_name().map(String::from));

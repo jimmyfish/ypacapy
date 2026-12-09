@@ -618,7 +618,7 @@ static CLICKHOUSE: EngineGuard = EngineGuard {
 // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
 static DUCKDB: EngineGuard = EngineGuard {
     lead: duckdb::LEAD,
-    sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), own_kind: Some(duckdb::own_kind), ..PLAIN },
+    sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), ..PLAIN },
     ..plain(&DuckDbDialect)
 };
 // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
@@ -640,7 +640,7 @@ static ORACLE: EngineGuard = EngineGuard {
     cut: oracle::cut_run,
     lead: oracle::LEAD,
     limit_into: LimitInto::OnlyRows,
-    sql: SqlGuard { own_limit: Some(oracle::limit), veto: Some(oracle::veto), own_kind: Some(oracle::own_kind), words_fit: true, ..PLAIN },
+    sql: SqlGuard { own_limit: Some(oracle::limit), veto: Some(oracle::veto), words_fit: true, ..PLAIN },
     ..plain(&OracleDialect {})
 };
 

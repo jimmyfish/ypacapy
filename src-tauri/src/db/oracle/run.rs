@@ -103,14 +103,9 @@ fn statements_of(text: &str, units: &[OraUnit]) -> Vec<Stmt> {
 }
 
 /// The query with ypacapy's row limit after its own end (`end`: before a trailing semicolon and comments): ` fetch first
-/// 20 rows only` on the first page, `offset 20 rows fetch next 20 rows only` on a later one
-pub(super) fn limited(sql: &str, end: usize, rows: usize, offset: usize) -> String {
-    let body = &sql[..end.min(sql.len())];
-    if offset == 0 {
-        format!("{body} fetch first {rows} rows only")
-    } else {
-        sql_run::offset_fetch(body, offset, rows)
-    }
+/// 20 rows only`. Later pages are sql_run::plan_offset_page's.
+pub(super) fn limited(sql: &str, end: usize, rows: usize) -> String {
+    format!("{} fetch first {rows} rows only", &sql[..end.min(sql.len())])
 }
 
 impl OffsetLimit {
@@ -120,7 +115,7 @@ impl OffsetLimit {
         word: "fetch first",
         added: |n| format!("fetch first {n} rows only"),
         write: |text, end, n| {
-            *text = limited(text, end, n, 0);
+            *text = limited(text, end, n);
             true
         },
         unordered: "",

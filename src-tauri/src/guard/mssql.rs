@@ -12,7 +12,7 @@ use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::{Token, TokenWithSpan, Whitespace};
 
 use super::read::{keywords, read, scan, Scan, Words};
-use super::tokens::{alone_on_line, gather, joined, line_starts, tokenize, top_level, Piece, Semicolons, Tokens};
+use super::tokens::{alone_on_line, gather, is_word, joined, line_starts, tokenize, top_level, Piece, Semicolons, Tokens};
 use super::{lead, lead_of, Classified, Cuts, EngineGuard, Kind, Lead, Read, Rows, Script, Stmt, MSSQL};
 
 /// CREATE [OR ALTER] or ALTER of a procedure, function, trigger or view, by the batch's first words: it has its batch
@@ -237,8 +237,7 @@ fn segments(sql: &str, line_starts: &[usize], t: Option<&Tokens>) -> Vec<(usize,
 /// Token `i` of `all` is a GO line's GO: an unquoted GO with nothing but spaces before it on its line, and after it
 /// maybe a count, then the line's end or a -- comment. The count (1 when none).
 fn go_at(all: &[TokenWithSpan], i: usize) -> Option<u32> {
-    let Token::Word(w) = &all[i].token else { return None };
-    if w.quote_style.is_some() || !w.value.eq_ignore_ascii_case("go") {
+    if !is_word(Some(&all[i].token), "GO") {
         return None;
     }
     let rest = alone_on_line(all, i)?;

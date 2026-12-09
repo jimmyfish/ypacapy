@@ -100,6 +100,8 @@ export {
   Trash2,
   TriangleAlert,
   Type,
+  // Settings > Appearance: the editor font's glyph
+  CodeXml,
   WandSparkles,
   X,
   // ER diagram

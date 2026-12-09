@@ -1,0 +1,19 @@
+/* SetPicker.tsx: a Settings dropdown on the scheme picker's .ths-trigger / .ths-menu (settings/AppearancePane.css); only what differs.
+ * Preview .hallmark/preview/settings.html (Appearance: font menu, font search, size menu). */
+/* trigger: glyph, value, chevron */
+.ths-trigger .lead { display: grid; place-items: center; flex-shrink: 0; }
+.ths-trigger .lead .ico { width: 16px; height: 16px; color: var(--color-muted); }
+.ths-trigger .name.unset { color: var(--color-muted); font-weight: 400; }
+/* rows: muted text on the right, the unset row muted, a "Use "…"" row in the link colour */
+.ths-list button .meta { margin-left: auto; padding-left: var(--space-sm); color: var(--color-muted); font: var(--text-xs) var(--font-mono); white-space: nowrap; }
+.ths-list button .name.unset { color: var(--color-muted); }
+.ths-list button .name.use { color: var(--color-link); }
+.ths-list button .name.use q { color: var(--color-ink); font-weight: 600; }
+.ths-list button .name.use q::before { content: "\201C"; }
+.ths-list button .name.use q::after { content: "\201D"; }
+/* Settings > Appearance: the font and size triggers and their menus */
+.set-dlg .ths-trigger.set-font { width: 220px; }
+.set-dlg .ths-trigger.set-size { width: 72px; font-variant-numeric: tabular-nums; }
+.menu.ths-menu.set-size-menu { width: 112px; }
+.set-size-menu .ths-list { padding-top: var(--space-2xs); font-variant-numeric: tabular-nums; }
+.set-font-menu .ths-list .name { font-size: var(--text-md); }

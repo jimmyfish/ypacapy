@@ -14,6 +14,7 @@ import { ConnTile } from "./components/ConnTile";
 import { DEFAULT_SCHEME, findScheme, isDark } from "./lib/themes";
 import { schemeTokens } from "./lib/themes";
 import { connColorId } from "./lib/connColors";
+import { MONO_FALLBACK, UI_FALLBACK, stack } from "./lib/fonts";
 import { useUpdates } from "./updates";
 import { UpdateChip } from "./components/UpdateChip";
 import { RunsChip } from "./components/TaskManager";
@@ -45,14 +46,6 @@ function closeTabOrModal() {
 /** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
 const openSettings = () => useStore.getState().openModal({ kind: "settings" });
 
-const UI_FALLBACK = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-const MONO_FALLBACK = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace";
-/** A family picked in Settings ("JetBrains Mono") becomes a quoted stack with system fallbacks; a full stack is used as is. */
-function stack(font: string | undefined, fallback: string): string | undefined {
-  const f = font?.trim();
-  if (!f) return undefined;
-  return f.includes(",") ? f : `"${f.replace(/"/g, "")}", ${fallback}`;
-}
 
 /**
  * Theme picks the look (Auto follows the OS), the look picks a slot, the slot holds a colour scheme.

@@ -1,0 +1,13 @@
+/* SecurityPane.tsx (Settings › Security): its own rules, moved out of SettingsModal.css in their original order. */
+.set-ctl[data-pass="set"] { gap: var(--space-xs); }
+/* Security: the Passphrase row's text wraps (it carries the status, a reset note and Forgot passphrase?),
+   so the buttons beside it never squeeze it into an ellipsis */
+.set-item--pass .set-text { flex: 1; }
+.set-item--pass .set-text .desc { overflow: visible; white-space: normal; text-overflow: clip; }
+.pass-forgot { justify-self: start; padding: 0; border: none; background: none; color: var(--color-link); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.pass-forgot:hover { color: var(--color-ink); }
+.pass-forgot:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+.pass-reset { color: var(--color-warn); }
+/* off macOS there is no in-app reset: where Forgot passphrase? would be, a muted line says where to remove it */
+.pass-forgot-note { justify-self: start; color: var(--color-muted); font-size: var(--text-sm); }
+.pass-forgot-note[hidden] { display: none; }

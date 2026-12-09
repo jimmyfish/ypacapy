@@ -37,19 +37,20 @@ export const hasNextPage = (o: RunOutcome | undefined, rows: number) => {
 
 /**
  * Paging: what comes first (a hint, the rows per page), the range on screen, Previous and Next. Nothing is counted,
- * so Next stays on until a page comes back empty (hasNextPage). No onPrev / onNext: that button is off.
+ * so Next stays on until a page comes back empty (hasNextPage). No onPrev / onNext: that button is off. prevLabel and
+ * nextLabel name the buttons where pages run another way (a Redis stream's Newer and Older).
  */
-export function Pager({ lead, range, onPrev, onNext }: { lead?: ReactNode; range: ReactNode; onPrev?: () => void; onNext?: () => void }) {
+export function Pager({ lead, range, onPrev, onNext, prevLabel = "Previous page", nextLabel = "Next page" }: { lead?: ReactNode; range: ReactNode; onPrev?: () => void; onNext?: () => void; prevLabel?: string; nextLabel?: string }) {
   return (
     <div className="pager" role="group" aria-label="Pages">
       {lead}
       <span className="pager-n" aria-live="polite">
         {range}
       </span>
-      <button type="button" className="icon-btn" title="Previous page" aria-label="Previous page" disabled={!onPrev} onClick={onPrev}>
+      <button type="button" className="icon-btn" title={prevLabel} aria-label={prevLabel} disabled={!onPrev} onClick={onPrev}>
         <ChevronLeft {...ico} />
       </button>
-      <button type="button" className="icon-btn" title="Next page" aria-label="Next page" disabled={!onNext} onClick={onNext}>
+      <button type="button" className="icon-btn" title={nextLabel} aria-label={nextLabel} disabled={!onNext} onClick={onNext}>
         <ChevronRight {...ico} />
       </button>
     </div>

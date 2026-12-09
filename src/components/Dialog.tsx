@@ -4,8 +4,8 @@ import type { AskTone } from "../store";
 /*
  * Escape closes the dialog on top, and only that one: every open Dialog joins this list as it mounts, so the last one
  * in it is the one in front (the store's stack, or a pane's own dialog). One listener for all of them, in the bubble
- * phase, skipping a key something inside already used (defaultPrevented): an open menu closes itself first
- * (usePopover), a filter clears itself first.
+ * phase, skipping a key something inside already used (defaultPrevented): an open menu or popover closes itself first
+ * (useDismiss, on document, so it hears the key before this listener on window), a filter clears itself first.
  */
 const open: { close: () => void }[] = [];
 const onKey = (e: KeyboardEvent) => {

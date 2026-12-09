@@ -1,124 +1,26 @@
 import "./TablePane.css";
 import { useMemo } from "react";
-import { useCurrent, useStore } from "../store";
-import { DEFAULT_ROW_LIMIT } from "../lib/connDefaults";
+import { useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
 import { caps } from "../lib/caps";
 import { targetOf } from "../lib/edit";
-import { capacityText, outcomeOf, runMs } from "../lib/runState";
-import { duration } from "../lib/time";
+import { capacityText, pageStart, runMs } from "../lib/runState";
 import { useRunKey } from "../lib/useRunKey";
-import type { ResultSet, TableInfo, TableTab } from "../types";
+import type { ResultSet, TableTab } from "../types";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { RunBody } from "./RunBody";
-import { TabFrame } from "./DocTabPane";
+import { TabFrame, RowPick, useTablePage } from "./TableKit";
 import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
-import { ChevronDown, ChevronRight, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
+import { InfoTable } from "./InfoTable";
+import { ChevronRight, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
 
-/**
- * Rows (or documents) per page on a table or collection tab: just the number. The default is the connection's row
- * limit, else Settings'; a pick holds for this tab (its `limit`) and reads from the first page again. Settings stay.
- */
-export function RowPick({ tab, rowLimit, label }: { tab: TableTab; rowLimit: number; label: string }) {
-  const cur = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
-  const opts = [...new Set([rowLimit, cur, 50, 100, 200, 500, 1000])].sort((a, b) => a - b);
-  return (
-    // the number and its chevron are the face; the select lies over them, unseen, so the box hugs the number
-    <span className="row-pick">
-      <span className="row-pick-face" aria-hidden="true">
-        {cur.toLocaleString("en-US")}
-        <ChevronDown {...ico} />
-      </span>
-      <select
-          aria-label={`${label} per page for this tab`}
-          title={`${label} per page`}
-          value={cur}
-          disabled={tab.run.status === "running"}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            const st = useStore.getState();
-            st.updateTab(tab.id, "table", { limit: n === rowLimit ? "" : String(n) });
-            void st.readTable(tab.id, { offset: 0 });
-          }}
-        >
-        {opts.map((n) => (
-          <option key={n} value={n}>
-            {n.toLocaleString("en-US")}
-          </option>
-        ))}
-      </select>
-    </span>
-  );
-}
-
-/**
- * What every table-like tab (a table, a collection, an index, a Qdrant collection) reads first: the connection and
- * session, the page size (the tab's own limit, else the connection's row limit, else Settings'), and the last run.
- */
-export function useTablePage(tab: TableTab) {
-  const { conn, session } = useCurrent();
-  const appLimit = useStore((s) => s.settings.rowLimit);
-  const rowLimit = conn?.rowLimit || appLimit || DEFAULT_ROW_LIMIT;
-  const limit = Number(tab.limit) > 0 ? Number(tab.limit) : rowLimit;
-  const o = outcomeOf(tab.run);
-  return {
-    conn,
-    session,
-    st: useStore.getState(),
-    rowLimit,
-    limit,
-    busy: tab.run.status === "running",
-    o,
-    /** the run's last result set */
-    last: o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined,
-  };
-}
-
-const DY_KEY_COLS = ["name", "kind", "partition key", "sort key", "attributes", "items", "status"];
-const DY_STATUS = /^(active|creating|updating|deleting|backfilling|archiving|archived|inaccessible)$/i;
 const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-
-/**
- * DynamoDB's Keys and indexes, from table_info: the table's own key first (method "Table, on demand" or "Table, 25 read
- * and 10 write units", ", TTL on expires_at" when set), then each index ("Global, all attributes, ~48k items, Active":
- * its kind, then what Rust knows of it). columns is "status (S), order_id (S)": the partition key, then the sort key.
- */
-function dyKeys(info: TableInfo, table: string, est: number | null | undefined): { rows: string[][]; note: string } {
-  let note = "From DescribeTable: the table's own key first, then its indexes.";
-  const rows = info.indexes.map((i) => {
-    const [kind = "", ...rest] = i.method.split(", ");
-    const [pk = "", sk = ""] = i.columns.split(", ");
-    const own = kind === "Table";
-    if (own)
-      for (const r of rest) {
-        if (r === "on demand") note += ` ${table} is on demand: no read or write units set, it pays per request.`;
-        else if (/write units?$/.test(r)) note += ` ${table} is provisioned at ${r}.`;
-        else if (r.startsWith("TTL on ")) note += ` TTL deletes an item when its ${r.slice(7)} passes.`;
-      }
-    const attrs = rest.find((r) => /attributes?$|^keys only$|^include/i.test(r));
-    const items = rest.find((r) => /items?$/.test(r))?.replace(/ items?$/, "");
-    const status = rest.find((r) => DY_STATUS.test(r)) ?? "";
-    return [i.name, kind, pk, sk, attrs ? upFirst(attrs) : own ? "All attributes" : "", items ?? (own ? estimate(est) : ""), status];
-  });
-  return { rows, note };
-}
-
-/**
- * DynamoDB: how the tab reads the table, under its name. A where that gives the partition key with = (or in) is a
- * Query; anything else a scan, where the page size counts the items read. The last run's own word wins (its scan note).
- */
-function scanLine(o: ReturnType<typeof outcomeOf>, where: string, pk: string | undefined, limit: number): string {
-  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const byKey = !!where && (o?.kind === "done" ? !o.scan : !!pk && new RegExp(`(^|[^\\w"])"?${esc(pk)}"?\\s*(=|in\\b)`, "i").test(where));
-  if (byKey) return `A Query on ${pk ?? "the partition key"}`;
-  return where ? `A scan, filtered: ${limit} items read a page` : `A scan, ${limit} items a page`;
-}
 
 /** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys. */
 export function TablePane({ tab }: { tab: TableTab }) {
@@ -151,22 +53,15 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const path = [conn.name, session.database, can.dbIsSchema ? "" : tab.schema].filter(Boolean).join(" / ");
   const byState = can.paging === "state";
   const rows = set?.rows.length ?? 0;
-  const dy = conn.engine === "dynamodb";
-  const before = (() => {
-    if (!byState || !seen) return tab.offset;
-    let sum = 0;
-    for (let at = 0; at < tab.offset; at += limit) {
-      if (seen[at] === undefined) return tab.offset;
-      sum += seen[at];
-    }
-    return sum;
-  })();
+  // what a row is called (DynamoDB's are items): "Rows", "rows"
+  const Rows = `${upFirst(can.row)}s`;
+  const before = byState ? pageStart(seen, tab.offset, limit) : tab.offset;
   const from = before + 1;
   const to = before + rows;
-  // DynamoDB: a page that found nothing, though the table goes on (NextToken came back)
-  const noMatch = dy && o?.kind === "done" && rows === 0 && o.more === true;
+  // a limit that counts items read (DynamoDB): a page that found nothing, though the table goes on (NextToken came back)
+  const noMatch = can.limitCountsReads && o?.kind === "done" && rows === 0 && o.more === true;
   const where = tab.where.trim();
-  /** DynamoDB: the table's partition key, as its catalog gives it first */
+  /** the table's partition key, as its catalog gives it first (DynamoDB's where hint) */
   const pkName = tab.info?.columns.find((c) => c.primary)?.name;
   const view = tab.view;
   const setView = (v: TableTab["view"]) => st.updateTab(tab.id, "table", { view: v });
@@ -192,7 +87,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
       o={o}
       reading={{
         title: `Reading ${tab.table}`,
-        children: dy ? (
+        // DynamoDB: the schema is the region, which holds the table rather than naming it
+        children: can.regionIsSchema ? (
           <span>
             {conn.name}, {tab.schema}
           </span>
@@ -217,18 +113,18 @@ export function TablePane({ tab }: { tab: TableTab }) {
               const cur = tab.order?.col === col ? tab.order : undefined;
               void st.readTable(tab.id, { offset: 0, order: !cur ? { col } : !cur.desc ? { col, desc: true } : null });
             }}
-            label={`${dy ? "Items" : "Rows"} of ${tab.table}`}
+            label={`${Rows} of ${tab.table}`}
             exportName={tab.table}
             pager={
               <Pager
-                lead={<RowPick tab={tab} rowLimit={rowLimit} label={dy ? "Items" : "Rows"} />}
+                lead={<RowPick tab={tab} rowLimit={rowLimit} label={Rows} />}
                 range={
-                  dy ? (
-                    <span title="No total: a Scan doesn't count, it only says whether there's more">{rows > 0 ? `${from} – ${to}` : "No more items"}</span>
+                  can.limitCountsReads ? (
+                    <span title="No total: a Scan doesn't count, it only says whether there's more">{rows > 0 ? `${from} – ${to}` : `No more ${can.row}s`}</span>
                   ) : rows > 0 ? (
                     `${from} – ${to}`
                   ) : (
-                    "No more rows"
+                    `No more ${can.row}s`
                   )
                 }
                 onPrev={tab.offset === 0 ? undefined : () => void st.readTable(tab.id, { offset: Math.max(0, tab.offset - limit) })}
@@ -245,7 +141,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 tone="match"
                 icon={SearchX}
                 title="Nothing matched in this page"
-                line={`DynamoDB read ${limit} items and none ${where ? `had ${where}` : "matched"}. That isn't the end of ${tab.table}: Next page reads on.`}
+                line={`${can.name} read ${limit} ${can.row}s and none ${where ? `had ${where}` : "matched"}. That isn't the end of ${tab.table}: Next page reads on.`}
                 actions={
                   <button type="button" className="btn" onClick={() => void st.readTable(tab.id, { offset: tab.offset + limit })}>
                     <ChevronRight {...ico} />
@@ -259,7 +155,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 icon={SearchX}
                 title={
                   <>
-                    No {dy ? "item" : "row"} of <Obj>{tab.table}</Obj> matches this filter
+                    No {can.row} of <Obj>{tab.table}</Obj> matches this filter
                   </>
                 }
                 line="The where clause is sent as you typed it."
@@ -279,7 +175,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 icon={Rows3}
                 title={
                   <>
-                    <Obj>{tab.table}</Obj> has no {dy ? "items" : "rows"}
+                    <Obj>{tab.table}</Obj> has no {can.row}s
                   </>
                 }
               />
@@ -291,42 +187,31 @@ export function TablePane({ tab }: { tab: TableTab }) {
   );
 
   const info = tab.info;
+  const keyTable = can.keyTable;
   const structure =
     view === "rows" ? null : !info ? (
       <InfoState what="catalog" error={tab.infoError} />
-    ) : dy ? (
-      // DynamoDB has no columns to edit: its view besides Items is the keys and indexes
+    ) : keyTable ? (
+      // no columns to edit (DynamoDB): the view besides the rows is the keys and indexes
       (() => {
-        const k = dyKeys(info, tab.table, est);
+        const k = keyTable.rows(info, tab.table, est);
         return (
           <div className="state">
             <p className="el-from">{k.note}</p>
-            <div className="grid-wrap" tabIndex={0} aria-label={`Keys and indexes of ${tab.table}`}>
-              <table className="grid">
-                <thead>
-                  <tr>
-                    {DY_KEY_COLS.map((n) => (
-                      <th key={n} scope="col">
-                        <span className="th-btn">
-                          <span className="col-name">{n}</span>
-                        </span>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {k.rows.map((r) => (
-                    <tr key={r[0]}>
-                      {r.map((v, j) => (
-                        <td key={j} className={j === 5 ? "num" : undefined}>
-                          {v}
-                        </td>
-                      ))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <InfoTable
+              label={`Keys and indexes of ${tab.table}`}
+              cols={keyTable.cols.map((n, j) => ({
+                head: (
+                  <span className="th-btn">
+                    <span className="col-name">{n}</span>
+                  </span>
+                ),
+                cls: j === 5 ? "num" : undefined,
+                cell: (r: string[]) => r[j],
+              }))}
+              rows={k.rows}
+              rowKey={(r) => r[0]}
+            />
           </div>
         );
       })()
@@ -334,62 +219,35 @@ export function TablePane({ tab }: { tab: TableTab }) {
       <ColumnEditor tab={tab} conn={conn} />
     ) : (
       <div className="structure">
-        <h3>Indexes</h3>
-        {info.indexes.length ? (
-          <div className="grid-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Columns</th>
-                  <th scope="col">Method</th>
-                  <th scope="col">Unique</th>
-                </tr>
-              </thead>
-              <tbody>
-                {info.indexes.map((i) => (
-                  <tr key={i.name}>
-                    <td>{i.name}</td>
-                    <td>{i.columns}</td>
-                    <td>{i.method}</td>
-                    <td>{i.unique ? "yes" : "no"}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyRow icon={KeyRound} title="No indexes." />
-        )}
-        <h3>Foreign keys</h3>
-        {info.foreignKeys.length ? (
-          <div className="grid-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Column</th>
-                  <th scope="col">References</th>
-                  <th scope="col">On delete</th>
-                </tr>
-              </thead>
-              <tbody>
-                {info.foreignKeys.map((f) => (
-                  <tr key={f.name}>
-                    <td>{f.name}</td>
-                    <td>{f.column}</td>
-                    <td>{f.references}</td>
-                    <td>{f.onDelete}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyRow icon={Link} title="No foreign keys." />
-        )}
+        <InfoTable
+          title="Indexes"
+          cols={[
+            { head: "Name", cell: (i) => i.name },
+            { head: "Columns", cell: (i) => i.columns },
+            { head: "Method", cell: (i) => i.method },
+            { head: "Unique", cell: (i) => (i.unique ? "yes" : "no") },
+          ]}
+          rows={info.indexes}
+          rowKey={(i) => i.name}
+          empty={<EmptyRow icon={KeyRound} title="No indexes." />}
+        />
+        <InfoTable
+          title="Foreign keys"
+          cols={[
+            { head: "Name", cell: (f) => f.name },
+            { head: "Column", cell: (f) => f.column },
+            { head: "References", cell: (f) => f.references },
+            { head: "On delete", cell: (f) => f.onDelete },
+          ]}
+          rows={info.foreignKeys}
+          rowKey={(f) => f.name}
+          empty={<EmptyRow icon={Link} title="No foreign keys." />}
+        />
       </div>
     );
+  // the keys view is one subtab for every view besides the rows
+  const shownView = keyTable && view !== "rows" ? "indexes" : view;
+  const scans = can.scans;
 
   return (
     <div className="work-body">
@@ -398,8 +256,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
           <span className="where-k">where</span>
           <input
             className="where-in"
-            aria-label={dy ? `Where clause for ${tab.table}, sent as a PartiQL filter` : `Where clause for ${tab.table}`}
-            placeholder={dy ? `${pkName ?? "key"} = '…'` : "a condition, sent as typed"}
+            aria-label={scans ? `Where clause for ${tab.table}, sent as a ${can.lang} filter` : `Where clause for ${tab.table}`}
+            placeholder={scans ? `${pkName ?? "key"} = '…'` : "a condition, sent as typed"}
             spellCheck={false}
             autoComplete="off"
             value={tab.where}
@@ -427,68 +285,48 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 ]
               : []),
             { label: "Open as a query", run: () => st.newQueryTab(`${tableSelect(conn.engine, tab.schema, tab.table, { where: tab.where, limit, offset: tab.offset, order: tab.order, key: tableKey(tab.info) })}\n`, tab.table) },
-            { label: dy ? "Refresh keys and indexes" : "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
+            { label: keyTable ? "Refresh keys and indexes" : "Refresh columns and indexes", run: () => void st.loadTableInfo(tab.id) },
           ]}
         />
       </div>
-      {dy ? (
-        <>
-          <div className="req-title">
-            <span className="name name--static">{tab.table}</span>
-            <span className="path">{path}</span>
-            <span className="dy-hint" title={`Without a where on ${pkName ?? "the partition key"}, the tab reads ${tab.table} with a Scan, one page at a time`}>
-              <ScanSearch {...ico} />
-              <span>{scanLine(o, where, pkName, limit)}</span>
-            </span>
-          </div>
-          <section className="response" aria-label={tab.table}>
-            <nav className="subtabs" aria-label="Table">
-              <button type="button" className="subtab" aria-pressed={view === "rows"} onClick={() => setView("rows")}>
-                Items
-                {est !== null && est !== undefined && (
-                  <span className="n" title="DynamoDB's own count, updated about every six hours">
-                    {estimate(est)}
-                  </span>
-                )}
-              </button>
-              <button type="button" className="subtab" aria-pressed={view !== "rows"} onClick={() => setView("indexes")}>
-                Keys and indexes
-                {info && <span className="n">{info.indexes.length}</span>}
-              </button>
-              <span className="push meta">
-                <span className="dim">{busy ? "reading" : runMs(o) !== null ? duration(runMs(o)!) : ""}</span>
-                {!busy &&
-                  o?.kind === "done" &&
-                  capacityText(o.capacity).map((c) => (
-                    <span className="dim" key={c}>
-                      {c}
-                    </span>
-                  ))}
-              </span>
-              {view === "rows" && slot}
-            </nav>
-            <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
-          </section>
-        </>
-      ) : (
       <TabFrame
         name={tab.table}
         path={path}
         nav="Table"
         tabs={[
-          { label: "Rows", n: est !== null && est !== undefined ? estimate(est) : undefined, title: "Estimate from table statistics" },
-          { label: "Columns", n: info?.columns.length },
-          { label: "Indexes", n: info?.indexes.length },
+          { view: "rows", label: Rows, n: est !== null && est !== undefined ? estimate(est) : undefined, title: can.estimateTitle ?? "Estimate from table statistics" },
+          ...(keyTable
+            ? [{ view: "indexes" as const, label: "Keys and indexes", n: info?.indexes.length }]
+            : [
+                { view: "columns" as const, label: "Columns", n: info?.columns.length },
+                { view: "indexes" as const, label: "Indexes", n: info?.indexes.length },
+              ]),
         ]}
-        view={view}
+        view={shownView}
         onView={setView}
         busy={busy}
         ms={runMs(o)}
+        hint={
+          scans && (
+            <span className="dy-hint" title={`Without a where on ${pkName ?? "the partition key"}, the tab reads ${tab.table} with a Scan, one page at a time`}>
+              <ScanSearch {...ico} />
+              <span>{scans.tableWay(o, where, pkName, limit)}</span>
+            </span>
+          )
+        }
+        meta={
+          !busy &&
+          o?.kind === "done" &&
+          capacityText(o.capacity).map((c) => (
+            <span className="dim" key={c}>
+              {c}
+            </span>
+          ))
+        }
         trail={view === "rows" && slot}
       >
         <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
       </TabFrame>
-      )}
     </div>
   );
 }

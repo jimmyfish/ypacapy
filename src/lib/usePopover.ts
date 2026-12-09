@@ -4,8 +4,40 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProp
 export type Place = (trigger: DOMRect, menu: HTMLElement | null) => CSSProperties;
 
 /**
+ * Closes an open popover (a menu, a chip's card) on a press outside it or Escape: the one dismiss every popover uses.
+ * The popover and what opens it sit in the returned ref; `also` is one more box that counts as inside (a menu portalled
+ * to <body>). Escape is marked used (preventDefault), so the dialog under the popover stays open (Dialog skips a used
+ * key); `onEscape` runs in place of `close` when Escape should do more (give focus back to the field).
+ */
+export function useDismiss<T extends HTMLElement = HTMLDivElement>(open: boolean, close: () => void, opts: { also?: RefObject<HTMLElement | null>; onEscape?: () => void } = {}) {
+  const ref = useRef<T>(null);
+  // the latest callbacks, so the listeners stay put while the popover is open
+  const latest = useRef({ close, ...opts });
+  latest.current = { close, ...opts };
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !latest.current.also?.current?.contains(t)) latest.current.close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      (latest.current.onEscape ?? latest.current.close)();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+  return ref;
+}
+
+/**
  * A menu that opens from a field or button: open and close, a press outside closes it, Escape closes it and gives focus
- * back to its field. Escape is marked used (preventDefault), so the dialog under it stays open (Dialog skips a used key).
+ * back to its field (useDismiss: Escape is marked used, so the dialog under it stays open).
  * The menu sits in `rootRef` with its field, or in `menuRef` when it's portalled to <body>; then `place` puts it
  * against the field (`pos`) and follows it as anything scrolls or the window resizes, and Tab from inside it goes
  * back to the field first, so focus moves on to the field after it, not the end of <body>.
@@ -13,7 +45,6 @@ export type Place = (trigger: DOMRect, menu: HTMLElement | null) => CSSPropertie
 export function usePopover<R extends HTMLElement = HTMLDivElement>(triggerRef: RefObject<HTMLElement>, place?: Place) {
   const [open, setOpen] = useState(false);
   const [pos, setPos] = useState<CSSProperties | null>(null);
-  const rootRef = useRef<R>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const placeRef = useRef(place);
   placeRef.current = place;
@@ -26,6 +57,7 @@ export function usePopover<R extends HTMLElement = HTMLDivElement>(triggerRef: R
     },
     [triggerRef],
   );
+  const rootRef = useDismiss<R>(open, () => close(false), { also: menuRef, onEscape: () => close() });
 
   useLayoutEffect(() => {
     if (!open || !placeRef.current) return setPos(null);
@@ -44,22 +76,11 @@ export function usePopover<R extends HTMLElement = HTMLDivElement>(triggerRef: R
 
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (!rootRef.current?.contains(t) && !menuRef.current?.contains(t)) close(false);
-    };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close();
-      } else if (e.key === "Tab" && menuRef.current?.contains(e.target as Node)) close();
+      if (e.key === "Tab" && menuRef.current?.contains(e.target as Node)) close();
     };
-    document.addEventListener("mousedown", onDown);
     document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("keydown", onKey);
   }, [open, close]);
 
   return { open, show, close, pos, menuRef, rootRef };

@@ -3,18 +3,17 @@ import { api, errText } from "./lib/api";
 import { caps } from "./lib/caps";
 import { changeCount } from "./lib/alter";
 import { editCount } from "./lib/edit";
-import { docsToSet } from "./lib/bson";
 import { esHidden } from "./lib/esTab";
 import { parseImport } from "./lib/connImport";
-import type { RestSpec } from "./lib/tabPages";
+import { forgetPages, type RestSpec } from "./lib/tabPages";
 import { family } from "./lib/engines";
 import type { Ctx, Modal, State } from "./store/types";
-import { askDiscardOf, askGuard, editsIn, failed, isKind, lostLink, lostRead, lostRunLink, newQuery, uid } from "./store/kit";
+import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, uid, withoutTabs } from "./store/kit";
 import { flushSoon, flushWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
 import { connActions } from "./store/conns";
-import { familyReads, tableActions } from "./store/families";
+import { familyReads, forgetInfoReads, tableActions } from "./store/families";
 import { redisActions, scanInstead } from "./store/redis";
 import { diagramActions } from "./store/diagrams";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
@@ -69,6 +68,11 @@ export const useStore = create<State>()((set, get) => {
       return { edits };
     });
   };
+  const dropTabs: Ctx["dropTabs"] = (ids, also) => {
+    forgetPages(ids);
+    forgetInfoReads(ids);
+    set((st) => ({ ...withoutTabs(st, ids), ...also?.(st) }));
+  };
   /** a new read replaces the rows the changes were made on: ask first */
   const askDiscard = (tabId: string, again: () => void) => askDiscardOf(get, sessionOfTab(tabId), pendingIn(tabId), again);
   const engineOf = (connId: string) => get().conns.find((c) => c.id === connId)?.engine;
@@ -101,6 +105,7 @@ export const useStore = create<State>()((set, get) => {
     patchTab,
     pendingIn,
     dropEdits,
+    dropTabs,
     askDiscard,
     markLost,
     engineOf,
@@ -434,13 +439,28 @@ export const useStore = create<State>()((set, get) => {
       if (!opts.discard && askDiscard(tabId, () => void get().run(tabId, { ...opts, discard: true }))) return;
       const runId = uid();
       const prev = tab.run;
+      const offset = opts.offset ?? 0;
       patchTab(tabId, "query", { run: { status: "running", runId, startedAt: Date.now(), text: sql } });
       const out = await api
-        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset: opts.offset ?? 0 }, approval: opts.approval, history: !opts.page, label: tab.title, strong: get().strongReads[tabId] })
+        .runQuery({ runId, connId, database: s.database, schema: s.schema, sql, rows: { kind: "console", offset }, approval: opts.approval, history: !opts.page, label: tab.title, strong: get().strongReads[tabId] })
         .catch(failed);
-      if (tabOf(tabId, "query")?.run.runId !== runId) return;
+      const landed = landRun(ctx, {
+        tabId,
+        kind: "query",
+        runId,
+        outcome: out,
+        prev,
+        sql,
+        offset,
+        // a new run starts on the first page, its rows per page and kept columns over; a page goes on from the last
+        first: !opts.page,
+        fresh: !opts.page,
+        byState: caps(engineOf(connId)).paging === "state",
+        columns: docCols,
+        patch: () => ({ offset }),
+      });
+      if (!landed) return;
       if (out.kind === "ask") {
-        patchTab(tabId, "query", { run: prev });
         const conn = get().conns.find((c) => c.id === connId);
         const alt = scanInstead(conn?.engine, out, sql, (scan) => {
           if (sql === tab.sql) patchTab(tabId, "query", { sql: scan });
@@ -448,14 +468,6 @@ export const useStore = create<State>()((set, get) => {
         });
         askGuard(get, out, conn?.name ?? "", (approval) => void get().run(tabId, { ...opts, approval }), { engine: conn?.engine, alt });
         return;
-      }
-      dropEdits(tabId);
-      // a new run starts on the first page; a page keeps the columns of the last page that had rows
-      patchTab(tabId, "query", { run: { status: "done", runId, outcome: out, sql }, offset: opts.offset ?? 0, ...(opts.page ? {} : { pageCols: undefined }) });
-      // paged by state: the rows this page came back with, beside the pages before it (a new run starts the count over)
-      if (out.kind === "done" && caps(engineOf(connId)).paging === "state") {
-        const rows = out.sets[out.sets.length - 1]?.rows.length ?? 0;
-        set((st) => ({ pageRows: { ...st.pageRows, [tabId]: { ...(opts.page ? st.pageRows[tabId] : {}), [opts.offset ?? 0]: rows } } }));
       }
       if (out.kind === "done" && out.ddl) get().refreshTree(connId);
       if (lostRun(out)) patchSession(connId, lostRunLink);
@@ -466,11 +478,7 @@ export const useStore = create<State>()((set, get) => {
     page(tabId, offset) {
       const t = tabOf(tabId, "query");
       if (t?.run.status !== "done" || !t.run.sql) return Promise.resolve();
-      // an empty page has no columns of its own (SQL sends none with no rows, MongoDB has no documents): it keeps these
-      const o = t.run.outcome;
-      const last = o?.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
-      const cols = last ? (last.docs ? docsToSet(last.docs, false).columns : last.columns) : [];
-      if (cols.length) patchTab(tabId, "query", { pageCols: cols });
+      // an empty page keeps the columns of the last page that had some: landRun kept them as that page landed
       return get().run(tabId, { sql: t.run.sql, offset: Math.max(0, offset), page: true });
     },
 

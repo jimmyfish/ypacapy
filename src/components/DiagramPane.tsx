@@ -18,8 +18,9 @@ import { diagramCanSave, diagramChanged, diagramKey, diagramLayoutOf, diagramMod
 import { basename, keyLabel } from "../lib/platform";
 import { useCurrent, useStore } from "../store";
 import { runError, type DiagramPoint, type DiagramTab } from "../types";
-import { useDismiss } from "./useDismiss";
-import { PointerMenu, SEP } from "./PointerMenu";
+import { useDismiss } from "../lib/usePopover";
+import { PointerMenu } from "./PointerMenu";
+import { MenuList, SEP } from "./MenuList";
 import { saveText } from "../lib/saveText";
 import {
   ChevronDown,
@@ -455,25 +456,17 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
             Export
           </button>
           {exportOpen && (
-            <div className="menu" role="menu" aria-label="Export as">
-              <p className="menu-note">Export as</p>
-              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setImageOpen(true); }}>
-                <ImageIcon {...ico} />
-                Image (PNG or JPG)…
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("mermaid"); }}>
-                <FileCode {...ico} />
-                Mermaid code…
-              </button>
-              <button type="button" role="menuitem" onClick={() => { setExportOpen(false); setCode("dbml"); }}>
-                <FileCode {...ico} />
-                DBML for dbdiagram.io…
-              </button>
-              <button type="button" role="menuitem" onClick={() => void saveDrawio()}>
-                <FileDown {...ico} />
-                diagrams.net file (.drawio)…
-              </button>
-            </div>
+            <MenuList
+              label="Export as"
+              onDone={() => setExportOpen(false)}
+              items={[
+                { note: "Export as" },
+                { label: "Image (PNG or JPG)…", icon: <ImageIcon {...ico} />, run: () => setImageOpen(true) },
+                { label: "Mermaid code…", icon: <FileCode {...ico} />, run: () => setCode("mermaid") },
+                { label: "DBML for dbdiagram.io…", icon: <FileCode {...ico} />, run: () => setCode("dbml") },
+                { label: "diagrams.net file (.drawio)…", icon: <FileDown {...ico} />, run: () => void saveDrawio() },
+              ]}
+            />
           )}
         </div>
         <button type="button" className="btn btn--quiet erd-save" disabled={!canSave} title={`Save the tables and layout with ${conn?.name ?? "this connection"}  ${keyLabel("⌘S")}`} onClick={save}>

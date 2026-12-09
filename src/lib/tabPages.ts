@@ -1,13 +1,13 @@
 /**
  * What the REST engine families share. Each family fills one RestSpec in its own file (lib/esTab.ts: Elasticsearch
  * and OpenSearch's indices; lib/qdTab.ts: Qdrant's collections), reached as family(engine).rest: its console's words,
- * its connection form's words, its tree and its slot of the session, one page of hits or points (the request it
+ * its tree and its slot of the session, one page of hits or points (the request it
  * says it sends, a refusal before anything is sent, the read as a run's outcome), and the tab's Info. The boxes are
  * read in Rust (es_search, qd_points); a page that didn't come is a PageErr there, shown here in the tab's words.
  */
 
 import { errText } from "./api";
-import { lostRun, type Approval, type Conn, type PageErr, type ResultSet, type RunOutcome, type Session, type TableOrder, type TableTab, type TlsMode } from "../types";
+import { lostRun, type Approval, type AskTarget, type Conn, type Load, type PageErr, type ResultSet, type RunOutcome, type Session, type TableOrder, type TableTab } from "../types";
 
 export type Err = Extract<RunOutcome, { kind: "error" }>;
 
@@ -40,8 +40,6 @@ export interface PageArgs {
 /** One page of a table tab, as its family reads it; null: this read stops (another one started meanwhile) */
 export type Pager = (a: PageArgs) => Promise<PageRead | null>;
 
-type TreeSlot<T> = { state: "loading" | "loaded" | "error"; data?: T; error?: string };
-
 export type SessionPatch = (f: (s: Session) => Partial<Session>) => void;
 
 /** A tree a REST engine reads in one go into its own slot of the session, in place of the schema tree. patch
@@ -55,7 +53,9 @@ export interface RestTree {
   readRow?: (id: string, name: string, s: Session, patch: SessionPatch) => Promise<void>;
 }
 
-export const restTree = <T,>(read: (id: string) => Promise<T>, slot: (s: Session) => TreeSlot<T> | undefined, put: (s: Session, x: TreeSlot<T>) => Partial<Session>): RestTree => ({
+/** A RestTree read by `read` into its slot of the session: slot finds it (only its state is asked), put puts the read's
+ *  state there */
+export const restTree = <T,>(read: (id: string) => Promise<T>, slot: (s: Session) => Pick<Load<T>, "state"> | undefined, put: (s: Session, x: Load<T>) => Partial<Session>): RestTree => ({
   loaded: (s) => slot(s)?.state === "loaded",
   async load(id, patch) {
     patch((s) => put(s, { state: "loading", error: undefined }));
@@ -77,20 +77,8 @@ export interface InfoSource {
   failed: (error: string) => TabUpdate;
 }
 
-/** The connection form's words and choices for a REST engine (its address is http(s)://host:port/prefix) */
-export interface RestForm {
-  /** it signs in with a user and password too, not only an API key or nothing */
-  password: boolean;
-  /** TLS for a new connection (a saved one without it is off) */
-  newTls: TlsMode;
-  keyHelp: string;
-  tlsHelp: string;
-  caHelp: string;
-  certHelp: string;
-}
-
-/** A REST family: how the console and the guard's ask speak of its results, its connection form, its tree, its
- *  tab's pages and its Info */
+/** A REST family: how the console and the guard's ask speak of its results, its tree, its tab's pages and its Info.
+ *  Its connection form is its engine module's (ConnSpec's form) */
 export interface RestSpec {
   /** a result's document as its card shows it: a hit's _id and _source, a point's id, score and payload */
   doc: (raw: unknown) => unknown;
@@ -106,9 +94,9 @@ export interface RestSpec {
   cancelled: string;
   /** a read that found nothing */
   empty: { title: string; line: string };
-  /** the guard's ask for one request (its op, as Rust names it), in words: what it does, the button's word */
-  ask: (op: string) => { sub: string; label?: string } | null;
-  form: RestForm;
+  /** the guard's ask for one request (its op as Rust labels it, and what it acts on when Rust names it), in words: what
+   *  it does, the button's word */
+  ask: (op: string, target?: AskTarget) => { sub: string; label?: string } | null;
   tree: RestTree;
   page: (tabId: string, conn: Conn, tab: TableTab, limit: number, offset: number, s: Session) => PageRead;
   info: InfoSource;

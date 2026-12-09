@@ -5,11 +5,12 @@ import { TYPE_ICON } from "../lib/typeIcons";
 import { api, errText } from "../lib/api";
 import { copyText } from "../lib/copyText";
 import { useModKey } from "../lib/useRunKey";
-import { NO_EDITS, applied, dyCheck, dyKeyNote, dyLock, editCount, editPlan, editSummary, keyCols, type CellDone, type EditTarget, type Edits } from "../lib/edit";
+import { NO_EDITS, addItem, applied, editCell, editCount, editPlan, editWay, isMissing, isRemoved, keyCols, removable, revertCell, toggleDelete, toggleRemove, type CellDone, type Edits, type GridEdit } from "../lib/edit";
 import { editsAt, useStore } from "../store";
 import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet, RunOutcome } from "../types";
 import { CellEditor, GridRow } from "./ResultCells";
-import { DocsActions, MenuButton, TABLE_DOCS, renderFormat } from "./ResultExport";
+import { DocsActions, TABLE_DOCS, renderFormat } from "./ResultExport";
+import { MenuButton } from "./MenuList";
 import { PointerMenu, SEP, type MenuItem } from "./PointerMenu";
 import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
@@ -29,42 +30,13 @@ const MIN_PIN_W = 80;
 
 /** DynamoDB's types read as the other engines' do: N a number, M braces, L and the sets brackets, BOOL the toggle */
 const dyIcon = (t: string): typeof Hash => (/^N\b/.test(t) ? Hash : /^M\b/.test(t) ? Braces : /^(L|SS|NS|BS)\b/.test(t) ? Brackets : /^BOOL\b/.test(t) ? ToggleLeft : /^NULL\b/.test(t) ? CircleSlash : Type);
-/** without one key; an emptied inner record goes too */
-function dropIn<T>(m: Record<number, Record<number, T>> | undefined, r: number, c: number): Record<number, Record<number, T>> | undefined {
-  if (!m?.[r] || !(c in m[r])) return m;
-  const row = { ...m[r] };
-  delete row[c];
-  const out = { ...m };
-  if (Object.keys(row).length) out[r] = row;
-  else delete out[r];
-  return out;
-}
 
-/** Where the grid's edits go, and what to do once they are saved. */
-export interface GridEdit {
-  /** the table behind the rows; a string says why they cannot be edited; null while the table is being read */
-  target: EditTarget | string | null;
-  connId: string;
-  connName: string;
-  database: string;
-  /** where the store keeps the unsaved edits: the tab and its result set (editsAt) */
-  tabId: string;
-  setIdx: number;
-  /** the rows as they are after a save */
-  onSaved: (set: ResultSet) => void;
-  /**
-   * writes the changes itself instead of the SQL transaction (a Redis hash's HSET and HDEL). Resolves to the error
-   * to show, null when they were written, undefined when the write guard's ask was cancelled.
-   */
-  save?: (base: ResultSet, edits: Edits) => Promise<string | null | undefined>;
-  /** why a cell cannot be edited (beyond the target's columns), or null */
-  lockCell?: (r: number, c: number) => string | null;
-  /** the Save button's tooltip */
-  saveTitle?: string;
-  /** what a row is called in the right-click menu (a hash's "field"); and whether its values can be NULL */
-  rowWord?: string;
-  noNull?: boolean;
-}
+/** Where the grid's edits go (lib/edit.ts) */
+export type { GridEdit };
+
+/** a cell being edited: r is an index into set.rows */
+type Editing = { r: number; c: number; draft: string; orig: string | null };
+type Cell = { r: number; c: number };
 
 /**
  * The result grid: values read by their column type, a cell is the unit (click or arrow keys), the inspector
@@ -83,10 +55,12 @@ export interface GridEdit {
 export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
   const target = edit?.target && typeof edit.target === "object" ? edit.target : null;
-  // DynamoDB: items edited as PartiQL (lib/edit.ts); and, edited or not, its results' look: absent attributes hatched,
-  // its type tags' icons, the partition and sort keys marked
-  const dy = target?.engine === "dynamodb";
-  const dyLook = dy || set.columns.some((c) => c.key) || (set.columns.length > 0 && set.columns.every((c) => isDyType(c.type)));
+  // how the changes are written and spoken of: the grid's own (a Redis hash's), else the target engine's (lib/edit.ts)
+  const way = edit?.way ?? editWay(target?.engine);
+  // items (DynamoDB's, edited as PartiQL: lib/engine/dynamodb.ts); and, edited or not, their look: absent attributes hatched,
+  // the type tags' icons, the partition and sort keys marked
+  const items = way.items;
+  const dyLook = items || set.columns.some((c) => c.key) || (set.columns.length > 0 && set.columns.every((c) => isDyType(c.type)));
 
   // The primary key's columns, in SELECT order, are drawn first and stay on screen while the rest scrolls.
   // Only the drawing order changes: a column keeps its index everywhere else (selection, edits, copy, export).
@@ -102,8 +76,20 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     return m;
   }, [pk]);
 
-  const [sort, setSort] = useState<{ col: number; dir: 1 | -1 } | null>(null);
-  const [sel, setSel] = useState<{ r: number; c: number } | null>(() => (set.rows.length && set.columns.length ? { r: 0, c: view[0] } : null));
+  // What's picked holds for the result it was picked on. A new result (other columns) starts over: no sort, the first
+  // cell. The same columns after a save keep the sort, and the place, within the rows there are now.
+  const [sortAt, setSortAt] = useState<{ cols: ResultSet["columns"]; col: number; dir: 1 | -1 } | null>(null);
+  const sort = sortAt?.cols === set.columns ? sortAt : null;
+  const [selAt, setSelAt] = useState<{ cols: ResultSet["columns"]; set: ResultSet; at: Cell | null } | null>(null);
+  // one object per pick (and per new result), so keeping the selected cell in view runs only when it moves. The first
+  // cell is the first drawn when the result came; a key known later (the target) doesn't move it
+  const sel: Cell | null = useMemo(() => {
+    if (selAt?.cols !== set.columns) return set.rows.length && set.columns.length ? { r: 0, c: view[0] } : null;
+    if (selAt.set === set) return selAt.at;
+    return selAt.at && set.rows.length ? { r: Math.min(selAt.at.r, set.rows.length - 1), c: selAt.at.c } : null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selAt, set]);
+  const setSel = (at: Cell | null) => setSelAt({ cols: set.columns, set, at });
   const [ctx, setCtx] = useState<{ x: number; y: number; r: number; c: number } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const showToast = useStore((s) => s.showToast);
@@ -111,13 +97,23 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   // ---- editing ----
   const edits = useStore((s) => (edit ? editsAt(s, edit.tabId, edit.setIdx) : undefined)) ?? NO_EDITS;
   const pending = editCount(edits);
-  /** r: index into set.rows */
-  const [editing, setEditing] = useState<{ r: number; c: number; draft: string; orig: string | null } | null>(null);
+  // the cell being edited and the last save's error belong to the result they were on: a new one (a save, a page)
+  // drops them
+  const [editAt, setEditAt] = useState<{ set: ResultSet; cell: Editing } | null>(null);
+  const editing = editAt?.set === set ? editAt.cell : null;
+  const setEditing = (next: Editing | null | ((cur: Editing | null) => Editing | null)) =>
+    setEditAt((prev) => {
+      const cell = typeof next === "function" ? next(prev?.set === set ? prev.cell : null) : next;
+      return cell ? { set, cell } : null;
+    });
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const [saving, setSaving] = useState(false);
-  /** the last save's error; row: the row (index into set.rows) whose statement failed, when the error names one */
-  const [saveErr, setSaveErr] = useState<{ err: SaveError; row: number | null } | null>(null);
+  /** the last save's error; row: the row (index into set.rows) whose statement failed, when the error names one.
+   *  Once every change is dropped there's nothing left to fail, so it shows only while changes are pending */
+  const [errAt, setErrAt] = useState<{ set: ResultSet; err: SaveError; row: number | null } | null>(null);
+  const saveErr = errAt?.set === set && pending > 0 ? errAt : null;
+  const setSaveErr = (e: { err: SaveError; row: number | null } | null) => setErrAt(e && { set, ...e });
   const failWith = (err: SaveError, row: number | null = null) => setSaveErr({ err, row });
 
   // DynamoDB: new items come after the page's rows, as rows.length + k, in the order they were added
@@ -148,21 +144,6 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     }).concat(extra);
   }, [set, sort, kinds, onOrderBy, addedN]);
 
-  // a new result (other columns) starts over; the same one after a save keeps its sort and place
-  useEffect(() => {
-    setSort(null);
-    setSel(set.rows.length && set.columns.length ? { r: 0, c: view[0] } : null);
-  }, [set.columns]);
-  useEffect(() => {
-    setEditing(null);
-    setSaveErr(null);
-    setSel((s) => (s && set.rows.length ? { r: Math.min(s.r, set.rows.length - 1), c: s.c } : null));
-  }, [set]);
-  // every change dropped one by one: nothing is left to fail
-  useEffect(() => {
-    if (!pending) setSaveErr(null);
-  }, [pending]);
-
   // keep the selected cell in view
   useEffect(() => {
     if (!sel || !wrap.current) return;
@@ -181,107 +162,60 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   };
   const value = sel ? cur(order[sel.r], sel.c) : undefined;
   /** no value: the document has no such field, the item no such attribute (unless one was just set) */
-  const missingAt = (r: number, c: number) => (r >= set.rows.length ? !(c in (edits.added?.[r - set.rows.length] ?? {})) : !!set.missing?.[r]?.[c] && !(edits.cells[r] && c in edits.cells[r]));
-  /** DynamoDB: an attribute marked to remove */
-  const removedAt = (r: number, c: number) => !!edits.removed?.[r]?.[c];
+  const missingAt = (r: number, c: number) => isMissing(edits, set, r, c);
+  /** an item's attribute marked to remove */
+  const removedAt = (r: number, c: number) => isRemoved(edits, r, c);
   const selMissing = sel ? missingAt(order[sel.r], sel.c) || removedAt(order[sel.r], sel.c) : false;
   const formats = own ?? TABLE_DOCS;
   /** rows (indexes into set.rows) in a copy or export format; an engine's own come from the documents */
   const renderAny = (f: DocFormat, idx: number[]) => renderFormat(f, set, idx);
 
-  const putEdits = (e: Edits) => edit && useStore.getState().setEdits(edit.tabId, edit.setIdx, e);
+  const putEdits = (e: Edits) => {
+    if (!edit) return;
+    useStore.getState().setEdits(edit.tabId, edit.setIdx, e);
+    // every change dropped one by one: nothing is left to fail
+    if (!editCount(e)) setSaveErr(null);
+  };
   const latest = () => (edit ? editsAt(useStore.getState(), edit.tabId, edit.setIdx) : undefined) ?? NO_EDITS;
   /** why a cell cannot be edited, or null */
   const lockedWhy = (r: number, c: number): string | null => {
     if (!edit) return "These rows cannot be edited.";
     if (edit.target === null) return "Still reading the table's columns; try again in a moment.";
     if (typeof edit.target === "string") return edit.target;
-    if (edit.target.cols[c] === null) return edit.save ? `${set.columns[c].name} can't be changed here.` : `${set.columns[c].name} is not a plain column of the table, so it cannot be edited.`;
+    if (edit.target.cols[c] === null) return way.save ? `${set.columns[c].name} can't be changed here.` : `${set.columns[c].name} is not a plain column of the table, so it cannot be edited.`;
     if (latest().deleted[r]) return "This row is marked for deletion. Restore it to edit it.";
-    if (dy) {
-      const why = dyLock(edit.target, set, r, c);
-      if (why) return why;
-    }
-    return edit.lockCell?.(r, c) ?? null;
+    return way.lock?.(edit.target, set, r, c) ?? null;
   };
-  const setCell = (r: number, c: number, v: string | null) => {
-    const e = latest();
-    const n = set.rows.length;
-    if (r >= n) {
-      const added = [...(e.added ?? [])];
-      added[r - n] = { ...added[r - n], [c]: v };
-      putEdits({ ...e, added });
-      return;
-    }
-    const row = { ...(e.cells[r] ?? {}) };
-    // an attribute the item didn't have: any value adds it, even null
-    if (v === set.rows[r][c] && !set.missing?.[r]?.[c]) delete row[c];
-    else row[c] = v;
-    const cells = { ...e.cells };
-    if (Object.keys(row).length) cells[r] = row;
-    else delete cells[r];
-    // a value set on an attribute marked to remove keeps it
-    putEdits({ ...e, cells, removed: dropIn(e.removed, r, c) });
-  };
+  const setCell = (r: number, c: number, v: string | null) => putEdits(editCell(latest(), set, r, c, v));
   /** a cell back as the page read it: its edit and its removal dropped; on a new item, the attribute left out */
-  const revertCell = (r: number, c: number) => {
-    const e = latest();
-    const n = set.rows.length;
-    if (r >= n) {
-      const added = [...(e.added ?? [])];
-      const rec = { ...added[r - n] };
-      delete rec[c];
-      added[r - n] = rec;
-      putEdits({ ...e, added });
-      return;
-    }
-    putEdits({ ...e, cells: dropIn(e.cells, r, c) ?? {}, removed: dropIn(e.removed, r, c) });
-  };
-  /** DynamoDB: Remove attribute marks it (hatched, green until saved); again, it stays. A value only just set is dropped. */
-  const toggleRemove = (r: number, c: number) => {
-    const e = latest();
-    if (r >= set.rows.length || e.removed?.[r]?.[c] || set.missing?.[r]?.[c]) {
-      revertCell(r, c);
-      return;
-    }
-    const removed = { ...e.removed, [r]: { ...e.removed?.[r], [c]: true as const } };
-    putEdits({ ...e, cells: dropIn(e.cells, r, c) ?? {}, removed });
-  };
-  /** whether Remove attribute applies: a DynamoDB attribute the item has (or was given), not a key of a read item */
-  const canRemove = (r: number, c: number) => dy && !lockedWhy(r, c) && (removedAt(r, c) || !missingAt(r, c));
-  /** DynamoDB: Add item puts a new row last and starts on its partition key */
-  const addItem = () => {
+  const revert = (r: number, c: number) => putEdits(revertCell(latest(), set, r, c));
+  /** Remove attribute marks it (hatched, green until saved); again, it stays. A value only just set is dropped. */
+  const flipRemove = (r: number, c: number) => putEdits(toggleRemove(latest(), set, r, c));
+  /** whether Remove attribute applies: an item's attribute it has (or was given), not a key of a read item */
+  const canRemove = (r: number, c: number) => items && !lockedWhy(r, c) && removable(edits, set, r, c);
+  /** Add item puts a new row last and starts on its partition key */
+  const newItem = () => {
     if (!target) return;
-    const e = latest();
-    const added = [...(e.added ?? []), {}];
-    putEdits({ ...e, added });
+    const e = addItem(latest());
+    putEdits(e);
     const c = keyCols(target)[0] ?? view[0];
     setSel({ r: order.length, c });
-    setEditing({ r: set.rows.length + added.length - 1, c, draft: "", orig: null });
+    setEditing({ r: set.rows.length + (e.added?.length ?? 0) - 1, c, draft: "", orig: null });
   };
-  const toggleDelete = (r: number) => {
+  const flipDelete = (r: number) => {
     if (!target) {
       showToast(lockedWhy(r, 0) ?? "These rows cannot be edited.");
       return;
     }
-    const e = latest();
-    if (r >= set.rows.length) {
-      // a new item isn't in the table yet: deleting it drops it
-      putEdits({ ...e, added: (e.added ?? []).filter((_, k) => k !== r - set.rows.length) });
-      return;
-    }
-    const deleted = { ...e.deleted };
-    if (deleted[r]) delete deleted[r];
-    else deleted[r] = true;
-    putEdits({ ...e, deleted });
+    putEdits(toggleDelete(latest(), set, r));
   };
   const startEdit = (dr: number, c: number, typed?: string) => {
     const r = order[dr];
     if (r === undefined) return;
     const why = lockedWhy(r, c);
     if (why) {
-      // DynamoDB: a key cell's inspector already says why (dy-key-note)
-      if (target && dyKeyNote(target, set, r, c)) setSel({ r: dr, c });
+      // a key cell's inspector already says why (DynamoDB's dy-key-note)
+      if (target && way.keyNote?.(target, set, r, c)) setSel({ r: dr, c });
       else showToast(why);
       return;
     }
@@ -294,8 +228,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     if (!e) return;
     const draft = pick ?? e.draft;
     const changed = keep && (e.orig === null ? pick !== undefined || draft !== "" : draft !== e.orig);
-    // DynamoDB: a value its type can't take (a number column, a map) says so; the editor stays open unless left
-    const bad = changed && dy ? dyCheck(set, e.c, draft) : null;
+    // a value its type can't take (DynamoDB: a number column, a map) says so; the editor stays open unless left
+    const bad = changed && way.check ? way.check(set, e.c, draft) : null;
     if (bad) {
       showToast(bad);
       if (!blurred) return;
@@ -328,11 +262,11 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     if (editingRef.current) finishEdit({ keep: true, blurred: true });
     const base = set;
     const e = latest();
-    if (edit.save) {
+    if (way.save) {
       if (!editCount(e)) return;
       setSaving(true);
       setSaveErr(null);
-      const err = await edit.save(base, e);
+      const err = await way.save(base, e);
       setSaving(false);
       if (err === undefined) return;
       if (err !== null) {
@@ -346,8 +280,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       wrap.current?.focus();
       return;
     }
-    const plan = editPlan(target, base, e);
-    // DynamoDB: a change PartiQL can't write (a new item without its key, a value its type can't take)
+    const plan = (way.plan ?? editPlan)(target, base, e);
+    // a change the engine can't write (DynamoDB: a new item without its key, a value its type can't take)
     if (typeof plan === "string") {
       failWith({ kind: "error", title: plan, says: null, message: plan, hint: null, ms: 0 });
       return;
@@ -367,8 +301,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       const n = editCount(e);
       useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
       edit.onSaved(applied(base, e));
-      const units = out.capacity?.write ? `, for ${out.capacity.write} write unit${out.capacity.write === 1 ? "" : "s"}` : "";
-      showToast(dy ? `Saved ${n} change${n === 1 ? "" : "s"} to ${target.table} in one transaction${units}` : `Saved ${n} change${n === 1 ? "" : "s"}`);
+      showToast(way.saved?.(n, target.table, out) ?? `Saved ${n} change${n === 1 ? "" : "s"}`);
       wrap.current?.focus();
     } else if (out.kind === "cancelled") {
       failWith({ kind: "error", title: "Stopped by the statement timeout", says: null, message: "The transaction was rolled back, so nothing was saved.", hint: null, ms: out.ms });
@@ -400,7 +333,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       }
       if (isMod(e) && e.key === "Backspace") {
         e.preventDefault();
-        toggleDelete(order[sel.r]);
+        flipDelete(order[sel.r]);
         return;
       }
       // typing over a cell starts editing it with that character
@@ -449,9 +382,10 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const closeCtx = useCallback(() => setCtx(null), []);
 
   const sortBy = (i: number) =>
-    setSort((s) => {
-      if (!s || s.col !== i) return { col: i, dir: 1 };
-      return s.dir === 1 ? { col: i, dir: -1 } : null;
+    setSortAt((at) => {
+      const s = at?.cols === set.columns ? at : null;
+      if (!s || s.col !== i) return { cols: set.columns, col: i, dir: 1 };
+      return s.dir === 1 ? { cols: set.columns, col: i, dir: -1 } : null;
     });
 
   const col = sel ? set.columns[sel.c] : undefined;
@@ -514,10 +448,11 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     setSel({ r: dr, c });
     wrap.current?.focus();
   };
-  // the failed row by its key's values, else its number
-  // DynamoDB: the item's number, as the edit summary says it
-  const failName = failRow === null ? "" : dy ? String(failRow + 1) : keyCols(target).map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
-  const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} item={dy} />;
+  // the failed row by its key's values, else its number; an item by its number, as the edit summary says it
+  const failName = failRow === null ? "" : items ? String(failRow + 1) : keyCols(target).map((i) => set.rows[failRow]?.[i]).filter((v) => v != null).join(", ") || String(failRow + 1);
+  // the inspector's note on the selected cell (DynamoDB: a key of an item read from the table)
+  const keyNote = target && sel && order[sel.r] !== undefined ? way.keyNote?.(target, set, order[sel.r], sel.c) : null;
+  const failBlock = saveErr && showFail && <SaveFailure err={saveErr.err} row={failRow === null ? null : { name: failName, deleted: !!edits.deleted[failRow] }} item={items} />;
 
   /**
    * A cell's right-click menu, for display row dr, column c: its edits (when the rows can be edited), Copy value,
@@ -535,11 +470,11 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       const changed = r < set.rows.length && !!edits.cells[r] && c in edits.cells[r];
       edits_.push(
         { label: "Edit value", kbd: "↵", disabled: locked, run: back(() => startEdit(dr, c)) },
-        ...(edit.noNull ? [] : [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: back(() => setCell(r, c, null)) }]),
-        // DynamoDB: an attribute leaves the item (not NULL: gone); marked, it can be kept again
-        ...(dy ? [{ label: removedAt(r, c) ? "Keep attribute" : "Remove attribute", disabled: !canRemove(r, c), run: back(() => toggleRemove(r, c)) }] : []),
-        ...(changed ? [{ label: "Revert value", run: back(() => revertCell(r, c)) }] : []),
-        { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${edit.rowWord ?? (dy ? "item" : "row")}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: back(() => toggleDelete(r)) },
+        ...(way.nulls ? [{ label: "Set to NULL", disabled: locked || cur(r, c) === null, run: back(() => setCell(r, c, null)) }] : []),
+        // an item's attribute leaves it (not NULL: gone); marked, it can be kept again
+        ...(items ? [{ label: removedAt(r, c) ? "Keep attribute" : "Remove attribute", disabled: !canRemove(r, c), run: back(() => flipRemove(r, c)) }] : []),
+        ...(changed ? [{ label: "Revert value", run: back(() => revert(r, c)) }] : []),
+        { label: `${edits.deleted[r] ? "Restore" : "Delete"} ${way.row}`, kbd: keyLabel("⌘⌫"), disabled: !target, run: back(() => flipDelete(r)) },
         SEP,
       );
     }
@@ -559,7 +494,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
         <div className="edit-bar" role="group" aria-label="Unsaved changes">
           {saveErr && !saving ? (
             failRow !== null ? (
-              <button type="button" className="edit-fail" title={dy ? "Go to the item that changed" : "Go to the row that wasn't saved"} onClick={goToFail}>
+              <button type="button" className="edit-fail" title={items ? "Go to the item that changed" : "Go to the row that wasn't saved"} onClick={goToFail}>
                 <CircleAlert {...icoC("edit-fail-ico")} />
                 Save failed
               </button>
@@ -574,40 +509,35 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
               {pending} change{pending === 1 ? "" : "s"}
             </span>
           )}
-          <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving} title={edit.saveTitle ?? `Write ${dy ? "every change" : "the changes"} in one transaction  ${keyLabel("⌘S")}`} onClick={() => void submit()}>
+          <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving} title={`${way.saveTitle}  ${keyLabel("⌘S")}`} onClick={() => void submit()}>
             {saving && <span className="spinner" />}
             Save
           </button>
           <button type="button" className="btn" disabled={saving} title="Discard the changes" onClick={revertAll}>
-            {dy && saveErr && !saving ? "Revert" : "Discard"}
+            {items && saveErr && !saving ? "Revert" : "Discard"}
           </button>
         </div>
       )}
       {pager}
       <DocsActions set={set} order={order} exportName={exportName} formats={formats}>
-        <MenuButton label="Go to a column" title="Columns" icon={<Columns3 {...ico} />}>
-          {(close) => (
-            <div className="menu cols-menu" role="menu" aria-label="Go to a column">
-              <p className="menu-note">{set.columns.length} columns</p>
-              {set.columns.map((c: ColMeta, i) => (
-                <button
-                  key={i}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close();
-                    setSel({ r: sel?.r ?? 0, c: i });
-                    wrap.current?.querySelector(`thead th[data-c="${i}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
-                    wrap.current?.focus();
-                  }}
-                >
-                  <span>{c.name}</span>
-                  <span className="col-t">{c.type}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </MenuButton>
+        <MenuButton
+          label="Go to a column"
+          title="Columns"
+          icon={<Columns3 {...ico} />}
+          menuClass="cols-menu"
+          items={[
+            { note: `${set.columns.length} columns` },
+            ...set.columns.map((c: ColMeta, i) => ({
+              label: c.name,
+              end: <span className="col-t">{c.type}</span>,
+              run: () => {
+                setSel({ r: sel?.r ?? 0, c: i });
+                wrap.current?.querySelector(`thead th[data-c="${i}"]`)?.scrollIntoView({ block: "nearest", inline: "center" });
+                wrap.current?.focus();
+              },
+            })),
+          ]}
+        />
       </DocsActions>
       {trail}
     </>
@@ -626,7 +556,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                 const TI = c.enumValues ? CircleDot : dyLook ? dyIcon(c.type) : TYPE_ICON[kinds[i]];
                 const k = keys?.[c.name] ?? (keyCols(target).includes(i) ? { primary: true } : undefined);
                 // DynamoDB: the partition key (a key) and the sort key (the order items come in under it)
-                const dk = c.key ?? (dy && target ? (keyCols(target).indexOf(i) === 0 ? "partition" : keyCols(target).indexOf(i) === 1 ? "sort" : undefined) : undefined);
+                const dk = c.key ?? (items && target ? (keyCols(target).indexOf(i) === 0 ? "partition" : keyCols(target).indexOf(i) === 1 ? "sort" : undefined) : undefined);
                 const dir = onOrderBy ? (orderBy?.col === c.name ? (orderBy.desc ? -1 : 1) : 0) : sort?.col === i ? sort.dir : 0;
                 return (
                   <th key={i} scope="col" data-c={i} data-enum={c.enumValues ? "" : undefined} className={[kinds[i] === "num" ? "num" : "", pins[i] ?? ""].join(" ").trim() || undefined} aria-sort={dir === 1 ? "ascending" : dir === -1 ? "descending" : "none"}>
@@ -701,7 +631,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
           <div className={`ins-value${value === null || selMissing ? " is-null" : ""}`}>
             {selMissing ? (dyLook ? (removedAt(order[sel.r], sel.c) ? "Removed from this item" : "Not on this item") : "missing, this document has no such field") : value === null ? "null, no value" : value}
           </div>
-          {dy ? (
+          {items ? (
             <div className="dy-ins-btns">
               <button
                 type="button"
@@ -710,7 +640,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                 aria-label={removedAt(order[sel.r], sel.c) ? "Keep attribute" : "Remove attribute"}
                 disabled={!canRemove(order[sel.r], sel.c)}
                 onClick={() => {
-                  toggleRemove(order[sel.r], sel.c);
+                  flipRemove(order[sel.r], sel.c);
                   wrap.current?.focus();
                 }}
               >
@@ -725,23 +655,23 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
               <Copy {...ico} />
             </button>
           )}
-          {target && dyKeyNote(target, set, order[sel.r], sel.c) && (
+          {keyNote && (
             <p className="dy-key-note">
               <Lock {...ico} />
-              <span>{dyKeyNote(target, set, order[sel.r], sel.c)}</span>
+              <span>{keyNote}</span>
             </p>
           )}
         </div>
       ) : (
         failBlock && <div className="inspector">{failBlock}</div>
       )}
-      {dy && edit && (
+      {items && edit && (
         <div className="grid-foot dy-foot">
-          <button type="button" className="btn btn--quiet grid-add" disabled={saving} onClick={addItem}>
+          <button type="button" className="btn btn--quiet grid-add" disabled={saving} onClick={newItem}>
             <Plus {...ico} />
             Add item
           </button>
-          {pending > 0 && <span className="edit-what">{editSummary(set, edits)}</span>}
+          {pending > 0 && way.summary && <span className="edit-what">{way.summary(set, edits)}</span>}
         </div>
       )}
       {ctx && <PointerMenu x={ctx.x} y={ctx.y} label="Cell" items={cellItems(ctx.r, ctx.c)} onClose={closeCtx} />}

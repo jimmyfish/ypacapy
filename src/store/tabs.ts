@@ -1,12 +1,11 @@
 import { api } from "../lib/api";
-import { forgetPages } from "../lib/tabPages";
 import { diagramKey } from "../lib/diagramTab";
 import type { Tab } from "../types";
 import { tabLoss, tabName, tabSubject, tabUnsaved } from "./kit";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The tabs bar's actions: focus, close (asking first when something would be lost), pin and move. */
-export const tabActions = ({ get, set, patchSession, sessionOfTab, dropEdits }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
+export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): Pick<State, "setActiveTab" | "closeTab" | "closeTabs" | "pinTab" | "moveTab"> => ({
   setActiveTab(tabId) {
     const hit = sessionOfTab(tabId);
     if (hit) patchSession(hit[0], () => ({ activeTabId: tabId }));
@@ -72,22 +71,16 @@ export const tabActions = ({ get, set, patchSession, sessionOfTab, dropEdits }: 
       });
       return;
     }
-    dropEdits(tabId);
-    get().setColEdits(tabId, null);
     if (tab.run.status === "running") void api.cancelQuery(tab.run.runId);
-    forgetPages([tabId]);
-    // a query tab's Reads and its pages' row counts go with it
-    if (tabId in get().strongReads || tabId in get().pageRows)
-      set((st) => {
-        const { [tabId]: _r, ...strongReads } = st.strongReads;
-        const { [tabId]: _p, ...pageRows } = st.pageRows;
-        return { strongReads, pageRows };
-      });
-    patchSession(id, (s) => {
+    // the tab leaves its session, and what was kept for it (edits, a query's Reads and its pages' row counts) goes
+    // with it, in one change
+    dropTabs([tabId], (st) => {
+      const s = st.sessions[id];
+      if (!s) return {};
       const i = s.tabs.findIndex((t) => t.id === tabId);
       const tabs = s.tabs.filter((t) => t.id !== tabId);
       const activeTabId = s.activeTabId === tabId ? (tabs[Math.min(i, tabs.length - 1)]?.id ?? null) : s.activeTabId;
-      return { tabs, activeTabId };
+      return { sessions: { ...st.sessions, [id]: { ...s, tabs, activeTabId } } };
     });
   },
 

@@ -1,8 +1,8 @@
 import type { ConnDraft } from "../lib/connDraft";
 import { AWS_REGIONS, type ConnBlock } from "../lib/connSpec";
 import { READ_PREFS } from "../lib/connUrl";
-import { supabaseHostHelp } from "../lib/supabase";
-import { ORACLE_PRIV_HELP } from "../lib/oracle";
+import { supabaseHostHelp } from "../lib/engine/supabase";
+import { ORACLE_PRIV_HELP } from "../lib/engine/oracle";
 import type { AwsAuth, Conn, OraclePrivilege, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";

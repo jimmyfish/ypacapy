@@ -21,6 +21,8 @@ import type { Conn, Engine, TableColumn, TableInfo } from "../types";
 import { qualified, quoteIdent } from "./sql";
 import { caps, editLock } from "./caps";
 import { MY_SQL } from "./dialect";
+import { ENGINE_DEFS } from "./engine/registry";
+import type { AlterKey } from "./engine/types";
 
 export interface ColDraft {
   /** the column as the catalog has it; null: a new column */
@@ -275,13 +277,22 @@ const copies = (table: string, name: string) => `${name} copies ${table} for tha
 const free = () => null;
 const SQL_DIALECT = { lock: free, noDrop: free, atomic: inTx, typeChange: copies, needsDefault: "warn", dropsKeys: false, dropsIndexes: true } as const;
 
-export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb" | "oracle", AlterDialect> = {
+export const ALTER: Record<AlterKey, AlterDialect> = {
   // renames first, then one ALTER TABLE with every other change, all in one transaction
   pg: {
     ...SQL_DIALECT,
     statements: pgStatements,
     typeChange: (table) => `Postgres rewrites ${table} for that and locks it till it's done. Values that don't cast make it fail.`,
     dropsKeys: true,
+  },
+  // PostgreSQL's, but CockroachDB runs schema changes as jobs and won't take some of them (ALTER COLUMN TYPE) inside a
+  // transaction, so its ALTERs land each on its own
+  crdb: {
+    ...SQL_DIALECT,
+    statements: pgStatements,
+    atomic: "each",
+    lands: "runs each ALTER as its own schema change",
+    typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.",
   },
   // one ALTER TABLE: MySQL commits DDL on its own, so one statement is what keeps it all-or-nothing
   my: {
@@ -347,21 +358,9 @@ export const ALTER: Record<"pg" | "my" | "mssql" | "sqlite" | "duckdb" | "oracle
   },
 };
 
-/** Each SQL engine's dialect. CockroachDB is PostgreSQL's, but runs schema changes as jobs and won't take some of
- *  them (ALTER COLUMN TYPE) inside a transaction, so its ALTERs land each on its own. ClickHouse and Cassandra are read only here (editLock says so
- *  first) and read as SQLite's, the plainest. */
-const DIALECTS: Partial<Record<Engine, AlterDialect>> = {
-  postgres: ALTER.pg,
-  supabase: ALTER.pg,
-  cockroach: { ...ALTER.pg, atomic: "each", lands: "runs each ALTER as its own schema change", typeChange: () => "CockroachDB rewrites the column as a schema change job. Values that don't cast make it fail.", dropsKeys: false },
-  mysql: ALTER.my,
-  mariadb: ALTER.my,
-  mssql: ALTER.mssql,
-  sqlite: ALTER.sqlite,
-  duckdb: ALTER.duckdb,
-  oracle: ALTER.oracle,
-};
-export const alterDialect = (engine: Engine): AlterDialect => DIALECTS[engine] ?? ALTER.sqlite;
+/** An engine's dialect, as its module names it (EngineDef's alter). An engine without a column editor reads as SQLite's,
+ *  the plainest */
+export const alterDialect = (engine: Engine): AlterDialect => ALTER[ENGINE_DEFS[engine].alter ?? "sqlite"];
 
 /** The statements that make the table match the drafts, in the order they run. */
 export function alterStatements(engine: Engine, schema: string, table: string, ds: ColDraft[]): string[] {

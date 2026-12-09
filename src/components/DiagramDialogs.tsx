@@ -3,20 +3,22 @@
  * DBML listing. Each closes on Esc and on a click outside it.
  */
 import "./DiagramDialogs.css";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState } from "react";
 import { save as saveDialog } from "@tauri-apps/plugin-dialog";
 import { api, errText } from "../lib/api";
 import { estimate } from "../lib/cells";
 import { withLinked, type DiagramDetail, type DiagramLayout, type DiagramModel } from "../lib/diagram";
-import { diagramSvg, svgToImage, toDbml, toMermaid, type DiagramPalette } from "../lib/diagramExport";
+import { dbmlSegs, diagramSvg, mermaidSegs, svgToImage, toDbml, toMermaid, type DiagramPalette } from "../lib/diagramExport";
+import type { Seg } from "../lib/esreq";
 import { useStore } from "../store";
-import type { DiagramTab } from "../types";
+import type { DiagramTab, Load } from "../types";
 import { Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { basename } from "../lib/platform";
 import { saveText } from "../lib/saveText";
 import { copyText } from "../lib/copyText";
 import { Dialog } from "./Dialog";
+import { Segs } from "./Segs";
 
 /** The theme's colours as the canvas paints them, for the image export */
 function palette(): DiagramPalette {
@@ -43,7 +45,7 @@ const blobBase64 = (b: Blob) =>
  * The table picker: the schema's tables as the tree has them (no extra read to open it), a filter, Select all and
  * Unselect all (the shown rows while filtering), Add linked tables (one read of the schema's keys, on demand).
  */
-export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; connId: string; allTables: { name: string; estimate: number | null }[]; loadingTree: "loading" | "loaded" | "error" | undefined }) {
+export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: DiagramTab; connId: string; allTables: { name: string; estimate: number | null }[]; loadingTree: Load<unknown>["state"] | undefined }) {
   const st = useStore.getState();
   const names = useMemo(() => allTables.map((t) => t.name), [allTables]);
   // what the person ticked; until then, the tables drawn, else the preset: a table's diagram gets its links after the
@@ -274,86 +276,10 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
   );
 }
 
-/**
- * The listing's colours: one line at a time, in the editor's SQL roles (tables, types, keywords, strings).
- * Copy and Save as file take the plain text, never these spans. The lines are numbered by CSS.
- */
-function mermaidLine(l: string): ReactNode {
-  let m: RegExpMatchArray | null;
-  if (l === "erDiagram") return <span className="q-k">{l}</span>;
-  m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/);
-  if (m)
-    return (
-      <>
-        {m[1]}
-        <span className="q-tb">{m[2]}</span> <span className="q-f">{m[3]}</span> <span className="q-tb">{m[4]}</span> <span className="q-c mm-p">:</span> <span className="q-s">{m[5]}</span>
-      </>
-    );
-  m = l.match(/^(\s*)(\S+) \{$/);
-  if (m)
-    return (
-      <>
-        {m[1]}
-        <span className="q-tb">{m[2]}</span> {"{"}
-      </>
-    );
-  m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/);
-  if (m)
-    return (
-      <>
-        {m[1]}
-        <span className="q-t">{m[2]}</span> {m[3]}
-        {m[4]
-          .split(" ")
-          .filter(Boolean)
-          .map((k, i) => (
-            <span key={i}>
-              {" "}
-              <span className={`mm-key mm-key--${k.toLowerCase()}`}>{k}</span>
-            </span>
-          ))}
-        {m[5] && <span className="q-s">{m[5]}</span>}
-      </>
-    );
-  return l;
-}
-function dbmlLine(l: string): ReactNode {
-  let m: RegExpMatchArray | null;
-  m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/);
-  if (m) {
-    const rest = m[3].match(/^ ([^{:]+)(.*)$/);
-    return (
-      <>
-        {m[1]}
-        <span className="q-k">{m[2]}</span>
-        {rest ? (
-          <>
-            {" "}
-            <span className="q-tb">{rest[1]}</span>
-            {rest[2]}
-          </>
-        ) : (
-          m[3]
-        )}
-      </>
-    );
-  }
-  m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/);
-  if (m && !l.trim().startsWith("("))
-    return (
-      <>
-        {m[1]}
-        {m[2]} <span className="q-t">{m[3]}</span>
-        {m[4] && <span className="q-c mm-p">{m[4]}</span>}
-      </>
-    );
-  return l;
-}
-
 /** Mermaid and DBML: the dialog's words, the file type, the listing and how its lines are coloured */
-const CODE: Record<"mermaid" | "dbml", { title: string; ext: string; help: string; word: string; build: (m: DiagramModel, schema: string) => string; line: (l: string) => ReactNode }> = {
-  mermaid: { title: "Mermaid code", ext: "mmd", word: "Mermaid code", build: toMermaid, line: mermaidLine, help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
-  dbml: { title: "DBML for dbdiagram.io", ext: "dbml", word: "DBML", build: toDbml, line: dbmlLine, help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
+const CODE: Record<"mermaid" | "dbml", { title: string; ext: string; help: string; word: string; build: (m: DiagramModel, schema: string) => string; segs: (l: string) => Seg[] }> = {
+  mermaid: { title: "Mermaid code", ext: "mmd", word: "Mermaid code", build: toMermaid, segs: mermaidSegs, help: "Paste it where Mermaid renders: a Markdown file on GitHub or GitLab, Notion, or the Mermaid live editor. It lists every column of the tables drawn." },
+  dbml: { title: "DBML for dbdiagram.io", ext: "dbml", word: "DBML", build: toDbml, segs: dbmlSegs, help: "Paste it into the editor at dbdiagram.io (Capy never goes there or sends it anything). It lists every column of the tables drawn, their keys and references." },
 };
 
 /** Mermaid or DBML of the tables drawn: Copy, or Save as file */
@@ -376,7 +302,7 @@ export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "merm
           <pre className="ec-code" tabIndex={0} aria-label="Code">
             {text.split("\n").map((l, i) => (
               <span key={i} className="l">
-                {c.line(l)}
+                <Segs segs={c.segs(l)} />
               </span>
             ))}
           </pre>

@@ -1,7 +1,8 @@
 import "./DocCards.css";
 import { useMemo, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "../store";
-import { fieldsOf, shellInline, shellKey, shellPretty, typeOf } from "../lib/bson";
+import { shellKey, shellPretty } from "../lib/bson";
+import { exampleDraft, isContainer, live, scalarText } from "../lib/docCards";
 import {
   EDIT_TYPES,
   TYPE_LABEL,
@@ -41,21 +42,6 @@ export interface DocEdit {
 /** at: the document's index; -1 is a new document added at the top. note: what a new card says it is */
 type Mode = { kind: "edit" | "del" | "new"; at: number; draft: Field[]; err?: string; busy?: boolean; focus?: string; note?: string; blank?: boolean };
 
-const isContainer = (f: Field) => f.type === "object" || f.type === "array";
-const hex24 = () => Array.from({ length: 24 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("");
-/** an empty value of each type, as the editor holds it (Example from fields) */
-const EMPTY: Partial<Record<Field["type"], () => string>> = {
-  string: () => "",
-  int32: () => "0",
-  int64: () => "0",
-  double: () => "0",
-  decimal128: () => "0",
-  bool: () => "false",
-  date: () => new Date().toISOString(),
-  objectId: hex24,
-};
-const live = (fs: Field[] | undefined) => (fs ?? []).filter((k) => !k.removed);
-
 /** a closed object: Object and its field names; a closed array: Array (n) and its first values */
 function Peek({ f, json }: { f: Field; json?: boolean }) {
   const kids = live(f.kids);
@@ -69,29 +55,6 @@ function Peek({ f, json }: { f: Field; json?: boolean }) {
       {peek && <span className="jv-peek">{peek}</span>}
     </>
   );
-}
-
-/** a scalar in mongosh's words, from the draft (what is shown when not editing); json: as JSON writes it (Elasticsearch) */
-function scalarText(f: Field, json?: boolean): string {
-  if (f.locked !== undefined) return f.locked;
-  if (json) return f.type === "string" ? JSON.stringify(f.text) : f.type === "null" ? "null" : f.text;
-  if (f.orig && f.orig.type === f.type && f.orig.text === f.text && typeOf(f.orig.value) === f.type) return shellInline(f.orig.value);
-  switch (f.type) {
-    case "string":
-      return `'${f.text}'`;
-    case "int64":
-      return `Long('${f.text}')`;
-    case "decimal128":
-      return `Decimal128('${f.text}')`;
-    case "objectId":
-      return `ObjectId('${f.text}')`;
-    case "date":
-      return `ISODate('${f.text}')`;
-    case "null":
-      return "null";
-    default:
-      return f.text;
-  }
 }
 
 /** an editable value: the type's wrapper around a box as wide as its text */
@@ -169,6 +132,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
   };
   const doc = (i: number) => docs[i] as Record<string, unknown>;
   const noun = extra?.noun ?? "document";
+  const Noun = `${noun[0].toUpperCase()}${noun.slice(1)}`;
   const idOf = (i: number) => doc(i)?._id;
 
   async function send() {
@@ -418,37 +382,10 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     e.clipboardData.setData("text/plain", out);
   }
 
-  // Example from fields: the paths and types the Fields tab lists (from the documents on this page; nothing is
-  // read), as a document with an empty value of each field's type. An array of objects gets one object; _id is
-  // left to the server. A field's first type seen wins, null only when it is all there was.
+  // Example from fields (lib/docCards.ts): opens with its objects and arrays unfolded
   function example() {
-    const fields = fieldsOf(docs);
-    type Node = { type?: string; kids: Map<string, Node> };
-    const root: Node = { kids: new Map() };
-    for (const { path, types } of fields) {
-      if (path === "_id") continue;
-      const t = types.split(", ").find((x) => x !== "null") ?? "null";
-      let at = root;
-      path.split(".").forEach((p, i, parts) => {
-        if (!at.kids.has(p)) at.kids.set(p, { kids: new Map() });
-        at = at.kids.get(p)!;
-        if (i === parts.length - 1) at.type = t;
-        else if (at.type === "array of object") {
-          if (!at.kids.has("0")) at.kids.set("0", { type: "object", kids: new Map() });
-          at = at.kids.get("0")!;
-        }
-      });
-    }
-    const make = (key: string, n: Node): Field => {
-      const raw = n.type === "array of object" ? "array" : (n.type ?? "object");
-      // a type the editor cannot write (binary, regex…) starts as null
-      const type = ((EDIT_TYPES as readonly string[]).includes(raw) ? raw : "null") as Field["type"];
-      const f = { ...newField(key), type, text: EMPTY[type]?.() ?? "" };
-      if (type === "object" || type === "array") f.kids = [...n.kids].map(([k, c]) => make(k, c));
-      return f;
-    };
-    const draft = [...root.kids].map(([k, n]) => make(k, n));
-    setMode((m) => m && { ...m, draft, blank: false, focus: undefined, note: `Example from the ${fields.length} fields on this page, not inserted yet` });
+    const { draft, fields } = exampleDraft(docs);
+    setMode((m) => m && { ...m, draft, blank: false, focus: undefined, note: `Example from the ${fields} fields on this page, not inserted yet` });
     fold(containers(draft, "", -1), true);
   }
 
@@ -467,9 +404,9 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     const hasId = idOf(at) !== undefined;
     const noId = "The projection leaves _id out, so this document can't be picked out to change";
     return (
-      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`} onKeyDown={onKey} onCopy={(e) => onCopy(e, at, fields, editing)}>
+      <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${Noun} ${at + 1}`} onKeyDown={onKey} onCopy={(e) => onCopy(e, at, fields, editing)}>
         {!mine && (
-          <div className="jv-acts" role="toolbar" aria-label={`${noun[0].toUpperCase()}${noun.slice(1)} ${at + 1}`}>
+          <div className="jv-acts" role="toolbar" aria-label={`${Noun} ${at + 1}`}>
             <button
               type="button"
               className="icon-btn"

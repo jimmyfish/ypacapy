@@ -14,6 +14,7 @@ import { Box, KvTable } from "./DocPaneKit";
 import { DocTabPane, useDocTab } from "./DocTabPane";
 import { ChevronDown, ListTree, MoveUpRight, ScanSearch, Shredder, ico, icoC } from "./Icon";
 import { EmptyRow, InfoState } from "./EmptyState";
+import { InfoTable } from "./InfoTable";
 
 /** a point's vectors, read when its card asks (one GET points/<id>); by the point's id */
 type VecState = { busy?: boolean; vec?: Record<string, unknown> | null; err?: string };
@@ -312,33 +313,18 @@ function QdInfoView({ tab, info }: { tab: TableTab; info: QdInfo }) {
     <div className="structure">
       <h3>Collection</h3>
       <KvTable rows={rows} />
-      <h3>Vectors</h3>
-      {info.vectors.length ? (
-        <div className="grid-wrap">
-          <table className="grid">
-            <thead>
-              <tr>
-                <th scope="col">Name</th>
-                <th scope="col">Size</th>
-                <th scope="col">Distance</th>
-                <th scope="col">Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {info.vectors.map((v) => (
-                <tr key={v.name}>
-                  <td className="mono">{v.name || <span className="muted">unnamed</span>}</td>
-                  <td className={v.sparse ? undefined : "num"}>{v.sparse ? "sparse" : (v.size ?? "")}</td>
-                  <td>{v.distance ?? ""}</td>
-                  <td>{v.note}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <EmptyRow icon={MoveUpRight} title="No vectors configured." line="The collection's config names none." />
-      )}
+      <InfoTable
+        title="Vectors"
+        rows={info.vectors}
+        rowKey={(v) => v.name}
+        cols={[
+          { head: "Name", cls: "mono", cell: (v) => v.name || <span className="muted">unnamed</span> },
+          { head: "Size", cls: (v) => (v.sparse ? undefined : "num"), cell: (v) => (v.sparse ? "sparse" : (v.size ?? "")) },
+          { head: "Distance", cell: (v) => v.distance ?? "" },
+          { head: "Details", cell: (v) => v.note },
+        ]}
+        empty={<EmptyRow icon={MoveUpRight} title="No vectors configured." line="The collection's config names none." />}
+      />
       <h3>Index</h3>
       <KvTable rows={index.flatMap(([k, v, note]) => (v === null ? [] : [[k, num(v), note] as [string, string, string?]]))} />
       {info.aliases.length > 0 && (
@@ -356,34 +342,18 @@ function QdInfoView({ tab, info }: { tab: TableTab; info: QdInfo }) {
 function QdIndexView({ tab, info }: { tab: TableTab; info: QdInfo }) {
   return (
     <div className="structure">
-      <h3>Payload index</h3>
-      <p className="fields-note">From payload_schema in GET collections/{tab.table}. A filter on any field works; an index makes it fast, and order_by needs a range index (integer, float or datetime).</p>
-      {info.payloadIndex.length ? (
-        <div className="grid-wrap">
-          <table className="grid">
-            <thead>
-              <tr>
-                <th scope="col">Field</th>
-                <th scope="col">Type</th>
-                <th scope="col" className="num">
-                  Points
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {info.payloadIndex.map((f) => (
-                <tr key={f.field}>
-                  <td className="fpath">{f.field}</td>
-                  <td className="mono">{f.kind}</td>
-                  <td className="num">{f.points?.toLocaleString() ?? ""}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      ) : (
-        <EmptyRow icon={ListTree} title="No payload indexes." line="Filters still work; they read every point's payload." />
-      )}
+      <InfoTable
+        title="Payload index"
+        note={<>From payload_schema in GET collections/{tab.table}. A filter on any field works; an index makes it fast, and order_by needs a range index (integer, float or datetime).</>}
+        rows={info.payloadIndex}
+        rowKey={(f) => f.field}
+        cols={[
+          { head: "Field", cls: "fpath", cell: (f) => f.field },
+          { head: "Type", cls: "mono", cell: (f) => f.kind },
+          { head: "Points", headClass: "num", cls: "num", cell: (f) => f.points?.toLocaleString() ?? "" },
+        ]}
+        empty={<EmptyRow icon={ListTree} title="No payload indexes." line="Filters still work; they read every point's payload." />}
+      />
       <ReadAgain tab={tab} />
     </div>
   );

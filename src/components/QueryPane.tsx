@@ -2,8 +2,9 @@ import "./QueryPane.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
-import { caps, ENGINE_LABEL, ENGINE_NAME, isFile, PORTS } from "../lib/caps";
-import { supabaseWay } from "../lib/supabase";
+import { caps, ENGINE_LABEL, ENGINE_NAME, PORTS } from "../lib/caps";
+import { addrOf } from "../lib/connSpec";
+import { supabaseWay } from "../lib/engine/supabase";
 import { applyEdit } from "../lib/textEdit";
 import { scanHint } from "../lib/complete";
 import { api, errText } from "../lib/api";
@@ -16,9 +17,6 @@ import { RefreshBtn, RunGroup } from "./RunKit";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
 import { useRunKey } from "../lib/useRunKey";
-
-/** "a", "a and b", "a, b and c" */
-const listAnd = (w: string[]) => (w.length < 2 ? w.join("") : `${w.slice(0, -1).join(", ")} and ${w[w.length - 1]}`);
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -45,10 +43,10 @@ function CtxSelect({ label, value, options, onChange }: { label: string; value: 
   );
 }
 
-/** DynamoDB's Reads on the query line, in its words */
+/** Reads on the query line, where reads pick their consistency (DynamoDB), in its words */
 const READS = ["Eventually consistent", "Strongly consistent"];
 
-/** tabId: the query tab whose line this is (DynamoDB keeps its Reads per query tab) */
+/** tabId: the query tab whose line this is (Reads are kept per query tab) */
 export function QueryContext({ tabId }: { tabId?: string }) {
   const { conn, session } = useCurrent();
   const strong = useStore((s) => (tabId ? s.strongReads[tabId] : undefined));
@@ -59,8 +57,9 @@ export function QueryContext({ tabId }: { tabId?: string }) {
   const ctx = family(conn.engine).ctx;
   const way = conn.engine === "supabase" ? supabaseWay(conn.host, conn.port ?? PORTS.supabase) : null;
   const sbPool = way === "direct" ? null : way;
-  // DynamoDB: one region per connection, nothing to pick; Reads is the query tab's, starting at the connection's own
-  if (conn.engine === "dynamodb")
+  const can = caps(conn.engine);
+  // one region per connection (DynamoDB), nothing to pick; Reads is the query tab's, starting at the connection's own
+  if (can.regionIsSchema)
     return (
       <div className="ctx">
         <span className={`e e-${conn.engine}`}>{ENGINE_LABEL[conn.engine]}</span>
@@ -71,7 +70,7 @@ export function QueryContext({ tabId }: { tabId?: string }) {
             <span className="dy-region">{session.schema || info.defaultSchema}</span>
           </>
         )}
-        {tabId && <CtxSelect label="Reads" value={READS[(strong ?? conn.strongReads) ? 1 : 0]} options={READS} onChange={(v) => st.setStrongReads(tabId, v === READS[1])} />}
+        {can.consistentReads && tabId && <CtxSelect label="Reads" value={READS[(strong ?? conn.strongReads) ? 1 : 0]} options={READS} onChange={(v) => st.setStrongReads(tabId, v === READS[1])} />}
       </div>
     );
   return (
@@ -95,13 +94,13 @@ export function QueryContext({ tabId }: { tabId?: string }) {
           </span>
         </>
       )}
-      {!ctx && !isFile(conn.engine) && info && (
+      {!ctx && addrOf(conn.engine) !== "file" && info && (
         <>
           <span className="sep">/</span>
-          <CtxSelect label={caps(conn.engine).db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
+          <CtxSelect label={can.db} value={session.database} options={info.databases} onChange={(v) => void st.setDatabase(v)} />
         </>
       )}
-      {caps(conn.engine).schemaPick && info && (
+      {can.schemaPick && info && (
         <>
           <span className="sep">/</span>
           <CtxSelect label="Schema" value={session.schema} options={info.schemas} onChange={(v) => st.setSchema(v)} />
@@ -132,18 +131,19 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       load: (s, t) => useStore.getState().loadColumns(s, t),
     };
   }, [engine, fam, status, schema, info, tree, columns]);
-  // DynamoDB: a select whose where doesn't give the table's partition key reads with a scan; said before it runs,
-  // from what autocomplete knows (the tree and the columns cache). A table not in the cache yet is read once, as
-  // autocomplete would read it
+  // an engine that scans (DynamoDB): a select whose where doesn't give the table's partition key reads with a scan;
+  // said before it runs, from what autocomplete knows (the tree and the columns cache). A table not in the cache yet
+  // is read once, as autocomplete would read it
+  const scans = caps(engine).scans;
   const scan = useMemo(() => {
-    if (engine !== "dynamodb" || status !== "open" || !schema || !tree || !columns) return null;
+    if (!scans || status !== "open" || !schema || !tree || !columns) return null;
     return scanHint(tab.sql, { schema, tables: (s) => (tree[s]?.state === "loaded" ? tree[s].data?.tables : undefined), columns: (s, t) => columns[`${s}.${t}`] });
-  }, [engine, status, schema, tree, columns, tab.sql]);
+  }, [scans, status, schema, tree, columns, tab.sql]);
   useEffect(() => {
     if (scan?.kind === "load") useStore.getState().loadColumns(scan.schema, scan.table);
   }, [scan?.kind === "load" ? `${scan.schema}.${scan.table}` : ""]);
-  const scanSaid =
-    scan?.kind !== "scan" ? null : scan.attrs.length ? `${listAnd(scan.attrs)} ${scan.attrs.length === 1 ? "isn't a key" : "aren't keys"} of ${scan.table}` : `the where doesn't give ${scan.key}, the partition key of ${scan.table}, with =`;
+  // why it's a scan, in the engine's words
+  const scanWhy = scan?.kind === "scan" && scans ? scans.why(scan) : null;
   // Format goes through applyEdit, like Tab and the comment toggle, so ⌘Z brings the text back as typed
   const formatEditor = () => {
     const el = editor.current;
@@ -309,7 +309,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
               </>
             }
             tools={
-              !fam.format && !scanSaid ? undefined : (
+              !fam.format && !scanWhy ? undefined : (
                 <>
                   {fam.format && (
                     <button type="button" className="btn btn--quiet" onClick={formatEditor}>
@@ -317,10 +317,10 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
                       Format
                     </button>
                   )}
-                  {scanSaid && (
-                    <span className="dy-hint" title={`${scanSaid[0].toUpperCase()}${scanSaid.slice(1)}, so DynamoDB reads every item to find these`}>
+                  {scanWhy && (
+                    <span className="dy-hint" title={`${scanWhy[0].toUpperCase()}${scanWhy.slice(1)}, so ${caps(engine).name} reads every item to find these`}>
                       <ScanSearch {...ico} />
-                      A scan: {scanSaid}
+                      A scan: {scanWhy}
                     </span>
                   )}
                 </>

@@ -12,6 +12,7 @@ import { FieldPath } from "./DocPaneKit";
 import { DocTabPane, useDocTab } from "./DocTabPane";
 import { Braces, Key, KeyRound, Link, Plus, ico } from "./Icon";
 import { EmptyRow, InfoState } from "./EmptyState";
+import { InfoTable } from "./InfoTable";
 
 /**
  * A MongoDB collection: its documents under the query bar (find(filter, project).sort().skip().limit(), no sort
@@ -61,80 +62,49 @@ export function CollectionPane({ tab }: { tab: TableTab }) {
   const structure =
     tab.view === "columns" ? (
       <div className="structure">
-        <h3>Fields</h3>
-        <p className="fields-note">
-          From the {n} document{n === 1 ? "" : "s"} on this page. Capy doesn't dig through the whole collection, so a field that lives only on other documents isn't here.
-        </p>
-        {fields.length ? (
-          <div className="grid-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">Field</th>
-                  <th scope="col">Types seen</th>
-                  <th scope="col">In documents</th>
-                  <th scope="col">Index</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fields.map((f) => {
-                  const ix = info?.indexes.find((i) => new RegExp(`^\\{ "?${f.path.replace(/[.$]/g, "\\$&")}"?:`).test(i.columns));
-                  return (
-                    <tr key={f.path}>
-                      <td className="fpath">
-                        <FieldPath path={f.path} />
-                      </td>
-                      <td>{f.types}</td>
-                      <td className="num">{f.count === n ? `all ${n}` : `${f.count} of ${n}`}</td>
-                      <td>
-                        {ix && (
-                          <span className="key">
-                            {ix.primary ? <Key {...ico} /> : <Link {...ico} />}
-                            {ix.name}
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyRow icon={Braces} title="Read some documents first." line="Fields come from the page." />
-        )}
+        <InfoTable
+          title="Fields"
+          note={<>From the {n} document{n === 1 ? "" : "s"} on this page. Capy doesn't dig through the whole collection, so a field that lives only on other documents isn't here.</>}
+          rows={fields}
+          rowKey={(f) => f.path}
+          cols={[
+            { head: "Field", cls: "fpath", cell: (f) => <FieldPath path={f.path} /> },
+            { head: "Types seen", cell: (f) => f.types },
+            { head: "In documents", cls: "num", cell: (f) => (f.count === n ? `all ${n}` : `${f.count} of ${n}`) },
+            {
+              head: "Index",
+              cell: (f) => {
+                const ix = info?.indexes.find((i) => new RegExp(`^\\{ "?${f.path.replace(/[.$]/g, "\\$&")}"?:`).test(i.columns));
+                return (
+                  ix && (
+                    <span className="key">
+                      {ix.primary ? <Key {...ico} /> : <Link {...ico} />}
+                      {ix.name}
+                    </span>
+                  )
+                );
+              },
+            },
+          ]}
+          empty={<EmptyRow icon={Braces} title="Read some documents first." line="Fields come from the page." />}
+        />
       </div>
     ) : !info ? (
       <InfoState what="indexes" error={tab.infoError} />
     ) : (
       <div className="structure">
-        <h3>Indexes</h3>
-        {info.indexes.length ? (
-          <div className="grid-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">Name</th>
-                  <th scope="col">Keys</th>
-                  <th scope="col">Unique</th>
-                  <th scope="col">Options</th>
-                </tr>
-              </thead>
-              <tbody>
-                {info.indexes.map((i) => (
-                  <tr key={i.name}>
-                    <td>{i.name}</td>
-                    <td className="mono">{i.columns}</td>
-                    <td>{i.unique ? "yes" : "no"}</td>
-                    <td className="mono">{i.method}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyRow icon={KeyRound} title="No indexes." line="A view has none of its own." />
-        )}
+        <InfoTable
+          title="Indexes"
+          rows={info.indexes}
+          rowKey={(i) => i.name}
+          cols={[
+            { head: "Name", cell: (i) => i.name },
+            { head: "Keys", cls: "mono", cell: (i) => i.columns },
+            { head: "Unique", cell: (i) => (i.unique ? "yes" : "no") },
+            { head: "Options", cls: "mono", cell: (i) => i.method },
+          ]}
+          empty={<EmptyRow icon={KeyRound} title="No indexes." line="A view has none of its own." />}
+        />
       </div>
     );
 

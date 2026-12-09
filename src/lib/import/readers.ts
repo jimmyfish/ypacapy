@@ -3,9 +3,10 @@
 
 import type { Engine } from "../../types";
 import { ADO_SERVER, GEN_URL, MSSQL_JDBC, normUrl, parseUrl, portWritten, type UrlParts } from "../connUrl";
+import { connSpec } from "../connSpec";
 import { PORTS, SCHEME_ENGINE } from "../caps";
 import { family } from "../engines";
-import { SUPABASE_PASSWORD_PLACEHOLDER } from "../supabase";
+import { SUPABASE_PASSWORD_PLACEHOLDER } from "../engine/supabase";
 
 /** one key and its value as the text holds it */
 export interface Entry {
@@ -274,7 +275,8 @@ export function dbUrl(v: string): boolean {
 export function readUrl(raw: string, hint: Engine | null): UrlRead | null {
   // jdbc:, the +driver and the scheme aliases: parseUrl reads them too (normUrl); here the scheme as written is kept
   const { url: v, jdbc, scheme, hier } = normUrl(raw);
-  const current: Engine = hint === "clickhouse" || hint === "mariadb" ? hint : "postgres";
+  // a hint that reads its URLs as if picked (ClickHouse: http://; MariaDB: mysql://); else none is picked
+  const current: Engine = hint && connSpec(hint).read?.hinted ? hint : "postgres";
   const parts = parseUrl(v, current);
   if (!parts) return null;
   // Supabase's Connect string says [YOUR-PASSWORD] where the password goes: that's no password, so it's left out

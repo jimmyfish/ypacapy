@@ -2,88 +2,25 @@ import "./KeyPane.css";
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useCurrent, useStore } from "../store";
 import { duration, ttlLeft } from "../lib/time";
-import type { Edits } from "../lib/edit";
+import { redisHashEdit } from "../lib/redisHash";
 import type { KeyTab, ResultSet } from "../types";
 import { RunGroup } from "./RunKit";
 import { ResultGrid, type GridEdit } from "./ResultGrid";
+import { Pager } from "./ResultTools";
 import { readWhole, redisArg, redisType } from "../lib/rediscli";
 import { RedisType } from "./RedisType";
 import { Select } from "./Select";
-import { useDismiss } from "./useDismiss";
+import { useDismiss } from "../lib/usePopover";
 import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/dialect";
-import { ChevronLeft, ChevronRight, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
+import { ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { RunBody } from "./RunBody";
 import { isMod, keyLabel } from "../lib/platform";
 import { copyText } from "../lib/copyText";
 import { outcomeOf } from "../lib/runState";
 import { useModKey } from "../lib/useRunKey";
-import { jsonHtml, jsonTokens } from "../lib/jsonTokens";
-
-/**
- * JSON text, pretty (two spaces); null when the text is not JSON. Reindented token by token, never parsed and
- * printed again, so numbers too big for a double and strings stay exactly as written (Save writes this text).
- */
-function prettyJson(text: string): string | null {
-  const t = text.trim();
-  if (!/^[{[]/.test(t) || !isJson(t)) return null;
-  const m = minifyJson(t);
-  let out = "";
-  let depth = 0;
-  const nl = () => `\n${"  ".repeat(depth)}`;
-  for (let i = 0; i < m.length; i++) {
-    const ch = m[i];
-    if (ch === '"') {
-      // a whole string, escapes and all
-      let j = i + 1;
-      while (j < m.length && m[j] !== '"') j += m[j] === "\\" ? 2 : 1;
-      out += m.slice(i, j + 1);
-      i = j;
-    } else if (ch === "{" || ch === "[") {
-      // an empty object or array stays on one line
-      if (m[i + 1] === (ch === "{" ? "}" : "]")) {
-        out += ch + m[++i];
-        continue;
-      }
-      depth++;
-      out += ch + nl();
-    } else if (ch === "}" || ch === "]") {
-      depth--;
-      out += nl() + ch;
-    } else if (ch === ",") out += `,${nl()}`;
-    else if (ch === ":") out += ": ";
-    else out += ch;
-  }
-  return out;
-}
-
-/** JSON text without the whitespace between its tokens; strings and numbers stay exactly as written */
-function minifyJson(text: string): string {
-  let out = "";
-  let inStr = false;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (inStr) {
-      out += ch;
-      if (ch === "\\") out += text[++i] ?? "";
-      else if (ch === '"') inStr = false;
-    } else if (ch === '"') {
-      inStr = true;
-      out += ch;
-    } else if (!/\s/.test(ch)) out += ch;
-  }
-  return out;
-}
-
-const isJson = (t: string) => {
-  try {
-    JSON.parse(t);
-    return true;
-  } catch {
-    return false;
-  }
-};
+import { isJson, jsonLinesHtml, jsonTokens, minifyJson, prettyJson } from "../lib/jsonTokens";
 
 /** the JSON view's and the editor's colours, by token */
 const JSON_CLS = { key: "j-key", str: "j-str", num: "j-num", lit: "j-num", punct: "j-p" } as const;
@@ -92,12 +29,7 @@ const JSON_CLS = { key: "j-key", str: "j-str", num: "j-num", lit: "j-num", punct
  * The string editor's colouring: JSON keys, strings, numbers and punctuation in the JSON view's colours, one
  * <span class="l"> per line (the caret's line marked). Text that isn't JSON is coloured as far as it reads.
  */
-function highlightJson(src: string, cur?: number): string {
-  return src
-    .split("\n")
-    .map((l, i) => `<span class="l${i === cur ? " cur" : ""}">${jsonHtml(l, JSON_CLS)}</span>`)
-    .join("");
-}
+const highlightJson = (src: string, cur?: number) => jsonLinesHtml(src, JSON_CLS, cur);
 
 /** plain text, line by line, for a string that isn't JSON */
 const highlightPlain = (src: string, cur?: number) =>
@@ -105,9 +37,6 @@ const highlightPlain = (src: string, cur?: number) =>
     .split("\n")
     .map((l, i) => `<span class="l${i === cur ? " cur" : ""}">${esc(l)}</span>`)
     .join("");
-
-/** a value redis-cli showed with \xHH escapes: its bytes are not UTF-8 text, so editing the text would change them */
-const looksBinary = (v: string | null) => v !== null && /\\x[0-9a-f]{2}/i.test(v);
 
 const UNITS: [number, string][] = [
   [1, "seconds"],
@@ -271,34 +200,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   if (!conn || !session) return null;
   const open = session.status === "open";
   // a hash's values are edited in the grid: HSET for the changed ones, HDEL for the deleted fields
-  const hashEdit: GridEdit | undefined =
-    type === "hash" && set
-      ? {
-          target: { engine: "redis", from: tab.key, table: tab.key, cols: [null, "value"], by: { kind: "pk", cols: [0] } },
-          connId: conn.id,
-          connName: conn.name,
-          database: session.database,
-          tabId: tab.id,
-          setIdx: 0,
-          saveTitle: `Write the changes with HSET and HDEL  ${keyLabel("⌘S")}`,
-          rowWord: "field",
-          noNull: true,
-          lockCell: (r) => (looksBinary(set.rows[r][0]) || looksBinary(set.rows[r][1]) ? "This field may hold raw bytes (shown as \\xHH), so edit it in a query tab." : null),
-          onSaved: () => {},
-          save: (base: ResultSet, e: Edits) => {
-            const k = redisArg(tab.key);
-            const sets = Object.entries(e.cells).filter(([r, c]) => !e.deleted[Number(r)] && 1 in c);
-            const dels = Object.keys(e.deleted).map(Number);
-            if (dels.some((r) => looksBinary(base.rows[r][0]))) return Promise.resolve("A deleted field may hold raw bytes (shown as \\xHH). Delete it in a query tab.");
-            const lines = [
-              ...(sets.length ? [`HSET ${k} ${sets.map(([r, c]) => `${redisArg(base.rows[Number(r)][0] ?? "")} ${redisArg(c[1] ?? "")}`).join(" ")}`] : []),
-              ...(dels.length ? [`HDEL ${k} ${dels.map((r) => redisArg(base.rows[r][0] ?? "")).join(" ")}`] : []),
-            ];
-            const what = [sets.length ? `changes ${sets.length} field${sets.length === 1 ? "" : "s"}` : "", dels.length ? `deletes ${dels.length} field${dels.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
-            return st.writeKey(tab.id, lines.join("\n"), { help: `It ${what} of ${tab.key}, on ${conn.name}.`, label: "Save" });
-          },
-        }
-      : undefined;
+  const hashEdit: GridEdit | undefined = type === "hash" && set ? redisHashEdit(tab, conn, session.database) : undefined;
   // a string: Edit opens the value in a text box; Save writes SET … KEEPTTL so the expiry stays
   const canEditStr = !!d && type === "string" && !d.binary && !d.cut && open;
   const startStr = () => {
@@ -348,17 +250,19 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const span = offset !== null ? `${offset + from!} to ${offset + from! + n - 1}` : `Page ${tab.page + 1}`;
   const hasNext = tab.starts.length > tab.page + 1;
   const foot = (
-    <div className="grid-foot">
-      <span>
-        {span}
-        {len !== null && offset !== null ? ` of ${len.toLocaleString()}` : ""}
-      </span>
-      <button type="button" className="icon-btn" aria-label={t?.prev ?? "Previous page"} disabled={tab.page === 0 || busy} onClick={() => void st.readKey(tab.id, { page: tab.page - 1 })}>
-        <ChevronLeft {...ico} />
-      </button>
-      <button type="button" className="icon-btn" aria-label={t?.next ?? "Next page"} disabled={!hasNext || busy} onClick={() => void st.readKey(tab.id, { page: tab.page + 1 })}>
-        <ChevronRight {...ico} />
-      </button>
+    <div className="grid-foot rk-foot">
+      <Pager
+        range={
+          <>
+            {span}
+            {len !== null && offset !== null ? ` of ${len.toLocaleString()}` : ""}
+          </>
+        }
+        prevLabel={t?.prev}
+        nextLabel={t?.next}
+        onPrev={tab.page === 0 || busy ? undefined : () => void st.readKey(tab.id, { page: tab.page - 1 })}
+        onNext={!hasNext || busy ? undefined : () => void st.readKey(tab.id, { page: tab.page + 1 })}
+      />
     </div>
   );
   const lead = t?.lead ? (
@@ -642,6 +546,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             ),
           }}
           reread={() => void useStore.getState().readKey(tab.id, { page: tab.page })}
+          // a key's read says nothing under Stopped: Redis's own stopped words are about a command a console ran
+          cancelledLine={null}
         >
           {body}
         </RunBody>

@@ -1,7 +1,7 @@
 /**
  * Each engine family, in one place: what its console takes and says, how the guard asks about it, what its tabs
  * and its results are called. A screen asks `family(engine)` for the value instead of asking which engine it is;
- * a new engine is a new row of lib/caps.ts (and a spec here, when it is a new kind of engine). Every table keyed by Family is
+ * a new engine is a new module in lib/engine/ (and a spec here, when it is a new kind of engine). Every table keyed by Family is
  * whole (a Record, not a Partial), so a new family doesn't compile until each place says what it does: its views
  * (Sidebar's SIDES, App's TABLE_PANES, TabsBar's TAB_ICONS). A REST family's words and reads are its spec's rest, one
  * file each (lib/esTab.ts, lib/qdTab.ts).
@@ -129,7 +129,7 @@ const SQL: FamilySpec = {
   rowUnit: "rows",
   queries: ["Row limit", "Added to a select that has no limit of its own", "Statement timeout", "0 lets a statement run as long as it takes", "Keeps idle connections open with select 1"],
   write: /^(insert|update|delete|merge|replace|upsert|alter|drop|create|truncate|rename|grant|revoke|call|exec|execute|copy|vacuum|reindex|cluster|load)\b/i,
-  guard: { rows: null, all: STATEMENTS.map(([k]) => k) },
+  guard: { rows: null, all: [...STATEMENTS] },
   results: {
     ...SQL_ORDER,
     set: "Result",

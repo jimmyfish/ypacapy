@@ -6,7 +6,7 @@
 
 import { isObj } from "./bson";
 import { jsonHtml } from "./jsonTokens";
-import type { DocFormats } from "../types";
+import type { AskTarget, DocFormats } from "../types";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)([\s\S]*)$/i;
@@ -129,14 +129,11 @@ function flatten(prefix: string, v: unknown, out: [string, unknown][]) {
 /** A hit as a document card shows it: its _id, then its _source */
 export const hitDoc = (h: unknown): unknown => (isObj(h) && isObj(h._source) ? { _id: h._id, ...h._source } : h);
 
-/** The write guard's ask for one Elasticsearch request (its op, as es_req.rs names it): what it does, the button's word */
-export function esAskWords(op: string): { sub: string; label?: string } | null {
-  const drop = /^DELETE (_data_stream\/)?([^\s/?]+)\/?$/.exec(op);
-  if (drop && !drop[2].startsWith("_")) {
-    return drop[1]
-      ? { sub: `It deletes the data stream ${drop[2]}, its backing indices and every document in them.`, label: "Delete data stream" }
-      : { sub: `It deletes the index ${drop[2]} and every document in it.`, label: "Delete index" };
-  }
+/** The write guard's ask for one Elasticsearch request (its op as Rust labels it, and what it acts on when Rust names
+ *  it): what it does, the button's word */
+export function esAskWords(op: string, target?: AskTarget): { sub: string; label?: string } | null {
+  if (target?.kind === "dataStream") return { sub: `It deletes the data stream ${target.name}, its backing indices and every document in them.`, label: "Delete data stream" };
+  if (target?.kind === "index") return { sub: `It deletes the index ${target.name} and every document in it.`, label: "Delete index" };
   const by: Record<string, { sub: string; label?: string }> = {
     _delete_by_query: { sub: "It deletes every document the query matches.", label: "Delete" },
     _update_by_query: { sub: "It changes every document the query matches." },

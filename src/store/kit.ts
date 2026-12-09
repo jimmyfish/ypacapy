@@ -1,10 +1,11 @@
 import { errText } from "../lib/api";
 import { changeCount } from "../lib/alter";
+import { docsToSet } from "../lib/bson";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
 import { editCount, type Edits } from "../lib/edit";
 import { isLost } from "../lib/tabPages";
-import { lostRun, type Approval, type Ask, type QueryTab, type RunOutcome, type Session, type Tab, type TabKind, type TabOf } from "../types";
-import type { AskSubject, Modal, State } from "./types";
+import { lostRun, type Approval, type Ask, type ColMeta, type QueryTab, type ResultSet, type RunOutcome, type RunState, type Session, type Tab, type TabKind, type TabOf } from "../types";
+import type { AskSubject, Ctx, Modal, State } from "./types";
 
 /** Helpers store.ts and its slices share. */
 
@@ -62,6 +63,98 @@ export const editsAt = (st: Pick<State, "edits">, tabId: string, setIdx: number)
 
 /** how many grid edits wait on a tab, over its result sets */
 export const editsIn = (edits: State["edits"], tabId: string): number => Object.values(edits[tabId] ?? {}).reduce((n, e) => n + editCount(e), 0);
+
+/** The store's maps kept by tab id beside the tab itself: grid edits, column drafts, DynamoDB's Reads, rows per page */
+type TabMaps = Pick<State, "edits" | "colEdits" | "strongReads" | "pageRows">;
+
+/** The per-tab maps without `ids`: what closing those tabs leaves (store.ts dropTabs sets it). A map that has none
+ *  of them is returned as it was, so what reads it doesn't draw again. */
+export function withoutTabs(st: TabMaps, ids: string[]): TabMaps {
+  const drop = <T,>(m: Record<string, T>): Record<string, T> => {
+    if (!ids.some((id) => id in m)) return m;
+    const next = { ...m };
+    for (const id of ids) delete next[id];
+    return next;
+  };
+  return { edits: drop(st.edits), colEdits: drop(st.colEdits), strongReads: drop(st.strongReads), pageRows: drop(st.pageRows) };
+}
+
+/** The sessions with tab `tabId` changed by f, when it is of `kind`; {} when there's no such tab */
+export function withTab<K extends TabKind>(st: Pick<State, "sessions">, tabId: string, kind: K, f: (t: TabOf<K>) => TabOf<K>): Partial<State> {
+  for (const [id, s] of Object.entries(st.sessions)) {
+    const i = s.tabs.findIndex((t) => t.id === tabId);
+    if (i < 0) continue;
+    const t = s.tabs[i];
+    if (!isKind(t, kind)) return {};
+    const tabs = [...s.tabs];
+    tabs[i] = f(t);
+    return { sessions: { ...st.sessions, [id]: { ...s, tabs } } };
+  }
+  return {};
+}
+
+/** A set's columns as the grid shows them: MongoDB's from its documents (lib/bson.ts), any other its own */
+export const docCols = (set: ResultSet): ColMeta[] => (set.docs ? docsToSet(set.docs, false).columns : set.columns);
+
+/** The tabs a run lands on: a query tab's console run, a table tab's page */
+type LandKind = "query" | "table";
+
+/** A run or page that came back, as landRun puts it on its tab */
+export interface Landing<K extends LandKind> {
+  tabId: string;
+  kind: K;
+  runId: string;
+  outcome: RunOutcome;
+  /** the tab's run before this one started: an ask puts it back */
+  prev: RunState;
+  /** the text the done run keeps (the select, MongoDB's find(…) without db.collection) */
+  sql: string;
+  /** where the page starts; first: the rows per page are counted over from here */
+  offset: number;
+  first: boolean;
+  /** a new run, not a page of the last one: the columns kept from the last run's pages go too */
+  fresh?: boolean;
+  /** paged by state (caps.paging): the rows each page came back with are kept, by its offset */
+  byState: boolean;
+  /** a set's columns as the grid shows them (docCols, a family's own) */
+  columns: (set: ResultSet) => ColMeta[];
+  /** what else the tab takes, from the tab as it is when the run lands (each spec keeps what changed meanwhile) */
+  patch?: (t: TabOf<K>) => Partial<TabOf<K>>;
+}
+
+/**
+ * A query tab's run or a table tab's page landing, in one change of the store. false: the tab is gone or a newer run
+ * is on it, and nothing lands. An ask puts the run before back (the caller opens the ask). Anything else is done:
+ * the tab's unsaved grid edits go (their rows are read over), an empty page keeps the columns of the last page that
+ * had some (SQL sends none with no rows, MongoDB has no documents), and paged by state the rows this page came back
+ * with are kept beside the pages before it, so the range on screen can add them up where a page comes back short
+ * (DynamoDB: its limit counts items read).
+ */
+export function landRun<K extends LandKind>({ get, set }: Pick<Ctx, "get" | "set">, l: Landing<K>): boolean {
+  const now = Object.values(get().sessions)
+    .flatMap((s) => s.tabs)
+    .find((t) => t.id === l.tabId);
+  if (now?.kind !== l.kind || now.run.runId !== l.runId) return false;
+  const o = l.outcome;
+  if (o.kind === "ask") {
+    set((st) => withTab(st, l.tabId, l.kind, (t) => ({ ...t, run: l.prev })));
+    return true;
+  }
+  const last = o.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
+  const cols = last ? l.columns(last) : [];
+  const run: RunState = { status: "done", runId: l.runId, outcome: o, sql: l.sql };
+  set((st) => {
+    const { [l.tabId]: _gone, ...edits } = st.edits;
+    const pageRows =
+      o.kind === "done" && l.byState ? { ...st.pageRows, [l.tabId]: { ...(l.first ? {} : st.pageRows[l.tabId]), [l.offset]: last?.rows.length ?? 0 } } : st.pageRows;
+    return {
+      ...withTab(st, l.tabId, l.kind, (t) => ({ ...t, ...l.patch?.(t), run, ...(cols.length ? { pageCols: cols } : l.fresh ? { pageCols: undefined } : {}) })),
+      edits: l.tabId in st.edits ? edits : st.edits,
+      pageRows,
+    };
+  });
+  return true;
+}
 
 export const isDirty = (t: QueryTab) => (t.savedId ? t.sql !== t.savedSql : t.sql.trim() !== "");
 

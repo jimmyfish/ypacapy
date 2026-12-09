@@ -3,35 +3,25 @@ import { useRef } from "react";
 import { LEVELS, type SecurityLevel } from "../types";
 import { useStore } from "../store";
 import { usePopover } from "../lib/usePopover";
-import { Check, ChevronDown, Lock, Shield, ShieldOff, icoC, ico } from "./Icon";
+import { MenuList, type MenuItem } from "./MenuList";
+import { ChevronDown, Lock, Shield, ShieldOff, icoC, ico } from "./Icon";
 
 export const LEVEL_ICON: Record<SecurityLevel, typeof Shield> = { none: ShieldOff, low: Shield, strict: Lock };
 
 /**
- * The three security levels as menu items: icon, name, what it does, a tick on the picked one.
- * Strict is greyed out until the app has a passphrase (unless it's Strict already); `passHint` says where to set one.
+ * The security level menu (the tab bar's and a dialog field's): the three levels with their icon, name and what each
+ * does, a tick on the picked one, under an optional note. Strict is greyed out until the app has a passphrase (unless
+ * it's Strict already); `passHint` says where to set one.
  */
-export function LevelItems({ value, onPick, unit = "statement", passHint = "Set a passphrase in Settings first" }: { value: SecurityLevel; onPick: (l: SecurityLevel) => void; unit?: string; passHint?: string }) {
+export function LevelMenu({ label, note, value, onPick, unit = "statement", passHint = "Set a passphrase in Settings first" }: { label: string; note?: string; value: SecurityLevel; onPick: (l: SecurityLevel) => void; unit?: string; passHint?: string }) {
   const passSet = useStore((s) => s.pass.set);
-  return (
-    <>
-      {LEVELS.map(([l, text, desc]) => {
-        const I = LEVEL_ICON[l];
-        const why = l === "strict" && !passSet && value !== "strict" ? passHint : "";
-        return (
-          <button key={l} type="button" role="menuitemradio" aria-checked={l === value} disabled={!!why} onClick={() => onPick(l)}>
-            <I {...ico} />
-            <span className="gm-text">
-              <span>{text}</span>
-              {/* the levels say statements; unit is the engine's word (a Redis command, a request) */}
-              <small>{why || desc.replace("statement", unit)}</small>
-            </span>
-            <Check {...icoC("tick")} />
-          </button>
-        );
-      })}
-    </>
-  );
+  const items: MenuItem[] = LEVELS.map(([l, text, desc]) => {
+    const I = LEVEL_ICON[l];
+    const why = l === "strict" && !passSet && value !== "strict" ? passHint : "";
+    // the levels say statements; unit is the engine's word (a Redis command, a request)
+    return { label: text, icon: <I {...ico} />, checked: l === value, disabled: !!why, desc: why || desc.replace("statement", unit), run: () => onPick(l) };
+  });
+  return <MenuList className="guard-menu" label={label} items={note ? [{ note }, ...items] : items} />;
 }
 
 /** A dialog field for a security level that opens the tab bar's level menu. */
@@ -48,17 +38,16 @@ export function LevelSelect({ id, value, onChange, unit, passHint }: { id: strin
         <ChevronDown {...icoC("select-chev")} />
       </button>
       {pop.open && (
-        <div className="menu guard-menu" role="menu" aria-label="Security level">
-          <LevelItems
-            unit={unit}
-            value={value}
-            passHint={passHint}
-            onPick={(l) => {
-              pop.close(false);
-              if (l !== value) onChange(l);
-            }}
-          />
-        </div>
+        <LevelMenu
+          label="Security level"
+          unit={unit}
+          value={value}
+          passHint={passHint}
+          onPick={(l) => {
+            pop.close(false);
+            if (l !== value) onChange(l);
+          }}
+        />
       )}
     </div>
   );

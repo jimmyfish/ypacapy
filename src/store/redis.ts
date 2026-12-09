@@ -11,6 +11,9 @@ import type { AskAlt, Ctx, State } from "./types";
 /** the latest SCAN read per connection; an answer to an older one is dropped */
 const scanTokens = new Map<string, string>();
 
+/** A closed connection's SCAN token goes: an answer still out is dropped, as one to an older read is */
+export const forgetScan = (connId: string) => scanTokens.delete(connId);
+
 /** Redis' tree: its keys, read again from the start with the pattern it had */
 export const redisTree = ({ get }: Ctx): TreeReads => ({
   loaded: (s) => !!s.keys && s.keys.state !== "error",
@@ -35,7 +38,7 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     const prev = more && s.keys ? s.keys : { keys: [], cursor: "0", total: s.keys?.total ?? 0, readAt: 0 };
     const token = uid();
     scanTokens.set(id, token);
-    patchSession(id, () => ({ keys: { ...prev, pattern, state: "loading" } }));
+    patchSession(id, () => ({ keys: { ...prev, pattern, state: "loading", error: undefined } }));
     try {
       const page = await api.redisScan(id, more ? prev.cursor : "0", pattern || undefined);
       // a newer read (Refresh, another pattern) started meanwhile: that one wins

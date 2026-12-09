@@ -2,10 +2,9 @@ import type { ReactNode } from "react";
 import { estimate } from "../lib/cells";
 import { family } from "../lib/engines";
 import { runIdOf, runMs } from "../lib/runState";
-import { duration } from "../lib/time";
 import type { DocTabSpec } from "../lib/docTab";
 import type { ResultSet, RunOutcome, TableTab } from "../types";
-import { RowPick, useTablePage } from "./TablePane";
+import { RowPick, TabFrame, useTablePage, type SubTab } from "./TableKit";
 import { Pager } from "./ResultTools";
 import { ResultGrid } from "./ResultGrid";
 import { DocsActions } from "./ResultExport";
@@ -13,46 +12,6 @@ import { RunBody } from "./RunBody";
 import { Box, FindBar, PagerTotal, ShowAs, SizeInput, docViews, useDocPage, usePagerCount } from "./DocPaneKit";
 import { Braces, Funnel, Layers, SearchX, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
-
-type View = TableTab["view"];
-const VIEWS: View[] = ["rows", "columns", "indexes"];
-
-/** A subtab: its name, and the count beside it with what it counts */
-export type SubTab = { label: string; n?: ReactNode; title?: string };
-
-/**
- * A table-like tab's title, then its subtabs (Rows, Columns, Indexes; Documents, Mapping, Settings) with the last
- * run's time on the right, then the view picked. trail: more on the subtabs line (the grid's toolbar slot).
- */
-export function TabFrame({ name, path, nav, tabs, view, onView, busy, ms, trail, children }: { name: string; path: string; nav: string; tabs: [SubTab, SubTab, SubTab]; view: View; onView: (v: View) => void; busy: boolean; ms: number | null; trail?: ReactNode; children: ReactNode }) {
-  return (
-    <>
-      <div className="req-title">
-        <span className="name name--static">{name}</span>
-        <span className="path">{path}</span>
-      </div>
-      <section className="response" aria-label={name}>
-        <nav className="subtabs" aria-label={nav}>
-          {VIEWS.map((v, i) => (
-            <button key={v} type="button" className="subtab" aria-pressed={view === v} onClick={() => onView(v)}>
-              {tabs[i].label}
-              {tabs[i].n !== undefined && tabs[i].n !== null && (
-                <span className="n" title={tabs[i].title}>
-                  {tabs[i].n}
-                </span>
-              )}
-            </button>
-          ))}
-          <span className="push meta">
-            <span className="dim">{busy ? "reading" : ms !== null ? duration(ms) : ""}</span>
-          </span>
-          {trail}
-        </nav>
-        {children}
-      </section>
-    </>
-  );
-}
 
 /** What a document tab's pane reads first (useTablePage) and does with its boxes (useDocPage), together */
 export function useDocTab(tab: TableTab, opts?: Parameters<typeof useDocPage>[1]) {
@@ -131,7 +90,7 @@ export function DocTabPane({
   /** an empty collection's buttons */
   emptyActions?: ReactNode;
   /** the other subtabs' counts */
-  badges?: { columns?: Omit<SubTab, "label">; indexes?: Omit<SubTab, "label"> };
+  badges?: { columns?: Omit<SubTab, "view" | "label">; indexes?: Omit<SubTab, "view" | "label"> };
   /** the Info views, shown on their subtabs */
   info: ReactNode;
 }) {
@@ -238,7 +197,8 @@ export function DocTabPane({
         ),
       }}
       reread={() => void st.readTable(tab.id)}
-      cancelledLine={family(conn.engine).rest?.cancelled}
+      // a REST engine's own line; MongoDB's tab says nothing under Stopped
+      cancelledLine={family(conn.engine).rest?.cancelled ?? null}
       error={error}
     >
       {set && shown ? (
@@ -319,9 +279,9 @@ export function DocTabPane({
         path={`${conn.name} / ${tab.schema || tab.table}`}
         nav={spec.nav}
         tabs={[
-          { label: spec.views[0], n: est !== null && est !== undefined ? `${spec.total.tilde ? "~" : ""}${estimate(est)}` : undefined, title: spec.total.tab },
-          { label: spec.views[1], ...badges.columns },
-          { label: spec.views[2], ...badges.indexes },
+          { view: "rows", label: spec.views[0], n: est !== null && est !== undefined ? `${spec.total.tilde ? "~" : ""}${estimate(est)}` : undefined, title: spec.total.tab },
+          { view: "columns", label: spec.views[1], ...badges.columns },
+          { view: "indexes", label: spec.views[2], ...badges.indexes },
         ]}
         view={tab.view}
         onView={(view) => put({ view })}

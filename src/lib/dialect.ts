@@ -1,8 +1,8 @@
 /**
  * Each SQL dialect in one object: how it folds and quotes a name, its keywords and colouring, a table page's text, how
  * it picks out a keyless table's rows (rowid), and its typed literals for grid edits. An engine names its dialect in
- * lib/caps.ts (`sql`); every SQL engine has one, the others none. The words and the colouring live here too, so this
- * file imports nothing of the app's and caps.ts can build on it without a cycle.
+ * its module (lib/engine/<id>.ts, caps' `sql`); every SQL engine has one, the others none. The words and the colouring
+ * live here too, so this file imports nothing of the app's and the engine modules can build on it without a cycle.
  *
  * This only paints and writes text; what a statement does is decided in Rust (sqlparser) before anything runs.
  */

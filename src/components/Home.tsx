@@ -1,22 +1,21 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { topModal, useStore } from "../store";
-import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES, isFile } from "../lib/caps";
+import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES } from "../lib/caps";
 import { when } from "../lib/time";
 import { portOf } from "../lib/connUrl";
-import { connSpec } from "../lib/connSpec";
+import { addrOf, connSpec } from "../lib/connSpec";
 import type { Conn } from "../types";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
-import { useDismiss } from "./useDismiss";
-import { SEP, type MenuSep } from "./menuSep";
-import { Check, ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { MenuButton, SEP } from "./MenuList";
+import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
 import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
 function address(c: Conn): [string, string] {
-  if (isFile(c.engine)) {
+  if (addrOf(c.engine) === "file") {
     const f = c.file ?? "";
     const name = basename(f);
     return [f.slice(0, f.length - name.length), name];
@@ -45,70 +44,6 @@ type DropKey = { kind: "group"; name: string } | { kind: "none" } | { kind: "new
 const dropAttr = (d: DropKey) => (d.kind === "group" ? `group:${d.name}` : d.kind);
 const parseDrop = (v: string | undefined): DropKey | null =>
   !v ? null : v === "none" || v === "new" || v === "pinned" ? { kind: v } : v.startsWith("group:") ? { kind: "group", name: v.slice(6) } : null;
-
-type MenuItem =
-  | {
-      label: string;
-      icon: React.ReactNode;
-      run: () => void;
-      checked?: boolean;
-      sep?: undefined;
-      /** a muted line naming the items below it, as "Move to group" */
-      heading?: boolean;
-      /** red: it deletes for good */
-      danger?: boolean;
-    }
-  | MenuSep;
-
-/** An icon button with its menu below it (the tabs bar's level menu, the tree's "…" menu). */
-function MenuButton({ label, title, icon, note, items, menuClass, onOpenChange }: { label: string; title: string; icon: React.ReactNode; note?: string; items: MenuItem[]; menuClass?: string; onOpenChange?: (open: boolean) => void }) {
-  const [open, setOpenRaw] = useState(false);
-  const setOpen = (v: boolean) => {
-    setOpenRaw(v);
-    onOpenChange?.(v);
-  };
-  const ref = useDismiss(open, () => setOpen(false));
-  useEffect(() => {
-    if (open) ref.current?.querySelector<HTMLButtonElement>(".menu button")?.focus();
-  }, [open, ref]);
-  return (
-    <div className="menu-anchor" ref={ref}>
-      <button type="button" className="icon-btn" title={title} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </button>
-      {open && (
-        <div className={`menu${menuClass ? ` ${menuClass}` : ""}`} role="menu" aria-label={label}>
-          {note && <p className="menu-note">{note}</p>}
-          {items.map((it, i) =>
-            it.sep ? (
-              <hr key={`sep-${i}`} />
-            ) : it.heading ? (
-              <p key={`heading-${i}`} className="menu-note">
-                {it.label}
-              </p>
-            ) : (
-              <button
-                key={it.label}
-                type="button"
-                className={it.danger ? "danger" : undefined}
-                role={it.checked === undefined ? "menuitem" : "menuitemradio"}
-                aria-checked={it.checked}
-                onClick={() => {
-                  setOpen(false);
-                  it.run();
-                }}
-              >
-                {it.icon}
-                <span className="menu-name">{it.label}</span>
-                {it.checked !== undefined && <Check {...icoC("tick")} />}
-              </button>
-            ),
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
 
 /** A group's name turned into a field: Enter or leaving it keeps the new name, Escape keeps the old one. */
 function GroupRename({ initial, onDone }: { initial: string; onDone: (name: string | null) => void }) {
@@ -221,11 +156,11 @@ export function Home() {
       title: `Remove ${c.name}?`,
       message: `Capy wipes it from ${COPY.here}.`,
       confirmLabel: "Remove",
-      final: isFile(c.engine) ? true : "It can't be undone. To get it back, add it again with its password.",
+      final: addrOf(c.engine) === "file" ? true : "It can't be undone. To get it back, add it again with its password.",
       icon: "unplug",
-      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: isFile(c.engine) },
+      subject: { conn: c, name: c.name, meta: address(c).join(""), mono: addrOf(c.engine) === "file" },
       effects:
-        isFile(c.engine)
+        addrOf(c.engine) === "file"
           ? [["off", "unplug", "The connection", "goes"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "hard-drive", "The database file", "stays put"]]
           : [["off", "unplug", isMac ? "The connection and its keychain password" : "The connection and its saved password", "go"], ["off", "history", "Its query history", "goes"], ["keep", "bookmark", "Saved queries", "stay"], ["keep", "database", "The database", "isn't touched"]],
       onConfirm: () => void st.deleteConn(c.id),
@@ -370,13 +305,14 @@ export function Home() {
             title="More actions"
             icon={<EllipsisVertical {...ico} />}
             menuClass="card-menu"
+            autoFocus
             onOpenChange={(o) => setMenuCard(o ? c.id : null)}
             items={[
               { label: "Edit connection", icon: <Settings2 {...ico} />, run: () => st.openModal({ kind: "connect", conn: c }) },
               { label: "Duplicate", icon: <Copy {...ico} />, run: () => void st.duplicateConn(c.id) },
               c.pinned ? { label: "Unpin", icon: <PinOff {...ico} />, run: () => void st.setPinned(c.id, false) } : { label: "Pin to top", icon: <Pin {...ico} />, run: () => void st.setPinned(c.id, true) },
               SEP,
-              { label: "Move to group", icon: null, heading: true, run: () => {} },
+              { note: "Move to group" },
               ...groupNames.map((g) => ({ label: g, icon: <Folder {...ico} />, checked: g === c.group, run: () => void (g !== c.group && st.setGroup([c.id], g)) })),
               { label: "New group…", icon: <FolderPlus {...ico} />, run: () => newGroupFor(c) },
               ...(c.group ? [{ label: "Remove from group", icon: <FolderMinus {...ico} />, run: () => void st.setGroup([c.id], null) }] : []),
@@ -557,6 +493,7 @@ export function Home() {
                         label={`More actions for ${g}`}
                         title="More actions"
                         icon={<Ellipsis {...ico} />}
+                        autoFocus
                         items={[
                           { label: "New connection here", icon: <Plus {...ico} />, run: () => st.openModal({ kind: "connect", group: g }) },
                           { label: "Rename group", icon: <Pencil {...ico} />, run: () => setRenaming(g) },

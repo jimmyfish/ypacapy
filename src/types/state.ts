@@ -1,0 +1,256 @@
+/**
+ * The app's own shapes, never sent as they are: tabs and their runs, an open connection's session and its tree
+ * cache, a result's copy and export formats.
+ */
+
+import type { Format as TableFormat } from "../lib/cells";
+import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, TableInfo, TreeTable } from "./wire";
+
+/** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
+ *  rendered from the documents */
+export type DocFormat = { name: TableFormat; ext: string; docs?: undefined } | { name: string; ext: string; docs: (docs: unknown[]) => string };
+
+/** How a result's documents copy and export: what one is called, and each format. cell: how the grid reads a cell
+ *  from the documents (MongoDB's BSON); without it, cells are the rows' text. */
+export interface DocFormats {
+  noun: string;
+  list: DocFormat[];
+  cell?: (set: ResultSet, row: number, col: number) => string | null | undefined;
+}
+
+/** Redis: the keys read so far, for the tree, kept beside how the read went. cursor "0" after a read: the scan is
+ *  done */
+export type RedisKeys = LoadStatus & {
+  keys: ScanKey[];
+  cursor: string;
+  /** DBSIZE */
+  total: number;
+  /** SCAN's MATCH; "" for every key */
+  pattern: string;
+  /** ms since the epoch, when the TTLs were read */
+  readAt: number;
+};
+
+/** one table's columns as autocomplete knows them, by "schema.table" */
+export type ColumnsEntry = { state: "loading"; req: string } | { state: "loaded"; cols: ColumnBrief[] } | { state: "error" };
+
+/** Fields another state has, read as undefined on this one */
+type Absent<K extends string> = { [P in K]?: undefined };
+
+/** Something read in the background, as what shows it sees it: loading, loaded with its data, or failed with why.
+ *  The other states' fields read as undefined, so `x.data` needs no status check first. */
+export type Load<T> =
+  | ({ state: "loading" } & Absent<"data" | "error">)
+  | ({ state: "loaded"; data: T } & Absent<"error">)
+  | ({ state: "error"; error: string } & Absent<"data">);
+
+/** How a read went, where what it read is kept beside it rather than as Load's `data`: Redis's keys so far, and a REST
+ *  tree, whose last read stays on screen while Refresh reads it again */
+export type LoadStatus = ({ state: "loading" | "loaded" } & Absent<"error">) | { state: "error"; error: string };
+
+/**
+ * A tab's run or read. running: its runId (Cancel, Close and the Task manager stop it by that), and what was sent
+ * (the SQL, the command, the key), for the Task manager. done: what came back, and the SQL that gave it (the
+ * selection, when only that ran). A state's fields read as undefined on the others, so a pane reads run.outcome
+ * without asking the status first; an answer for an older runId is dropped.
+ */
+export type RunState =
+  | ({ status: "idle" } & Absent<"runId" | "startedAt" | "text" | "outcome" | "sql">)
+  | ({ status: "running"; runId: string; startedAt: number; text?: string } & Absent<"outcome" | "sql">)
+  | ({ status: "done"; runId: string; outcome: RunOutcome; sql?: string } & Absent<"startedAt" | "text">);
+
+/** What a read that failed says (a key's page, a diagram's catalog read); undefined: it didn't fail */
+export const runError = (r: RunState): string | undefined => (r.outcome?.kind === "error" ? r.outcome.message : undefined);
+
+export interface QueryTab {
+  id: string;
+  kind: "query";
+  title: string;
+  sql: string;
+  /** the saved query this tab edits, and its text when last saved */
+  savedId?: string;
+  savedFolder?: string;
+  savedSql?: string;
+  /** kept with the connection (a restart, a reconnect), first in the row, and not closed until unpinned */
+  pinned?: boolean;
+  /** paging a run ypacapy added the row limit to: rows skipped before the page shown (0 or unset: the first page) */
+  offset?: number;
+  /** the columns of the last page that had rows, so an empty page still shows its header */
+  pageCols?: ColMeta[];
+  /** the pane folded away: the editor or the results (unset: both open). One stays open; kept with the tab */
+  fold?: "editor" | "results";
+  run: RunState;
+}
+
+export interface TableOrder {
+  col: string;
+  desc?: boolean;
+}
+
+export interface TableTab {
+  id: string;
+  kind: "table";
+  schema: string;
+  table: string;
+  /** what the tree says it is (a table, a view…), when the tree had it at open: an engine that reads rowids (Oracle)
+   *  reads them for a table only, without waiting for the Info. Missing: the Info's kind says, once it's read */
+  treeKind?: TreeTable["kind"];
+  where: string;
+  offset: number;
+  /** MongoDB's query bar: Filter is `where`; these are the other boxes. Limit empty = the row limit.
+   *  `limit` is also the rows per page picked on a table tab (SQL and MongoDB) */
+  project?: string;
+  sort?: string;
+  limit?: string;
+  /** MongoDB: the documents as a table or as mongosh prints them */
+  as?: "table" | "json";
+  /** SQL: a column head clicked: the rows are read again with `order by` this column (desc: descending) */
+  order?: TableOrder;
+  /** columns is MongoDB's Fields (from the documents on screen) */
+  view: "rows" | "columns" | "indexes";
+  /** kept with the connection (a restart, a reconnect), first in the row, and not closed until unpinned */
+  pinned?: boolean;
+  run: RunState;
+  /** the columns of the last page that had rows, so an empty page still shows its header */
+  pageCols?: ColMeta[];
+  info?: TableInfo;
+  infoError?: string;
+  /** Elasticsearch's index tab: the mapping (columns) and settings (indexes), as the server sent them */
+  es?: { mapping?: unknown; settings?: unknown; error?: string };
+  /** Qdrant's collection tab: its find bar, what its last page said, and its info */
+  qd?: QdTab;
+}
+
+/** Qdrant's collection tab. `where` is the filter, `project` with_payload, `sort` order_by; the rest is here. */
+export interface QdTab {
+  find: QdFind;
+  /** whether a page follows the one shown (next_page_offset, or a full page of a search) */
+  more?: boolean;
+  /** the last page's request as sent, for Open as a request */
+  sent?: { path: string; body: unknown };
+  /** GET collections/<name>'s result (Info, Payload index) and the aliases that point to it */
+  info?: QdInfo;
+  infoError?: string;
+}
+
+/** Qdrant's find bar: Browse scrolls in id order; Similar to searches by a point's own vector; Vector by a pasted one */
+export interface QdFind {
+  mode: "browse" | "similar" | "vector";
+  point?: string;
+  vector?: string;
+  /** the named vector to search by */
+  using?: string;
+  /** score_threshold, as typed */
+  threshold?: string;
+  /** every page carries the points' vectors */
+  vectors?: boolean;
+}
+
+/** Redis: one key, read a page at a time */
+export interface KeyTab {
+  id: string;
+  kind: "key";
+  key: string;
+  /** hash and set: HSCAN or SSCAN's MATCH */
+  pattern: string;
+  /** sorted set: lowest score first */
+  ascending?: boolean;
+  /** string: as text or as JSON */
+  as?: "text" | "json";
+  /** where each page read so far starts (cursor, offset or last id); "" for the first. page indexes it */
+  starts: string[];
+  page: number;
+  pinned?: boolean;
+  /** the page's read: status and runId as a query's (Close and Cancel stop it); its outcome says how it went (the
+   *  page itself is data), an error's message in place of the page */
+  run: RunState;
+  data?: KeyPage;
+}
+/** Where a diagram's box is, in diagram units */
+export interface DiagramPoint {
+  x: number;
+  y: number;
+}
+
+/** A diagram as its Save left it, kept in the connection's workspace (ypacapy.db), so it survives a restart */
+export interface SavedDiagram {
+  tables: string[];
+  /** every box, by table key ("schema\u0000table") */
+  positions: Record<string, DiagramPoint>;
+  view: { x: number; y: number; k: number };
+  detail: "all" | "keys" | "none";
+  /** when it was saved (ms since the epoch) */
+  at: number;
+}
+
+/**
+ * An ER diagram of one schema's picked tables. Never pinned: once saved, Show diagram reopens it as saved. What
+ * differs from the save (picks, dragged boxes, column detail) lives here until Save or until the tab closes.
+ */
+export interface DiagramTab {
+  id: string;
+  kind: "diagram";
+  database: string;
+  schema: string;
+  /** null: the schema's diagram; a table: opened with that table's Show diagram (its own saved diagram) */
+  origin: string | null;
+  /** the picked tables of `schema`; empty until the picker's first Show */
+  tables: string[];
+  detail: "all" | "keys" | "none";
+  /** boxes dragged since the last Save, by table key */
+  moves: Record<string, DiagramPoint>;
+  /** Reset layout pressed since the last Save: every box laid out afresh */
+  auto?: boolean;
+  /** zoom and pan, kept while the tab is away; none means fit the diagram */
+  view?: { x: number; y: number; k: number };
+  /** never saved: the picks and detail as first drawn, what "Not saved" compares against */
+  baseline?: { tables: string[]; detail: DiagramTab["detail"] };
+  /** the table picker is open */
+  picking?: boolean;
+  /** what the picker ticks first for a table's diagram: the table and the tables linked to it */
+  preset?: string[];
+  /** the catalog read of the picked tables (merged as more are picked) */
+  data?: SchemaDiagram;
+  /** diagrams are never pinned; here for the tab bar's sake */
+  pinned?: undefined;
+  /** the catalog read: running while it reads (the Task manager shows it, Close stops it), an error's message when
+   *  it failed */
+  run: RunState;
+}
+
+export type Tab = QueryTab | TableTab | KeyTab | DiagramTab;
+export type TabKind = Tab["kind"];
+/** The tab of one kind */
+export type TabOf<K extends TabKind> = Extract<Tab, { kind: K }>;
+
+/** one schema's objects in the tree, as read */
+export type SchemaNode = Load<SchemaObjects>;
+
+/** One open connection: its pool on the Rust side, its tree cache and tabs here. */
+export interface Session {
+  status: "opening" | "open" | "error";
+  /** heartbeat on only: the status on its tab and at the foot of the sidebar */
+  link?: Link;
+  /** when it went down (ms), for the bar over the work area; cleared when it's back */
+  downAt?: number;
+  error?: string;
+  info?: OpenInfo;
+  database: string;
+  schema: string;
+  /** the schema tree, per schema, cached for the session (Refresh, DDL and Reconnect clear it) */
+  tree: Record<string, SchemaNode>;
+  /** columns autocomplete has read, per "schema.table"; cleared with the tree */
+  columns: Record<string, ColumnsEntry>;
+  expanded: Record<string, boolean>;
+  /** Redis: the keys the tree read with SCAN */
+  keys?: RedisKeys;
+  /** Elasticsearch: indices, data streams and aliases; hidden: Show hidden is on */
+  es?: LoadStatus & { data?: EsTree; hidden?: boolean };
+  /** Qdrant: collections and aliases; rows: a collection's own info (status, points, vectors), read as its row
+   *  comes into view or its tab opens */
+  qd?: LoadStatus & { data?: QdTree; rows?: Record<string, "loading" | "read"> };
+  tabs: Tab[];
+  activeTabId: string | null;
+  /** saved diagrams, by diagramKey (database, schema, origin); kept with the workspace */
+  diagrams?: Record<string, SavedDiagram>;
+}

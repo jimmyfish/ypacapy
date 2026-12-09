@@ -1,5 +1,5 @@
 // The Connect dialog's test line. The engines' own words in it (connSpec's test: testing, ok and fail) live with each
-// engine: lib/dynamodb.ts, lib/oracle.ts, lib/supabase.ts. Pure: no React, no store; components/ConnTest.tsx runs the
+// engine: lib/engine/dynamodb.ts, lib/engine/oracle.ts, lib/engine/supabase.ts. Pure: no React, no store; components/ConnTest.tsx runs the
 // test and draws the line.
 
 import type { Engine } from "../types";

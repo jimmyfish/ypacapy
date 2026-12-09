@@ -289,7 +289,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
   // Elasticsearch: one request asked about, said in words (the index it deletes, the documents a query changes)
   // Qdrant: the same, by endpoint (the collection it deletes, a point delete)
   const one = ask.ops?.length === 1 && !ask.unreadable ? ask.ops[0] : null;
-  const es = one === null ? null : (family(m.engine).rest?.ask(one) ?? null);
+  const es = one === null ? null : (family(m.engine).rest?.ask(one, ask.target) ?? null);
   const sub = write
     ? write.help
     : es

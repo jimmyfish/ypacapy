@@ -1,6 +1,6 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ENGINE_NAME } from "../lib/caps";
-import { restForm, type ConnDraft } from "../lib/connDraft";
+import type { ConnDraft } from "../lib/connDraft";
 import { connSpec } from "../lib/connSpec";
 import { COPY } from "../lib/platform";
 import type { SslMode, TlsMode } from "../types";
@@ -88,7 +88,7 @@ export function ConnTls(p: {
   if (panel.kind === "file") return <p className="cx-none">{`${ENGINE_NAME[engine]} opens a file on ${COPY.here}. There is no network to secure.`}</p>;
   // nothing to pick: the engine's own TLS, and why (DynamoDB on AWS is always HTTPS)
   if (panel.kind === "none") return <p className="cx-none">{panel.text}</p>;
-  const rest = restForm(engine);
+  const rest = connSpec(engine).form;
   if (panel.kind === "rest" && rest)
     return tlsGrid({
       value: cloudOn ? "on" : tlsNow,

@@ -2,8 +2,8 @@
 
 import type { Conn, Engine, SslMode } from "../../types";
 import type { ImportCandidate, ImportKey, MissingField } from "../connImport";
-import { connSpec, portless } from "../connSpec";
-import { ENGINE_NAME, PORTS, isFile } from "../caps";
+import { addrOf, connSpec, portless } from "../connSpec";
+import { ENGINE_NAME, PORTS } from "../caps";
 import { family } from "../engines";
 import { myWire } from "../sql";
 import { readUrl, urlish, dbUrl, type Entry, type Parts } from "./readers";
@@ -26,8 +26,8 @@ const SSL_WORDS: Record<string, SslMode> = {
   require: "require", required: "require", true: "require", "1": "require", yes: "require", on: "require",
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_full: "verify-full", verify_identity: "verify-full",
 };
-/** engines whose TLS is an SSL mode (the rest turn TLS on or off) */
-const SSL_MODE_ENGINES = new Set<Engine | null>(["postgres", "cockroach", "supabase", "mysql", "mariadb", null]);
+/** TLS is an SSL mode (its TLS tab is sslMode's; no engine yet reads as PostgreSQL's); the rest turn TLS on or off */
+const sslModeTls = (e: Engine | null | undefined) => e === null || (!!e && connSpec(e).tlsPanel.kind === "sslMode");
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
 const isIp = (h: string) => /^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(":");
@@ -92,7 +92,7 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   // is it a connection at all?
   const has = (f: Field) => !!got[f] && !!val(f);
   const anyPw = !!got.password || !!url?.parts.password;
-  const fileEngine = keyEngine && isFile(keyEngine);
+  const fileEngine = addrOf(keyEngine) === "file";
   const isConn = has("host") || !!url || (has("database") && (has("user") || anyPw)) || (docker && (has("user") || has("database") || anyPw)) || (!!fileEngine && (has("database") || iffy.some((x) => x.info.field === "file")))
     // an engine key under a database prefix (DB_CONNECTION=sqlite, or mysql with DB_HOST=null): a connection that's
     // missing things, which the form or Review fills in. CACHE_STORE=redis and QUEUE_CONNECTION=redis aren't
@@ -137,10 +137,10 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   // the fields that count only sometimes
   const used: Entry[] = [];
   const keys: ImportKey[] = [];
-  const fileEng = !!engine && isFile(engine);
+  const fileEng = addrOf(engine) === "file";
   // DynamoDB: no host, port or database. DYNAMODB_ENDPOINT (a URL, or a host and port) is DynamoDB Local's endpoint;
   // the region, profile and access key come from the AWS_ keys around it (connImport's awsKeys)
-  const aws = !!engine && !!connSpec(engine).aws;
+  const aws = addrOf(engine) === "aws";
   for (const { e, info } of iffy) {
     const ok =
       info.word === "NAME" ? (has("host") || !!url) && !got.database
@@ -201,7 +201,7 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
   if (got.tls && !got.tls.e.nullish) {
     const t = val("tls").trim().toLowerCase();
     const mode = SSL_WORDS[t];
-    if (SSL_MODE_ENGINES.has(engine)) {
+    if (sslModeTls(engine)) {
       if (mode && !conn.sslMode) conn.sslMode = mode;
     } else if (!conn.tls && mode) conn.tls = mode === "disable" ? "off" : "on";
   }

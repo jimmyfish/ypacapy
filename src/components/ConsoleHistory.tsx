@@ -2,15 +2,15 @@ import "./ConsoleHistory.css";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
-import { runs } from "../lib/dialect";
 import { duration, stamp } from "../lib/time";
-import { family, type FamilySpec } from "../lib/engines";
+import { family } from "../lib/engines";
 import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
 import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
 import { keyLabel } from "../lib/platform";
-import { requestSegs, type Seg } from "../lib/esreq";
+import { lineSegs, markErr, type Hist } from "../lib/consoleSegs";
+import { Segs } from "./Segs";
 import { copyText } from "../lib/copyText";
 import { dragResize } from "../lib/dragResize";
 import { useModKey } from "../lib/useRunKey";
@@ -37,62 +37,10 @@ const keep = (k: string, v: string) => {
   }
 };
 
-/** how a family's statements show: "sql" coloured as SQL, "rest" as a request line, null as sent */
-type Hist = FamilySpec["history"];
-
 /** SQL in the scheme's colours; Elasticsearch's method and path as the console colours them; MongoDB and Redis as sent.
  * One line (the row folds the newlines), so its runs are the opened statement's, end to end */
 function Stmt({ text, history, engine }: { text: string; history: Hist; engine?: Engine }) {
-  return (
-    <>
-      {lineSegs(text, history, engine)
-        .flat()
-        .map(([c, t], i) =>
-          c ? (
-            <span key={i} className={c}>
-              {t}
-            </span>
-          ) : (
-            t
-          ),
-        )}
-    </>
-  );
-}
-
-/** the opened statement, one array of coloured runs per line: SQL is coloured whole, in the engine's dialect (its own
- *  words too: Oracle's sysdate, rownum), then cut at the newlines */
-function lineSegs(text: string, history: Hist, engine?: Engine): Seg[][] {
-  if (history === "sql") {
-    const lines: Seg[][] = [[]];
-    for (const [c, t] of runs(text, engine && caps(engine).sql?.keywords)) {
-      t.split("\n").forEach((part, i) => {
-        if (i) lines.push([]);
-        if (part) lines[lines.length - 1].push([c, part]);
-      });
-    }
-    return lines;
-  }
-  return text.split("\n").map((l) => (history === "rest" && requestSegs(l)) || [["", l]]);
-}
-
-/** the name an error complains about ("column "totl"", "[match_phrse]"): underlined where the statement first uses it */
-function markErr(lines: Seg[][], error?: string): Seg[][] {
-  const m = error && /"([^"\n]+)"|\[([^\]\n]+)\]/.exec(error);
-  const tok = m ? m[1] ?? m[2] : "";
-  if (!tok) return lines;
-  const re = new RegExp(`(^|[^\\w$])(${tok.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?![\\w$])`);
-  for (const line of lines) {
-    for (let i = 0; i < line.length; i++) {
-      const [c, t] = line[i];
-      const hit = re.exec(t);
-      if (!hit) continue;
-      const at = hit.index + hit[1].length;
-      line.splice(i, 1, [c, t.slice(0, at)], [`${c} q-err`.trim(), tok], [c, t.slice(at + tok.length)]);
-      return lines;
-    }
-  }
-  return lines;
+  return <Segs segs={lineSegs(text, history, engine).flat()} />;
 }
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
@@ -151,7 +99,7 @@ function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; hi
         <pre className="ch-full">
           {lines.map((l, i) => (
             <span key={i} className="ch-l">
-              {l.map(([c, t], j) => (c ? <span key={j} className={c}>{t}</span> : t))}
+              <Segs segs={l} />
             </span>
           ))}
         </pre>

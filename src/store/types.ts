@@ -311,6 +311,12 @@ export interface Ctx {
   /** how many grid edits wait on a tab */
   pendingIn: (tabId: string) => number;
   dropEdits: (tabId: string) => void;
+  /**
+   * Tabs closing: everything kept for them by tab id goes (the store's edits, colEdits, strongReads and pageRows, a
+   * REST tab's cursors, a table tab's Info read), in one set together with what `also` changes (the tabs leaving
+   * their session, the session itself). Their ids can come back with the workspace, so nothing may wait under them.
+   */
+  dropTabs: (ids: string[], also?: (st: State) => Partial<State>) => void;
   /** a new read replaces the rows a tab's grid edits were made on: true when it asked (Discard runs `again`) */
   askDiscard: (tabId: string, again: () => void) => boolean;
   /** a tab's own read failed: a connection that's gone (a PageErr or an outcome saying so) marks the session lost */

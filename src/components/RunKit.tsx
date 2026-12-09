@@ -3,9 +3,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { shortCount } from "../lib/cells";
 import { duration } from "../lib/time";
 import { capacityText, outcomeOf, runMs } from "../lib/runState";
+import { caps } from "../lib/caps";
 import { copyText } from "../lib/copyText";
 import { lostRun, type Engine, type RunOutcome, type RunState } from "../types";
-import { useDismiss } from "./useDismiss";
+import { useDismiss } from "../lib/usePopover";
+import { MenuList, type MenuAction } from "./MenuList";
 import { ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
 import { LinkNote } from "./ConnStatus";
 
@@ -24,7 +26,7 @@ export function RefreshBtn({ title, disabled, onClick }: { title: string; disabl
   );
 }
 
-export function RunGroup({ busy, disabled, onRun, kbd, items }: { busy: boolean; disabled?: boolean; onRun: () => void; kbd: string; items?: { label: string; kbd?: string; run: () => void }[] }) {
+export function RunGroup({ busy, disabled, onRun, kbd, items }: { busy: boolean; disabled?: boolean; onRun: () => void; kbd: string; items?: MenuAction[] }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
   const run = (
@@ -43,24 +45,7 @@ export function RunGroup({ busy, disabled, onRun, kbd, items }: { busy: boolean;
       <button type="button" className="btn btn--primary joined-tail" aria-label="More run options" aria-haspopup="menu" aria-expanded={open} disabled={disabled} onClick={() => setOpen(!open)}>
         <ChevronDown {...ico} />
       </button>
-      {open && (
-        <div className="menu" role="menu" aria-label="Run">
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                it.run();
-              }}
-            >
-              {it.label}
-              {it.kbd && <kbd>{it.kbd}</kbd>}
-            </button>
-          ))}
-        </div>
-      )}
+      {open && <MenuList label="Run" items={items} onDone={() => setOpen(false)} />}
     </div>
   );
 }
@@ -90,12 +75,13 @@ export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNo
   if (!o) return <span className="push meta">{extra}</span>;
   const ms = runMs(o);
   const [cls, text] = o.kind === "done" ? ["ok", "OK"] : o.kind === "error" ? ["fail", lostRun(o) ? "Disconnected" : o.recover?.kind === "signIn" ? "Signed out" : "Error"] : ["dim", o.kind === "cancelled" && o.timeout ? "Timed out" : "Cancelled"];
-  const dy = engine === "dynamodb";
+  // a limit that counts the items read, not the rows returned (DynamoDB's), isn't a "limit n"
+  const readsLimit = caps(engine).limitCountsReads;
   return (
     <span className="push meta">
       <span className={cls}>{text}</span>
       {ms !== null && <span className="dim">{duration(ms)}</span>}
-      {o.kind === "done" && o.limit !== null && !dy && <span className="dim">{o.limitSays ?? `limit ${o.limit}`}</span>}
+      {o.kind === "done" && o.limit !== null && !readsLimit && <span className="dim">{o.limitSays ?? `limit ${o.limit}`}</span>}
       {o.kind === "done" &&
         capacityText(o.capacity).map((c) => (
           <span className="dim" key={c}>

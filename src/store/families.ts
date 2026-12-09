@@ -1,14 +1,13 @@
 import { api, errText } from "../lib/api";
 import { tableKey, tableSelect } from "../lib/sql";
 import { caps } from "../lib/caps";
-import { docsToSet } from "../lib/bson";
 import { pageLimit } from "../lib/connDefaults";
 import { ES_REST } from "../lib/esTab";
 import { QD_REST } from "../lib/qdTab";
 import type { Family } from "../lib/engines";
 import type { InfoSource, Pager, RestSpec, TabUpdate } from "../lib/tabPages";
 import type { ColMeta, ResultSet, Session } from "../types";
-import { askGuard, failed, isKind, uid } from "./kit";
+import { askGuard, docCols, failed, isKind, landRun, uid } from "./kit";
 import { redisTree } from "./redis";
 import type { Ctx, State, TreeRead } from "./types";
 
@@ -154,24 +153,31 @@ export const familyReads = (ctx: Ctx): Record<Family, FamilyReads> => {
   return {
     sql: { console: true, tree, table: { page: sqlPager(ctx), info: COLUMNS_INFO } },
     // MongoDB's grid is read from the documents (lib/bson.ts)
-    mongo: { console: false, tree, table: { page: mongoPage, info: COLUMNS_INFO, columns: (set) => (set.docs ? docsToSet(set.docs, false).columns : set.columns) } },
+    mongo: { console: false, tree, table: { page: mongoPage, info: COLUMNS_INFO, columns: docCols } },
     redis: { console: true, tree: redisTree(ctx), table: null },
     es: restReads(ctx, ES_REST),
     qd: restReads(ctx, QD_REST),
   };
 };
 
+/** each table tab's Info read while it's out, by tab id */
+const infoReads = new Map<string, Promise<void>>();
+
+/** Closed tabs' Info reads are let go: one landing after is dropped (its tab is gone), and a tab of the same id that
+ *  comes back with the workspace reads its own */
+export const forgetInfoReads = (tabIds: string[]) => {
+  for (const id of tabIds) infoReads.delete(id);
+};
+
 /** A table tab's reads, the same for every family: its page (through the guard where the family's read asks), its
  *  Info, and a read it makes on its own. */
 export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo" | "tabRead"> => {
-  const { get, sessionOfTab, tabOf, patchTab, patchSession, readsOf, askDiscard, dropEdits, markLost } = ctx;
+  const { get, sessionOfTab, tabOf, patchTab, patchSession, readsOf, askDiscard, markLost } = ctx;
   /** a read's update, made from the tab as it is when the read lands (each spec keeps what changed meanwhile) */
   const landOnTab = (tabId: string, update: TabUpdate) => {
     const t = tabOf(tabId, "table");
     if (t) patchTab(tabId, "table", update(t));
   };
-  /** each tab's Info read while it's out */
-  const infoReads = new Map<string, Promise<void>>();
   return {
     async readTable(tabId, opts = {}) {
       const hit = sessionOfTab(tabId);
@@ -196,27 +202,27 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       const prev = now.run;
       patchTab(tabId, "table", { offset: page.offset, ...(page.toRows ? { view: "rows" as const } : {}), run: { status: "running", runId, startedAt: Date.now(), text: page.text } });
       const { outcome, update } = await page.read(runId, opts.approval);
-      const landed = tabOf(tabId, "table");
-      if (landed?.run.runId !== runId) return;
+      const landed = landRun(ctx, {
+        tabId,
+        kind: "table",
+        runId,
+        outcome,
+        prev,
+        sql: page.sql ?? page.text,
+        offset: page.offset,
+        // the first page starts the rows per page over
+        first: !page.offset,
+        byState: caps(conn.engine).paging === "state",
+        columns: table.columns ?? ((set) => set.columns),
+        patch: update,
+      });
+      if (!landed) return;
       if (outcome.kind === "ask") {
         // the where clause carried a statement that changes data
-        patchTab(tabId, "table", { run: prev });
         askGuard(get, outcome, conn.name, (approval) => void get().readTable(tabId, { offset: page.offset, approval, discard: true }));
         return;
       }
       markLost(connId, outcome);
-      dropEdits(tabId);
-      // an empty page has no columns of its own (SQL sends none with no rows, MongoDB has no documents): the grid
-      // keeps those of the last page that had some
-      const last = outcome.kind === "done" ? outcome.sets[outcome.sets.length - 1] : undefined;
-      const cols = last ? (table.columns?.(last) ?? last.columns) : [];
-      patchTab(tabId, "table", { ...update?.(landed), run: { status: "done", runId, outcome, sql: page.sql ?? page.text }, ...(cols.length ? { pageCols: cols } : {}) });
-      // paged by state: the rows this page came back with, beside the pages before it (the first page starts over), so
-      // the range on screen can add them up where a page comes back short (DynamoDB: its limit counts items read)
-      if (outcome.kind === "done" && caps(conn.engine).paging === "state") {
-        const rows = last?.rows.length ?? 0;
-        ctx.set((st) => ({ pageRows: { ...st.pageRows, [tabId]: { ...(page.offset ? st.pageRows[tabId] : {}), [page.offset]: rows } } }));
-      }
     },
 
     loadTableInfo(tabId) {
@@ -229,7 +235,10 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       const [connId, s, tab] = hit;
       const info = readsOf(connId).table?.info;
       if (!isKind(tab, "table") || !info) return Promise.resolve();
-      const read = (async () => {
+      // let: the finally asks whether it's still this tab's read, so one forgotten with its tab (forgetInfoReads) never
+      // lets go of a newer one under the same id
+      let read: Promise<void> | undefined;
+      read = (async () => {
         try {
           const got = await info.read(connId, s, tab);
           if (got.session) patchSession(connId, got.session);
@@ -238,7 +247,7 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
           markLost(connId, e);
           landOnTab(tabId, info.failed(errText(e)));
         } finally {
-          infoReads.delete(tabId);
+          if (infoReads.get(tabId) === read) infoReads.delete(tabId);
         }
       })();
       infoReads.set(tabId, read);

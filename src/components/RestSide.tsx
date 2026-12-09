@@ -4,7 +4,7 @@ import { useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { copyText } from "../lib/copyText";
 import { qdRowWaits } from "../lib/qdTab";
-import type { EsIndex, QdCollection, Session } from "../types";
+import type { EsIndex, LoadStatus, QdCollection, Session } from "../types";
 import { Row, SEP, type MenuItem } from "./SideRow";
 import { Activity, Braces, Camera, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, RefreshCw, Search, SearchX, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
 import { EmptyState, QueryChip } from "./EmptyState";
@@ -90,7 +90,7 @@ function Frame({
   filterAria: string;
   tools?: ReactNode;
   session: Session;
-  load?: { state: "loading" | "loaded" | "error"; error?: string };
+  load?: LoadStatus;
   loaded: boolean;
   nothing: boolean;
   nothingLine: string;

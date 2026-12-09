@@ -1,10 +1,11 @@
 import "./TaskManager.css";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { create } from "zustand";
+import { useEffect, useMemo, useState } from "react";
 import { topModal, useStore } from "../store";
-import type { Conn, Engine } from "../types";
+import type { Conn } from "../types";
 import { caps } from "../lib/caps";
-import { writes } from "../lib/engines";
+import { isWrite } from "../lib/writeTag";
+import { useDismiss } from "../lib/usePopover";
+import { useStopping } from "../store/taskManager";
 import { ConnTile } from "./ConnTile";
 import { EmptyState } from "./EmptyState";
 import { Dialog } from "./Dialog";
@@ -32,16 +33,6 @@ export interface RunItem {
   startedAt: number;
   write: boolean;
 }
-
-/** runs Stop was pressed on, until their tab leaves running */
-const useStopping = create<{ ids: Record<string, true>; add: (id: string) => void }>()((set) => ({
-  ids: {},
-  add: (id) => set((s) => ({ ids: { ...s.ids, [id]: true } })),
-}));
-
-// a write, roughly, from the first word: only for the tag and the note, never for the guard (that's Rust's)
-const stripLead = (t: string) => t.replace(/^(\s+|--[^\n]*(\n|$)|#[^\n]*(\n|$)|\/\*[\s\S]*?\*\/)+/, "");
-const isWrite = (engine: Engine, text: string) => writes(engine, stripLead(text));
 
 /** what Stop does, said while it happens */
 function stoppingLine(c: Conn): string {
@@ -112,7 +103,7 @@ export function RunsChip() {
   const all = useRuns();
   const stopping = useStopping((s) => s.ids);
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useDismiss(open, () => setOpen(false));
   const now = useNow(all.length > 0, 250);
   const runs = all.filter((r) => now - r.startedAt >= SHOW_AFTER_MS);
   const busy = runs.length > 0;
@@ -123,20 +114,6 @@ export function RunsChip() {
     const t = setTimeout(() => setOpen(false), 1200);
     return () => clearTimeout(t);
   }, [busy, open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    window.addEventListener("mousedown", down);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("mousedown", down);
-      window.removeEventListener("keydown", key);
-    };
-  }, [open]);
 
   // ⌥⌘A (by its key, since ⌥ changes the letter)
   useEffect(() => {

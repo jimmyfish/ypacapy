@@ -10,6 +10,7 @@ import { FieldPath, KvTable } from "./DocPaneKit";
 import { DocTabPane, useDocTab } from "./DocTabPane";
 import { ArrowDownToLine, ArrowUpDown, ChevronsLeft, ListTree, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState } from "./EmptyState";
+import { InfoTable } from "./InfoTable";
 
 /** index.max_result_window's default: past it a page goes on with search_after (lib/esTab.ts) */
 const ES_WINDOW = 10_000;
@@ -70,34 +71,18 @@ export function IndexPane({ tab }: { tab: TableTab }) {
       <InfoState what="mapping" error={info?.error} />
     ) : (
       <div className="structure">
-        <h3>Mapping</h3>
-        <p className="fields-note">From GET {tab.table}/_mapping: every field the index has, whether or not this page shows it.</p>
-        {fields.length ? (
-          <div className="grid-wrap">
-            <table className="grid">
-              <thead>
-                <tr>
-                  <th scope="col">Field</th>
-                  <th scope="col">Type</th>
-                  <th scope="col">Details</th>
-                </tr>
-              </thead>
-              <tbody>
-                {fields.map((f) => (
-                  <tr key={f.path}>
-                    <td className="fpath">
-                      <FieldPath path={f.path} />
-                    </td>
-                    <td className="mono">{f.type}</td>
-                    <td>{f.note}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : (
-          <EmptyRow icon={ListTree} title="No fields mapped yet." line="Elasticsearch maps a field the first time a document has it." />
-        )}
+        <InfoTable
+          title="Mapping"
+          note={<>From GET {tab.table}/_mapping: every field the index has, whether or not this page shows it.</>}
+          rows={fields}
+          rowKey={(f) => f.path}
+          cols={[
+            { head: "Field", cls: "fpath", cell: (f) => <FieldPath path={f.path} /> },
+            { head: "Type", cls: "mono", cell: (f) => f.type },
+            { head: "Details", cell: (f) => f.note },
+          ]}
+          empty={<EmptyRow icon={ListTree} title="No fields mapped yet." line="Elasticsearch maps a field the first time a document has it." />}
+        />
       </div>
     );
   const settingsView =

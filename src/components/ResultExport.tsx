@@ -1,10 +1,10 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { FORMATS, FORMAT_EXT, render } from "../lib/cells";
 import { copyText } from "../lib/copyText";
 import { saveText } from "../lib/saveText";
 import { useStore } from "../store";
 import type { DocFormat, DocFormats, ResultSet } from "../types";
-import { useDismiss } from "./useDismiss";
+import { MenuButton } from "./MenuList";
 import { Copy, Download, ico } from "./Icon";
 
 /**
@@ -23,19 +23,8 @@ export const renderFormat = (f: DocFormat, set: ResultSet, idx: number[]) => {
   return set.docs ? f.docs(idx.map((i) => set.docs![i])) : render("JSON", set.columns, rows);
 };
 
-/** A small menu next to the results: columns to jump to, copy and export formats. */
-export function MenuButton({ label, title, icon, children }: { label: string; title: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false);
-  const ref = useDismiss(open, () => setOpen(false));
-  return (
-    <div className="menu-anchor" ref={ref}>
-      <button type="button" className="icon-btn" title={title} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </button>
-      {open && children(() => setOpen(false))}
-    </div>
-  );
-}
+/** A small menu next to the results: columns to jump to, copy and export formats (MenuList.tsx). */
+export { MenuButton };
 
 /**
  * Copy and Export of a page's rows (the grid's toolbar) or documents (the cards, shown without the grid), in the
@@ -57,26 +46,14 @@ export function DocsActions({ set, order, exportName, formats, children }: { set
     <div className="res-actions">
       {children}
       {(["Copy", "Export"] as const).map((what) => (
-        <MenuButton key={what} label={`${what} ${plural}`} title={what} icon={what === "Copy" ? <Copy {...ico} /> : <Download {...ico} />}>
-          {(close) => (
-            <div className="menu" role="menu" aria-label={`${what} as`}>
-              <p className="menu-note">{what} as</p>
-              {formats.list.map((f) => (
-                <button
-                  key={f.name}
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    close();
-                    void run(what, f);
-                  }}
-                >
-                  {f.name}
-                </button>
-              ))}
-            </div>
-          )}
-        </MenuButton>
+        <MenuButton
+          key={what}
+          label={`${what} ${plural}`}
+          title={what}
+          icon={what === "Copy" ? <Copy {...ico} /> : <Download {...ico} />}
+          menuLabel={`${what} as`}
+          items={[{ note: `${what} as` }, ...formats.list.map((f) => ({ label: f.name, run: () => void run(what, f) }))]}
+        />
       ))}
     </div>
   );

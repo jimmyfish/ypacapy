@@ -42,11 +42,12 @@ export function quoteIdent(engine: Engine, name: string): string {
   }
 }
 
-/** The table as a statement names it, quoted: SQLite's main schema is left out, and so is DynamoDB's region (the
- *  tree's one schema), since in PartiQL `"orders"."by_status"` names an index of orders, not a table in a schema. */
+/** The table as a statement names it, quoted: schema.table, unless the engine names it its own way (caps' qualify:
+ *  SQLite leaves its main schema out, DynamoDB its region, since in PartiQL `"orders"."by_status"` names an index of
+ *  orders, not a table in a schema). */
 export function qualified(engine: Engine, schema: string, table: string): string {
-  if (engine === "dynamodb" || (engine === "sqlite" && schema === "main")) return quoteIdent(engine, table);
-  return `${quoteIdent(engine, schema)}.${quoteIdent(engine, table)}`;
+  const q = (name: string) => quoteIdent(engine, name);
+  return caps(engine).qualify?.(schema, table, q) ?? `${q(schema)}.${q(table)}`;
 }
 
 /** A table page, as tableSelect writes it */

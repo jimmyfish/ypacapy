@@ -18,6 +18,7 @@ import {
   type DiagramModel,
   type DiagramTable,
 } from "./diagram";
+import type { Seg } from "./esreq";
 
 const xml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -233,4 +234,44 @@ export function toDrawio(model: DiagramModel, layout: DiagramLayout, detail: Dia
     );
   });
   return `<mxfile host="ypacapy"><diagram id="erd" name="${xml(title)}"><mxGraphModel grid="1" gridSize="10" page="0"><root>${cells.join("")}</root></mxGraphModel></diagram></mxfile>\n`;
+}
+
+// ---- listing colours ---------------------------------------------------------------
+
+/**
+ * The Mermaid and DBML listings' colours (the code dialog): one line at a time, in the editor's SQL roles (tables,
+ * types, keywords, strings). Copy and Save as file take the plain text, never these runs.
+ */
+export function mermaidSegs(l: string): Seg[] {
+  let m: RegExpMatchArray | null;
+  if (l === "erDiagram") return [["q-k", l]];
+  m = l.match(/^(\s*)(\S+) (\S+) (\S+) : (".*")$/);
+  if (m) return [["", m[1]], ["q-tb", m[2]], ["", " "], ["q-f", m[3]], ["", " "], ["q-tb", m[4]], ["", " "], ["q-c mm-p", ":"], ["", " "], ["q-s", m[5]]];
+  m = l.match(/^(\s*)(\S+) \{$/);
+  if (m) return [["", m[1]], ["q-tb", m[2]], ["", " {"]];
+  m = l.match(/^(\s*)(\S+) (\S+)((?: (?:PK|FK|UK))*)(.*)$/);
+  if (m)
+    return [
+      ["", m[1]],
+      ["q-t", m[2]],
+      ["", ` ${m[3]}`],
+      ...m[4]
+        .split(" ")
+        .filter(Boolean)
+        .flatMap((k): Seg[] => [["", " "], [`mm-key mm-key--${k.toLowerCase()}`, k]]),
+      ...(m[5] ? [["q-s", m[5]] as Seg] : []),
+    ];
+  return [["", l]];
+}
+
+export function dbmlSegs(l: string): Seg[] {
+  let m: RegExpMatchArray | null;
+  m = l.match(/^(\s*)(Table|Ref|indexes)\b(.*)$/);
+  if (m) {
+    const rest = m[3].match(/^ ([^{:]+)(.*)$/);
+    return [["", m[1]], ["q-k", m[2]], ...(rest ? ([["", " "], ["q-tb", rest[1]], ["", rest[2]]] as Seg[]) : ([["", m[3]]] as Seg[]))];
+  }
+  m = l.match(/^(\s+)(\S+) (\S+)( \[.*\])?$/);
+  if (m && !l.trim().startsWith("(")) return [["", m[1]], ["", `${m[2]} `], ["q-t", m[3]], ...(m[4] ? [["q-c mm-p", m[4]] as Seg] : [])];
+  return [["", l]];
 }

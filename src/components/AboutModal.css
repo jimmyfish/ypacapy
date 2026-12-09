@@ -1,4 +1,9 @@
 /* AboutModal.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
+.about {
+  position: relative; width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden auto; overscroll-behavior: contain;
+  border-radius: var(--radius-card); background: var(--color-paper); border: 1px solid var(--color-rule);
+  box-shadow: 0 24px 64px var(--color-shadow); -webkit-user-select: text; user-select: text;
+}
 .meta .redir { color: var(--color-redir); }
 .about-close { position: absolute; top: var(--space-xs); right: var(--space-xs); z-index: 1; }
 .about-hero {
@@ -56,6 +61,7 @@
 .about-upd-text { display: grid; flex: 1; min-width: 0; margin: 0; color: var(--color-ink); }
 .about-upd-text .sub { color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
 .about-upd-row .btn { flex-shrink: 0; gap: 6px; height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--text-sm); white-space: nowrap; }
+.about-upd-row .btn .ico { width: 14px; height: 14px; }
 /* release notes: first 3 changes, the rest behind "Show all" (AboutModal slices the list); expanded, the list scrolls inside a fixed height
  * so a long changelog never pushes the dialog off the window */
 .about-upd .upd-notes { max-height: none; overflow: visible; margin: 0; }
@@ -75,6 +81,7 @@
 .about-foot { margin: 0; text-align: center; color: var(--color-muted); font-size: var(--text-xs); }
 .about-links { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3xs); }
 .about-links .btn { gap: 6px; height: 28px; min-height: 28px; padding: 0 10px; font-size: var(--text-sm); }
+.about-links .btn .ico { width: 14px; height: 14px; }
 .build-tag {
   display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px 0 7px; flex-shrink: 0;
   border: none; border-radius: var(--radius-pill); white-space: nowrap; cursor: default;

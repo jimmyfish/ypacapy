@@ -1,7 +1,8 @@
 import "./GroupPicker.css";
 import { useRef, useState } from "react";
 import { usePopover } from "../lib/usePopover";
-import { Check, ChevronDown, Folder, FolderMinus, FolderPlus, icoC, ico } from "./Icon";
+import { MenuList, SEP } from "./MenuList";
+import { ChevronDown, Folder, FolderMinus, FolderPlus, icoC, ico } from "./Icon";
 
 /**
  * The connection dialog's Group: a field that opens a menu of the groups on Home. No group first, New group… last.
@@ -70,32 +71,27 @@ export function GroupSelect({ id, value, groups, onChange }: { id: string; value
         <ChevronDown {...icoC("select-chev")} />
       </button>
       {pop.open && (
-        <div className="menu group-menu" role="menu" aria-label="Group">
-          {[["", "No group"], ...all.map((g) => [g, g])].map(([g, label]) => {
-            const I = g ? Folder : FolderMinus;
-            return (
-              <button key={g || "\0none"} type="button" role="menuitemradio" aria-checked={g === value} onClick={() => pick(g)}>
-                <I {...ico} />
-                <span className="menu-name">{label}</span>
-                <Check {...icoC("tick")} />
-              </button>
-            );
-          })}
-          <hr />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              pop.close(false);
-              setDraft("");
-              done.current = false;
-              setNaming(true);
-            }}
-          >
-            <FolderPlus {...ico} />
-            New group…
-          </button>
-        </div>
+        <MenuList
+          className="group-menu"
+          label="Group"
+          items={[
+            ...[["", "No group"], ...all.map((g) => [g, g])].map(([g, label]) => {
+              const I = g ? Folder : FolderMinus;
+              return { label, icon: <I {...ico} />, checked: g === value, run: () => pick(g) };
+            }),
+            SEP,
+            {
+              label: "New group…",
+              icon: <FolderPlus {...ico} />,
+              run: () => {
+                pop.close(false);
+                setDraft("");
+                done.current = false;
+                setNaming(true);
+              },
+            },
+          ]}
+        />
       )}
     </div>
   );

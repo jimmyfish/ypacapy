@@ -1,14 +1,14 @@
 import "./TabsBar.css";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useRef, useState } from "react";
 import { useCurrent, useStore } from "../store";
 import { tabName, tabUnsaved } from "../store/kit";
 import { LEVELS } from "../types";
 import { family, type Family } from "../lib/engines";
 import { keyLabel } from "../lib/platform";
-import { useDismiss } from "./useDismiss";
 import { usePopover } from "../lib/usePopover";
-import { LEVEL_ICON, LevelItems } from "./LevelPicker";
+import { LEVEL_ICON, LevelMenu } from "./LevelPicker";
+import { PointerMenu } from "./PointerMenu";
+import { SEP, type MenuItem } from "./MenuList";
 import { useLowerLevel } from "./AuthDialog";
 import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
@@ -48,21 +48,20 @@ function GuardPicker() {
         <ChevronDown {...ico} />
       </button>
       {pop.open && (
-        <div className="menu guard-menu" role="menu" aria-label={`Security level for ${conn.name}`}>
-          <p className="menu-note">Security level for {conn.name}</p>
-          <LevelItems
-            unit={family(conn.engine).unit}
-            value={level}
-            onPick={(l) => {
-              pop.close(false);
-              const setLevel = useStore.getState().setLevel;
-              if (l === level) return;
-              // leaving Strict needs the passphrase first, or Touch ID when the connection allows it
-              if (level === "strict" && passSet) lower({ to: l, connName: conn.name, engine: conn.engine, touchId: conn.touchId, submit: (a) => setLevel(l, a) });
-              else void setLevel(l);
-            }}
-          />
-        </div>
+        <LevelMenu
+          label={`Security level for ${conn.name}`}
+          note={`Security level for ${conn.name}`}
+          unit={family(conn.engine).unit}
+          value={level}
+          onPick={(l) => {
+            pop.close(false);
+            const setLevel = useStore.getState().setLevel;
+            if (l === level) return;
+            // leaving Strict needs the passphrase first, or Touch ID when the connection allows it
+            if (level === "strict" && passSet) lower({ to: l, connName: conn.name, engine: conn.engine, touchId: conn.touchId, submit: (a) => setLevel(l, a) });
+            else void setLevel(l);
+          }}
+        />
       )}
     </div>
   );
@@ -76,49 +75,16 @@ type BulkClose = { others: string[]; right: string[]; left: string[] };
  * tabs to the right and Close tabs to the left, each greyed out when there's nothing to close. Opens at the pointer.
  * A diagram can't be pinned (unpinnable): its note says Show diagram reopens it once saved.
  */
-function TabMenu({ x, y, pinned, unpinnable, bulk, onPin, onClose, onCloseMany, onDismiss }: { x: number; y: number; pinned: boolean; unpinnable?: boolean; bulk: BulkClose; onPin: () => void; onClose: () => void; onCloseMany: (ids: string[]) => void; onDismiss: () => void }) {
-  const ref = useDismiss(true, onDismiss);
-  const [pos, setPos] = useState({ left: x, top: y });
-  // kept inside the window: flips up or left near an edge
-  useLayoutEffect(() => {
-    const m = ref.current;
-    if (!m) return;
-    const r = m.getBoundingClientRect();
-    setPos({ left: Math.max(8, Math.min(x, innerWidth - r.width - 8)), top: y + r.height > innerHeight - 8 ? Math.max(8, y - r.height) : y });
-    m.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [x, y, ref]);
-  return createPortal(
-    <div className="menu ctx-menu" role="menu" aria-label="Tab" ref={ref} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {!unpinnable && (
-        <>
-          <button type="button" role="menuitem" onClick={onPin}>
-            {pinned ? <PinOff {...ico} /> : <Pin {...ico} />}
-            {pinned ? "Unpin tab" : "Pin tab"}
-          </button>
-          <hr />
-        </>
-      )}
-      <button type="button" role="menuitem" disabled={pinned} onClick={onClose}>
-        <X {...ico} />
-        Close tab<kbd>{keyLabel("⌘W")}</kbd>
-      </button>
-      <button type="button" role="menuitem" disabled={!bulk.others.length} onClick={() => onCloseMany(bulk.others)}>
-        <CopyX {...ico} />
-        Close other tabs
-      </button>
-      <button type="button" role="menuitem" disabled={!bulk.right.length} onClick={() => onCloseMany(bulk.right)}>
-        <ArrowRightToLine {...ico} />
-        Close tabs to the right
-      </button>
-      <button type="button" role="menuitem" disabled={!bulk.left.length} onClick={() => onCloseMany(bulk.left)}>
-        <ArrowLeftToLine {...ico} />
-        Close tabs to the left
-      </button>
-      {pinned && <p className="menu-note">Unpin the tab to close it</p>}
-      {unpinnable && <p className="menu-note tm-wrap">Diagrams are not pinned. Once saved, Show diagram reopens this one as saved.</p>}
-    </div>,
-    document.body,
-  );
+function tabMenu({ pinned, unpinnable, bulk, onPin, onClose, onCloseMany }: { pinned: boolean; unpinnable?: boolean; bulk: BulkClose; onPin: () => void; onClose: () => void; onCloseMany: (ids: string[]) => void }): MenuItem[] {
+  return [
+    ...(unpinnable ? [] : [{ label: pinned ? "Unpin tab" : "Pin tab", icon: pinned ? <PinOff {...ico} /> : <Pin {...ico} />, run: onPin }, SEP]),
+    { label: "Close tab", icon: <X {...ico} />, kbd: keyLabel("⌘W"), disabled: pinned, run: onClose },
+    { label: "Close other tabs", icon: <CopyX {...ico} />, disabled: !bulk.others.length, run: () => onCloseMany(bulk.others) },
+    { label: "Close tabs to the right", icon: <ArrowRightToLine {...ico} />, disabled: !bulk.right.length, run: () => onCloseMany(bulk.right) },
+    { label: "Close tabs to the left", icon: <ArrowLeftToLine {...ico} />, disabled: !bulk.left.length, run: () => onCloseMany(bulk.left) },
+    ...(pinned ? [{ note: "Unpin the tab to close it" }] : []),
+    ...(unpinnable ? [{ note: "Diagrams are not pinned. Once saved, Show diagram reopens this one as saved.", className: "tm-wrap" }] : []),
+  ];
 }
 
 export function TabsBar() {
@@ -312,25 +278,19 @@ export function TabsBar() {
         )}
       </div>
       {menu && menuTab && (
-        <TabMenu
+        <PointerMenu
           x={menu.x}
           y={menu.y}
-          pinned={!!menuTab.pinned}
-          unpinnable={menuTab.kind === "diagram"}
-          bulk={bulkOf(menuTab.id)}
-          onDismiss={() => setMenu(null)}
-          onPin={() => {
-            setMenu(null);
-            st.pinTab(menuTab.id, !menuTab.pinned);
-          }}
-          onClose={() => {
-            setMenu(null);
-            st.closeTab(menuTab.id);
-          }}
-          onCloseMany={(ids) => {
-            setMenu(null);
-            st.closeTabs(ids, menuTab.id);
-          }}
+          label="Tab"
+          onClose={() => setMenu(null)}
+          items={tabMenu({
+            pinned: !!menuTab.pinned,
+            unpinnable: menuTab.kind === "diagram",
+            bulk: bulkOf(menuTab.id),
+            onPin: () => st.pinTab(menuTab.id, !menuTab.pinned),
+            onClose: () => st.closeTab(menuTab.id),
+            onCloseMany: (ids) => st.closeTabs(ids, menuTab.id),
+          })}
         />
       )}
       <GuardPicker />

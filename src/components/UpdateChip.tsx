@@ -1,7 +1,8 @@
 import "./UpdateChip.css";
-import { type ReactNode, useEffect, useRef } from "react";
+import type { ReactNode } from "react";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { useUpdates } from "../updates";
+import { useDismiss } from "../lib/usePopover";
 import { RELEASES_URL, mb, noteLines, releaseDate } from "../lib/updater";
 import { CircleArrowDown, CircleCheck, ExternalLink, LoaderCircle, RefreshCw, TriangleAlert, ico } from "./Icon";
 
@@ -17,21 +18,7 @@ export function UpdateChip() {
   const version = useUpdates((u) => u.version);
   const open = useUpdates((u) => u.popover);
   const { setPopover, install, restart } = useUpdates.getState();
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const down = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setPopover(false);
-    };
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setPopover(false);
-    window.addEventListener("mousedown", down);
-    window.addEventListener("keydown", key);
-    return () => {
-      window.removeEventListener("mousedown", down);
-      window.removeEventListener("keydown", key);
-    };
-  }, [open, setPopover]);
+  const ref = useDismiss(open, () => setPopover(false));
 
   const installFailed = state.kind === "error" && failed === "install";
   if (!(state.kind === "available" || state.kind === "downloading" || state.kind === "installing" || state.kind === "ready" || installFailed)) return null;

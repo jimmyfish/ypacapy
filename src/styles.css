@@ -181,13 +181,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .subtab .n { margin-left: var(--space-2xs); color: var(--color-ok); font: 600 var(--text-sm) var(--font-mono); font-variant-numeric: tabular-nums; }
 .subtabs .push { margin-left: auto; }
 .section { flex: 1; min-height: 0; overflow: auto; padding: var(--space-sm) var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
-.mode {
-  min-height: var(--control); padding: 0 var(--space-sm); border: none; border-radius: var(--radius-pill);
-  background: transparent; color: var(--color-ink-2); white-space: nowrap;
-}
-.mode:hover { background: var(--color-paper-2); }
-.mode[aria-pressed="true"] { background: var(--color-accent); color: var(--color-accent-ink); font-weight: 600; }
-.mode:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 /* editor: a toolbar and the code in one box */
 .editor { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-rule); border-radius: var(--radius-control); overflow: hidden; }
 .editor-bar .icon-btn { background: var(--color-paper); }
@@ -214,8 +207,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .j-num { color: var(--j-num); }
 .j-bool, .j-null { color: var(--j-bool); }
 .j-com { color: var(--color-muted); }
-.layout-toggle { align-self: center; flex-shrink: 0; }
-.layout-toggle { margin-left: auto; }
 /* a text button that reads as a link: tinted underline that firms up and lifts on hover */
 .link {
   display: inline; padding: 0; border: none; background: none; font: inherit; color: var(--color-link); cursor: pointer;
@@ -250,29 +241,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
   border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper);
 }
 .response .res-body .code { margin: 0; border: none; border-radius: var(--radius-control) var(--radius-control) 0 0; }
-.res-filter {
-  position: relative; flex-shrink: 0; display: flex; align-items: center; gap: var(--space-3xs);
-  height: 36px; padding: 0 var(--space-2xs) 0 var(--space-sm); border-top: 1px solid var(--color-rule);
-  border-radius: 0 0 var(--radius-control) var(--radius-control); background: var(--color-paper-3); color: var(--color-muted);
-}
-.res-filter:focus-within { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.res-filter > .rf-icon { display: grid; place-items: center; margin-right: var(--space-2xs); }
-.rf-input {
-  flex: 1; min-width: 0; height: 100%; padding: 0; border: none; outline: none; background: transparent;
-  font: var(--text-code) var(--font-mono); color: var(--color-ink);
-}
-.rf-input.is-path { color: var(--color-link); }
-.res-filter kbd { margin-right: var(--space-2xs); color: var(--color-muted); }
-.rf-status { padding: 0 var(--space-2xs); font-size: var(--text-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.rf-status.err { color: var(--color-error); }
-.res-filter .icon-btn { min-width: 26px; min-height: 26px; border-radius: 6px; }
-.res-filter .icon-btn.open { background: var(--color-paper-2); color: var(--color-ink); }
-.rf-help-anchor { display: contents; }
-.rf-help { top: auto; bottom: calc(100% + var(--space-2xs)); right: var(--space-2xs); width: 460px; }
-.rf-help-head { padding: var(--space-xs) var(--space-sm) var(--space-2xs); font-size: var(--text-sm); color: var(--color-muted); white-space: normal; }
-.rf-help code, .rf-help-head code { font: var(--text-code) var(--font-mono); color: var(--color-link); }
-.rf-help button { justify-content: space-between; gap: var(--space-md); }
-.rf-help button span { color: var(--color-muted); font-size: var(--text-sm); }
 .code mark.hit { background: var(--color-hit); color: inherit; border-radius: 2px; }
 .code mark.hit.cur { background: var(--color-hit-cur); box-shadow: 0 0 0 1px var(--color-hit-edge); }
 .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-xs); color: var(--color-muted); text-align: center; padding: var(--space-lg); }
@@ -314,19 +282,11 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .vars li button[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-link); font-weight: 600; }
 .vars li.group { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: var(--space-sm) var(--space-2xs) var(--space-2xs) var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); font-weight: 600; }
 .vars li.group .icon-btn { min-width: 26px; min-height: 26px; border-radius: 6px; }
-/* Settings: one height floor, so a short pane does not shrink the window; Connection and Global group heads */
-.vars.settings { min-height: min(560px, calc(100vh - 160px)); }
-.vars.settings li.group:first-child { padding-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .spinner { animation: none; border-color: var(--color-accent); }
 }
 /* ---- from voidHTTP src/styles.css lines 520,526 ---- */
 /* forms inside a section */
-.form-row { display: grid; grid-template-columns: 120px minmax(0, 420px); align-items: center; gap: var(--space-sm); margin-bottom: var(--space-xs); }
-.form-row > span { color: var(--color-muted); }
-.kv .file-pick { width: 100%; justify-content: flex-start; font: var(--text-code) var(--font-mono); overflow: hidden; }
-.kv .file-pick span { overflow: hidden; text-overflow: ellipsis; }
-.kv select.field { font-family: var(--font-body); }
 .muted { color: var(--color-muted); }
 /* ---- from voidHTTP src/styles.css lines 537,541 ---- */
 /* dialogs */
@@ -340,72 +300,13 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .app > .panel { margin-top: 0; }
 /* ---- from voidHTTP src/styles.css lines 579,686 ---- */
 /* ---------- Home ---------- */
-.home { grid-column: 1 / -1; min-height: 0; overflow: auto; padding: 0 var(--space-lg) var(--space-lg); }
+/* Home's own rules are in components/Home.css. This one stays here: a dialog opened from Home sits inside .home,
+   and its .dialog > h2 (same specificity, later in this file) must win over it */
 .home h2 { max-width: none; font-size: var(--text-lg); font-weight: 600; margin-bottom: var(--space-sm); }
-.proj-facts { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); margin: var(--space-2xs) 0 0; }
-.proj-facts dt { color: var(--color-muted); font-size: var(--text-xs); }
-.proj-facts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
-.home-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-md); }
-.panel-box { min-width: 0; padding: var(--space-md) var(--space-lg) var(--space-lg); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); color: var(--color-ink); }
-/* one series: one hue, bars on a shared baseline, 4px rounded tops, hover tooltips, a hidden table for screen readers */
-.bars { margin: 0; }
-.bars figcaption { margin-bottom: var(--space-sm); font-size: var(--text-sm); }
-.bars-plot { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--space-xs); height: 148px; padding-top: var(--space-lg); }
-.bar-col { display: grid; grid-template-rows: minmax(0, 1fr) auto; justify-items: center; gap: var(--space-xs); height: 100%; cursor: default; }
-.bar { position: relative; align-self: end; width: 100%; max-width: 40px; height: var(--h); min-height: 2px; border-radius: 4px 4px 0 0; background: var(--color-bar); }
-.bar::after {
-  content: attr(data-tip); position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%);
-  padding: var(--space-3xs) var(--space-xs); border-radius: 6px; background: var(--color-ink); color: var(--color-paper);
-  font-size: var(--text-xs); white-space: nowrap; opacity: 0; pointer-events: none;
-}
-.bar-col:hover .bar::after { opacity: 1; }
-.bar--today::after { opacity: 1; background: none; color: var(--color-ink); font-weight: 600; }
-.bar-col:hover .bar--today::after { background: var(--color-ink); color: var(--color-paper); }
-.bar-day { color: var(--color-muted); font-size: var(--text-xs); }
-.recent { width: 100%; border-collapse: collapse; }
-.recent th { padding: 0 var(--space-xs) var(--space-xs); border-bottom: 1px solid var(--color-rule); color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; text-align: left; white-space: nowrap; }
-.recent td { padding: var(--space-sm) var(--space-xs); border-bottom: 1px solid var(--color-rule); white-space: nowrap; }
-.recent tr:last-child td { border-bottom: none; }
-.recent .m { width: auto; }
-.recent .url { width: 100%; max-width: 0; overflow: hidden; text-overflow: ellipsis; font: var(--text-code) var(--font-mono); }
-.recent .when { text-align: right; }
-@media (max-width: 60rem) {
-  .home-grid { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 40rem) {
-  .home { padding: 0 var(--space-md) var(--space-md); }
-  .recent th:nth-child(3), .recent td:nth-child(3) { display: none; }
-}
-/* New project dialog: live preview, icon grid, colour swatches */
-.proj-preview { display: flex; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-md); padding: var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-3); }
-.proj-preview div { display: grid; gap: var(--space-3xs); min-width: 0; }
-.proj-preview strong { font-size: var(--text-lg); }
-.proj-preview .muted { font-size: var(--text-sm); }
-.pick { margin-bottom: var(--space-md); }
-.pick-label { display: block; margin-bottom: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
-.icon-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--space-2xs); }
-.icon-grid button {
-  display: grid; place-items: center; aspect-ratio: 1; min-height: var(--control); border: 1px solid transparent; border-radius: var(--radius-control);
-  background: none; color: var(--color-ink-2); transition: background-color var(--dur-micro) var(--ease-out);
-}
-.icon-grid button:hover { background: var(--color-paper-3); }
-.icon-grid { --fg: var(--proj-1-fg); --bg: var(--proj-1-bg); }
-.icon-grid button[aria-checked="true"] { background: var(--bg); color: var(--fg); border-color: currentColor; }
-.icon-grid button:focus-visible, .swatches button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.swatches { display: flex; gap: var(--space-xs); }
-.swatches button {
-  display: grid; place-items: center; width: var(--control); height: var(--control); border: 2px solid var(--fg); border-radius: 50%;
-  background: var(--bg); color: var(--fg);
-}
-.swatches button .ico { width: 14px; height: 14px; opacity: 0; }
-.swatches button[aria-checked="true"] .ico { opacity: 1; }
-.recent-proj { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-.home .empty { padding: var(--space-lg) 0; }
 /* ---- from voidHTTP src/styles.css lines 705,747 ---- */
 /* ---------- Settings: one dialog for the whole app ---------- */
 .settings li > button:not(.icon-btn) { display: flex; align-items: center; gap: var(--space-xs); }
 .settings li > button[aria-current="page"], .settings li > button[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-link); font-weight: 600; }
-.set-pane h4 { margin-top: 0; line-height: var(--control); margin-bottom: var(--space-sm); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); }
 .dialog .set-text label { display: block; margin: 0; color: var(--color-ink); font-size: var(--text-md); font-weight: 500; }
 /* colour scheme picker: the scheme's background with four of its hues, beside the dropdown */
 /* on/off switch: a real checkbox, drawn as a track and knob */
@@ -486,9 +387,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .row:hover .count.est, .row:focus-within .count.est, .row.menu-open .count.est { display: none; }
 .row .kind { color: var(--color-muted); }
 /* query line: the connection and database in one filled field, Run beside it (voidHTTP's request line) */
-.ctx { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 0 var(--space-sm); color: var(--color-ink-2); white-space: nowrap; }
-.ctx .sep { color: var(--color-muted); }
-.ctx strong { color: var(--color-ink); font-weight: 600; }
 .ctx-select { position: relative; display: inline-flex; align-items: center; }
 .ctx-select select { appearance: none; -webkit-appearance: none; height: 28px; padding: 0 var(--space-lg) 0 var(--space-2xs); border: none; border-radius: 6px; background: transparent; color: var(--color-ink); font: inherit; cursor: pointer; }
 .ctx-select select:hover { background: var(--color-paper-2); }
@@ -555,11 +453,12 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .messages { margin: 0 var(--space-md) var(--space-md); }
 /* dialog titles are h2 here (the page under a dialog has an h1); same look as voidHTTP's .dialog h3 */
 .dialog > h2 { max-width: none; font-size: var(--text-xl); font-weight: 600; margin-bottom: var(--space-md); }
+/* Settings panes' headings. Stays here on purpose: ConnFields.css's .protect-head h3 (same specificity) must keep
+   winning in Settings › Connection, and that file can load before SettingsModal.css */
 .set-pane h3 { max-width: none; margin-top: 0; line-height: var(--control); margin-bottom: var(--space-sm); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); }
 .structure h3 { max-width: none; margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
 /* Settings > Security */
 .set-choice { width: 240px; }
-.sec-conn { display: inline-flex; align-items: center; gap: var(--space-xs); }
 .guard-menu { min-width: 280px; }
 .guard-menu .gm-text small { color: var(--color-muted); font-size: var(--text-sm); }
 .guard-menu button { min-height: 44px; }
@@ -634,22 +533,12 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
   background: var(--color-ink); color: var(--color-paper); box-shadow: 0 8px 24px var(--color-shadow);
 }
 .tree .row .spinner { width: 14px; height: 14px; margin-left: var(--space-xs); }
-.cx [hidden] { display: none !important; }
 .cx-grid > label, .cx-sub > label, .cx-label { display: block; margin: 0; text-align: right; color: var(--color-muted); font-size: var(--text-md); }
 .cx-grid > label.check, .cx-sub > label.check { display: flex; text-align: left; color: var(--color-ink); }
 .cx-sub { display: contents; }
-.cx-port { width: 96px; }
-.cx .seg { justify-self: start; }
 /* Picker (components/Picker.tsx): a field-styled button over a listbox whose options carry an icon */
 .picker { position: relative; display: inline-grid; }
 .subtab[aria-selected="true"] { color: var(--color-link); border-bottom-color: var(--color-accent); font-weight: 600; }
-/* panels keep one height so switching tabs does not move the footer */
-.cx-panel { min-height: 404px; max-height: min(480px, calc(100vh - 360px)); overflow-y: auto; }
-/* the rule closes the tab panel; under it the test result (when there is one), then Test, Cancel and Save */
-.cx-panel { padding-bottom: var(--space-md); border-bottom: 1px solid var(--color-rule); }
-/* Right-click menus: a result cell's opens at the pointer; a tree row's is its "…" menu */
-.menu.ctx-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); min-width: 200px; }
-.ctx-menu kbd { margin-left: auto; }
 .menu button:disabled { color: var(--color-muted); cursor: default; }
 .menu button:disabled:hover { background: none; }
 /* edit marks, shared by the result grid and the Columns editor: changed green, dropped red and struck through, the bar of changes */
@@ -679,19 +568,11 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 }
 .upd-link .ico { width: 12px; height: 12px; }
 .upd-link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
-.set-status { display: inline-flex; align-items: center; gap: 6px; }
-.set-status .ico { width: 14px; height: 14px; }
-.set-status.ok { color: var(--color-ok); }
-.set-status.new { color: var(--color-link); font-weight: 600; }
-.set-status.bad { color: var(--color-error); }
 /* About ypacapy, from voidHTTP (its preview .hallmark/preview/about.html, approved 2026-11-16): replaces the native macOS About panel.
  * voidHTTP draws updates as a request; ypacapy draws them as a query. The orbit becomes an onsen: the capybara icon soaks,
- * water rings spread flat under it and steam rises above. */
-.about {
-  position: relative; width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden auto; overscroll-behavior: contain;
-  border-radius: var(--radius-card); background: var(--color-paper); border: 1px solid var(--color-rule);
-  box-shadow: 0 24px 64px var(--color-shadow); -webkit-user-select: text; user-select: text;
-}
+ * water rings spread flat under it and steam rises above. The dialog's own rules are in components/AboutModal.css; the
+ * onsen's (components/Onsen.tsx, also on Updates and the empty states) stay here on purpose: .upd-onsen and .es-capy
+ * resize it at the same specificity from files that load after this one, and must keep winning. */
 .about-onsen { position: relative; display: grid; place-items: center; width: 88px; height: 88px; margin-bottom: var(--space-xs); cursor: pointer; }
 .about-onsen img {
   position: relative; width: 88px; height: 88px; filter: drop-shadow(0 6px 14px var(--color-shadow));
@@ -736,8 +617,6 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
   .about-onsen:hover img, .about-onsen:active img { transform: none; }
   .about-onsen.ping i, .about-onsen .steam b { animation: none; }
 }
-.about-upd-row .btn .ico { width: 14px; height: 14px; }
-.about-links .btn .ico { width: 14px; height: 14px; }
 /* a pinned tab: kept with the connection, first in the row, never shrunk; a pin stands where its close button was */
 .tab[data-pinned] { flex-shrink: 0; }
 .tab .pin { display: inline-grid; min-width: 20px; min-height: 20px; border-radius: 6px; color: var(--color-muted); }
@@ -815,7 +694,6 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .auth-badge--danger { background: color-mix(in srgb, var(--color-error) 14%, transparent); color: var(--color-error); }
 .btn--danger > .ico { margin-right: var(--space-3xs); }
 .raw .idx { color: var(--color-muted); white-space: pre; }
-#erd-export-menu { min-width: 240px; }
 /* ======================================================================
    MongoDB JSON view (DocCards), Compass-style: one card per document, one line per field. Objects and arrays fold;
    a closed one names its kind and size with a faint peek inside. Hover a card for its tools. On a collection tab a

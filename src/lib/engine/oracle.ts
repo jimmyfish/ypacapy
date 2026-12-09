@@ -1,11 +1,13 @@
 /** Oracle: its connection strings (Easy Connect, a TNS descriptor, JDBC's thin URL), the connection dialog's words,
  *  the schemas Oracle makes and maintains, which the tree folds into one Oracle group under the user's own, its query
- *  line's words, Test's line for ORA-12514, and its SQL dialect: table pages, rowids and literals for grid edits. Pure:
- *  no React, no store. */
-import type { Conn } from "../types";
-import type { TestLine } from "./testLine";
-import { kindOf } from "./cells";
-import { sqlDialect } from "./dialect";
+ *  line's words, Test's line for ORA-12514, and its SQL dialect: table pages, rowids and literals for grid edits; then
+ *  the engine itself. Pure: no React, no store. */
+import type { Conn } from "../../types";
+import type { TestLine } from "../testLine";
+import { kindOf } from "../cells";
+import { sqlDialect } from "../dialect";
+import { optStr, portDb, ROLLS_BACK, SQL } from "./kit";
+import type { EngineDef } from "./types";
 
 /** The schemas Oracle makes and maintains (ORACLE_MAINTAINED = 'Y' in dba_users), 12c to 26ai. Only the ones a
  *  database has are listed; a user the person makes is never one of these. */
@@ -222,7 +224,7 @@ function oraFormat(v: string, frac: boolean, zone: boolean): string | null {
   if (!m) return null;
   if (m[5] && !zone) return null;
   let f = "YYYY-MM-DD";
-  if (m[2]) f += " HH24:MI" + (m[3] ? ":SS" : "") + (m[4] && frac ? ".FF" : "");
+  if (m[2]) f += ` HH24:MI${m[3] ? ":SS" : ""}${m[4] && frac ? ".FF" : ""}`;
   if (m[4] && !frac) return null;
   if (m[5]) f += /^[+-]/.test(m[5]) ? " TZH:TZM" : " TZR";
   return f;
@@ -270,3 +272,100 @@ export const ORACLE_SQL = sqlDialect({
   },
   literal: oraLiteral,
 });
+
+// Oracle over its own wire (the oracledb crate): one service (or SID) per connection, its schemas in the tree with the
+// user's own first and Oracle's own folded in one group. Cancel is alter system cancel sql from a second session;
+// without that privilege the query's connection is closed instead
+export const oracle: EngineDef = {
+  group: "SQL",
+  caps: {
+    ...SQL, stop: { via: "alter system cancel sql", write: ROLLS_BACK },
+    cancelled: "ypacapy sent alter system cancel sql from a second session, and Oracle stopped the statement with ORA-01013. Anything it wrote is rolled back. The connection stays open.",
+    name: "Oracle",
+    label: "OR",
+    words: "oracle ora pl/sql plsql tns sid service name pdb",
+    aliases: ["oracle"],
+    drivers: /oracle|oci8/,
+    schemes: ["oracle"],
+    port: Number(ORACLE_PORTS[0]),
+    dialect: "plsql",
+    sql: ORACLE_SQL,
+    schemaPick: true,
+    columnTypes: ["number(10)", "number(19)", "number(12,2)", "binary_double", "varchar2(255)", "nvarchar2(255)", "char(3)", "clob", "blob", "raw(16)", "date", "timestamp", "timestamp with time zone", "interval day to second"],
+    queries: ["Row limit", "Added to a select that has no limit of its own. On Oracle it goes in as fetch first n rows only", "Statement timeout", "0 lets a statement run as long as it takes. Then ypacapy cancels it the way Cancel does", "Keeps idle connections open with select 1 from dual"],
+    write: /^(begin|declare|purge|flashback|comment|analyze)\b/i,
+    system: ORACLE_SCHEMAS,
+    treeWords: { objects: "tables, views, packages, procedures and functions", names: "table, view, package, procedure and function names" },
+    tlsTab: "TLS",
+    help: { password: ORACLE_PASSWORD_HELP },
+    matview: "materialized view",
+    // the user's own schema, from the server (open_info's defaultSchema)
+    defaultSchema: "",
+    closed: ORACLE_CLOSED,
+    // one service (or SID) per connection: a chip, nothing to pick
+    ctx: { title: oracleCtxTitle, text: (db) => db, look: "pill" },
+    systemGroup: ORACLE_GROUP_TITLE,
+  },
+  // Oracle: host and port 1521 (2484 with TLS, which is TCPS), a service name or a SID. Its connection string is Easy
+  // Connect, or a TNS descriptor for a SID; a descriptor pasted whole is kept and connects as written. TLS written
+  // even when off, as the dialog reads a missing one from the port
+  conn: {
+    addr: "net",
+    tlsDefault: (f) => (f.port === Number(ORACLE_PORTS[1]) ? "on" : "off"),
+    appName: false,
+    url: {
+      word: "connection string",
+      build: (p) => p.descriptor?.trim() || oracleConnString({ host: p.host, port: p.port, database: p.database, sid: p.oracleSid, tls: p.tlsMode ? p.tlsMode !== "off" : p.tls }),
+      fields: (p) => ({ oracleSid: !!p.oracleSid, descriptor: p.descriptor ?? "" }),
+      note: (d, only) => (d.descriptor.trim() ? ORACLE_DESCRIPTOR_HELP : only ? ORACLE_URL_ONLY_HELP : undefined),
+      noUser: true,
+    },
+    read: {
+      // a TNS descriptor, JDBC's thin URL, oracle://, tcps://, or Easy Connect (host:port/service) while Oracle is
+      // picked. A descriptor is kept to connect with as written; its host, port, service or SID and protocol fill the
+      // fields
+      parse: (t, picked) => {
+        const or = parseOracle(t, picked);
+        if (!or) return null;
+        return {
+          engine: "oracle",
+          host: or.host,
+          port: or.port,
+          database: or.database,
+          oracleSid: or.sid,
+          descriptor: or.descriptor ?? "",
+          tls: or.tls,
+          ...(or.user !== undefined ? { user: or.user } : {}),
+          ...(or.password !== undefined ? { password: or.password } : {}),
+        };
+      },
+      // Easy Connect, a descriptor's (PORT=…) or JDBC's host:port:SID
+      portWritten: (u) => !!parseOracle(u, true)?.explicitPort,
+    },
+    tail: portDb,
+    // a SID, not a service name; a pasted descriptor, used as written; Sign in as ("" a normal user)
+    draft: (seed) => ({ oracleSid: !!seed.oracleSid, descriptor: seed.descriptor ?? "", privilege: seed.privilege ?? "" }),
+    own: (d, tls) => ({ tls, oracleSid: d.oracleSid || undefined, descriptor: optStr(d.descriptor), privilege: d.privilege || undefined }),
+    // picked with TLS on: TCPS's port, when the port was another engine's default
+    picked: (d, defaultPort) => (d.tls && d.tls !== "off" && defaultPort ? { port: ORACLE_PORTS[1] } : {}),
+    // a service name, or a SID when it connects by SID
+    dbField: (d) => (d.oracleSid ? { label: "SID", help: ORACLE_SID_HELP, placeholder: "ORCL" } : { label: "Service name", help: ORACLE_SERVICE_HELP, placeholder: "ERPPDB1" }),
+    edited: (prev, next) => (next.descriptor === prev.descriptor && (["host", "port", "database", "oracleSid", "tls"] as const).some((k) => next[k] !== prev[k]) ? { descriptor: "" } : {}),
+    test: { testing: (c, server) => `Connecting to ${server}, ${c.oracleSid ? "SID" : "service"} ${c.database ?? ""}`, fail: oracleFail },
+    blocks: { beforeDb: "oracleBy", advanced: "oraclePriv" },
+    tlsPanel: {
+      kind: "tls",
+      // no "without checking the certificate": the oracledb driver always checks it, so the choice would lie
+      choices: [["off", "Off"], ["on", "On (TCPS)"]],
+      help: ORACLE_TLS_HELP,
+      ca: "~/certs/oracle-ca.pem",
+      caOff: (t) => t !== "on",
+      ports: ORACLE_PORTS,
+    },
+  },
+  alter: "oracle",
+  // a block (begin, declare, call) runs whatever it holds; PURGE empties the recycle bin for good; FLASHBACK turns a
+  // table back in time
+  /** a crystal ball on its stand */
+  glyph: "<path d=\"M4.4 12.6H11.6L12.8 15H3.2Z\" style=\"fill:light-dark(#8f2f22, #c4503f)\"/><circle cx=\"8\" cy=\"7.2\" r=\"5.6\" style=\"fill:light-dark(#c74634, #f06a55)\"/><path d=\"M4.9 6.6A3.4 3.4 0 0 1 7.4 3.9\" style=\"stroke:light-dark(#ffffff, #2b0f0a)\" stroke-width=\"1.2\" stroke-linecap=\"round\"/><circle cx=\"10.6\" cy=\"9.4\" r=\"0.7\" style=\"fill:light-dark(#f6c9c1, #2b0f0a)\"/>",
+};

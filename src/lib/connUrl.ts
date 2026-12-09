@@ -1,71 +1,30 @@
 // A connection's address: its default port, where its server is as one line, and its fields as a URL (or SQL
-// Server's connection string) and back for the connection dialog's URL field.
+// Server's connection string) and back for the connection dialog's URL field and the clipboard import. Each engine
+// reads its own strings (its module's read.parse); a URL on a scheme engines share is read here, and its engine is
+// the one whose host or port says so (read.sniff), or the one picked.
 
 import type { Conn, Engine, TlsMode, ReadPref, SslMode } from "../types";
 import { ENGINES, PORTS, SCHEME_ENGINE, caps } from "./caps";
-import { connSpec } from "./connSpec";
-import { isSupabaseHost } from "./supabase";
+import { addrOf, connSpec } from "./connSpec";
+import { AUTHORITY, dec, genUrl, login, schemeAlt } from "./engine/kit";
+import { ADO_SERVER, MSSQL_JDBC } from "./engine/mssql";
 
 export { connUrl } from "./connSpec";
+export { dec } from "./engine/kit";
+export { READ_PREFS } from "./engine/mongo";
+export { ADO_SERVER, MSSQL_JDBC } from "./engine/mssql";
 
 /** The port a connection reaches: its own, else its engine's default */
 export const portOf = (c: Conn) => c.port ?? PORTS[c.engine];
 
-/** an engine's default port as a URL field holds it */
-const defaultPort = (e: Engine) => String(PORTS[e] ?? "");
+/** an engine's default port as a URL field holds it; with TLS, the port its TLS tab picks (ClickHouse's HTTPS) */
+const defaultPort = (e: Engine, tls = false) => {
+  const panel = connSpec(e).tlsPanel;
+  return (tls && panel.kind === "tls" && panel.ports?.[1]) || String(PORTS[e] ?? "");
+};
 
 /** Where the server is, in one line: host:port, host\instance, or the host alone for an SRV name or a seed list */
 export const serverOf = (c: Conn): string => connSpec(c.engine).noPort?.(c) ?? `${c.host || "localhost"}:${portOf(c)}`;
-
-export const READ_PREFS: [ReadPref, string][] = [
-  ["primary", "Primary"],
-  ["primaryPreferred", "Primary, or a secondary if it is down"],
-  ["secondary", "Secondary"],
-  ["secondaryPreferred", "Secondary, or the primary if none is up"],
-  ["nearest", "Nearest"],
-];
-
-/** a URL part decoded; text that isn't valid percent-encoding stays as typed */
-export function dec(x?: string): string {
-  try {
-    return decodeURIComponent(x ?? "");
-  } catch {
-    return x ?? "";
-  }
-}
-
-/** a URL's user:password@ (both optional), as regex source: two groups */
-const LOGIN = "(?:([^@/:]*)(?::([^@]*))?@)?";
-/** a URL's user:password@host:port, as regex source: four groups (user, password, host, port) */
-const AUTHORITY = String.raw`${LOGIN}([^:/?]*)(?::(\d*))?`;
-/** the user and the password from LOGIN's groups, the user's at i; no password when the URL has none */
-const login = (x: RegExpMatchArray, i: number) => ({ user: dec(x[i]), password: x[i + 1] === undefined ? undefined : dec(x[i + 1]) });
-
-/** key=value;… with a Server, Data Source, Address or Addr key: SQL Server's connection string */
-export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
-
-/** SQL Server's connection string read back: Server (or Data Source) as host\instance,port, and the keys ypacapy has fields for */
-function parseAdo(t: string): ParsedUrl {
-  const kv: Record<string, string> = {};
-  for (const part of t.split(";")) {
-    const i = part.indexOf("=");
-    if (i > 0) kv[part.slice(0, i).trim().toLowerCase()] = part.slice(i + 1).trim().replace(/^\{(.*)\}$/, "$1");
-  }
-  const sv = (kv.server || kv["data source"] || kv.address || kv.addr || "").replace(/^tcp:/i, "").match(/^([^\\,]*)(?:\\([^,]*))?(?:,(\d+))?$/) ?? [];
-  const enc = (kv.encrypt || "true").toLowerCase();
-  const trust = ["true", "yes"].includes((kv.trustservercertificate || "").toLowerCase());
-  return {
-    engine: "mssql",
-    host: sv[1] || "",
-    instance: sv[2] || "",
-    port: sv[3] || (sv[2] ? "" : defaultPort("mssql")),
-    database: kv.database || kv["initial catalog"] || "",
-    user: kv["user id"] || kv.uid || kv.user || "",
-    password: kv.password ?? kv.pwd,
-    tlsMode: ["false", "no", "optional"].includes(enc) ? "off" : trust ? "insecure" : "on",
-    readIntent: (kv.applicationintent || "").toLowerCase() === "readonly",
-  };
-}
 
 export interface UrlParts {
   engine: Engine;
@@ -104,35 +63,17 @@ const SSL_ALIASES: Record<string, SslMode> = {
   "verify-ca": "verify-ca", verify_ca: "verify-ca", "verify-full": "verify-full", verify_identity: "verify-full",
 };
 
-/** The SQL engine a URL is for. Supabase's are postgresql:// ones on a Supabase host (a pooler or db.<ref>.supabase.co),
- * or any postgresql:// one while Supabase is picked, as MariaDB keeps mysql:// ones.
- * CockroachDB's URLs are postgresql:// ones: cockroachdb://, its port (26257) or a
- * CockroachDB Cloud host tells it apart. mariadb:// is MariaDB; mysql:// is MySQL, unless MariaDB is picked: MariaDB
- * takes mysql:// URLs too, so one doesn't switch it. */
-function sqlEngine(scheme: string, host: string, port: string | undefined, current: Engine): Engine {
-  const e = schemeEngine(scheme);
-  if (e === "mysql") return current === "mariadb" ? "mariadb" : "mysql";
-  if (e === "postgres")
-    return port === "26257" || /\.cockroachlabs\.cloud$/i.test(host) ? "cockroach" : isSupabaseHost(host) || current === "supabase" ? "supabase" : "postgres";
-  return e ?? "postgres";
-}
-
 /** the engine a URL's scheme is (as caps lists them) */
 const schemeEngine = (s: string): Engine | undefined => SCHEME_ENGINE.get(s.toLowerCase());
-/** the schemes of these engines, as a regex alternation */
-const schemesOf = (es: readonly Engine[]) => es.flatMap((e) => caps(e).schemes).map((x) => x.replace(/[+.]/g, "\\$&")).join("|");
+/** the schemes of these engines */
+const schemesOf = (es: readonly Engine[]) => es.flatMap((e) => caps(e).schemes);
 
-/** SQL Server, JDBC's way: sqlserver://host[\instance][:port];databaseName=x;user=…;password=… */
-export const MSSQL_JDBC = new RegExp(String.raw`^(?:${schemesOf(["mssql"])}):\/\/([^;/:\\@]*)(?:\\([^;:/]*))?(?::(\d+))?\/?(?:;(.*))?$`, "i");
-/** user:password@host:port/database?query: ClickHouse's native URLs, SQL Server's and Cassandra's */
-export const GEN_URL = new RegExp(String.raw`^(${schemesOf(["clickhouse", "mssql", "cassandra"])}):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
-/** mongodb:// and mongodb+srv://: the host part holds a seed list, ports and all */
-const MONGO_URL = new RegExp(String.raw`^(${schemesOf(["mongo"])}):\/\/${LOGIN}([^/?]*)(?:\/([^?]*))?(?:\?(.*))?$`, "i");
+/** user:password@host:port/database?query: ClickHouse's native URLs, SQL Server's and Cassandra's, as the import keeps
+ *  their scheme as written */
+export const GEN_URL = genUrl(schemesOf(["clickhouse", "mssql", "cassandra"]));
 const HTTP_URL = new RegExp(String.raw`^(https?):\/\/${AUTHORITY}(?:\/([^?]*))?`, "i");
-/** redis://, rediss://, and Valkey's own */
-const REDIS_URL = new RegExp(String.raw`^(${schemesOf(["redis"])}):\/\/${AUTHORITY}(?:\/(\d*))?`, "i");
-/** the SQL engines on a shared wire: PostgreSQL's (CockroachDB) and MySQL's (MariaDB) */
-const SQL_URL = new RegExp(String.raw`^(${schemesOf(ENGINES.filter((e) => caps(e).wire))}):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
+/** the SQL engines on a shared wire: PostgreSQL's (CockroachDB, Supabase) and MySQL's (MariaDB) */
+const SQL_URL = new RegExp(String.raw`^(${schemeAlt(schemesOf(ENGINES.filter((e) => caps(e).wire)))}):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
 
 /** SQL Server's connection string with a port after the server (Server=host,1433) */
 const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
@@ -165,7 +106,7 @@ export function normUrl(raw: string): { url: string; jdbc: boolean; scheme: stri
  *  seed list), after a SQL Server JDBC URL's host or instance, after a connection string's server */
 export function portWritten(url: string, hier: boolean, engine: Engine | undefined): boolean {
   // an engine that reads its own strings (Oracle: Easy Connect, a descriptor's (PORT=…) or JDBC's host:port:SID)
-  const own = engine && connSpec(engine).url?.portWritten;
+  const own = engine && connSpec(engine).read?.portWritten;
   if (own) return own(url);
   // SQL Server, JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
   const ss = MSSQL_JDBC.exec(url);
@@ -175,96 +116,55 @@ export function portWritten(url: string, hier: boolean, engine: Engine | undefin
   return /:\d+(,|$)/.test(authority.slice(authority.lastIndexOf("@") + 1));
 }
 
+/**
+ * The engine a URL on a shared scheme is, of the engines that share it: the one picked where it picks first (ClickHouse
+ * for http), one whose host or port says so (CockroachDB's 26257, a Supabase host; first-pickers' tried first), the
+ * one picked where it picks last (Supabase, MariaDB: a mysql:// URL doesn't switch it), else `own`, the scheme's.
+ */
+function claimed(sharing: readonly Engine[], host: string, port: string | undefined, current: Engine, own: Engine | undefined): Engine | undefined {
+  const picks = (e: Engine) => connSpec(e).read?.picks;
+  const first = sharing.filter((e) => picks(e) === "first");
+  if (first.includes(current)) return current;
+  const sniffed = [...first, ...sharing.filter((e) => !first.includes(e))].find((e) => connSpec(e).read?.sniff?.(host, port));
+  return sniffed ?? (sharing.includes(current) && picks(current) === "last" ? current : own);
+}
+
 /** Reads a typed or pasted URL back into fields; a password in it is returned separately. Null when it is not one.
  *  It reads what other clients write too (normUrl: jdbc:, a +driver, postgis://, pgsql://, crdb://).
  *  `current` is the engine picked in the dialog: an http(s) URL reads as ClickHouse's when it's picked.
  *  note: what the reading changed, to tell the user (ClickHouse's native port read as its HTTP one). */
 export function parseUrl(v: string, current: Engine): ParsedUrl | null {
   const t = normUrl(v).url;
-  // an engine's own strings first, the ones the readers below don't know (Oracle's descriptor and Easy Connect)
+  // each engine's own strings, in list order (Oracle's descriptor and Easy Connect, SQL Server's connection string)
   for (const e of ENGINES) {
-    const own = connSpec(e).url?.parse?.(t, e === current);
+    const own = connSpec(e).read?.parse?.(t, e === current);
     if (own) return own;
   }
-  // SQL Server, JDBC's way: read as the connection string it says
-  const ss = MSSQL_JDBC.exec(t);
-  if (ss) {
-    const props = (ss[4] ?? "").split(";").filter((p) => p.includes("=")).map((kv) => {
-      const i = kv.indexOf("=");
-      const k = kv.slice(0, i).trim().toLowerCase();
-      const val = kv.slice(i + 1);
-      return k === "databasename" || k === "database" ? `Database=${val}` : k === "user" || k === "username" ? `User Id=${val}` : `${kv.slice(0, i)}=${val}`;
-    });
-    return parseAdo([`Server=${ss[1]}${ss[2] ? `\\${ss[2]}` : ""}${ss[3] ? `,${ss[3]}` : ""}`, ...props].join(";"));
-  }
-  const gen = GEN_URL.exec(t);
-  if (gen) {
-    const s = gen[1].toLowerCase();
-    const e = schemeEngine(s);
-    const q = new URLSearchParams(gen[7] ?? "");
-    const base = { ...login(gen, 2), host: gen[4] };
-    if (e === "cassandra" || e === "mssql") return { engine: e, ...base, port: gen[5] || defaultPort(e), database: dec(gen[6]) };
-    // ClickHouse: ypacapy talks HTTP, so the native ports (9000, 9440 with TLS) read as the HTTP ones
-    let tls = s === "clickhouses" || /^(1|true)$/i.test(q.get("secure") ?? "");
-    let port = gen[5] || "";
-    let note: string | undefined;
-    if (port === "9000" || port === "9440") {
-      note = `${port} is ClickHouse's native port; ypacapy uses HTTP on ${port === "9440" ? 8443 : 8123}`;
-      tls = tls || port === "9440";
-      port = port === "9440" ? "8443" : "8123";
-    }
-    return { engine: "clickhouse", ...base, tls, port: port || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? dec((gen[6] ?? "").replace(/\/+$/, "")), ...(note ? { note } : {}) };
-  }
-  if (/^sqlite:/i.test(t)) return { engine: "sqlite", file: t.replace(/^sqlite:(\/\/)?/i, "") };
-  if (/^duckdb:/i.test(t)) {
-    const [file, qs] = t.replace(/^duckdb:(\/\/)?/i, "").split("?");
-    return { engine: "duckdb", file, readOnly: (new URLSearchParams(qs ?? "").get("access_mode") ?? "").toLowerCase() === "read_only" };
-  }
-  // key=value;key=value with a Server or Data Source key: SQL Server's connection string
-  if (ADO_SERVER.test(t)) return parseAdo(t);
-  const mg = t.match(MONGO_URL);
-  if (mg) {
-    const hosts = mg[4] ?? "";
-    // one host with its port splits into Host and Port; a seed list stays whole in Host
-    const one = !hosts.includes(",") ? /^(.*?)(?::(\d+))?$/.exec(hosts) : null;
-    const q = new URLSearchParams(mg[6] ?? "");
-    const rp = q.get("readPreference");
-    const srv = /\+srv$/i.test(mg[1]);
-    return {
-      engine: "mongo",
-      srv,
-      ...login(mg, 2),
-      host: one ? one[1] : hosts,
-      port: one?.[2] ?? (srv ? "" : defaultPort("mongo")),
-      database: dec(mg[5]),
-      authSource: q.get("authSource") ?? "",
-      replicaSet: q.get("replicaSet") ?? "",
-      readPref: READ_PREFS.some(([v]) => v === rp) ? (rp as ReadPref) : "primary",
-    };
-  }
-  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays), or Qdrant on 6333 or Qdrant Cloud; the path is
-  // the prefix. Without a port, Qdrant's own (the dialog keeps it when Qdrant is picked)
+  // http(s)://: Elasticsearch or OpenSearch (the engine picked stays), or the engine its host or port says (Qdrant on
+  // 6333, ClickHouse's HTTP ports, their clouds); the path is the prefix. Without a port, the engine's own (the dialog
+  // keeps Qdrant's when it's picked)
   const hs = t.match(HTTP_URL);
   if (hs) {
-    // ClickHouse: picked, its HTTP ports (8123, 8443) or a ClickHouse Cloud host; the database from ?database=
-    if (current === "clickhouse" || hs[5] === "8123" || hs[5] === "8443" || /\.clickhouse\.cloud$/i.test(hs[4])) {
-      const tls = /s$/i.test(hs[1]);
+    const tls = /s$/i.test(hs[1]);
+    const e = claimed(ENGINES.filter((x) => addrOf(x) === "rest" || connSpec(x).read?.http), hs[4], hs[5], current, undefined);
+    // an engine of its own over http (ClickHouse): the database from ?database=
+    if (e && addrOf(e) !== "rest") {
       const q = new URLSearchParams(t.split("?")[1] ?? "");
-      return { engine: "clickhouse", tls, ...login(hs, 2), host: hs[4], port: hs[5] || (tls ? "8443" : defaultPort("clickhouse")), database: q.get("database") ?? "" };
+      return { engine: e, tls, ...login(hs, 2), host: hs[4], port: hs[5] || defaultPort(e, tls), database: q.get("database") ?? "" };
     }
-    const qd = hs[5] === "6333" || /\.cloud\.qdrant\.io$/i.test(hs[4]);
-    return { ...(qd ? { engine: "qdrant" as const } : {}), tls: /s$/i.test(hs[1]), ...login(hs, 2), host: hs[4], port: hs[5] || defaultPort(qd ? "qdrant" : "elasticsearch"), prefix: hs[6] ?? "" };
+    return { ...(e ? { engine: e } : {}), tls, ...login(hs, 2), host: hs[4], port: hs[5] || defaultPort(e ?? "elasticsearch"), prefix: hs[6] ?? "" };
   }
-  const rd = t.match(REDIS_URL);
-  if (rd) {
-    return { engine: "redis", tls: /s$/i.test(rd[1]), ...login(rd, 2), host: rd[4], port: rd[5] || defaultPort("redis"), database: rd[6] ?? "" };
-  }
+  // postgresql:// and mysql:// are their wire's: the engine its host or port says, or the one picked (sqlEngine's
+  // rules, as claimed reads them); cockroachdb:// or mariadb:// is that engine's own
   const m = t.match(SQL_URL);
   if (!m) return null;
+  const own = schemeEngine(m[1]) ?? "postgres";
+  const wire = caps(own).wire;
+  const base = ENGINES.find((e) => caps(e).wire === wire);
   const q = new URLSearchParams(m[7] ?? "");
   const ssl = SSL_ALIASES[(q.get("sslmode") ?? q.get("ssl-mode") ?? "").toLowerCase()];
   return {
-    engine: sqlEngine(m[1], m[4], m[5], current),
+    engine: own === base ? (claimed(ENGINES.filter((e) => caps(e).wire === wire), m[4], m[5], current, own) ?? own) : own,
     ...login(m, 2),
     host: m[4],
     port: m[5] ?? "",
@@ -272,4 +172,3 @@ export function parseUrl(v: string, current: Engine): ParsedUrl | null {
     ...(ssl ? { sslMode: ssl } : {}),
   };
 }
-

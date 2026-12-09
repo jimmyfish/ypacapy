@@ -1,8 +1,11 @@
 /** Supabase: PostgreSQL behind Supabase's poolers. Its three ways in, read from Host and Port, and the schemas Supabase
  *  makes and manages, which the tree folds into one Supabase group under the project's own, and Test's line when it
- *  fails. */
-import type { Conn } from "../types";
-import type { TestLine } from "./testLine";
+ *  fails; then the engine itself. */
+import type { Conn } from "../../types";
+import type { TestLine } from "../testLine";
+import { PG_SQL } from "../dialect";
+import { PG_TYPES, ROLLS_BACK, SQL, sqlNet } from "./kit";
+import type { EngineDef } from "./types";
 
 /** a Supabase pooler host (Supavisor): aws-0-<region>.pooler.supabase.com */
 export const isSupabasePooler = (host: string | null | undefined): boolean => /\.pooler\.supabase\.com$/i.test((host ?? "").trim());
@@ -75,3 +78,45 @@ export function supabaseFail(c: Conn, raw: string): TestLine {
   if (/password authentication failed/i.test(raw)) return { kind: "fail", text: `${raw.trim().replace(/\.?$/, ".")} It's the database password, set under the project's Database settings, not your Supabase sign-in.` };
   return { kind: "fail", text: raw };
 }
+
+// PostgreSQL behind Supabase poolers: the same driver and SQL; its own name, glyph, defaults and help, and the schemas
+// Supabase manages folded in the tree. Its URLs are postgresql:// ones: the host tells it apart
+export const supabase: EngineDef = {
+  group: "SQL",
+  caps: {
+    ...SQL, stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
+    wire: "pg",
+    sql: PG_SQL,
+    schemaPick: true,
+    name: "Supabase",
+    label: "SB",
+    words: "supabase supa postgres postgresql pooler supavisor",
+    aliases: ["supabase"],
+    drivers: /supabase/,
+    port: 5432,
+    dialect: "postgresql",
+    says: "Postgres",
+    columnTypes: PG_TYPES,
+    matview: "materialized view",
+    system: SUPABASE_SCHEMAS,
+    systemGroup: "Schemas Supabase makes and manages: auth, storage, realtime and the rest",
+    help: { user: SUPABASE_USER_HELP },
+  },
+  // Require, as Supabase asks; the database is postgres; the line under Host says which way in Host and Port are, and
+  // the SSL tab what Supabase needs. A postgresql:// URL on a Supabase host is its own, and any while it's picked
+  conn: {
+    ...sqlNet("pg"),
+    read: { sniff: (host) => isSupabaseHost(host), picks: "last" },
+    appName: true,
+    sslMode: "require",
+    picked: (d) => ({ ...(d.sslMode === "prefer" ? { sslMode: "require" } : {}), ...(d.database.trim() ? {} : { database: "postgres" }) }),
+    placeholder: { host: "aws-0-<region>.pooler.supabase.com", user: "postgres.<project ref>" },
+    dbField: () => ({ placeholder: "postgres" }),
+    blocks: { host: "supabaseHost" },
+    test: { fail: supabaseFail },
+    tlsPanel: { kind: "sslMode", note: SUPABASE_SSL_HELP },
+  },
+  alter: "pg",
+  /** an electric eel */
+  glyph: "<path d=\"M1.6 12.6C3.4 14.4 5.2 9.6 7.6 10C9.8 10.4 10.4 7.8 11.6 6.8\" style=\"stroke:light-dark(#1f9d62, #3ecf8e)\" stroke-width=\"2.4\" stroke-linecap=\"round\"/><ellipse cx=\"12.9\" cy=\"5.7\" rx=\"2.6\" ry=\"2.1\" transform=\"rotate(-28 12.9 5.7)\" style=\"fill:light-dark(#1f9d62, #3ecf8e)\"/><circle cx=\"13.7\" cy=\"5\" r=\"0.6\" style=\"fill:light-dark(#ffffff, #0f2a1e)\"/><path d=\"M8.8 1.4L7.4 3.6H9.2L7.8 5.8\" style=\"stroke:light-dark(#1f9d62, #3ecf8e)\" stroke-width=\"1\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+};

@@ -5,9 +5,10 @@
 import type { Conn, Consistency, Engine, OraclePrivilege, SecurityLevel, TlsMode } from "../types";
 import type { MissingField } from "./connImport";
 import type { UrlParts } from "./connUrl";
-import { PORTS, isFile } from "./caps";
+import type { Addr } from "./engine/types";
+import { ENGINES, PORTS } from "./caps";
 import { family, kindsOf } from "./engines";
-import { connSpec, optNum, portless, tlsDefault } from "./connSpec";
+import { addrOf, connSpec, optNum, portless, tlsDefault } from "./connSpec";
 
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
@@ -15,9 +16,6 @@ export type ConnDraft = Required<
   Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
 > &
   Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
-
-/** A REST engine's form; null for any other */
-export const restForm = (e: Engine | undefined) => family(e).rest?.form ?? null;
 
 const optStr = (s: string) => s.trim() || undefined;
 
@@ -98,7 +96,7 @@ export function savedOptions(o: ConnOptions, e: Engine): Partial<Conn> {
     rowLimit: optNum(o.rowLimit),
     statementTimeout: optNum(o.statementTimeout),
     // a file on this Mac (SQLite, DuckDB) has nothing to keep open
-    heartbeat: isFile(e) ? undefined : fromTri(o.heartbeat),
+    heartbeat: addrOf(e) === "file" ? undefined : fromTri(o.heartbeat),
     keepHistory: fromTri(o.keepHistory),
     warnBigLimit: sql ? fromTri(o.warn.limit) : undefined,
     warnUpdateAll: sql && !spec.noUpdateAll ? fromTri(o.warn.update) : undefined,
@@ -121,7 +119,16 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
   const { conn } = o;
   const engine: Engine = seed.engine ?? "postgres";
   const miss = new Set(o.missing);
+  const form = (e: Engine | undefined) => (e ? connSpec(e).form : undefined);
+  // every engine's own fields (its spec's draft), so picking another engine keeps what was typed: MongoDB's, Redis's,
+  // SQL Server's, DuckDB's, Cassandra's, DynamoDB's, Oracle's, CockroachDB's key, a REST engine's path prefix and
+  // Elastic Cloud's ID. Every field of the draft is in one of them or below
+  const own: Omit<ConnDraft, "name" | "engine" | "color" | "group" | "file" | "host" | "port" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "connectTimeout" | "tls" | "tlsCert" | "auth" | "opts"> = Object.assign(
+    {},
+    ...ENGINES.map((e) => connSpec(e).draft?.(seed)),
+  );
   return {
+    ...own,
     name: seed.name ?? "",
     engine,
     color: conn?.color ?? o.color,
@@ -139,45 +146,11 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
     sslCa: seed.sslCa ?? "",
     appName: seed.appName ?? "",
     connectTimeout: numText(seed.connectTimeout),
-    // MongoDB
-    srv: !!seed.srv,
-    authSource: seed.authSource ?? "",
     tls: seed.tls ?? "",
     tlsCert: seed.tlsCert ?? "",
-    // CockroachDB: the client certificate's key (the certificate is tlsCert)
-    tlsKey: seed.tlsKey ?? "",
-    replicaSet: seed.replicaSet ?? "",
-    readPref: seed.readPref ?? "primary",
-    direct: !!seed.direct,
-    serverCheck: numText(seed.serverCheck),
-    // Redis
-    keySep: seed.keySep ?? ":",
-    scanCount: numText(seed.scanCount),
-    // Elasticsearch and OpenSearch
-    cloudId: seed.cloudId ?? "",
     auth:
       // an imported Qdrant signs in with its API key: it has no password sign-in
-      seed.auth ?? (o.imported && restForm(engine)?.password === false ? "key" : conn && restForm(conn.engine)?.password && !conn.user ? "none" : "basic"),
-    pathPrefix: seed.pathPrefix ?? "",
-    // SQL Server
-    instance: seed.instance ?? "",
-    readIntent: !!seed.readIntent,
-    // DuckDB: the file read only, and extensions downloaded on their own
-    readOnly: !!seed.readOnly,
-    extensions: !!seed.extensions,
-    // Cassandra
-    datacenter: seed.datacenter ?? "",
-    // DynamoDB: a profile unless it was saved with an access key; the session token is never read back (the keychain
-    // keeps it), so an edit starts it empty: Unchanged
-    awsAuth: seed.awsAuth ?? "profile",
-    awsProfile: seed.awsProfile ?? "",
-    region: seed.region ?? "",
-    endpoint: seed.endpoint ?? "",
-    sessionToken: seed.sessionToken ?? "",
-    // Oracle: a SID, not a service name; a pasted descriptor, used as written; Sign in as ("" a normal user)
-    oracleSid: !!seed.oracleSid,
-    descriptor: seed.descriptor ?? "",
-    privilege: seed.privilege ?? "",
+      seed.auth ?? (o.imported && form(engine)?.password === false ? "key" : conn && form(conn.engine)?.password && !conn.user ? "none" : "basic"),
     // what the guard asks about, the limits and switches: the edited connection's, else a new one's
     opts: optionsOf(conn, engine, o.level),
   };
@@ -198,10 +171,10 @@ export const draftTls = (d: ConnDraft, savedRest: boolean): TlsMode =>
 export function urlPatch(p: Partial<UrlParts>, d: ConnDraft): Partial<ConnDraft> | null {
   // the engine's own fields, then what every server URL has; a file (SQLite, DuckDB) has only its own
   const f: Partial<ConnDraft> = { ...(p.engine && connSpec(p.engine).url?.fields?.(p)) };
-  if (isFile(p.engine)) return f;
+  if (addrOf(p.engine) === "file") return f;
   // http(s)://: Elasticsearch, OpenSearch or Qdrant's address with its path prefix; on another engine it is not one
   if (p.prefix !== undefined) {
-    if (!restForm(d.engine) && !restForm(p.engine)) return null;
+    if (addrOf(d.engine) !== "rest" && addrOf(p.engine) !== "rest") return null;
     f.pathPrefix = p.prefix;
   }
   // rediss:// or https:// (Redis, ClickHouse, the REST engines): TLS on; a TLS mode picked before stays when the
@@ -211,6 +184,44 @@ export function urlPatch(p: Partial<UrlParts>, d: ConnDraft): Partial<ConnDraft>
   const user = p.user ?? (connSpec(p.engine ?? d.engine).url?.noUser ? d.user : "");
   return { ...f, user, host: p.host ?? "", port: p.port ?? "", database: p.database ?? "", ...(p.sslMode ? { sslMode: p.sslMode } : {}) };
 }
+
+/** What a connection saves of where its server is, by its spec's addr: its own fields after these. o: buildConn's;
+ *  cloudOn: the Cloud ID stands in for Host and Port */
+const addressOf: Record<Addr, (d: ConnDraft, o: { tls: TlsMode }, cloudOn: boolean) => Partial<Conn>> = {
+  // a file on this Mac (SQLite, DuckDB): no host, password or network
+  file: (d, o) => ({ file: d.file.trim(), ...connSpec(d.engine).own?.(d, o.tls) }),
+  // AWS signs it in (DynamoDB): no host, port or database, only its own fields
+  aws: (d, o) => ({ connectTimeout: optNum(d.connectTimeout), ...connSpec(d.engine).own?.(d, o.tls) }),
+  rest: (d, o, cloudOn) => ({
+    host: d.host.trim() || "localhost",
+    port: Number(d.port) || PORTS[d.engine],
+    user: d.auth === "basic" ? d.user.trim() || undefined : undefined,
+    auth: d.auth === "basic" ? undefined : d.auth,
+    // the Cloud ID's address is https; a cluster's own is what TLS says (written even when off: missing reads as off)
+    tls: o.tls,
+    sslCa: optStr(d.sslCa),
+    tlsCert: optStr(d.tlsCert),
+    cloudId: cloudOn ? optStr(d.cloudId) : undefined,
+    pathPrefix: optStr(d.pathPrefix.replace(/^\/+|\/+$/g, "")),
+    connectTimeout: optNum(d.connectTimeout),
+  }),
+  net: (d, o) => {
+    const spec = connSpec(d.engine);
+    return {
+      host: d.host.trim() || "localhost",
+      // SQL Server: a named instance without a port asks SQL Server Browser for it
+      port: portless(d.engine, { srv: d.srv, instance: d.instance, port: d.port }) ? undefined : Number(d.port) || PORTS[d.engine],
+      database: d.database.trim() || undefined,
+      user: d.user.trim() || undefined,
+      // missing reads as Prefer; an engine with its own (Supabase: Require) always says it
+      sslMode: d.sslMode === "prefer" && !spec.sslMode ? undefined : d.sslMode,
+      sslCa: optStr(d.sslCa),
+      appName: spec.appName ? optStr(d.appName) : undefined,
+      connectTimeout: optNum(d.connectTimeout),
+      ...spec.own?.(d, o.tls),
+    };
+  },
+};
 
 /** The form as the Conn it saves. id: "" for a new one. tls: TLS as it will be (draftTls). cloud: the Cloud ID stands
  *  in for Host and Port (where the engine takes one: Elasticsearch) */
@@ -226,38 +237,6 @@ export function buildConn(d: ConnDraft, o: { id: string; tls: TlsMode; cloud: bo
     group: d.group.trim() || undefined,
     level: d.opts.level,
     ...savedOptions(d.opts, engine),
-    // a file on this Mac (SQLite, DuckDB): no host, password or network
-    ...(isFile(engine)
-      ? { file: d.file.trim(), ...spec.own?.(d, o.tls) }
-      : spec.aws
-        ? // AWS signs it in (DynamoDB): no host, port or database, only its own fields
-          { connectTimeout: optNum(d.connectTimeout), ...spec.own?.(d, o.tls) }
-      : restForm(engine)
-        ? {
-            host: d.host.trim() || "localhost",
-            port: Number(d.port) || PORTS[engine],
-            user: d.auth === "basic" ? d.user.trim() || undefined : undefined,
-            auth: d.auth === "basic" ? undefined : d.auth,
-            // the Cloud ID's address is https; a cluster's own is what TLS says (written even when off: missing reads as off)
-            tls: o.tls,
-            sslCa: optStr(d.sslCa),
-            tlsCert: optStr(d.tlsCert),
-            cloudId: cloudOn ? optStr(d.cloudId) : undefined,
-            pathPrefix: optStr(d.pathPrefix.replace(/^\/+|\/+$/g, "")),
-            connectTimeout: optNum(d.connectTimeout),
-          }
-        : {
-            host: d.host.trim() || "localhost",
-            // SQL Server: a named instance without a port asks SQL Server Browser for it
-            port: portless(engine, { srv: d.srv, instance: d.instance, port: d.port }) ? undefined : Number(d.port) || PORTS[engine],
-            database: d.database.trim() || undefined,
-            user: d.user.trim() || undefined,
-            // missing reads as Prefer; an engine with its own (Supabase: Require) always says it
-            sslMode: d.sslMode === "prefer" && !spec.sslMode ? undefined : d.sslMode,
-            sslCa: optStr(d.sslCa),
-            appName: spec.appName ? optStr(d.appName) : undefined,
-            connectTimeout: optNum(d.connectTimeout),
-            ...spec.own?.(d, o.tls),
-          }),
+    ...addressOf[spec.addr](d, o, cloudOn),
   };
 }

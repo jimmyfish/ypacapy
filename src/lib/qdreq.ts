@@ -6,7 +6,7 @@
  */
 
 import { isObj } from "./bson";
-import type { DocFormats, QdCollection, QdPoint, QdTab, QdTree, QdVector, ResultSet, TableTab } from "../types";
+import type { AskTarget, DocFormats, QdCollection, QdPoint, QdTab, QdTree, QdVector, ResultSet, TableTab } from "../types";
 
 
 /** A vector's kind from its config: "768 × f32", "n × 128 × f32"; sparse, with its values' count once read */
@@ -73,11 +73,11 @@ export function rangeIndexReq(coll: string, field: string, points: QdPoint[]): s
   return `PUT collections/${coll}/index?wait=true\n${JSON.stringify({ field_name: field, field_schema: schema }, null, 2)}\n`;
 }
 
-/** The write guard's ask for one Qdrant request (its op, as qd_req.rs names it): what it does, the button's word */
-export function qdAskWords(op: string): { sub: string; label?: string } | null {
-  const drop = /^DELETE collections\/([^\s/?]+)\/?$/.exec(op);
-  if (drop) return { sub: `It deletes the collection ${drop[1]}, every point in it and its payload indexes. Snapshots stay.`, label: "Delete collection" };
-  if (/^PUT collections\/[^\s/?]+\/index/.test(op)) return { sub: "It adds a payload index. Qdrant builds it in the background.", label: "Create index" };
+/** The write guard's ask for one Qdrant request (its op as Rust labels it, and what it acts on when Rust names it):
+ *  what it does, the button's word */
+export function qdAskWords(op: string, target?: AskTarget): { sub: string; label?: string } | null {
+  if (target?.kind === "collection") return { sub: `It deletes the collection ${target.name}, every point in it and its payload indexes. Snapshots stay.`, label: "Delete collection" };
+  if (target?.kind === "payloadIndex") return { sub: "It adds a payload index. Qdrant builds it in the background.", label: "Create index" };
   const by: Record<string, { sub: string; label?: string }> = {
     "points/delete": { sub: "It deletes points. Qdrant doesn't say how many.", label: "Delete" },
     "points/payload/delete": { sub: "It deletes payload fields from points." },

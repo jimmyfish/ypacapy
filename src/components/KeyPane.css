@@ -48,3 +48,7 @@
 .ttl-pop .ttl-err { margin: 0; color: var(--color-error); font-size: var(--text-sm); }
 .ttl-actions { display: flex; justify-content: flex-end; gap: var(--space-xs); }
 .edit-bar .edit-n--none { color: var(--color-muted); font-weight: 400; }
+/* the key's pager (the shared Pager) under its grid keeps the foot's own look: mono numbers, its gap, smaller buttons */
+.rk-foot .pager { gap: var(--space-2xs); }
+.rk-foot .pager-n { margin-right: 0; font: inherit; }
+.rk-foot .pager .icon-btn { min-width: 26px; min-height: 26px; }

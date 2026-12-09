@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { useStore } from "../store";
-import { isFile } from "../lib/caps";
 import type { ConnOptions as Options } from "../lib/connDraft";
-import { connSpec } from "../lib/connSpec";
+import { addrOf, connSpec } from "../lib/connSpec";
 import { family, queryWords } from "../lib/engines";
 import { heartbeatOn } from "../lib/heartbeat";
 import type { Conn, Engine } from "../types";
@@ -38,7 +37,7 @@ export function ConnOptions({
   // SQL only: the warnings
   const sql = family(engine).family === "sql";
   // a file on this Mac (SQLite, DuckDB) has nothing to keep open
-  const lite = isFile(engine);
+  const lite = addrOf(engine) === "file";
   const qBeat = queryWords(engine)[4];
   return (
     <>

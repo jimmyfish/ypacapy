@@ -4,7 +4,7 @@ import { useStore } from "../store";
 import { api } from "../lib/api";
 import { DEFAULT_ROW_LIMIT, DEFAULT_STATEMENT_TIMEOUT } from "../lib/connDefaults";
 import type { Protection, Tri, Warn } from "../lib/connDraft";
-import { LEVELS, STATEMENTS, stmtOn, type Approval, type Consistency, type Engine, type SecurityLevel } from "../types";
+import { GUARD_KINDS, LEVELS, type Approval, type Consistency, type Engine, type SecurityLevel } from "../types";
 import { Select } from "./Select";
 import { LevelSelect } from "./LevelPicker";
 import { family, queryWords } from "../lib/engines";
@@ -162,7 +162,9 @@ export function SecuritySection({
   const { guard: { rows: kindRows, all: kinds }, unit } = family(engine);
   const rows: [string, ReactNode, string?][] = kindRows
     ? kindRows.map(([k, methods, tag]) => [k, methods.map((m) => <code key={m} className="stmt">{m}</code>), tag])
-    : STATEMENTS.filter(([, w]) => stmtOn(engine, w)).map(([k]) => [k, <code className="stmt">{k}</code>]);
+    : // the engine's own kinds only; a kind it hides keeps its saved state: text that lands on one anyway (a stray
+      // REPLACE on PostgreSQL) asks as before
+      GUARD_KINDS[engine].map((k) => [k, <code className="stmt">{k}</code>]);
   const pass = useStore((st) => st.pass);
   // Touch ID opens it for changes only when the connection, as saved, allows Touch ID
   const savedTouch = useStore((st) => !!st.conns.find((c) => c.id === connId)?.touchId);

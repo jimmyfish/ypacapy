@@ -1,6 +1,13 @@
 /* ConnectModal.tsx and ConnFields.tsx: the Connect dialog's own rules, moved out of Modals.css in their original order.
  * The settings rows and sub-heads it shares with Settings (.set-list, .set-item, .cx-h, .cx-h-note) are in src/styles.css;
  * What to protect (.cx-protect-head) is in ConnFields.css. */
+/* from src/styles.css, first so the rules below still come after them */
+.cx [hidden] { display: none !important; }
+.cx .seg { justify-self: start; }
+/* panels keep one height so switching tabs does not move the footer */
+.cx-panel { min-height: 404px; max-height: min(480px, calc(100vh - 360px)); overflow-y: auto; }
+/* the rule closes the tab panel; under it the test result (when there is one), then Test, Cancel and Save */
+.cx-panel { padding-bottom: var(--space-md); border-bottom: 1px solid var(--color-rule); }
 /* the field with a button beside it, moved out of SettingsModal.css in their original order */
 .with-btn { display: flex; gap: var(--space-xs); }
 .with-btn .field { flex: 1; }

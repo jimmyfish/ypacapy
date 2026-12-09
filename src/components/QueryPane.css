@@ -1,4 +1,8 @@
 /* QueryPane.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
+/* query line: the connection and database in one field (.ctx-select is shared with DiagramPane: src/styles.css) */
+.ctx { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 0 var(--space-sm); color: var(--color-ink-2); white-space: nowrap; }
+.ctx .sep { color: var(--color-muted); }
+.ctx strong { color: var(--color-ink); font-weight: 600; }
 /* ---- from voidHTTP src/styles.css lines 359,460 ---- */
 /* resize grip between request and response */
 .divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }

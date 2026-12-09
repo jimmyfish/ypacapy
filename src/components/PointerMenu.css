@@ -1,0 +1,4 @@
+/* PointerMenu.tsx: its own rules, moved out of src/styles.css. */
+/* Right-click menus: a result cell's opens at the pointer; a tree row's is its "…" menu */
+.menu.ctx-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); min-width: 200px; }
+.ctx-menu kbd { margin-left: auto; }

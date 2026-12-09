@@ -38,3 +38,75 @@ export const jsonHtml = (src: string, cls: Partial<Record<JsonKind, string>>): s
   jsonTokens(src)
     .map(({ t, k }) => (k && cls[k] ? `<span class="${cls[k]}">${esc(t)}</span>` : esc(t)))
     .join("");
+
+/** One `.l` block per line (the caret's line marked), each line's runs coloured by cls: a code editor's highlight */
+export const jsonLinesHtml = (src: string, cls: Partial<Record<JsonKind, string>>, cur?: number): string =>
+  src
+    .split("\n")
+    .map((l, i) => `<span class="l${i === cur ? " cur" : ""}">${jsonHtml(l, cls)}</span>`)
+    .join("");
+
+export const isJson = (t: string) => {
+  try {
+    JSON.parse(t);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** JSON text without the whitespace between its tokens; strings and numbers stay exactly as written */
+export function minifyJson(text: string): string {
+  let out = "";
+  let inStr = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inStr) {
+      out += ch;
+      if (ch === "\\") out += text[++i] ?? "";
+      else if (ch === '"') inStr = false;
+    } else if (ch === '"') {
+      inStr = true;
+      out += ch;
+    } else if (!/\s/.test(ch)) out += ch;
+  }
+  return out;
+}
+
+/**
+ * JSON text, pretty (two spaces); null when the text is not JSON. Reindented token by token, never parsed and
+ * printed again, so numbers too big for a double and strings stay exactly as written (a Redis string's Save writes
+ * this text).
+ */
+export function prettyJson(text: string): string | null {
+  const t = text.trim();
+  if (!/^[{[]/.test(t) || !isJson(t)) return null;
+  const m = minifyJson(t);
+  let out = "";
+  let depth = 0;
+  const nl = () => `\n${"  ".repeat(depth)}`;
+  for (let i = 0; i < m.length; i++) {
+    const ch = m[i];
+    if (ch === '"') {
+      // a whole string, escapes and all
+      let j = i + 1;
+      while (j < m.length && m[j] !== '"') j += m[j] === "\\" ? 2 : 1;
+      out += m.slice(i, j + 1);
+      i = j;
+    } else if (ch === "{" || ch === "[") {
+      // an empty object or array stays on one line
+      if (m[i + 1] === (ch === "{" ? "}" : "]")) {
+        out += ch + m[++i];
+        continue;
+      }
+      depth++;
+      out += ch + nl();
+    } else if (ch === "}" || ch === "]") {
+      depth--;
+      out += nl() + ch;
+    } else if (ch === ",") out += `,${nl()}`;
+    else if (ch === ":") out += ": ";
+    else out += ch;
+  }
+  return out;
+}

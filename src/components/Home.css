@@ -1,4 +1,9 @@
 /* Home.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
+.home { grid-column: 1 / -1; min-height: 0; overflow: auto; padding: 0 var(--space-lg) var(--space-lg); }
+@media (max-width: 40rem) {
+  .home { padding: 0 var(--space-md) var(--space-md); }
+}
+.home .empty { padding: var(--space-lg) 0; }
 .home-inner { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-xl); }
 .home-head { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-md); padding-top: var(--space-lg); }
 .home-head h1 { max-width: none; font-size: var(--text-3xl); font-weight: 700; letter-spacing: -0.01em; }

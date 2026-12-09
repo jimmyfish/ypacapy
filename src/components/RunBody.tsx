@@ -1,12 +1,24 @@
 import type { ReactNode } from "react";
 import { useStore } from "../store";
 import { family } from "../lib/engines";
+import { caps } from "../lib/caps";
 import type { Conn, RunOutcome } from "../types";
 import { ErrorState } from "./RunKit";
 import { CircleStop, RotateCcw, TimerOff, Unplug, ico } from "./Icon";
 import { EmptyState, ReadingState } from "./EmptyState";
 
 type Err = Extract<RunOutcome, { kind: "error" }>;
+
+/** What a stop did, under Stopped, in the engine's words: a REST engine's own, else what closing the connection, the
+ *  timeout or Cancel did (caps' closed, timedOut, cancelled), else the generic line */
+function stoppedLine(conn: Conn, o: Extract<RunOutcome, { kind: "cancelled" }>): ReactNode {
+  const rest = family(conn.engine).rest;
+  if (rest) return rest.cancelled;
+  const can = caps(conn.engine);
+  if (o.closed) return can.closed ?? "ypacapy closed the query's connection to stop it. The next run opens a new connection.";
+  if (o.timeout) return can.timedOut ?? "Settings › Queries sets how long a statement may run.";
+  return can.cancelled ?? "Capy asked the database to stop the statement.";
+}
 
 /**
  * A run's screen, in the order its states win: reading, an error (a lost connection: Reconnect, then the read
@@ -38,7 +50,8 @@ export function RunBody({
   reread: () => void;
   /** after Reconnect, when that isn't reread (a query tab runs its whole editor again) */
   reconnected?: () => void;
-  /** the stopped screen's button and what follows it (its shortcut), and its line */
+  /** the stopped screen's button and what follows it (its shortcut), and its line: by default, the engine's own
+   *  (stoppedLine); null: none */
   again?: string;
   againHint?: ReactNode;
   cancelledLine?: ReactNode;
@@ -61,7 +74,7 @@ export function RunBody({
           tone="stop"
           icon={o.closed ? Unplug : o.timeout ? TimerOff : CircleStop}
           title={o.closed ? "Stopped by closing the connection" : o.timeout ? `Stopped by the ${family(conn.engine).timeout} timeout` : "Cancelled"}
-          line={cancelledLine}
+          line={cancelledLine === undefined ? stoppedLine(conn, o) : cancelledLine}
           actions={
             <>
               <button type="button" className="btn" onClick={reread}>

@@ -4,6 +4,7 @@
  * Also each key type's words and reads (REDIS_TYPES), for the tree's badge and the key tab.
  */
 
+import type { Edits } from "./edit";
 import { keyLabel } from "./platform";
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
@@ -44,6 +45,27 @@ export function redisCommandAt(src: string, cursor: number): string {
 
 /** Redis: an argument as redis-cli reads it, in double quotes when it has spaces or quotes */
 export const redisArg = (k: string) => (/^[^\s"'\\]+$/.test(k) && k ? k : `"${k.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
+
+/** a value redis-cli showed with \xHH escapes: its bytes are not UTF-8 text, so editing the text would change them */
+export const looksBinary = (v: string | null) => v !== null && /\\x[0-9a-f]{2}/i.test(v);
+
+/**
+ * A hash's grid edits as redis-cli lines: one HSET for the changed values, one HDEL for the deleted fields (rows are
+ * [field, value]), and what they do in words ("changes 2 fields and deletes 1 field"). A string when it can't be
+ * written here: a deleted field may hold raw bytes, which the text would change.
+ */
+export function hashWrites(key: string, rows: (string | null)[][], e: Edits): { lines: string[]; what: string } | string {
+  const k = redisArg(key);
+  const sets = Object.entries(e.cells).filter(([r, c]) => !e.deleted[Number(r)] && 1 in c);
+  const dels = Object.keys(e.deleted).map(Number);
+  if (dels.some((r) => looksBinary(rows[r][0]))) return "A deleted field may hold raw bytes (shown as \\xHH). Delete it in a query tab.";
+  const lines = [
+    ...(sets.length ? [`HSET ${k} ${sets.map(([r, c]) => `${redisArg(rows[Number(r)][0] ?? "")} ${redisArg(c[1] ?? "")}`).join(" ")}`] : []),
+    ...(dels.length ? [`HDEL ${k} ${dels.map((r) => redisArg(rows[r][0] ?? "")).join(" ")}`] : []),
+  ];
+  const what = [sets.length ? `changes ${sets.length} field${sets.length === 1 ? "" : "s"}` : "", dels.length ? `deletes ${dels.length} field${dels.length === 1 ? "" : "s"}` : ""].filter(Boolean).join(" and ");
+  return { lines, what };
+}
 
 /**
  * What ypacapy knows of each Redis type, in one place: its badge, what its value is made of, how it reads whole and a

@@ -1,7 +1,6 @@
 /**
- * Qdrant as a REST family (family(engine).rest): the console's words for points, the connection form's words, the
- * tree of collections and aliases (a collection's row reads its own info as it comes into view), a collection tab's
- * pages of points and its Info. Shared parts are lib/tabPages.ts'; points, vectors and the guard's words are
+ * Qdrant as a REST family (family(engine).rest): the console's words for points, the tree of collections and aliases
+ * (a collection's row reads its own info as it comes into view), a collection tab's pages of points and its Info. Shared parts are lib/tabPages.ts'; points, vectors and the guard's words are
  * lib/qdreq.ts'.
  */
 
@@ -88,18 +87,9 @@ export const QD_REST: RestSpec = {
   cancelled: "Capy closed the request, and a search stops with it. A write Qdrant already took goes on.",
   empty: { title: "No points", line: "The request ran and nothing passed the filter." },
   ask: qdAskWords,
-  // TLS off for a new one: a local server speaks http, and Qdrant Cloud's https:// URL turns it on
-  form: {
-    password: false,
-    newTls: "off",
-    keyHelp: "Qdrant Cloud's database API key, or the api_key in the server's config. ypacapy sends it as the api-key header.",
-    tlsHelp: "On uses https. Qdrant Cloud requires it.",
-    caHelp: "Only for a server whose certificate a public CA didn't sign.",
-    certHelp: "One file with the certificate and its key. Needed only when the server asks for one.",
-  },
   tree: {
     // collections and aliases by name; a new tree reads its rows again
-    ...restTree(api.qdTree, (s) => s.qd, (s, x) => ({ qd: { ...s.qd, ...x, ...(x.state === "loaded" ? { rows: {} } : {}) } })),
+    ...restTree(api.qdTree, (s) => s.qd, (s, x) => ({ qd: { ...s.qd, error: undefined, ...x, ...(x.state === "loaded" ? { rows: {} } : {}) } })),
     // GET collections/<name>: its status, points_count and vectors
     async readRow(id, name, s, patch) {
       if (!qdRowWaits(s, name)) return;

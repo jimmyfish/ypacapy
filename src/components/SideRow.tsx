@@ -1,24 +1,14 @@
 import "./SideRow.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useDismiss } from "./useDismiss";
+import { useDismiss } from "../lib/usePopover";
+import { MenuList, type MenuItem } from "./MenuList";
 import { ChevronDown, ChevronRight, Ellipsis, ico, icoC } from "./Icon";
-import type { MenuSep } from "./menuSep";
 
-export { SEP } from "./menuSep";
-
-export type MenuItem =
-  | {
-      label: string;
-      icon?: ReactNode;
-      danger?: boolean;
-      sep?: undefined;
-      run: () => void;
-    }
-  | MenuSep;
+export { SEP, type MenuItem } from "./MenuList";
 
 /** A tree row's "…" menu, inside the row (voidHTTP's row menu). */
 function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem[]; open: boolean; setOpen: (open: boolean) => void }) {
-  const ref = useDismiss(open, () => setOpen(false));
+  const ref = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (
     // display: contents keeps the button and menu where the row's CSS expects them; the span only scopes outside clicks
     <span ref={ref} style={{ display: "contents" }}>
@@ -36,29 +26,7 @@ function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem
       >
         <Ellipsis {...ico} />
       </button>
-      {open && (
-        <div className="menu row-menu" role="menu" aria-label={`Actions for ${name}`}>
-          {items.map((it, i) =>
-            it.sep ? (
-              <hr key={`sep-${i}`} />
-            ) : (
-              <button
-                key={it.label}
-                type="button"
-                role="menuitem"
-                className={it.danger ? "danger" : undefined}
-                onClick={() => {
-                  setOpen(false);
-                  it.run();
-                }}
-              >
-                {it.icon}
-                {it.label}
-              </button>
-            ),
-          )}
-        </div>
-      )}
+      {open && <MenuList className="row-menu" label={`Actions for ${name}`} items={items} onDone={() => setOpen(false)} />}
     </span>
   );
 }

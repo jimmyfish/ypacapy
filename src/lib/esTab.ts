@@ -1,6 +1,5 @@
 /**
- * Elasticsearch and OpenSearch as a REST family (family(engine).rest): the console's words for hits, the connection
- * form's words, the tree of indices, data streams and aliases, an index tab's pages of hits and its Info (the
+ * Elasticsearch and OpenSearch as a REST family (family(engine).rest): the console's words for hits, the tree of indices, data streams and aliases, an index tab's pages of hits and its Info (the
  * mapping and the settings). Shared parts are lib/tabPages.ts'.
  */
 
@@ -42,7 +41,7 @@ function esPage(tabId: string, conn: Conn, tab: TableTab, limit: number, offset:
 /** Show hidden on or off (hidden and system indices in the tree), kept in the tree's slot */
 export const esHidden =
   (on: boolean) =>
-  (s: Session): Partial<Session> => ({ es: { state: s.es?.state ?? "loading", ...s.es, hidden: on } });
+  (s: Session): Partial<Session> => ({ es: s.es ? { ...s.es, hidden: on } : { state: "loading", hidden: on } });
 
 export const ES_REST: RestSpec = {
   doc: hitDoc,
@@ -52,17 +51,8 @@ export const ES_REST: RestSpec = {
   cancelled: "Capy closed the request, and a search stops with it. _delete_by_query and _update_by_query go on as a task.",
   empty: { title: "No hits", line: "The search ran and matched no document." },
   ask: esAskWords,
-  // TLS on for a new one: security on, as Elasticsearch 8 starts
-  form: {
-    password: true,
-    newTls: "on",
-    keyHelp: "The encoded key, as Kibana shows it once. ypacapy sends it as ApiKey in the Authorization header.",
-    tlsHelp: "On uses https. Elastic Cloud requires it, and so does a cluster with security on.",
-    caHelp: "A self-managed Elasticsearch 8 makes its own CA: config/certs/http_ca.crt.",
-    certHelp: "For PKI sign-in: one file with the certificate and its key. Needed only when the cluster asks for one.",
-  },
   // indices, data streams and aliases; Show hidden is kept
-  tree: restTree(api.esTree, (s) => s.es, (s, x) => ({ es: { ...s.es, ...x } })),
+  tree: restTree(api.esTree, (s) => s.es, (s, x) => ({ es: { ...s.es, error: undefined, ...x } })),
   page: (tabId, conn, tab, limit, offset) => esPage(tabId, conn, tab, limit, offset),
   // the mapping and the settings, one read each
   info: {

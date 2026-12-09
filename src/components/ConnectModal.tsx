@@ -3,10 +3,10 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { buildConn, draftTls, newDraft, restForm, urlPatch, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
+import { buildConn, draftTls, newDraft, urlPatch, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
-import { connSpec, dbField as dbFieldOf } from "../lib/connSpec";
-import { caps, isFile, PORTS } from "../lib/caps";
+import { addrOf, connSpec, dbField as dbFieldOf } from "../lib/connSpec";
+import { caps, PORTS } from "../lib/caps";
 import type { Conn, Engine, TlsMode } from "../types";
 import { family, kindsOf } from "../lib/engines";
 import { GroupSelect } from "./GroupPicker";
@@ -23,7 +23,7 @@ import { ConnImportNote } from "./ConnImportNote";
 import { ConnTestLine, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
-import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/supabase";
+import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/engine/supabase";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
@@ -133,14 +133,16 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const nameRef = useRef<HTMLInputElement>(null);
   const tabRefs = useRef<Partial<Record<ConnTab, HTMLButtonElement | null>>>({});
   const nameBad = touched && !name.trim();
-  // a file on this Mac (SQLite, DuckDB): no host, password or network
-  const lite = isFile(engine);
-  // Elasticsearch, OpenSearch and Qdrant: an http(s) address, a path prefix, an API key or nothing (Qdrant has no
-  // password sign-in)
-  const rest = restForm(engine);
-  const can = caps(engine);
-  // what the engine has of its own: its URL, its blocks of fields, its placeholders
+  // what the engine has of its own: where its server is, its URL, its blocks of fields, its placeholders
   const spec = connSpec(engine);
+  // a file on this Mac (SQLite, DuckDB): no host, password or network
+  const lite = spec.addr === "file";
+  // AWS signs it in (DynamoDB): a profile or an access key, a region and an endpoint
+  const aws = spec.addr === "aws";
+  // Elasticsearch, OpenSearch and Qdrant: an http(s) address, a path prefix, an API key or nothing (Qdrant has no
+  // password sign-in); their form's words
+  const rest = spec.addr === "rest" ? spec.form : undefined;
+  const can = caps(engine);
   // the help under Host, User and Password, where the engine has some
   const { help } = can;
   // the database field's label, help and placeholder (Oracle: Service name or SID, as the fields are)
@@ -153,7 +155,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   // MongoDB's SRV record: Host is a seed list name, with no port
   const srvOn = !!spec.srv && draft.srv;
   // TLS as it will be, when it wasn't set (draftTls); tlsNow: the fields' as they are in this render
-  const tlsOf = (d: ConnDraft): TlsMode => draftTls(d, !!conn && !!restForm(conn.engine));
+  const tlsOf = (d: ConnDraft): TlsMode => draftTls(d, addrOf(conn?.engine) === "rest");
   const tlsNow = tlsOf(draft);
   // only an engine with a URL shows one (CQL's native protocol has none)
   const url = !spec.url
@@ -187,11 +189,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     set({ engine: e });
     if (mode === "url" && !connSpec(e).url) setMode("fields");
     // Qdrant signs in with an API key or nothing
-    if (restForm(e)?.password === false && draft.auth === "basic") set({ auth: "key" });
-    if (!isFile(e) && (!draft.port || Object.values(PORTS).includes(Number(draft.port)))) set({ port: String(PORTS[e]) });
-    // what the engine fills in when picked (Supabase: SSL mode Require, database postgres)
+    if (connSpec(e).form?.password === false && draft.auth === "basic") set({ auth: "key" });
+    // an empty port, or another engine's default, takes the engine's own
+    const defaultPort = !draft.port || Object.values(PORTS).includes(Number(draft.port));
+    if (addrOf(e) !== "file" && defaultPort) set({ port: String(PORTS[e]) });
+    // what the engine fills in when picked (Supabase: SSL mode Require, database postgres; Oracle with TLS: TCPS's port)
     const picked = connSpec(e).picked;
-    if (picked) set(picked(draft));
+    if (picked) set(picked(draft, defaultPort));
     setLine(null);
   };
 
@@ -217,7 +221,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const c = buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn });
     // DynamoDB's session token, on an edit (Rust keeps it in the keychain: missing keeps it, "" deletes it). A profile
     // has none, so one kept from an access key goes; a new secret typed without a token drops the old secret's token
-    if (spec.aws && conn) c.sessionToken = d.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined);
+    if (aws && conn) c.sessionToken = d.awsAuth !== "keys" ? (conn.awsAuth === "keys" ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined);
     return c;
   };
 
@@ -229,7 +233,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const server = serverOf(c);
     // a file opens, DynamoDB signs in, Elastic Cloud's Cloud ID, Oracle's service: the engine's own words (connSpec)
     const text = spec.test?.testing?.(c, server) ?? `Connecting to ${server}`;
-    return void test.run(c, spec.aws && d.awsAuth !== "keys" ? null : password || null, text);
+    return void test.run(c, aws && d.awsAuth !== "keys" ? null : password || null, text);
   };
 
   // a test line's fix (Oracle's Connect by SID after ORA-12514): the fields change, and the test runs again on them
@@ -262,7 +266,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
       // Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
       // DynamoDB with a profile keeps no secret: one kept from an access key goes
-      const pass = lite ? null : spec.aws && draft.awsAuth !== "keys" ? (conn ? (conn.awsAuth === "keys" ? "" : null) : "") : password ? password : conn ? null : "";
+      const pass = lite ? null : aws && draft.awsAuth !== "keys" ? (conn ? (conn.awsAuth === "keys" ? "" : null) : "") : password ? password : conn ? null : "";
       await useStore.getState().saveConn(c, pass, { saved: onClose, reconnect: true, open: action === "connect" });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
@@ -379,7 +383,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 </span>
                 <Block name={spec.blocks?.file} {...bp} />
               </>
-            ) : spec.aws ? (
+            ) : aws ? (
               <AwsFields {...bp} password={password} setPassword={setPassword} conn={conn} />
             ) : (
               <>
@@ -492,10 +496,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
               </>
             )}
             {/* what the keychain keeps: a password, an API key, an AWS secret and session token, or nothing at all */}
-            {!lite && !(rest && draft.auth === "none") && !(spec.aws && draft.awsAuth !== "keys") && (
+            {!lite && !(rest && draft.auth === "none") && !(aws && draft.awsAuth !== "keys") && (
               <span className="help cx-full cx-under cxn-keychain" id="c-pass-h">
                 <KeyRound {...ico} />
-                {spec.aws
+                {aws
                   ? `The secret access key and session token stay in ${COPY.store} on ${COPY.here}`
                   : rest && draft.auth === "key"
                     ? `The API key stays in ${COPY.store} on ${COPY.here}`

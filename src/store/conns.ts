@@ -2,14 +2,14 @@ import { api, errText } from "../lib/api";
 import { toConn } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { newConnLevel } from "../lib/connDefaults";
-import { forgetPages } from "../lib/tabPages";
 import type { Link, Tab } from "../types";
 import { emptySession, newQuery, tabLoss, tabSubject } from "./kit";
 import { flushWorkspace, forgetWritten, readWorkspace, restored } from "./workspace";
+import { forgetScan } from "./redis";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The saved connections (save, import, delete, copy, group, pin) and their sessions (open, close, reconnect). */
-export const connActions = ({ get, set, patchSession, readsOf, loadTree }: Ctx): Pick<
+export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTabs }: Ctx): Pick<
   State,
   "saveImported" | "saveConn" | "refreshConns" | "deleteConn" | "duplicateConn" | "setGroup" | "setPinned" | "openConns" | "openConn" | "closeConns" | "closeConn" | "reconnect"
 > => {
@@ -23,26 +23,20 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree }: Ctx):
     await get().refreshConns();
   };
 
-  /** the connection's session goes: its pool, its tabs' pages and unsaved edits (their ids come back when the
+  /** the connection's session goes: its pool, everything kept for its tabs (dropTabs: their ids come back when the
    *  workspace is read again, so nothing may wait under them), and its place in the tabs bar */
   const close = async (id: string) => {
     await flushWorkspace(id, get().sessions[id], get().showToast);
     restored.delete(id);
     await api.closeConnection(id).catch(() => {});
     const tabIds = get().sessions[id]?.tabs.map((t) => t.id) ?? [];
-    forgetPages(tabIds);
-    set((st) => {
+    forgetScan(id);
+    dropTabs(tabIds, (st) => {
       const openIds = st.openIds.filter((x) => x !== id);
       const sessions = { ...st.sessions };
       delete sessions[id];
-      const edits = { ...st.edits };
-      const colEdits = { ...st.colEdits };
-      for (const t of tabIds) {
-        delete edits[t];
-        delete colEdits[t];
-      }
       const leaving = st.currentId === id;
-      return { openIds, sessions, edits, colEdits, currentId: leaving ? (openIds[openIds.length - 1] ?? null) : st.currentId, view: leaving && !openIds.length ? "home" : st.view };
+      return { openIds, sessions, currentId: leaving ? (openIds[openIds.length - 1] ?? null) : st.currentId, view: leaving && !openIds.length ? "home" : st.view };
     });
   };
 

@@ -6,9 +6,9 @@
 // The readers are in import/readers.ts, the key words in import/vocab.ts, a group as a candidate in import/group.ts.
 
 import type { Conn, Engine, SecurityLevel } from "../types";
-import { PORTS, caps, isFile } from "./caps";
+import { PORTS, caps } from "./caps";
 import { buildConn, draftTls, newDraft } from "./connDraft";
-import { connSpec } from "./connSpec";
+import { addrOf } from "./connSpec";
 import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
 import { keyInfo, type KeyInfo } from "./import/vocab";
 import { buildGroup, nameOf } from "./import/group";
@@ -189,7 +189,7 @@ const AWS_FIELDS = [
 function awsKeys(r: ImportResult, entries: Entry[]) {
   const words = caps("dynamodb").aliases.map((a) => a.toUpperCase());
   r.candidates.forEach((c, n) => {
-    if (!c.engine || !connSpec(c.engine).aws) return;
+    if (addrOf(c.engine) !== "aws") return;
     const own = c.prefix.toUpperCase();
     const rank = (k: string) => (own && k.startsWith(own) ? 0 : k.startsWith("AWS_") ? 1 : words.some((w) => k.startsWith(`${w}_`)) ? 2 : 3);
     const found = new Map<(typeof AWS_FIELDS)[number][0], Entry>();
@@ -288,12 +288,12 @@ const hostKey = (h?: string) => {
 export function dupeOf(c: ImportCandidate, conns: Conn[]): Conn | undefined {
   const e = c.engine;
   if (!e) return undefined;
-  if (isFile(e)) {
+  if (addrOf(e) === "file") {
     const f = (c.conn.file ?? "").trim();
     return f ? conns.find((x) => x.engine === e && (x.file ?? "").trim() === f) : undefined;
   }
   // DynamoDB has no host: the same endpoint, region, profile and access key
-  if (connSpec(e).aws) {
+  if (addrOf(e) === "aws") {
     const t = (s?: string) => (s ?? "").trim();
     return conns.find((x) => x.engine === e && t(x.endpoint) === t(c.conn.endpoint) && t(x.region) === t(c.conn.region) && t(x.awsProfile) === t(c.conn.awsProfile) && t(x.user) === t(c.conn.user));
   }

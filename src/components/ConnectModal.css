@@ -68,7 +68,7 @@
 .cxn .cxn-f > label { display: block; margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
 .cxn .cxn-id .picker { display: grid; }
 .cxn .cxn-id .picker--color .picker-trigger, .cxn .cxn-id .group-btn { width: 100%; }
-.cxn .field { min-height: 40px; border-radius: 10px; border-color: var(--color-rule); background: var(--color-paper-2); transition: border-color 0.15s, background-color 0.15s; }
+.cxn .field { min-height: 40px; border-radius: 10px; border-color: var(--color-rule); background: var(--color-paper); transition: border-color 0.15s, background-color 0.15s; }
 .cxn .cxn-id .field { background: var(--color-paper); }
 .cxn .field:focus, .cxn .field:focus-visible { outline: none; border-color: var(--color-focus); background: var(--color-paper); box-shadow: 0 0 0 3px var(--color-accent-soft); transition: none; }
 .cxn .field[aria-invalid="true"] { border-color: var(--color-error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 16%, transparent); }

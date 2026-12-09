@@ -70,7 +70,7 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .sidebar { position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; border-right: 1px solid var(--color-rule); }
 .search { position: relative; flex: 1; display: flex; min-width: 0; }
 .search .ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
-.search .field { flex: 1; padding-left: 32px; background: var(--color-paper-3); }
+.search .field { flex: 1; padding-left: 32px; background: var(--color-paper); }
 .tree { flex: 1; overflow: auto; padding: 0 var(--space-xs) var(--space-md); }
 .row { position: relative; display: flex; align-items: center; height: var(--control); padding-left: var(--indent, 0); border-radius: var(--radius-control); }
 .row:hover { background: var(--color-paper-3); }
@@ -438,6 +438,9 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: var(--space-sm); }
 .dialog .engine { margin-bottom: var(--space-md); }
 .field.mono { font-family: var(--font-mono); font-size: var(--text-code); }
+/* hidden password text: WebKit masks with the field font's bullet, and some user fonts (Avenir Next, mono faces) draw
+   it tiny and widely spaced. The system face draws solid, close dots. Placeholder (Unchanged) keeps the UI font */
+.field[type="password"]:not(:placeholder-shown) { font-family: system-ui, -apple-system, sans-serif; letter-spacing: 0.06em; }
 .field[aria-invalid="true"] { border-color: var(--color-error); }
 .dialog .help { display: flex; align-items: center; gap: var(--space-2xs); min-height: 1lh; color: var(--color-muted); font-size: var(--text-sm); }
 .dialog .help .ico { width: 13px; height: 13px; }
@@ -667,7 +670,7 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 /* the passphrase: a taller, softer well; the key lights up and a ring shows while it has focus */
 .auth-input { position: relative; display: block; }
 .auth-input > .ico { position: absolute; left: 12px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; transition: color 0.15s; }
-.dialog.auth .auth-input .field { width: 100%; height: 40px; padding: 0 40px 0 38px; border-radius: 10px; background: var(--color-paper-2); border-color: var(--color-rule); font-size: var(--text-md); letter-spacing: 0.02em; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.dialog.auth .auth-input .field { width: 100%; height: 40px; padding: 0 40px 0 38px; border-radius: 10px; background: var(--color-paper); border-color: var(--color-rule); font-size: var(--text-md); letter-spacing: 0.02em; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
 .dialog.auth .auth-input .field[type="password"]:not(:placeholder-shown) { letter-spacing: 0.18em; }
 .dialog.auth .auth-input .field:focus { outline: none; background: var(--color-paper); border-color: var(--color-focus); box-shadow: 0 0 0 3px var(--color-accent-soft); }
 .auth-input:focus-within > .ico { color: var(--color-link); }

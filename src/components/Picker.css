@@ -27,7 +27,7 @@
 @keyframes eng-pop { from { opacity: 0; transform: translateY(-4px); } }
 .eng-find { position: relative; padding-bottom: var(--space-2xs); border-bottom: 1px solid var(--color-rule); }
 .eng-find > .ico { position: absolute; top: 17px; left: 10px; width: 15px; height: 15px; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
-.eng-find .field { width: 100%; min-height: 34px; padding-left: 32px; border-color: transparent; border-radius: 8px; background: var(--color-paper-2); }
+.eng-find .field { width: 100%; min-height: 34px; padding-left: 32px; border-color: transparent; border-radius: 8px; background: var(--color-paper); }
 .eng-find .field:focus-visible { outline: none; border-color: var(--color-focus); }
 .eng-list { min-height: 0; padding-top: var(--space-2xs); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
 .eng-list::-webkit-scrollbar { display: none; }

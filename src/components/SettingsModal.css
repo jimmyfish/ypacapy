@@ -19,7 +19,7 @@
 /* Settings controls: the Connect dialog's (.cxn, ConnectModal.css). Dropdowns and fields are 40px, filled, 10px
  * round, with the soft focus ring; a trigger's chevron turns while its menu is open. Buttons are 38px, 10px round,
  * semibold; the plain ones sit on the fill as Test connection does. The passphrase asks keep their own (.auth). */
-.set-dlg .set-pane .field { min-height: 40px; border-radius: 10px; border-color: var(--color-rule); background: var(--color-paper-2); transition: border-color 0.15s, background-color 0.15s; }
+.set-dlg .set-pane .field { min-height: 40px; border-radius: 10px; border-color: var(--color-rule); background: var(--color-paper); transition: border-color 0.15s, background-color 0.15s; }
 .set-dlg .set-pane .field:focus, .set-dlg .set-pane .field:focus-visible { outline: none; border-color: var(--color-focus); background: var(--color-paper); box-shadow: 0 0 0 3px var(--color-accent-soft); transition: none; }
 .set-dlg .set-pane .field[aria-invalid="true"] { border-color: var(--color-error); box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-error) 16%, transparent); }
 .set-dlg :is(.ths-trigger, .level-btn):hover { border-color: color-mix(in srgb, var(--color-link) 35%, var(--color-rule)); }

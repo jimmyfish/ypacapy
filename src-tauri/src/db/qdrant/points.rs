@@ -226,6 +226,7 @@ pub async fn qd_point(id: String, collection: String, point: String, state: Stat
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdIndexed {
     pub(super) field: String,
@@ -237,6 +238,7 @@ pub struct QdIndexed {
 
 /// A collection's info, for Info and Payload index: GET collections/<name> as the tab shows it
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdInfo {
     /// green, yellow, grey, red

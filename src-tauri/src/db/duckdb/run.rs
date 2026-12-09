@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use ::duckdb::Connection;
 
-use super::super::run_log::Outcome;
-use super::super::sql_run::{Failed, Fault, Gathered, Ran, RunErr};
+use super::super::outcome::ProgressEvent;
+use super::super::sql_run::{self, Answer, Failed, Fault, Gathered, Ran, RunErr};
 use super::*;
 
 /// How long a run waits for DuckDB to stop after the interrupt before it reports the stop anyway
@@ -18,19 +18,14 @@ const TICK: Duration = Duration::from_millis(100);
 #[derive(Debug)]
 pub(in crate::db) struct DkErr(pub String);
 
-impl DkErr {
-    pub(in crate::db) fn text(&self) -> String {
-        self.0.clone()
-    }
-}
-
 /// DuckDB runs in-process: every error is DuckDB's own, never a lost connection
 impl RunErr for DkErr {
+    type Server = DkErr;
     fn text(&self) -> String {
         self.0.clone()
     }
-    fn fault(&self) -> Fault {
-        Fault::Server
+    fn fault(&self) -> Fault<&DkErr> {
+        Fault::Server(self)
     }
     fn lost_hint(_: &Conn) -> String {
         String::new()
@@ -46,15 +41,6 @@ impl From<::duckdb::Error> for DkErr {
     }
 }
 
-/// One statement's answer
-enum Answer {
-    Rows(ResultSet),
-    /// rows a write changed (or a COPY wrote), as DuckDB counts them in its Count column
-    Count(u64),
-    /// a statement with nothing to count: CREATE, SET, ATTACH, INSTALL …
-    Done,
-}
-
 /// The message without DuckDB's "Catalog Error: " head, its first line only
 fn bare(text: &str) -> String {
     let line = text.trim().lines().next().unwrap_or("");
@@ -63,11 +49,6 @@ fn bare(text: &str) -> String {
         _ => line,
     };
     line.trim().to_string()
-}
-
-/// The error's title: its message, without the closing ! or .
-fn title_of(text: &str) -> String {
-    capitalise(bare(text).trim_end_matches(['!', '.']))
 }
 
 /// The extension a Missing Extension Error asks for: "INSTALL httpfs;" in DuckDB's own advice
@@ -84,29 +65,23 @@ pub(super) fn missing_extension(text: &str) -> Option<String> {
 fn words(e: &DkErr, conn: &Conn) -> RunError {
     let text = e.0.clone();
     let file = file_of(conn).map(|p| short(&p)).unwrap_or_default();
-    let mut recover = None;
-    let (title, hint) = if text.contains("read-only mode") {
-        (
-            "This connection opens the file read only".to_string(),
-            Some(format!("So nothing here writes to {file}. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it.")),
-        )
+    // the title: its message, without the closing ! or .
+    let mut out = RunError::said(bare(&text), text.clone(), &['!', '.']);
+    if text.contains("read-only mode") {
+        out.title = "This connection opens the file read only".to_string();
+        out.hint = Some(format!("So nothing here writes to {file}. To change it, turn off Read only in the connection's settings. Other programs can't open the file while ypacapy writes to it."));
     } else if let Some(ext) = missing_extension(&text) {
-        recover = Some(Recover::Fix { command: format!("install {ext};\nload {ext};"), label: format!("Install {ext}") });
-        let hint = if conn.extensions {
+        out.recover = Some(Recover::Fix { command: format!("install {ext};\nload {ext};"), label: format!("Install {ext}") });
+        out.hint = Some(if conn.extensions {
             format!("DuckDB didn't install it on its own here. Run install {ext}; to see why.")
         } else {
             format!("ypacapy never downloads an extension on its own. Run install {ext}; once (the guard asks first), or let this connection install the ones a query needs, in its Advanced tab.")
-        };
-        (format!("This query needs the {ext} extension"), Some(hint))
+        });
+        out.title = format!("This query needs the {ext} extension");
     } else if text.contains("Dependency Error") && text.contains("depend on it") {
-        (
-            title_of(&text),
-            Some("An index made with CREATE INDEX, or another table's foreign key, points at this table. DuckDB only adds columns to it while that's there: drop the index (or the other table's key) first.".into()),
-        )
-    } else {
-        (title_of(&text), None)
-    };
-    RunError { title, message: bare(&text), says: Some(text), hint, recover, ..Default::default() }
+        out.hint = Some("An index made with CREATE INDEX, or another table's foreign key, points at this table. DuckDB only adds columns to it while that's there: drop the index (or the other table's key) first.".into());
+    }
+    out
 }
 
 /// The run's error, in DuckDB's words, with what to try. Messages keeps the lines the run gave before it.
@@ -114,28 +89,14 @@ pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> Run
     RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| words(e, conn)))
 }
 
-/// `run:progress`: DuckDB's estimate for a run's statement, in percent, and the rows it has processed of the rows it
-/// expects to
-#[derive(Serialize, Clone)]
-#[serde(rename_all = "camelCase")]
-struct Progress<'a> {
-    run_id: &'a str,
-    read: u64,
-    total: u64,
-    bytes: u64,
-    percent: f64,
-}
-
 /// The console's run: the guard, the statements in turn on a connection of the run's own, the row limit written
 /// into the one query without a limit, progress, the interrupt on Cancel and the timeout, history
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx);
-    let mut stmts = guard::split(&run.text, Engine::Duckdb);
     // only comments: nothing to send
-    if stmts.is_empty() {
-        return Err("Nothing to run.".into());
-    }
+    run.nothing_to_run()?;
+    let mut stmts = guard::split(&run.text, Engine::Duckdb);
     let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
     let (adds, notes) = sql_run::plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit, "limit", Some(first));
     if adds {
@@ -168,11 +129,9 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
     let c = session(o, schema)?;
     let (progress, interrupt) = (c.progress_handle(), c.interrupt_handle());
     let stop = Arc::new(AtomicBool::new(false));
-    let col = std::mem::replace(&mut g.col, Collected::new());
-    let notes = std::mem::take(&mut g.notes);
-    let mut job = tokio::task::spawn_blocking({
+    let job = g.off_thread({
         let stop = stop.clone();
-        move || statements(&c, &stmts, cap, &stop, col, notes)
+        move |g| statements(&c, &stmts, cap, &stop, g)
     });
     // their progress every tick while they run
     let ticking = async {
@@ -181,72 +140,59 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<S
             every.tick().await;
             let p = progress.query_progress();
             if let Some(percent) = p.percentage() {
-                console::emit("run:progress", Progress { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent });
+                // `run:progress`: DuckDB's estimate in percent, and the rows processed of the rows it expects to
+                ProgressEvent { run_id: &run.run_id, read: p.rows_processed(), total: p.total_rows_to_process(), bytes: 0, percent: Some(percent) }.emit();
             }
         }
     };
     let running = async {
+        tokio::pin!(job);
         tokio::select! {
             r = &mut job => r,
             _ = ticking => unreachable!("ticking never ends"),
         }
     };
-    let (stopped, back) = match race(running, &token, run.timeout_s).await {
-        Ok(back) => (None, Some(back)),
-        Err(s) => {
-            // the flag stops a run between statements; DuckDB checks the interrupt between chunks
-            stop.store(true, Ordering::SeqCst);
-            interrupt.interrupt();
-            (Some(s), tokio::time::timeout(STOP_WAIT, &mut job).await.ok())
-        }
+    // the flag stops a run between statements; DuckDB checks the interrupt between chunks
+    let interrupt = || async move {
+        interrupt.interrupt();
+        ((), Some(STOP_WAIT))
     };
-    match back {
-        Some(Ok((col, notes, res))) => {
-            g.col = col;
-            g.notes = notes;
-            match res {
-                // every statement ran, even when the last one ended after the stop: a normal finish
-                Ok(true) => Ok(None),
-                Err(e) if stopped.is_none() => Err(Failed::Run(e)),
-                _ => Ok(stopped),
-            }
-        }
-        Some(Err(e)) if stopped.is_none() => Err(Failed::Run(DkErr(e.to_string()))),
+    match sql_run::stop_blocking(running, &stop, &token, run.timeout_s, interrupt).await {
+        Ok(Ok(Ok(_))) => Ok(None),
+        Ok(Ok(Err(e))) => Err(Failed::Run(e)),
+        Ok(Err(e)) => Err(Failed::Run(DkErr(e.to_string()))),
+        // every statement ran, even when the last one ended after the stop: a normal finish
+        Err((_, (), Some(Ok(Ok(true))))) => Ok(None),
         // not back within the wait, or gone (the thread panicked) after the stop
-        _ => Ok(stopped),
+        Err((stopped, (), _)) => Ok(Some(stopped)),
     }
 }
 
-/// Each statement in turn, until one fails or `stop` is set: what each gave to `col`, its line to `notes`; Ok(false)
-/// when `stop` came before the last one. Blocking.
-fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, mut col: Collected, mut notes: Vec<Note>) -> (Collected, Vec<Note>, Result<bool, DkErr>) {
-    col.mark = console::start();
+/// Each statement in turn, until one fails or `stop` is set: what each gave to `g.col`, its line to `g.notes`;
+/// Ok(false) when `stop` came before the last one. Blocking.
+fn statements(c: &Connection, stmts: &[String], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
+    g.col.mark = console::start();
     for sql in stmts {
         if stop.load(Ordering::Relaxed) {
-            return (col, notes, Ok(false));
+            return Ok(false);
         }
         let kind = guard::classify(sql, Engine::Duckdb);
-        let what = match one(c, sql, cap, kind.last_is_query) {
-            Ok(Answer::Rows(set)) => {
-                col.finish_set(set);
-                continue;
+        let answer = match one(c, sql, cap, kind.last_is_query)? {
+            // a COPY … TO counts the rows it wrote
+            Answer::Count(n) if kind.kinds.contains(&guard::Kind::CopyTo) => {
+                g.notes.push(Note::new(NoteKind::Info, format!("{} copied", console::count(n as usize, "row"))));
+                Answer::Done(None)
             }
-            Ok(Answer::Count(n)) if kind.kinds.contains(&guard::Kind::CopyTo) => {
-                notes.push(Note::new(NoteKind::Info, format!("{} copied", console::count(n as usize, "row"))));
-                Outcome::Done
-            }
-            Ok(Answer::Count(n)) => Outcome::Affected(n),
-            Ok(Answer::Done) => Outcome::Done,
-            Err(e) => return (col, notes, Err(e)),
+            a => a,
         };
-        notes.push(Note::new(NoteKind::Info, what.message()));
-        col.finish(what);
+        g.answer(answer);
     }
-    (col, notes, Ok(true))
+    Ok(true)
 }
 
 /// One statement, read to its end or to `cap` rows. `query`: the guard reads it as one, so its rows are shown even
-/// when they look like a write's count.
+/// when they look like a write's count. A write answers with the rows it changed (or a COPY wrote), as DuckDB counts
+/// them in its Count column; CREATE, SET, ATTACH, INSTALL … with nothing to count.
 fn one(c: &Connection, sql: &str, cap: usize, query: bool) -> Result<Answer, DkErr> {
     let mut st = c.prepare(sql)?;
     let types: Vec<String> = (0..st.column_count()).map(|i| values::type_name(&st.column_logical_type(i))).collect();
@@ -276,11 +222,11 @@ fn one(c: &Connection, sql: &str, cap: usize, query: bool) -> Result<Answer, DkE
             ([n], [t]) if n == "Count" && t == "bigint" => {
                 return Ok(match set.rows.first().and_then(|r| r.first().cloned().flatten()).and_then(|v| v.parse().ok()) {
                     Some(n) => Answer::Count(n),
-                    None => Answer::Done,
+                    None => Answer::Done(None),
                 })
             }
             // SET, ATTACH, INSTALL …
-            ([n], [t]) if n == "Success" && t == "boolean" && set.rows.is_empty() => return Ok(Answer::Done),
+            ([n], [t]) if n == "Success" && t == "boolean" && set.rows.is_empty() => return Ok(Answer::Done(None)),
             _ => {}
         }
     }

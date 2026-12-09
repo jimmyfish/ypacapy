@@ -49,7 +49,7 @@ mod tests {
 
     use super::super::tests::{conn, done};
     use super::super::*;
-    use crate::conns::{Engine, SslMode, Sqlx};
+    use crate::conns::{Engine, SslMode};
 
     #[test]
     fn version_drops_the_licence() {
@@ -81,21 +81,20 @@ mod tests {
         fetch_raw(&setup, "create database if not exists ypacapy_test").await.unwrap();
         c.database = Some("ypacapy_test".into());
         let pool = connect(&c, "", None, read_only, 3).await.expect("connect");
-        let (server, mariadb) = server_version(&pool).await.unwrap();
-        Open { pool, server, mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() }
+        Open::new(&c, pool).await.unwrap()
     }
 
     #[test]
     fn cancel_takes_only_a_session_id() {
         let id = "18ee642c5b444df80000000000000001";
         assert_eq!(
-            cancel_sql(Sqlx::Cockroach, id).as_deref(),
+            cancel_sql(Engine::Cockroach, id).as_deref(),
             Some("cancel queries if exists (select query_id from [show cluster queries] where session_id = '18ee642c5b444df80000000000000001')")
         );
-        assert_eq!(cancel_sql(Sqlx::Cockroach, "x'; drop table t; --"), None);
-        assert_eq!(cancel_sql(Sqlx::Cockroach, ""), None);
-        assert_eq!(cancel_sql(Sqlx::Postgres, "42").as_deref(), Some("select pg_cancel_backend(42)"));
-        assert_eq!(cancel_sql(Sqlx::Postgres, "abc"), None);
+        assert_eq!(cancel_sql(Engine::Cockroach, "x'; drop table t; --"), None);
+        assert_eq!(cancel_sql(Engine::Cockroach, ""), None);
+        assert_eq!(cancel_sql(Engine::Postgres, "42").as_deref(), Some("select pg_cancel_backend(42)"));
+        assert_eq!(cancel_sql(Engine::Postgres, "abc"), None);
     }
 
     /// Needs a local CockroachDB (see crdb()): `cargo test cockroach -- --ignored`
@@ -124,22 +123,22 @@ mod tests {
         }
 
         // the tree: tables and their kind from SHOW TABLES, no estimate before statistics
-        let objs = schema_objects(&o.pool, "public").await.unwrap();
+        let objs = schema_objects(&o, "public").await.unwrap();
         let names: Vec<&str> = objs.tables.iter().map(|t| t.name.as_str()).collect();
         assert!(names.contains(&"capy_orders") && names.contains(&"capy_loose"), "{names:?}");
         assert!(objs.tables.iter().all(|t| t.kind == "table"));
 
         // a table without a primary key shows its hidden rowid, as the catalog has it
-        let info = table_catalog(&o.pool, "public", "capy_loose", false).await.unwrap();
+        let info = table_catalog(&o, "public", "capy_loose").await.unwrap();
         assert_eq!(info.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a", "rowid"]);
-        let info = table_catalog(&o.pool, "public", "capy_items", false).await.unwrap();
+        let info = table_catalog(&o, "public", "capy_items").await.unwrap();
         assert_eq!(info.foreign_keys.len(), 1);
         assert_eq!(info.indexes.iter().filter(|i| i.primary).count(), 1);
 
         // the diagram: relispartition is null in CockroachDB
-        let d = erd::diagram(&o.pool, "public", None, false).await.unwrap();
+        let d = erd::diagram(&o, "public", None, false).await.unwrap();
         assert_eq!(serde_json::to_value(&d).unwrap()["keys"].as_array().map(Vec::len), Some(1));
-        assert!(erd::links(&o.pool, "public").await.unwrap().contains(&["capy_items".to_string(), "capy_orders".to_string()]));
+        assert!(erd::links(&o, "public").await.unwrap().contains(&["capy_items".to_string(), "capy_orders".to_string()]));
 
         // an enum sqlx doesn't know is named from pg_type
         done(execute(&o, None, "drop table if exists capy_moods; drop type if exists capy_mood; create type capy_mood as enum ('sleepy', 'hungry')", 10, CancellationToken::new(), 60).await.unwrap());
@@ -161,14 +160,14 @@ mod tests {
         assert_eq!(first(&left), "0");
 
         // 40001: a transaction CockroachDB can't retry on its own (rows already went back) asks to be run again
-        let Pool::Crdb(p) = &o.pool else { panic!() };
+        let Pool::Pg(p) = &o.pool else { panic!() };
         let mut pc = p.acquire().await.unwrap();
         sqlx::raw_sql("set allow_unsafe_internals = true").execute(&mut *pc).await.unwrap();
         sqlx::raw_sql("begin").execute(&mut *pc).await.unwrap();
         sqlx::raw_sql("select 1").fetch_all(&mut *pc).await.unwrap();
         let e = sqlx::raw_sql("select crdb_internal.force_retry('10s')").fetch_all(&mut *pc).await.unwrap_err();
         pc.close_on_drop();
-        let RunOutcome::Error(RunError { title, says, recover, .. }) = run_error(&e, "", &conn(Engine::Cockroach), 1) else { panic!() };
+        let RunOutcome::Error(RunError { title, says, recover, .. }) = run_error(&e, "", o.dialect, &conn(Engine::Cockroach), 1) else { panic!() };
         assert_eq!(recover, Some(Recover::RunAgain), "{title}");
         assert!(says.unwrap().ends_with("SQLSTATE: 40001"));
 

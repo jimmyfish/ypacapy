@@ -2,7 +2,6 @@
 //! them; DynamoDB's errors in words. The live test runs on DynamoDB Local (ignored without it).
 
 use std::collections::HashMap;
-use std::sync::Arc;
 
 use aws_sdk_dynamodb::primitives::Blob;
 use aws_sdk_dynamodb::types::AttributeValue;
@@ -14,8 +13,7 @@ use super::values::{cell, join_types, to_set};
 use super::*;
 use crate::conns::{AwsAuth, Conn};
 use crate::db::edits::EditRequest;
-use crate::db::{Ctx, DbState, ResultSet, Rows, RunOutcome, RunRequest};
-use crate::db::kept::Kept;
+use crate::db::{Ctx, ResultSet, Rows, RunOutcome, RunRequest};
 use crate::guard::GuardState;
 use crate::settings::SettingsState;
 use crate::store::LocalStore;
@@ -462,10 +460,7 @@ async fn dynamodb_runs() {
     assert!(test(&closed, Some("local".into())).await.is_err());
 
     // the client ypacapy keeps for the connection, opened with the test's secret (no keychain here)
-    let state = DbState::default();
-    let key = <DyOpen as Kept>::key(&c, "").unwrap();
-    let open = <DyOpen as Kept>::connect(&c, &key, Some("local".into())).await.unwrap();
-    <DyOpen as Kept>::cache(&state).lock().await.insert(key, Arc::new(open));
+    let state = crate::db::tests::opened::<DyOpen>(&c, Some("local".into())).await.unwrap();
 
     // the tree: the region, its tables, their keys and indexes
     let oi = open_info(&state, &c).await.unwrap();

@@ -20,6 +20,7 @@ pub(in crate::db) mod duckdb;
 pub(in crate::db) mod oracle;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ErdColumn {
     name: String,
@@ -30,11 +31,13 @@ pub struct ErdColumn {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ErdTable {
     schema: String,
     name: String,
     /// table or foreign
+    #[cfg_attr(test, ts(type = "\"table\" | \"foreign\""))]
     kind: String,
     columns: Vec<ErdColumn>,
     /// Unique keys other than the primary key, each its columns in key order.
@@ -43,6 +46,7 @@ pub struct ErdTable {
 
 /// One foreign key: `columns` of `schema.table` reference `ref_columns` of `ref_schema.ref_table`, pairwise.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ErdKey {
     name: String,
@@ -55,6 +59,7 @@ pub struct ErdKey {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct SchemaDiagram {
     tables: Vec<ErdTable>,
     keys: Vec<ErdKey>,
@@ -142,6 +147,14 @@ fn keys_of(rows: &Rows) -> Vec<ErdKey> {
     out
 }
 
+/// The diagram from an engine's three catalog reads; the engine supplies only the rows. `cols`: column rows
+/// (tables_of), `keys`: key rows (keys_of), `uniques`: unique-key rows of the referencing tables (add_uniques).
+fn assemble(cols: &Rows, keys: &Rows, uniques: &Rows) -> SchemaDiagram {
+    let mut tables = tables_of(cols);
+    add_uniques(&mut tables, uniques);
+    SchemaDiagram { tables, keys: keys_of(keys) }
+}
+
 /// Unique-key rows (schema, table, index, column), ordered by index and key position, onto their tables.
 fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
     let mut keys: Vec<((String, String, String), Vec<String>)> = vec![];
@@ -159,16 +172,18 @@ fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
     }
 }
 
-/// The diagram on a sqlx pool, in its dialect
-pub(super) async fn diagram(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
-    (pool.dialect().diagram)(pool, s, picked, cross).await
+/// The diagram on a sqlx pool, in its dialect. `cross`: keys may reach other schemas (not on a MySQL connection
+/// limited to one database: a fact of the connection, not the dialect).
+pub(super) async fn diagram(open: &Open, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
+    (open.dialect.diagram)(&open.pool, s, picked, cross).await
 }
 
 /// Which tables reference which on a sqlx pool, in its dialect
-pub(super) async fn links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
-    (pool.dialect().links)(pool, s).await
+pub(super) async fn links(open: &Open, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
+    (open.dialect.links)(&open.pool, s).await
 }
 
+/// Link rows (referencing, referenced)
 fn pairs(rows: &Rows) -> Vec<[String; 2]> {
     rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect()
 }
@@ -264,9 +279,7 @@ pub(in crate::db) async fn postgres(pool: &Pool, s: &str, picked: Option<&[Strin
         &binds,
     )
     .await?;
-    let mut tables = tables_of(&cols);
-    add_uniques(&mut tables, &uniques);
-    Ok(SchemaDiagram { tables, keys: keys_of(&keys) })
+    Ok(assemble(&cols, &keys, &uniques))
 }
 
 const MY_COLS: &str = "select cast(c.TABLE_SCHEMA as char), cast(c.TABLE_NAME as char), cast(t.TABLE_TYPE as char), cast(c.COLUMN_NAME as char), \
@@ -283,7 +296,7 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
         &[&[s][..], &binds].concat(),
     )
     .await?;
-    let rows = catalog(
+    let mut keys = catalog(
         pool,
         &format!(
             "select cast(k.CONSTRAINT_NAME as char), cast(k.TABLE_SCHEMA as char), cast(k.TABLE_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char), \
@@ -295,19 +308,19 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
         &binds,
     )
     .await?;
-    let mut keys = keys_of(&rows);
+    // key rows: (name, schema, table, ref schema, ref table, …)
     if !cross {
-        keys.retain(|k| k.ref_schema == s);
+        keys.retain(|r| col(r, 3) == s);
     }
     // the tables of other schemas the picked ones reference, one lookup each (usually none)
-    let mut outside: Vec<(&str, &str)> = keys.iter().filter(|k| k.ref_schema != s).map(|k| (k.ref_schema.as_str(), k.ref_table.as_str())).collect();
+    let mut outside: Vec<(String, String)> = keys.iter().filter(|r| col(r, 3) != s).map(|r| (col(r, 3), col(r, 4))).collect();
     outside.sort();
     outside.dedup();
-    for (rs, rt) in outside {
+    for (rs, rt) in &outside {
         let more = catalog(
             pool,
             &format!("{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and c.TABLE_NAME = ? and t.TABLE_NAME = ? order by c.ORDINAL_POSITION"),
-            &[rs, rs, rt, rt],
+            &[rs.as_str(), rs, rt, rt],
         )
         .await?;
         cols.extend(more);
@@ -323,9 +336,7 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
         &binds,
     )
     .await?;
-    let mut tables = tables_of(&cols);
-    add_uniques(&mut tables, &uniques);
-    Ok(SchemaDiagram { tables, keys })
+    Ok(assemble(&cols, &keys, &uniques))
 }
 
 const SQLITE_OWN: &str = "m.name not like 'sqlite\\_%' escape '\\'";
@@ -363,11 +374,10 @@ pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]
         &binds,
     )
     .await?;
-    let mut tables = tables_of(&cols);
-    let mut keys = keys_of(&rows);
-    for k in &mut keys {
+    let mut d = assemble(&cols, &rows, &uniques);
+    for k in &mut d.keys {
         // SQLite matches the referenced table's name without regard to case; an unpicked target stays as written
-        let Some(target) = tables.iter().find(|t| t.name.eq_ignore_ascii_case(&k.ref_table)) else { continue };
+        let Some(target) = d.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&k.ref_table)) else { continue };
         k.ref_table = target.name.clone();
         if k.ref_columns.iter().any(String::is_empty) {
             let mut pk: Vec<(i64, String)> =
@@ -378,8 +388,7 @@ pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]
             }
         }
     }
-    add_uniques(&mut tables, &uniques);
-    Ok(SchemaDiagram { tables, keys })
+    Ok(d)
 }
 
 #[cfg(test)]
@@ -400,8 +409,8 @@ mod tests {
         .execute(&p)
         .await
         .unwrap();
-        let pool = Pool::Lite(p);
-        let d = diagram(&pool, "main", None, true).await.unwrap();
+        let open = Open { pool: Pool::Lite(p), dialect: Dialect::of(Engine::Sqlite).unwrap(), server: String::new(), heartbeat: None, tx: None };
+        let d = diagram(&open, "main", None, true).await.unwrap();
         // views are left out
         let names: Vec<&str> = d.tables.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["customers", "lines", "orders", "profiles"]);
@@ -419,11 +428,11 @@ mod tests {
 
         // picked tables only: their columns and the keys that leave them
         let picked = ["orders".to_string(), "customers".to_string()];
-        let d = diagram(&pool, "main", Some(&picked), true).await.unwrap();
+        let d = diagram(&open, "main", Some(&picked), true).await.unwrap();
         assert_eq!(d.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["customers", "orders"]);
         assert_eq!(d.keys.iter().map(|k| k.table.as_str()).collect::<Vec<_>>(), ["orders"]);
 
-        let mut l = links(&pool, "main").await.unwrap();
+        let mut l = links(&open, "main").await.unwrap();
         l.sort();
         assert_eq!(l, [["lines", "orders"], ["orders", "customers"], ["profiles", "customers"]].map(|p| p.map(String::from)));
     }

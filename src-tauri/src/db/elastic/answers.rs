@@ -94,15 +94,10 @@ pub(super) fn suggested(src: &str, reason: &str) -> Option<(String, String)> {
 }
 
 impl Console for EOpen {
+    type Guard = super::guard::EsGuard;
     /// A cluster has no databases to pick: the cluster's name stands in for one
     fn stand_in(&self) -> String {
         self.cluster.clone()
-    }
-    fn kind(r: &Req) -> Kind {
-        es_req::kind(r)
-    }
-    fn ops(reqs: &[Req]) -> es_req::Ops {
-        es_req::kinds(reqs)
     }
     fn body_type(r: &Req) -> &'static str {
         if r.ndjson() { NDJSON } else { JSON }
@@ -193,12 +188,11 @@ impl Console for EOpen {
         let fix = suggested(src, reason);
         Refused { title: titled(reason.lines().next().unwrap_or(""), product), hint: fix.as_ref().map(|_| format!("{product} read the request and ran nothing.")), fix }
     }
-    fn reply(r: &Req, resp: &Resp, ms: u64) -> Reply {
+    fn reply(r: &Req, _write: bool, resp: &Resp, ms: u64) -> Reply {
         let (mut set, note) = shown(r, resp);
         set.note = note.clone();
         let took = resp.value().and_then(|v| v.get("took").and_then(Value::as_u64));
-        let ddl = matches!(es_req::kind(r), Kind::Write(k) if es_req::VOCAB.is_ddl(k));
-        Reply { set, line: format!("{} in {}", Self::short(resp), took.map(|t| format!("{t} ms (took)")).unwrap_or(format!("{ms} ms"))), notes: note.into_iter().collect(), ddl }
+        Reply { set, line: format!("{} in {}", Self::short(resp), took.map(|t| format!("{t} ms (took)")).unwrap_or(format!("{ms} ms"))), notes: note.into_iter().collect() }
     }
     fn affected(resp: &Resp) -> Option<u64> {
         let v = resp.value()?;

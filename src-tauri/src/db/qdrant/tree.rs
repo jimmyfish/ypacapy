@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdVector {
     /// "" for a collection's one unnamed vector
@@ -19,6 +20,7 @@ pub struct QdVector {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdCollection {
     name: String,
@@ -32,6 +34,7 @@ pub struct QdCollection {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdAlias {
     name: String,
@@ -39,6 +42,7 @@ pub struct QdAlias {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct QdTree {
     collections: Vec<QdCollection>,
@@ -85,9 +89,8 @@ pub(super) fn vectors_of(info: &Value) -> Vec<QdVector> {
 /// The tree: the collections' names (each row reads its own info with qd_collection as it comes into view), the
 /// aliases, and the server
 #[tauri::command]
-pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, String> {
-    console::scope(&id, Who::App, "Collection tree", async {
-        let open = rest::open_of::<QOpen>(&state, &id).await?;
+pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, PageErr> {
+    page::tab_read(&state, &id, <QOpen as RestClient>::ENGINES, "Collection tree", |open: Arc<QOpen>, _| async move {
         // two reads, neither waits on the other
         let (list, aliases) = tokio::join!(open.http.read(Method::GET, "collections", None), open.http.read(Method::GET, "aliases", None));
         let list = list?;

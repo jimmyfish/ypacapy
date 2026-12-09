@@ -2,7 +2,8 @@
 //! Transaction pooler, direct), and the search_path helpers the transaction pooler's runs lean on
 
 use super::supabase::{missing_relation, qualify_at, search_path_set};
-use crate::conns::{Conn, Engine, SupabaseWay, Sqlx};
+use super::Dialect;
+use crate::conns::{Conn, Engine, SupabaseWay};
 
 /// A connection on `engine` to `host` and `port`, everything else at its default. Read from JSON so the fields this
 /// test doesn't name keep their serde defaults, whatever fields Conn gains later.
@@ -28,7 +29,7 @@ const DIRECT: &str = "db.abcdefghijklmnop.supabase.co";
 
 #[test]
 fn supabase_runs_on_the_postgres_driver() {
-    assert_eq!(Engine::Supabase.sqlx(), Some(Sqlx::Postgres));
+    assert_eq!(Dialect::of(Engine::Supabase).map(|d| d.engine), Some(Engine::Postgres));
     assert_eq!(Engine::Supabase.default_port(), 5432);
     assert_eq!(Engine::Supabase.label(), "Supabase");
 }

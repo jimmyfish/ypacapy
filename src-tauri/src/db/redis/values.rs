@@ -2,7 +2,7 @@
 //! command that asked.
 
 use super::*;
-use crate::redis_cli::Cmd;
+use super::cli::Cmd;
 
 /// A value as text: itself when it is UTF-8, else redis-cli's escapes (\x00)
 pub fn text(b: &[u8]) -> String {

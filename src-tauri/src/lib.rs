@@ -7,10 +7,6 @@ mod fonts;
 mod guard;
 mod keychain;
 mod migrate;
-mod mongo_shell;
-mod es_req;
-mod qd_req;
-mod redis_cli;
 mod paths;
 mod settings;
 mod store;
@@ -142,9 +138,7 @@ pub fn run() {
             // ~/.config/ypacapy on first run, and the settings Rust enforces, before any command
             paths::config_dir()?;
             if let Ok(v) = settings::read_file() {
-                if let Ok(mut s) = app.state::<settings::SettingsState>().0.write() {
-                    *s = v;
-                }
+                app.state::<settings::SettingsState>().set(&v);
             }
             // connections.toml from before security levels: written back with levels once, under the lock
             if let Err(e) = conns::migrate_legacy(&app.state::<conns::ConnLock>()) {
@@ -159,14 +153,14 @@ pub fn run() {
             settings::load_settings,
             settings::save_settings,
             clipboard::read_clipboard,
-            conns::list_connections,
-            conns::save_connection,
-            conns::delete_connection,
-            conns::duplicate_connection,
-            conns::touch_connection,
-            conns::set_level,
-            conns::set_group,
-            conns::set_pinned,
+            conns::commands::list_connections,
+            conns::commands::save_connection,
+            conns::commands::delete_connection,
+            conns::commands::duplicate_connection,
+            conns::commands::touch_connection,
+            conns::commands::set_level,
+            conns::commands::set_group,
+            conns::commands::set_pinned,
             db::test_connection,
             db::open_connection,
             db::close_connection,

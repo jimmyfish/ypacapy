@@ -10,7 +10,7 @@
 //! - Info is TYPE, OBJECT ENCODING, PTTL, MEMORY USAGE (5 samples) and OBJECT IDLETIME, read when the dialog
 //!   opens and on Refresh
 //!
-//! The console takes redis-cli text (redis_cli parses it). Redis cannot stop a command it started: Cancel and
+//! The console takes redis-cli text (cli.rs parses it and reads each command's kind). Redis cannot stop a command it started: Cancel and
 //! the command timeout stop the wait here and drop the console's connection, so the next run opens a new one.
 //!
 //! This file holds the connection, the tab commands and the heartbeat. `values` prints replies as redis-cli does
@@ -20,9 +20,11 @@
 use ::redis::aio::MultiplexedConnection;
 use ::redis::{AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
 
+use super::client::{self, KeptClient};
 use super::*;
 use crate::conns::TlsMode;
 
+pub mod cli;
 mod keys;
 mod run;
 mod types;
@@ -30,6 +32,8 @@ mod values;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod fix_tests;
 
 pub use run::run;
 pub use values::{raw, text};
@@ -99,6 +103,11 @@ pub fn err_text(e: &RedisError) -> String {
 
 fn lost(e: &RedisError) -> bool {
     e.is_io_error() || e.is_connection_dropped() || e.is_connection_refusal() || e.is_timeout()
+}
+
+/// A tab's read that failed: lost when the connection is gone
+fn page_err(e: RedisError) -> PageErr {
+    if lost(&e) { PageErr::lost(err_text(&e)) } else { PageErr::server(err_text(&e)) }
 }
 
 async fn open_one(client: &Client, wait: Duration, name: &str) -> Result<MultiplexedConnection, RedisError> {
@@ -209,31 +218,36 @@ async fn server_of(c: &mut MultiplexedConnection) -> String {
     s
 }
 
-async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, String> {
-    let client = client(conn, password)?;
+/// Signing in: the browsing connection, PING and what the server is. Lost when nothing answered (in time, or
+/// `lost`); a setting or a refused sign-in otherwise.
+async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, OpenErr> {
+    let client = client(conn, password).map_err(OpenErr::refused)?;
     let wait = conn.connect_wait();
     let name = trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()).replace(char::is_whitespace, "-");
-    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name)).await.map_err(|_| format!("No answer in {} s", wait.as_secs()))?.map_err(|e| err_text(&e))?;
-    console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(|e| err_text(&e))?;
+    let open_err = |e: RedisError| OpenErr::new(err_text(&e), lost(&e));
+    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name)).await.map_err(|_| OpenErr::new(format!("No answer in {} s", wait.as_secs()), true))?.map_err(open_err)?;
+    console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(open_err)?;
     let server = server_of(&mut browse).await;
-    Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, heartbeat: conn.heartbeat, db: db_of(conn)?, wait, name })
+    let db = db_of(conn).map_err(OpenErr::refused)?;
+    Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, heartbeat: conn.heartbeat, db, wait, name })
 }
 
-/// One entry per connection, on its own database. Closing only forgets it: dropping the last handle closes the
+/// One client per connection, on its own database. Closing only forgets it: dropping the last handle closes the
 /// sockets.
-impl Kept for ROpen {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.redis
+impl KeptClient for ROpen {
+    const ENGINES: &'static [Engine] = &[Engine::Redis];
+    async fn connect(conn: &Conn, password: Option<String>) -> Result<Self, OpenErr> {
+        connect(conn, password).await
     }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, password: Option<String>) -> Result<Self, OpenErr> {
-        Ok(connect(conn, password).await?)
+    /// "Redis 7.2.4. db0 holds 1,204 keys": DBSIZE, when it can be read
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        let mut c = self.browse();
+        let size = console::sent("DBSIZE").run(::redis::cmd("DBSIZE").query_async::<i64>(&mut c), |n| console::count(*n as usize, "key"), err_text).await;
+        let server = match size.ok() {
+            Some(n) => format!("{}. db{} holds {} key{}", self.server, self.db, console::thousands(n), if n == 1 { "" } else { "s" }),
+            None => self.server.clone(),
+        };
+        Ok((server, None))
     }
     fn heartbeat(&self) -> Option<bool> {
         self.heartbeat
@@ -283,29 +297,39 @@ impl ROpen {
 // ---------- connections ----------
 
 pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let open = connect(conn, password).await?;
-    let mut c = open.browse();
-    let size = console::sent("DBSIZE").run(::redis::cmd("DBSIZE").query_async::<i64>(&mut c), |n| console::count(*n as usize, "key"), err_text).await;
-    let size = size.ok();
-    let ms = t.elapsed().as_millis() as u64;
-    let server = match size {
-        Some(n) => format!("{}. db{} holds {} key{}", open.server, open.db, console::thousands(n), if n == 1 { "" } else { "s" }),
-        None => open.server.clone(),
-    };
-    Ok(TestResult { server, ms, note: None, mismatch: None })
+    client::test::<ROpen>(conn, password).await
 }
 
 /// The connection's database is the only one: no list of the others is read
 pub async fn open_info(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
     let open = state.open::<ROpen>(conn, "").await?;
-    let db = open.db.to_string();
-    Ok(OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db })
+    Ok(OpenInfo::single(open.server.clone(), open.db.to_string()))
+}
+
+/// Redis: redis-cli text, its own guard kinds and runner. The tree reads keys with redis_scan, and keys have no
+/// declared columns.
+pub(in crate::db) struct Redis;
+
+impl EngineDriver for Redis {
+    type Open = ROpen;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    fn read_only(&self, _conn: &Conn) -> String {
+        "Editing values in the grid is not available for Redis yet.".into()
+    }
 }
 
 // ---------- the tree: SCAN ----------
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanKey {
     key: String,
@@ -329,8 +353,8 @@ pub struct ScanPage {
 /// One SCAN step from `cursor` ("0" starts over), with TYPE and PTTL for each key it returned, in one pipeline.
 /// `pattern` is SCAN's MATCH. COUNT is the connection's Keys per scan.
 #[tauri::command]
-pub async fn redis_scan(id: String, cursor: String, pattern: Option<String>, state: State<'_, DbState>) -> Result<ScanPage, String> {
-    console::scope(&id, Who::App, "Key tree", redis_scan_in(&id, cursor, pattern, &state)).await
+pub async fn redis_scan(id: String, cursor: String, pattern: Option<String>, state: State<'_, DbState>) -> Result<ScanPage, PageErr> {
+    page::tab_read(&state, &id, ROpen::ENGINES, "Key tree", |open, conn| redis_scan_in(open, conn, cursor, pattern)).await
 }
 
 // ---------- the key tab ----------
@@ -355,6 +379,7 @@ pub struct KeyRequest {
 }
 
 #[derive(Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyPage {
     /// string, hash, list, set, zset, stream, a module's type, or none (the key is gone)
@@ -379,12 +404,14 @@ pub struct KeyPage {
 
 /// One page of a key, read for its type. Run again for the next page with the `next` it gave.
 #[tauri::command]
-pub async fn redis_key(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, String> {
+pub async fn redis_key(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, PageErr> {
     let (id, what) = (req.conn_id.clone(), format!("{} · Read", req.key));
-    console::scope(&id, Who::App, what, redis_key_in(req, state, settings)).await
+    let t = Instant::now();
+    page::tab_read(&state, &id, ROpen::ENGINES, what, |open, conn| redis_key_in(open, conn, req, t, &state, &settings)).await
 }
 
 #[derive(Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyInfo {
     #[serde(rename = "type")]
@@ -402,6 +429,6 @@ pub struct KeyInfo {
 /// Info: TYPE, OBJECT ENCODING, the length, PTTL, MEMORY USAGE (5 samples) and OBJECT IDLETIME, in one pipeline.
 /// Read when the dialog opens and on Refresh, never on its own.
 #[tauri::command]
-pub async fn redis_key_info(id: String, key: String, state: State<'_, DbState>) -> Result<KeyInfo, String> {
-    console::scope(&id, Who::App, format!("{key} · Info"), redis_key_info_in(&id, &key, &state)).await
+pub async fn redis_key_info(id: String, key: String, state: State<'_, DbState>) -> Result<KeyInfo, PageErr> {
+    page::tab_read(&state, &id, ROpen::ENGINES, format!("{key} · Info"), |open, _| redis_key_info_in(open, key)).await
 }

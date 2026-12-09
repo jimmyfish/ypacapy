@@ -5,10 +5,10 @@
 //! cancel without ALTER SYSTEM shuts the session's socket (oracledb::Breaker) and comes back fast without using up the
 //! sessions, on every session of a connection (YPACAPY_TEST_ORACLE_NOPRIV), and a block that deletes asks as one.
 
+use super::connect::connect_string;
 use super::quoted::drop_quotes_fix;
 use super::run::limited;
 use super::*;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 use crate::conns::{Conn, Engine, OraclePrivilege, SecurityLevel, TlsMode};
 use crate::db::edits::EditRequest;
@@ -174,32 +174,19 @@ fn oracle_target() -> Option<(Conn, String)> {
     target("YPACAPY_TEST_ORACLE")
 }
 
-/// The Oracle in env variable `var`, written as YPACAPY_TEST_ORACLE is
+/// The Oracle in env variable `var`, written as YPACAPY_TEST_ORACLE is (tests::live_login)
 fn target(var: &str) -> Option<(Conn, String)> {
-    let v = std::env::var(var).ok().filter(|v| !v.trim().is_empty())?;
-    let (cred, at) = v.trim().rsplit_once('@')?;
-    let (user, pw) = cred.split_once('/')?;
-    let (host_port, service) = at.split_once('/')?;
-    let (host, port) = host_port.split_once(':').unwrap_or((host_port, "1521"));
-    let mut c = super::super::tests::conn(Engine::Oracle);
+    let (mut c, pw) = super::super::tests::live_login(Engine::Oracle, var, "localhost:1521")?;
     c.id = "or-live".into();
     c.name = "or_live".into();
-    c.host = Some(host.into());
-    c.port = port.parse().ok();
-    c.user = Some(user.into());
-    c.database = Some(service.into());
     c.file = None;
     c.connect_timeout = Some(10);
-    Some((c, pw.to_string()))
+    Some((c, pw))
 }
 
 /// A DbState holding the connection's open one, opened with the test's password (no keychain here)
-async fn opened(c: &Conn, pw: &str) -> DbState {
-    let state = DbState::default();
-    let key = <OrOpen as Kept>::key(c, "").unwrap();
-    let open = <OrOpen as Kept>::connect(c, &key, Some(pw.to_string())).await.unwrap();
-    <OrOpen as Kept>::cache(&state).lock().await.insert(key, Arc::new(open));
-    state
+async fn opened(c: &Conn, pw: &str) -> Result<DbState, OpenErr> {
+    super::super::tests::opened::<OrOpen>(c, Some(pw.to_string())).await
 }
 
 fn req(c: &Conn, run_id: &str, sql: &str, rows: Rows) -> RunRequest {
@@ -240,7 +227,7 @@ async fn oracle_runs() {
     assert!(t.server.starts_with("Oracle"), "{}", t.server);
     assert!(test(&c, Some("not-the-password".into())).await.is_err());
 
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     // the tree: the user's own schema is there, and the query line starts in it
     let oi = open_info(&state, &c, "").await.unwrap();
     assert!(oi.schemas.contains(&me), "{:?}", oi.schemas);
@@ -306,7 +293,7 @@ async fn oracle_quoted_name_fix() {
     let body = {
         let (c, pw) = (c.clone(), pw.clone());
         async move {
-            let state = opened(&c, &pw).await;
+            let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let go = |sql: String| {
                 let r = req(&c, "or-fix", &sql, Rows::Console { offset: 0 });
@@ -338,7 +325,7 @@ async fn oracle_quoted_name_fix() {
 #[ignore]
 async fn oracle_cancel() {
     let Some((c, pw)) = oracle_target() else { return };
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let started = Instant::now();
@@ -377,7 +364,7 @@ async fn oracle_grid_edits() {
     let body = {
         let (c, pw) = (c.clone(), pw.clone());
         async move {
-            let state = opened(&c, &pw).await;
+            let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
             let go = |sql: String| {
@@ -460,7 +447,7 @@ async fn oracle_commits_once_at_the_end() {
     let body = {
         let (c, pw) = (c.clone(), pw.clone());
         async move {
-            let state = opened(&c, &pw).await;
+            let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let go = |sql: String| {
                 let r = req(&c, "or-tx", &sql, Rows::AsWritten);
@@ -499,7 +486,7 @@ async fn oracle_commits_once_at_the_end() {
 
 /// The first cell of a select's first row, run on a connection of its own (what another session sees)
 async fn read_alone(c: &Conn, pw: &str, sql: &str) -> Option<String> {
-    let state = opened(c, pw).await;
+    let state = opened(c, pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let d = done(run(req(c, "or-alone", sql, Rows::AsWritten), c.clone(), cx).await.unwrap());
@@ -513,7 +500,7 @@ async fn read_alone(c: &Conn, pw: &str, sql: &str) -> Option<String> {
 async fn oracle_schema_goes_back_after_a_run() {
     let Some((c, pw)) = oracle_target() else { return };
     let me = c.user.clone().unwrap().to_uppercase();
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let current = "select sys_context('USERENV', 'CURRENT_SCHEMA') as s from dual";
@@ -545,7 +532,7 @@ async fn oracle_table_read_hands_rowids_apart() {
     let body = {
         let (c, pw) = (c.clone(), pw.clone());
         async move {
-            let state = opened(&c, &pw).await;
+            let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let go = |r: RunRequest| {
                 let c = c.clone();
@@ -615,7 +602,7 @@ async fn oracle_table_read_hands_rowids_apart() {
 #[ignore]
 async fn oracle_alter_session_doesnt_leak() {
     let Some((c, pw)) = oracle_target() else { return };
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let nls = "select value from nls_session_parameters where parameter = 'NLS_DATE_FORMAT'";
@@ -644,7 +631,7 @@ async fn oracle_alter_session_doesnt_leak() {
 #[ignore]
 async fn oracle_cancel_racing_a_finish() {
     let Some((c, pw)) = oracle_target() else { return };
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     for i in 0..12u64 {
@@ -694,7 +681,7 @@ async fn oracle_table_info_kind() {
     let body = {
         let (c, pw) = (c.clone(), pw.clone());
         async move {
-            let state = opened(&c, &pw).await;
+            let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
             done(run(req(&c, "or-kind", &format!("create table {table} (id number(10) primary key, note varchar2(20));\ncreate view {view} as select id from {table}"), Rows::AsWritten), c.clone(), cx).await.unwrap());
@@ -725,7 +712,7 @@ async fn oracle_table_info_kind() {
 async fn oracle_cancel_without_alter_system() {
     let Some((mut c, pw)) = target("YPACAPY_TEST_ORACLE_NOPRIV") else { return };
     c.statement_timeout = Some(0);
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let session = "select sys_context('USERENV', 'SESSIONID') as s from dual";
@@ -774,7 +761,7 @@ async fn oracle_cancel_without_alter_system() {
 async fn cancel_breaker_works_on_every_session() {
     let Some((mut c, pw)) = target("YPACAPY_TEST_ORACLE_NOPRIV") else { return };
     c.statement_timeout = Some(0);
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let ids: Vec<String> = (0..4).map(|i| format!("or-brk-{i}")).collect();
@@ -822,7 +809,7 @@ async fn cancel_breaker_works_on_every_session() {
 async fn begin_block_delete_asks() {
     let Some((mut c, pw)) = oracle_target() else { return };
     c.level = SecurityLevel::Low;
-    let state = opened(&c, &pw).await;
+    let state = opened(&c, &pw).await.unwrap();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let out = run(req(&c, "or-ask", "begin delete from ypacapy_no_such_table where id = 1; end;", Rows::Console { offset: 0 }), c.clone(), cx).await.unwrap();
@@ -833,10 +820,7 @@ async fn begin_block_delete_asks() {
 
 /// Drops the test's own view if it's there, on a connection of its own; never fails
 async fn drop_view(c: &Conn, pw: &str, view: &str) {
-    let Ok(key) = <OrOpen as Kept>::key(c, "") else { return };
-    let Ok(open) = <OrOpen as Kept>::connect(c, &key, Some(pw.to_string())).await else { return };
-    let state = DbState::default();
-    <OrOpen as Kept>::cache(&state).lock().await.insert(key, Arc::new(open));
+    let Ok(state) = opened(c, pw).await else { return };
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let sql = format!("begin execute immediate 'drop view {view}'; exception when others then if sqlcode != -942 then raise; end if; end;");
     let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
@@ -845,10 +829,7 @@ async fn drop_view(c: &Conn, pw: &str, view: &str) {
 
 /// Drops the test's own tables if they're there, on a connection of its own; never fails
 async fn drop_tables(c: &Conn, pw: &str, tables: &[&str]) {
-    let Ok(key) = <OrOpen as Kept>::key(c, "") else { return };
-    let Ok(open) = <OrOpen as Kept>::connect(c, &key, Some(pw.to_string())).await else { return };
-    let state = DbState::default();
-    <OrOpen as Kept>::cache(&state).lock().await.insert(key, Arc::new(open));
+    let Ok(state) = opened(c, pw).await else { return };
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     for t in tables {
         let sql = format!("begin execute immediate 'drop table {t} purge'; exception when others then if sqlcode != -942 then raise; end if; end;");

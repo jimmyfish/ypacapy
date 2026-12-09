@@ -4,11 +4,13 @@
 //! The text is parsed, never evaluated. There is no JavaScript engine, so a variable, a function or a loop is
 //! an error that says so, never a guess.
 //!
-//! The collection tab's Filter, Project and Sort boxes are one value each, read by `parse_value`.
+//! The collection tab's Filter, Project and Sort boxes are one value each, read by `parse_doc`.
 
 use mongodb::bson::{oid::ObjectId, spec::BinarySubtype, Binary, Bson, DateTime, Decimal128, Document, Regex, Timestamp};
 
-use crate::guard::MONGO_KINDS;
+use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::text_err::TextErr;
+use crate::guard::Vocab;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Target {
@@ -27,33 +29,25 @@ pub struct Call {
 pub struct Command {
     pub target: Target,
     pub call: Call,
+    /// the call, read once: what runs it, and what the guard reads it by
+    pub method: Method,
+    pub asks: Asks,
     pub chain: Vec<Call>,
 }
 
+/// Why the text didn't parse, at a byte offset into it: TextErr (line and column) once it leaves the parser
 #[derive(Debug, PartialEq)]
-pub struct ParseError {
-    pub message: String,
-    /// byte offset into the text
-    pub pos: usize,
-}
-
-impl ParseError {
-    /// 1-based line and column (in characters) of the error
-    pub fn line_col(&self, src: &str) -> (usize, usize) {
-        let before = &src[..self.pos.min(src.len())];
-        let line = before.matches('\n').count() + 1;
-        let col = before.rsplit('\n').next().map(|l| l.chars().count()).unwrap_or(0) + 1;
-        (line, col)
-    }
-    /// The error, then the line it is on with a caret under the place, as the preview shows it
-    pub fn says(&self, src: &str) -> String {
-        let (line, col) = self.line_col(src);
-        let text = src.lines().nth(line - 1).unwrap_or("");
-        format!("{} at line {line}, column {col}\n{text}\n{}^", self.message, " ".repeat(col - 1))
-    }
+struct ParseError {
+    message: String,
+    pos: usize,
 }
 
 type R<T> = Result<T, ParseError>;
+
+/// The parser's error in the shared shape, its line and column read from `src`
+fn text_err(src: &str) -> impl FnOnce(ParseError) -> TextErr + '_ {
+    move |e| TextErr::at(e.message, src, e.pos)
+}
 
 #[derive(Debug, Clone, PartialEq)]
 enum Tok {
@@ -467,8 +461,14 @@ fn date(s: &str) -> Option<DateTime> {
     DateTime::parse_rfc3339_str(&full).ok()
 }
 
-/// One value: what the Filter, Project and Sort boxes hold. Empty text is None.
-pub fn parse_value(src: &str) -> R<Option<Bson>> {
+/// One value, as `parse_doc` reads it before checking it's an object. Empty text is None. The tests read values
+/// through it.
+#[cfg(test)]
+pub fn parse_value(src: &str) -> Result<Option<Bson>, TextErr> {
+    value_of(src).map_err(text_err(src))
+}
+
+fn value_of(src: &str) -> R<Option<Bson>> {
     let mut p = Parser::new(src)?;
     if p.tok == Tok::End {
         return Ok(None);
@@ -481,16 +481,21 @@ pub fn parse_value(src: &str) -> R<Option<Bson>> {
 }
 
 /// A box that must hold an object ({ … }) or nothing
-pub fn parse_doc(src: &str, what: &str) -> R<Option<Document>> {
-    match parse_value(src)? {
+pub fn parse_doc(src: &str, what: &str) -> Result<Option<Document>, TextErr> {
+    let doc = value_of(src).and_then(|v| match v {
         None => Ok(None),
         Some(Bson::Document(d)) => Ok(Some(d)),
         Some(_) => err(format!("{what} must be an object, such as {{ status: \"paid\" }}"), src.len() - src.trim_start().len()),
-    }
+    });
+    doc.map_err(text_err(src))
 }
 
 /// One mongosh statement. More than one, or anything that is not a call on db, is an error.
-pub fn parse_command(src: &str) -> R<Command> {
+pub fn parse_command(src: &str) -> Result<Command, TextErr> {
+    command_of(src).map_err(text_err(src))
+}
+
+fn command_of(src: &str) -> R<Command> {
     let mut p = Parser::new(src)?;
     match &p.tok {
         Tok::Ident(d) if d == "db" => {}
@@ -543,57 +548,218 @@ pub fn parse_command(src: &str) -> R<Command> {
     if p.tok != Tok::End {
         return err("Capy runs one statement at a time. Select the one to run, or remove the rest", p.at);
     }
-    Ok(Command { target: if names.is_empty() { Target::Db } else { Target::Coll(names.join(".")) }, call, chain })
+    let (method, asks) = method(&call.name, !names.is_empty());
+    Ok(Command { target: if names.is_empty() { Target::Db } else { Target::Coll(names.join(".")) }, call, method, asks, chain })
 }
 
 // ---------- what a statement does, for the write guard ----------
 
-fn kind(k: &str) -> &'static str {
-    MONGO_KINDS.iter().copied().find(|x| *x == k).expect("a MONGO_KINDS name")
+/// MongoDB has no statements: what it asks about are kinds of write method, in Writes to ask about's order.
+/// `kinds` maps each method (and each runCommand) to one of these; reads never ask.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MongoKind {
+    Insert,
+    Update,
+    Delete,
+    FindAndModify,
+    BulkWrite,
+    OutMerge,
+    Drop,
+    Create,
+    Rename,
+    Users,
 }
 
-/// The write kind of a collection or db method; None for a read
-fn method_kind(m: &str) -> Option<&'static str> {
-    Some(kind(match m {
-        "insertOne" | "insertMany" | "insert" => "insert",
-        "updateOne" | "updateMany" | "replaceOne" | "update" => "update",
-        "deleteOne" | "deleteMany" | "remove" => "delete",
-        "findOneAndUpdate" | "findOneAndReplace" | "findOneAndDelete" | "findAndModify" => "findAndModify",
-        "bulkWrite" => "bulkWrite",
-        "drop" | "dropIndex" | "dropIndexes" | "dropDatabase" => "drop",
-        "createIndex" | "createIndexes" | "createCollection" | "createView" => "create",
-        "renameCollection" => "rename",
-        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" => "users",
-        _ => return None,
-    }))
+impl WriteKind for MongoKind {
+    const ROWS: &'static [Row<Self>] = &[
+        Row::of(Self::Insert, "insert"),
+        Row::of(Self::Update, "update").final_(),
+        Row::of(Self::Delete, "delete").final_(),
+        Row::of(Self::FindAndModify, "findAndModify").final_(),
+        Row::of(Self::BulkWrite, "bulkWrite").final_(),
+        Row::of(Self::OutMerge, "$out/$merge").final_(),
+        Row::of(Self::Drop, "drop").final_(),
+        Row::of(Self::Create, "create"),
+        Row::of(Self::Rename, "rename"),
+        Row::of(Self::Users, "users"),
+    ];
+    fn at(self) -> usize {
+        self as usize
+    }
+}
+
+impl MongoKind {
+    /// It drops, creates or renames: after a runCommand of it the tree reloads
+    pub fn changes_tree(self) -> bool {
+        matches!(self, Self::Drop | Self::Create | Self::Rename)
+    }
+}
+
+/// The kinds' names, in Writes to ask about's order (Engine::vocab)
+pub const MONGO_KINDS: [&str; 10] = kinds::names(MongoKind::ROWS);
+
+/// MongoDB's write methods. What a run drops or creates is told by what ran (db/mongo's ddl), not by kind.
+pub static MONGO_VOCAB: Vocab = Vocab { kinds: &MONGO_KINDS, is_final: |asked, _| kinds::any_final(MongoKind::ROWS, asked) };
+
+/// A collection's reads besides find and aggregate
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    FindOne,
+    CountDocuments,
+    EstimatedDocumentCount,
+    Distinct,
+    GetIndexes,
+    Stats,
+}
+
+/// A collection's writes: inserts, updates, replaceOne, deletes
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Write {
+    InsertOne,
+    InsertMany,
+    UpdateOne,
+    UpdateMany,
+    ReplaceOne,
+    DeleteOne,
+    DeleteMany,
+}
+
+/// findOneAndUpdate, findOneAndReplace, findOneAndDelete
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Modify {
+    Update,
+    Replace,
+    Delete,
+}
+
+/// What changes the tree on a collection
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ddl {
+    Drop,
+    CreateIndex,
+    DropIndex,
+    RenameCollection,
+}
+
+/// The calls on db itself
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DbCall {
+    RunCommand,
+    AdminCommand,
+    GetCollectionNames,
+    CreateCollection,
+    DropDatabase,
+    Stats,
+    GetName,
+}
+
+/// The call a statement makes, read once from its name: the group that runs it. A collection's method called on
+/// db, or db's on a collection, is Unknown.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Find,
+    Aggregate,
+    Read(Read),
+    Write(Write),
+    Modify(Modify),
+    Ddl(Ddl),
+    BulkWrite,
+    Db(DbCall),
+    /// a name Capy doesn't run
+    Unknown,
+}
+
+/// What the guard reads a call by
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asks {
+    /// a read, or a name nobody knows: nothing to ask
+    Nothing,
+    /// the method's own kind
+    Kind(MongoKind),
+    /// an aggregate: its $out or $merge stage
+    Pipeline,
+    /// runCommand or adminCommand: the command's name
+    Command,
+}
+
+/// A call's name read once, on db (`coll` false) or on a collection: what runs it, and what the guard reads. A
+/// name Capy doesn't run still has its kind (db.orders.insert() is an insert), so the guard asks before the run
+/// says it can't.
+fn method(name: &str, coll: bool) -> (Method, Asks) {
+    use Asks::{Kind as K, Nothing};
+    use MongoKind::*;
+    let (m, asks) = match name {
+        "find" => (Method::Find, Nothing),
+        "aggregate" => (Method::Aggregate, Asks::Pipeline),
+        "findOne" => (Method::Read(Read::FindOne), Nothing),
+        "countDocuments" => (Method::Read(Read::CountDocuments), Nothing),
+        "estimatedDocumentCount" => (Method::Read(Read::EstimatedDocumentCount), Nothing),
+        "distinct" => (Method::Read(Read::Distinct), Nothing),
+        "getIndexes" => (Method::Read(Read::GetIndexes), Nothing),
+        "stats" if coll => (Method::Read(Read::Stats), Nothing),
+        "stats" => (Method::Db(DbCall::Stats), Nothing),
+        "insertOne" => (Method::Write(Write::InsertOne), K(Insert)),
+        "insertMany" => (Method::Write(Write::InsertMany), K(Insert)),
+        "updateOne" => (Method::Write(Write::UpdateOne), K(Update)),
+        "updateMany" => (Method::Write(Write::UpdateMany), K(Update)),
+        "replaceOne" => (Method::Write(Write::ReplaceOne), K(Update)),
+        "deleteOne" => (Method::Write(Write::DeleteOne), K(Delete)),
+        "deleteMany" => (Method::Write(Write::DeleteMany), K(Delete)),
+        "findOneAndUpdate" => (Method::Modify(Modify::Update), K(FindAndModify)),
+        "findOneAndReplace" => (Method::Modify(Modify::Replace), K(FindAndModify)),
+        "findOneAndDelete" => (Method::Modify(Modify::Delete), K(FindAndModify)),
+        "bulkWrite" => (Method::BulkWrite, K(BulkWrite)),
+        "drop" => (Method::Ddl(Ddl::Drop), K(Drop)),
+        "createIndex" => (Method::Ddl(Ddl::CreateIndex), K(Create)),
+        "dropIndex" => (Method::Ddl(Ddl::DropIndex), K(Drop)),
+        "renameCollection" => (Method::Ddl(Ddl::RenameCollection), K(Rename)),
+        "runCommand" => (Method::Db(DbCall::RunCommand), Asks::Command),
+        "adminCommand" => (Method::Db(DbCall::AdminCommand), Asks::Command),
+        "getCollectionNames" => (Method::Db(DbCall::GetCollectionNames), Nothing),
+        "createCollection" => (Method::Db(DbCall::CreateCollection), K(Create)),
+        "dropDatabase" => (Method::Db(DbCall::DropDatabase), K(Drop)),
+        "getName" => (Method::Db(DbCall::GetName), Nothing),
+        // writes Capy doesn't run, asked about all the same
+        "insert" => (Method::Unknown, K(Insert)),
+        "update" => (Method::Unknown, K(Update)),
+        "remove" => (Method::Unknown, K(Delete)),
+        "findAndModify" => (Method::Unknown, K(FindAndModify)),
+        "dropIndexes" => (Method::Unknown, K(Drop)),
+        "createIndexes" | "createView" => (Method::Unknown, K(Create)),
+        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" => (Method::Unknown, K(Users)),
+        _ => (Method::Unknown, Nothing),
+    };
+    let on_db = matches!(m, Method::Db(_));
+    (if m == Method::Unknown || on_db != coll { m } else { Method::Unknown }, asks)
 }
 
 /// runCommand's command name: Some(kind) writes, Ok(None) reads, Err(()) unknown
-fn command_kind(name: &str, cmd: &Document) -> Result<Option<&'static str>, ()> {
+fn command_kind(name: &str, cmd: &Document) -> Result<Option<MongoKind>, ()> {
+    use MongoKind::*;
     const READS: [&str; 30] = [
         "find", "count", "distinct", "listCollections", "listIndexes", "listDatabases", "collStats", "dbStats", "ping", "hello", "isMaster", "ismaster", "buildInfo", "buildinfo",
         "serverStatus", "connectionStatus", "hostInfo", "getParameter", "getCmdLineOpts", "replSetGetStatus", "currentOp", "top", "validate", "dataSize", "explain", "usersInfo", "rolesInfo",
         "getMore", "killCursors", "profile",
     ];
     if name == "aggregate" {
-        return Ok(cmd.get_array("pipeline").ok().filter(|p| writes_out(p)).map(|_| kind("$out/$merge")));
+        return Ok(cmd.get_array("pipeline").ok().filter(|p| writes_out(p)).map(|_| OutMerge));
     }
     if READS.contains(&name) {
         // profile with a level changes the profiler; reading it is { profile: -1 }
-        return Ok(if name == "profile" && cmd.get("profile").and_then(Bson::as_i32).is_some_and(|l| l >= 0) { Some(kind("create")) } else { None });
+        return Ok(if name == "profile" && cmd.get("profile").and_then(Bson::as_i32).is_some_and(|l| l >= 0) { Some(Create) } else { None });
     }
-    Ok(Some(kind(match name {
-        "insert" => "insert",
-        "update" => "update",
-        "delete" => "delete",
-        "findAndModify" | "findandmodify" => "findAndModify",
-        "bulkWrite" => "bulkWrite",
-        "drop" | "dropDatabase" | "dropIndexes" | "deleteIndexes" => "drop",
-        "create" | "createIndexes" => "create",
-        "renameCollection" | "collMod" => "rename",
-        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" | "grantPrivilegesToRole" | "revokePrivilegesFromRole" => "users",
+    Ok(Some(match name {
+        "insert" => Insert,
+        "update" => Update,
+        "delete" => Delete,
+        "findAndModify" | "findandmodify" => FindAndModify,
+        "bulkWrite" => BulkWrite,
+        "drop" | "dropDatabase" | "dropIndexes" | "deleteIndexes" => Drop,
+        "create" | "createIndexes" => Create,
+        "renameCollection" | "collMod" => Rename,
+        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" | "grantPrivilegesToRole" | "revokePrivilegesFromRole" => Users,
         _ => return Err(()),
-    })))
+    }))
 }
 
 /// An aggregate that ends in $out or $merge writes
@@ -601,32 +767,49 @@ pub fn writes_out(pipeline: &[Bson]) -> bool {
     pipeline.iter().any(|s| s.as_document().is_some_and(|d| d.contains_key("$out") || d.contains_key("$merge")))
 }
 
-/// What a statement writes, for the guard: (kind, the method or stage as shown) for each, and whether ypacapy
-/// cannot tell (a runCommand it does not know), which asks too.
-pub fn kinds(cmd: &Command) -> (Vec<(&'static str, String)>, bool) {
-    let m = cmd.call.name.as_str();
-    if m == "aggregate" {
-        let stages: Vec<Bson> = match cmd.call.args.first() {
-            Some(Bson::Array(a)) => a.clone(),
-            _ => cmd.call.args.iter().filter(|a| a.as_document().is_some()).cloned().collect(),
-        };
-        return match stages.iter().filter_map(Bson::as_document).find_map(|d| ["$out", "$merge"].into_iter().find(|k| d.contains_key(*k))) {
-            Some(stage) => (vec![(kind("$out/$merge"), stage.to_string())], false),
-            None => (vec![], false),
-        };
+/// How the guard reads a statement: what it writes, and how the ask names it (the method, the stage, the command);
+/// a runCommand it doesn't know is unreadable, which asks too
+pub struct MongoGuard;
+
+impl MongoGuard {
+    fn read(cmd: &Command) -> (Class<MongoKind>, String) {
+        match cmd.asks {
+            Asks::Nothing => (Class::Read, String::new()),
+            Asks::Kind(k) => (Class::Write(k), cmd.call.name.clone()),
+            Asks::Pipeline => {
+                let stages: Vec<Bson> = match cmd.call.args.first() {
+                    Some(Bson::Array(a)) => a.clone(),
+                    _ => cmd.call.args.iter().filter(|a| a.as_document().is_some()).cloned().collect(),
+                };
+                match stages.iter().filter_map(Bson::as_document).find_map(|d| ["$out", "$merge"].into_iter().find(|k| d.contains_key(*k))) {
+                    Some(stage) => (Class::Write(MongoKind::OutMerge), stage.to_string()),
+                    None => (Class::Read, String::new()),
+                }
+            }
+            Asks::Command => {
+                let Some(Bson::Document(d)) = cmd.call.args.first() else { return (Class::Unknown, String::new()) };
+                let Some(name) = d.keys().next() else { return (Class::Unknown, String::new()) };
+                match command_kind(name, d) {
+                    Ok(Some(k)) => (Class::Write(k), name.clone()),
+                    Ok(None) => (Class::Read, String::new()),
+                    Err(()) => (Class::Unknown, String::new()),
+                }
+            }
+        }
     }
-    if matches!(m, "runCommand" | "adminCommand") {
-        let Some(Bson::Document(d)) = cmd.call.args.first() else { return (vec![], true) };
-        let Some(name) = d.keys().next() else { return (vec![], true) };
-        return match command_kind(name, d) {
-            Ok(Some(k)) => (vec![(k, name.clone())], false),
-            Ok(None) => (vec![], false),
-            Err(()) => (vec![], true),
-        };
+}
+
+impl OpGuard for MongoGuard {
+    type Item = Command;
+    type Kind = MongoKind;
+    fn classify(cmd: &Command) -> Class<MongoKind> {
+        Self::read(cmd).0
     }
-    match method_kind(m) {
-        Some(k) => (vec![(k, m.to_string())], false),
-        None => (vec![], false),
+    fn label(cmd: &Command, _kind: MongoKind) -> String {
+        Self::read(cmd).1
+    }
+    fn name(cmd: &Command) -> String {
+        cmd.call.name.clone()
     }
 }
 
@@ -663,7 +846,7 @@ mod tests {
         let src = r#"{ status: { $in: ["paid" "shipped"] } }"#;
         let e = parse_value(src).unwrap_err();
         assert_eq!(e.message, "Expected , or ] after \"paid\"");
-        assert_eq!(e.line_col(src), (1, 26));
+        assert_eq!((e.line, e.col), (0, Some(25)));
         assert!(parse_value("{ a: someVar }").unwrap_err().message.contains("doesn't run JavaScript"));
         assert!(parse_value("{ a: 1 } { b: 2 }").is_err());
         assert_eq!(parse_value("  ").unwrap(), None);
@@ -687,15 +870,15 @@ mod tests {
 
     #[test]
     fn guard_kinds() {
-        let k = |s: &str| kinds(&parse_command(s).unwrap());
+        let k = |s: &str| kinds::ops_of::<MongoGuard>(&[parse_command(s).unwrap()]);
         assert_eq!(k("db.orders.find({})"), (vec![], false));
-        assert_eq!(k("db.carts.deleteMany({})"), (vec![("delete", "deleteMany".to_string())], false));
-        assert_eq!(k("db.o.aggregate([{ $match: {} }, { $merge: { into: 'x' } }])"), (vec![("$out/$merge", "$merge".to_string())], false));
+        assert_eq!(k("db.carts.deleteMany({})"), (vec![(MongoKind::Delete, "deleteMany".to_string())], false));
+        assert_eq!(k("db.o.aggregate([{ $match: {} }, { $merge: { into: 'x' } }])"), (vec![(MongoKind::OutMerge, "$merge".to_string())], false));
         assert_eq!(k("db.o.aggregate([{ $match: {} }])"), (vec![], false));
-        assert_eq!(k("db.runCommand({ dropDatabase: 1 })"), (vec![("drop", "dropDatabase".to_string())], false));
+        assert_eq!(k("db.runCommand({ dropDatabase: 1 })"), (vec![(MongoKind::Drop, "dropDatabase".to_string())], false));
         assert_eq!(k("db.runCommand({ ping: 1 })"), (vec![], false));
         assert_eq!(k("db.runCommand({ frobnicate: 1 })"), (vec![], true));
-        assert_eq!(k("db.runCommand({ aggregate: 'o', pipeline: [{ $out: 'x' }], cursor: {} })").0[0].0, "$out/$merge");
+        assert_eq!(k("db.runCommand({ aggregate: 'o', pipeline: [{ $out: 'x' }], cursor: {} })").0[0].0.name(), "$out/$merge");
         assert!(command_kind("find", &doc! {}).unwrap().is_none());
     }
 }

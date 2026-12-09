@@ -26,31 +26,29 @@ impl<E> From<E> for Failed<E> {
     }
 }
 
-/// What went wrong on an engine whose errors come in three kinds (ClickHouse's, Cassandra's): the server's own
-/// (`S`), a connection that's gone, or anything else on the way
+/// Where a run's or a request's error came from, as the outcome words it: the connection went, something on the way
+/// that isn't the server (HTTP: the request couldn't be sent), or the server's own error `S`, which the engine words.
+/// An engine whose errors come in these three kinds (ClickHouse's, Cassandra's, DynamoDB's) uses it as its error type;
+/// the console runs (step_run) hand each item's failure back in it.
 #[derive(Debug)]
-pub(in crate::db) enum EngineErr<S> {
+pub(in crate::db) enum Fault<S> {
+    /// the connection is gone: the transport's words
+    Lost(String),
+    /// something on the way, not the server, and the connection isn't gone: its words
+    Other(String),
+    /// the server's own error
     Server(S),
-    /// the request didn't get an answer: the server is gone
-    Lost(String),
-    Other(String),
-}
-
-/// Where an engine's error came from, as a run's outcome words it
-pub(in crate::db) enum Fault {
-    /// the connection went: its words
-    Lost(String),
-    /// something on the way, not the server: its words
-    Other(String),
-    /// the server's error: the engine words it
-    Server,
 }
 
 /// An engine's error, as a run's outcome reads it
 pub(in crate::db) trait RunErr {
+    /// the server's own error, which the engine words (`error_of`'s `word`): the error itself when it's only ever
+    /// the server's, else the part of it that is (unsized allowed: `dyn DatabaseError`)
+    type Server: ?Sized;
     /// the error in a line, for the console history
     fn text(&self) -> String;
-    fn fault(&self) -> Fault;
+    /// where it came from, the server's error borrowed
+    fn fault(&self) -> Fault<&Self::Server>;
     /// the hint under "Lost the connection to …"
     fn lost_hint(conn: &Conn) -> String;
     /// the title of an error on the way: what didn't run
@@ -59,18 +57,20 @@ pub(in crate::db) trait RunErr {
     fn said(&self) -> Vec<String>;
 }
 
-impl<S: RunErr> RunErr for EngineErr<S> {
+/// An engine error of the three kinds, its server part `S` being an error that is only ever the server's
+impl<S: RunErr<Server = S>> RunErr for Fault<S> {
+    type Server = S;
     fn text(&self) -> String {
         match self {
-            EngineErr::Server(s) => s.text(),
-            EngineErr::Lost(t) | EngineErr::Other(t) => t.clone(),
+            Fault::Server(s) => s.text(),
+            Fault::Lost(t) | Fault::Other(t) => t.clone(),
         }
     }
-    fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault<&S> {
         match self {
-            EngineErr::Server(_) => Fault::Server,
-            EngineErr::Lost(t) => Fault::Lost(t.clone()),
-            EngineErr::Other(t) => Fault::Other(t.clone()),
+            Fault::Server(s) => Fault::Server(s),
+            Fault::Lost(t) => Fault::Lost(t.clone()),
+            Fault::Other(t) => Fault::Other(t.clone()),
         }
     }
     fn lost_hint(conn: &Conn) -> String {
@@ -79,19 +79,19 @@ impl<S: RunErr> RunErr for EngineErr<S> {
     const DID_NOT_RUN: &'static str = S::DID_NOT_RUN;
     fn said(&self) -> Vec<String> {
         match self {
-            EngineErr::Server(s) => s.said(),
-            EngineErr::Lost(_) | EngineErr::Other(_) => vec![],
+            Fault::Server(s) => s.said(),
+            Fault::Lost(_) | Fault::Other(_) => vec![],
         }
     }
 }
 
 /// A run's error: a lost connection and an error on the way in the shared words, the server's in the engine's
 /// (`word`). Messages: the lines the run gave before it, then the server's error.
-pub(in crate::db) fn error_of<E: RunErr>(e: &E, conn: &Conn, ms: u64, before: &[Note], word: impl FnOnce(&E) -> RunError) -> RunError {
+pub(in crate::db) fn error_of<E: RunErr>(e: &E, conn: &Conn, ms: u64, before: &[Note], word: impl FnOnce(&E::Server) -> RunError) -> RunError {
     let (mut out, said) = match e.fault() {
         Fault::Lost(message) => (RunError::connection_lost(conn, message, E::lost_hint(conn), ms), vec![]),
         Fault::Other(message) => (RunError { title: E::DID_NOT_RUN.into(), message, ms, ..Default::default() }, vec![]),
-        Fault::Server => (RunError { ms, ..word(e) }, e.said()),
+        Fault::Server(s) => (RunError { ms, ..word(s) }, e.said()),
     };
     out.messages = before.iter().cloned().chain(said.into_iter().map(|l| Note::new(NoteKind::Err, l))).collect();
     out
@@ -117,21 +117,98 @@ impl<X: Default> Gathered<X> {
     }
 }
 
-/// A run that finished, beside what it gathered: what the engine adds to the outcome
-#[derive(Default)]
-pub(in crate::db) struct Finish {
-    /// the row limit added, if it was
-    pub limit: Option<usize>,
-    pub no_paging: Option<String>,
-    /// whether a page follows, when the engine knows
-    pub more: Option<bool>,
-    pub read: Option<ReadStats>,
-    /// where it ran, beside the server: "service ERPPDB1, schema FINANCE"
-    pub at: Option<String>,
-    /// how the row limit added reads, when it isn't "limit n": "fetch first 20", "offset 20"
-    pub limit_says: Option<String>,
-    /// whether the last statement is a query; None: the guard reads it as one, or it gave a result set
-    pub last_is_query: Option<bool>,
+/// One statement's answer, on an engine that sends a script's statements one by one itself (Oracle, DuckDB)
+pub(in crate::db) enum Answer {
+    /// its result set
+    Rows(ResultSet),
+    /// rows a write changed
+    Count(u64),
+    /// it ran, with nothing to count (DDL, SET …): its line in Messages, "Done" when None
+    Done(Option<String>),
+}
+
+impl<X> Gathered<X> {
+    /// A statement's answer: its result set kept, or its line in Messages and what it did
+    pub fn answer(&mut self, a: Answer) {
+        let (what, line) = match a {
+            Answer::Rows(set) => {
+                self.col.finish_set(set);
+                return;
+            }
+            Answer::Count(n) => (run_log::Outcome::Affected(n), None),
+            Answer::Done(line) => (run_log::Outcome::Done, line),
+        };
+        self.notes.push(Note::new(NoteKind::Info, line.unwrap_or_else(|| what.message())));
+        self.col.finish(what);
+    }
+}
+
+impl<X: Default + Send + 'static> Gathered<X> {
+    /// `work` on a blocking thread with what the run gathered moved there, put back when it's done (Oracle's and
+    /// DuckDB's statements). Dropped before it's back (a stop that didn't wait for it), the run keeps an empty one.
+    pub async fn off_thread<R: Send + 'static>(&mut self, work: impl FnOnce(&mut Self) -> R + Send + 'static) -> Result<R, tokio::task::JoinError> {
+        let mut taken = std::mem::replace(self, Gathered::new(vec![]));
+        let (back, r) = tokio::task::spawn_blocking(move || {
+            let r = work(&mut taken);
+            (taken, r)
+        })
+        .await?;
+        *self = back;
+        Ok(r)
+    }
+}
+
+/// Blocking work (`job`: statements on a blocking thread, a save's calls) against Cancel and the statement timeout
+/// (`race`), on the engines whose driver blocks (Oracle, DuckDB). Ok: it came back first. Err: the stop came first;
+/// `stop` is set (no statement starts after it), `interrupt` stops the one running and says how long the job gets to
+/// come back (None: only a job that's back already counts), and Err holds the stop, what `interrupt` said, and what the
+/// job gave if it came back in time (one that came back Ok ran to its end: a normal finish).
+pub(in crate::db) async fn stop_blocking<T, H>(
+    job: impl Future<Output = T>,
+    stop: &std::sync::atomic::AtomicBool,
+    token: &CancellationToken,
+    timeout_s: u64,
+    interrupt: impl AsyncFnOnce() -> (H, Option<Duration>),
+) -> Result<T, (Stop, H, Option<T>)> {
+    tokio::pin!(job);
+    let stopped = match race(&mut job, token, timeout_s).await {
+        Ok(t) => return Ok(t),
+        Err(st) => st,
+    };
+    stop.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (how, wait) = interrupt().await;
+    let out = match wait {
+        Some(wait) => tokio::time::timeout(wait, &mut job).await.ok(),
+        None => futures_util::FutureExt::now_or_never(&mut job),
+    };
+    Err((stopped, how, out))
+}
+
+/// A run that finished, beside what it gathered: what the engine adds to the outcome (RunDone's own part)
+pub(in crate::db) use super::outcome::Finish;
+
+/// A run's row in History: what ran, where and when. The rows it shows come from `rows` (SQL: the last set's rows
+/// first; the document and key engines: what they changed first).
+pub(in crate::db) struct Entry {
+    /// the database picked; empty: the connection's own
+    pub database: String,
+    pub text: String,
+    pub started_at: i64,
+    pub rows: fn(&[ResultSet], &Option<u64>) -> Option<i64>,
+}
+
+/// How a run, a console run or a save ends, the same way on every engine: a connect that failed (`Err`) worded as
+/// "Couldn't connect to …"; a connection the outcome says is gone dropped (the heartbeat opens it again); the
+/// History row (`entry`; None: the run keeps none), when the connection keeps one. `ms`: how long it took.
+pub(in crate::db) async fn conclude(cx: Ctx<'_>, conn: &Conn, ms: u64, ended: Result<RunOutcome, OpenErr>, entry: Option<Entry>) -> RunOutcome {
+    let outcome = ended.unwrap_or_else(|e| RunOutcome::Error(RunError::couldnt_connect(conn, e.message, ms, e.lost)));
+    if outcome.lost() {
+        cx.db.lose(conn).await;
+    }
+    if let Some(Entry { database, text, started_at, rows }) = entry.filter(|_| conn.keeps_history(cx.settings)) {
+        remember(cx.store, conn, database, text, started_at, ms, &outcome, rows).await;
+    }
+    outcome
 }
 
 /// Whether ypacapy writes its row limit into the run: a console or page run (`adds`) of one query it can limit
@@ -201,6 +278,57 @@ pub(in crate::db) struct Page {
     pub no_paging: Option<String>,
     /// ypacapy's notes on it, for Messages
     pub notes: Vec<Note>,
+    /// how the limit it wrote reads, when it did: "top 20", "fetch first 20", "offset 40" (Finish.limit_says)
+    pub limit_says: Option<String>,
+}
+
+/// How an engine that writes the row limit into a query itself (SQL Server, Oracle) limits its first page; a later page
+/// is `offset … fetch next …` on both (`plan_offset_page`). Each engine's own is an associated const where it runs:
+/// `OffsetLimit::TOP` (mssql/run.rs), `OffsetLimit::FETCH_FIRST` (oracle/run.rs).
+pub(in crate::db) struct OffsetLimit {
+    /// its word for a limit, as the notes say it: "top", "fetch first"
+    pub word: &'static str,
+    /// the first page's limit as written, for that many rows: "top (20)", "fetch first 20 rows only"
+    pub added: fn(usize) -> String,
+    /// writes it into the query (its text, where the query ends in it, the rows); false when there's nowhere to write it
+    pub write: fn(&mut String, usize, usize) -> bool,
+    /// what the first page's note adds when the query has no order by ("" for nothing)
+    pub unordered: &'static str,
+    /// why Next has no page after this one without an order by (NoNextPage's, Finish.no_paging's)
+    pub no_order: &'static str,
+}
+
+/// The row limit on a query `text` (`end`: where the query ends in it, before a trailing semicolon and comments) for
+/// an engine that writes it in itself (`how`): whether it applies and as_written's note (plan_limit, in `how.word`);
+/// the first page writes the engine's limit, with no next page without an order by; a later page runs it again with
+/// offset … fetch next after the query's own order by (without one: Err, there's no next page).
+pub(in crate::db) fn plan_offset_page(c: &Classified, text: &mut String, end: usize, add_limit: bool, offset: u64, row_limit: usize, how: &OffsetLimit) -> Result<Page, NoNextPage> {
+    let (adds, mut notes) = plan_limit(c, add_limit, offset, row_limit, how.word, None);
+    if !adds {
+        return Ok(Page { notes, ..Default::default() });
+    }
+    let note = |text: String| Note::new(NoteKind::Note, text);
+    let mut p = Page { adds: true, ..Default::default() };
+    if offset == 0 {
+        if (how.write)(text, end, row_limit) {
+            p.limit = Some(row_limit);
+            p.limit_says = Some(format!("{} {row_limit}", how.word));
+            let more = if c.ordered { "" } else { how.unordered };
+            notes.push(note(format!("No {} or offset of its own, so ypacapy added {}.{more}", how.word, (how.added)(row_limit))));
+        }
+        if !c.ordered {
+            p.no_paging = Some(how.no_order.to_string());
+        }
+    } else if c.ordered {
+        *text = offset_fetch(&text[..end.min(text.len())], offset as usize, row_limit);
+        p.limit = Some(row_limit);
+        p.limit_says = Some(format!("offset {offset}"));
+        notes.push(note(page_note(offset as usize, row_limit, &format!("offset {offset} rows fetch next {row_limit} rows only, after your order by"))));
+    } else {
+        return Err(NoNextPage(how.no_order));
+    }
+    p.notes = notes;
+    Ok(p)
 }
 
 pub(in crate::db) struct SqlRun<'a> {
@@ -217,6 +345,8 @@ pub(in crate::db) struct SqlRun<'a> {
     pub row_limit: usize,
     pub timeout_s: u64,
     pub run_id: String,
+    /// whether the last statement is a query; None: the guard reads it as one, or it gave a result set
+    pub last_is_query: Option<bool>,
     approval: Option<Approval>,
     history: bool,
     cx: Ctx<'a>,
@@ -244,6 +374,7 @@ impl<'a> SqlRun<'a> {
             row_limit: rows.limit(conn, cx.settings),
             timeout_s: conn.timeout_s(cx.settings),
             run_id,
+            last_is_query: None,
             approval,
             history,
             cx,
@@ -283,7 +414,7 @@ impl<'a> SqlRun<'a> {
         open: impl Future<Output = Result<Arc<O>, OpenErr>>,
         run_on: impl AsyncFnOnce(&O, &SqlRun<'a>, CancellationToken, &mut Gathered<X>) -> Ran<Failed<E>>,
         then: impl FnOnce(&Ran<Failed<E>>, &mut Gathered<X>) -> Finish,
-        word: impl FnOnce(&E, &X) -> RunError,
+        word: impl FnOnce(&E::Server, &X) -> RunError,
     ) -> RunOutcome {
         let (token, running) = self.start();
         let open = open.await;
@@ -302,7 +433,7 @@ impl<'a> SqlRun<'a> {
     /// opened, the engine's name). A failed connect and a lost connection are worded here, and Messages gets the
     /// lines the run gave before an error; `word` words the server's errors.
     #[allow(clippy::too_many_arguments)]
-    pub async fn finish<E: RunErr, X>(self, sent: Option<&str>, ran: Ran<Failed<E>>, g: Gathered<X>, f: Finish, server: Option<String>, word: impl FnOnce(&E, &X) -> RunError) -> RunOutcome {
+    pub async fn finish<E: RunErr, X>(self, sent: Option<&str>, ran: Ran<Failed<E>>, g: Gathered<X>, f: Finish, server: Option<String>, word: impl FnOnce(&E::Server, &X) -> RunError) -> RunOutcome {
         let ms = self.t.elapsed().as_millis() as u64;
         let Gathered { col, notes, own } = g;
         if console::on() {
@@ -312,42 +443,52 @@ impl<'a> SqlRun<'a> {
                 Err(Failed::Connect(e)) => End::Failed(e.message.clone()),
                 Err(Failed::Run(e)) => End::Failed(e.text()),
             };
-            for l in run_log::entries(self.engine, sent.unwrap_or(&self.text), &col, end) {
+            for l in run_log::entries(self.engine, &self.text, &self.c, sent, &col, end) {
                 l.send();
             }
         }
-        let outcome = match ran {
-            Ok(None) => RunOutcome::Done(RunDone {
+        let ended = match ran {
+            Ok(None) => Ok(RunOutcome::Done(RunDone {
                 messages: notes,
                 affected: col.affected(),
-                last_is_query: f.last_is_query.unwrap_or(self.c.last_is_query || !col.sets.is_empty()),
-                sets: col.sets,
+                last_is_query: self.last_is_query.unwrap_or(self.c.last_is_query || !col.sets.is_empty()),
+                sets: with_statements(col.sets, self.c.row_texts(&self.text)),
                 ms,
-                limit: f.limit,
                 ddl: self.c.ddl(),
                 server: server.unwrap_or_else(|| self.engine.label().into()),
-                no_paging: f.no_paging,
-                more: f.more,
-                read: f.read,
-                at: f.at,
-                limit_says: f.limit_says,
-                ..Default::default()
-            }),
-            Ok(Some(stop)) => RunOutcome::cancelled(ms, stop),
-            Err(e) => {
-                let out = match e {
-                    Failed::Connect(e) => RunError::couldnt_connect(self.conn, e.message, ms, e.lost),
-                    Failed::Run(e) => error_of(&e, self.conn, ms, &notes, |e| word(e, &own)),
-                };
-                if out.lost() {
-                    self.cx.db.lose(self.conn).await;
-                }
-                RunOutcome::Error(out)
-            }
+                finish: f,
+            })),
+            Ok(Some(stop)) => Ok(RunOutcome::cancelled(ms, stop)),
+            Err(Failed::Connect(e)) => Err(e),
+            Err(Failed::Run(e)) => Ok(RunOutcome::Error(error_of(&e, self.conn, ms, &notes, |s| word(s, &own)))),
         };
-        if self.history && self.conn.keeps_history(self.cx.settings) {
-            remember(self.cx.store, self.conn, self.database, self.text, self.started_at, ms, &outcome, sql_rows).await;
-        }
-        outcome
+        let entry = self.history.then_some(Entry { database: self.database, text: self.text, started_at: self.started_at, rows: sql_rows });
+        conclude(self.cx, self.conn, ms, ended, entry).await
     }
 }
+
+/// Each result set with the statement that gave it (`texts`: the run's statements that answer with rows, in order),
+/// when there's one set per statement; else none of them, rather than a guess
+pub(in crate::db) fn with_statements(mut sets: Vec<ResultSet>, texts: Vec<&str>) -> Vec<ResultSet> {
+    if sets.len() == texts.len() {
+        for (set, text) in sets.iter_mut().zip(texts) {
+            set.statement = Some(text.to_string());
+        }
+    }
+    sets
+}
+
+impl SqlRun<'_> {
+    /// "Nothing to run." when the guard's cut found no statement in the text (only comments and blanks): the engines
+    /// that send statements one by one (Oracle, DuckDB) send nothing then
+    pub fn nothing_to_run(&self) -> Result<(), String> {
+        if self.c.cuts.iter().all(|c| c.text.is_empty()) {
+            return Err("Nothing to run.".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "sql_run_tests.rs"]
+mod sql_run_tests;

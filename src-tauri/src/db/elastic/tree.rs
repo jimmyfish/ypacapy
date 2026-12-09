@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct EsIndex {
     name: String,
@@ -19,6 +20,7 @@ pub struct EsIndex {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct EsStream {
     name: String,
@@ -29,6 +31,7 @@ pub struct EsStream {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct EsAlias {
     name: String,
@@ -37,6 +40,7 @@ pub struct EsAlias {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct EsTree {
     indices: Vec<EsIndex>,
@@ -50,9 +54,8 @@ pub struct EsTree {
 
 /// The tree: every index (_cat/indices, hidden ones marked), data streams and aliases, and the cluster's health
 #[tauri::command]
-pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, String> {
-    console::scope(&id, Who::App, "Index tree", async {
-        let open = rest::open_of::<EOpen>(&state, &id).await?;
+pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, PageErr> {
+    page::tab_read(&state, &id, <EOpen as RestClient>::ENGINES, "Index tree", |open: Arc<EOpen>, _| async move {
         // four reads that don't wait on each other; only the index list's failure fails the tree
         let (cat, streams, alias, health) = tokio::join!(
             open.http.read(Method::GET, "_cat/indices?format=json&h=index,health,status,docs.count,store.size&expand_wildcards=all&s=index", None),

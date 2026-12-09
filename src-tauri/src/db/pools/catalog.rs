@@ -6,11 +6,11 @@ use super::*;
 pub(in crate::db) async fn sqlx_schema_objects(state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
     check_schema(conn, schema)?;
     let open = state.open::<Open>(conn, database).await?;
-    schema_objects(&open.pool, schema).await
+    schema_objects(&open, schema).await
 }
 
-pub(in crate::db) async fn schema_objects(pool: &Pool, s: &str) -> Result<SchemaObjects, String> {
-    let d = pool.dialect();
+pub(in crate::db) async fn schema_objects(open: &Open, s: &str) -> Result<SchemaObjects, String> {
+    let (pool, d) = (&open.pool, open.dialect);
     let tables = match d.tables {
         Tables::Bound(sql) => catalog(pool, sql, &[s]).await,
         Tables::Written(sql) => catalog(pool, &sql.replace("{s}", &quote_ident(d.engine, s)), &[]).await,
@@ -107,7 +107,7 @@ pub(in crate::db) fn mysql_default(raw: Option<String>, data_type: &str, extra: 
 pub(in crate::db) async fn sqlx_table_columns(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     check_schema(conn, schema)?;
     let open = state.open::<Open>(conn, database).await?;
-    let rows = catalog(&open.pool, open.pool.dialect().columns, &[schema, table]).await.map_err(|e| err_text(&e))?;
+    let rows = catalog(&open.pool, open.dialect.columns, &[schema, table]).await.map_err(|e| err_text(&e))?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
 }
 
@@ -115,11 +115,11 @@ pub(in crate::db) async fn sqlx_table_columns(state: &DbState, conn: &Conn, data
 pub(in crate::db) async fn sqlx_table_info(state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
     check_schema(conn, schema)?;
     let open = state.open::<Open>(conn, database).await?;
-    table_catalog(&open.pool, schema, table, open.mariadb).await
+    table_catalog(&open, schema, table).await
 }
 
-pub(in crate::db) async fn table_catalog(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, String> {
-    (pool.dialect().info)(pool, s, t, mariadb).await.map_err(|e| err_text(&e))
+pub(in crate::db) async fn table_catalog(open: &Open, s: &str, t: &str) -> Result<TableInfo, String> {
+    (open.dialect.info)(&open.pool, s, t).await.map_err(|e| err_text(&e))
 }
 
 /// A list of names the catalog wrote as JSON (an array, in order): exact whatever the names hold
@@ -173,7 +173,8 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
     ))
 }
 
-/// MySQL and MariaDB: from information_schema, one row per column of an index or a key, grouped here
+/// MySQL and MariaDB (`mariadb`: the server is MariaDB): from information_schema, one row per column of an index or a
+/// key, grouped here
 pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, sqlx::Error> {
     let cols = catalog(
         pool,

@@ -3,7 +3,8 @@
 
 use super::schema::{refine, row_cells, type_name};
 use super::*;
-use crate::db::sql_run::{self, Failed, Fault, NoNextPage, Page, Ran, RunErr};
+use crate::db::sql_run::{self, Failed, Fault, NoNextPage, OffsetLimit, Page, Ran, RunErr};
+use tiberius::error::TokenError;
 
 /// "(1 row affected)", as SQL Server's clients print a DONE count
 pub(super) fn affected_line(n: u64) -> String {
@@ -100,13 +101,14 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
 
 /// SQL Server's errors: a lost connection, the server's own (Msg …), anything else on the way
 impl RunErr for TError {
+    type Server = TokenError;
     fn text(&self) -> String {
         ms_err(self)
     }
-    fn fault(&self) -> Fault {
+    fn fault(&self) -> Fault<&TokenError> {
         match self {
             e if is_lost(e) => Fault::Lost(ms_err(e)),
-            TError::Server(_) => Fault::Server,
+            TError::Server(t) => Fault::Server(t),
             e => Fault::Other(ms_err(e)),
         }
     }
@@ -123,8 +125,7 @@ impl RunErr for TError {
 }
 
 /// The server's error in SQL Server's words. The hint gives the line in the whole script.
-fn words(e: &TError, batch: Option<(usize, &Batch)>, batches: usize) -> RunError {
-    let TError::Server(t) = e else { return RunError::default() };
+fn words(t: &TokenError, batch: Option<(usize, &Batch)>, batches: usize) -> RunError {
     let hint = match batch {
         _ if !t.procedure().is_empty() => Some(format!("SQL Server stopped at line {} of {}.", t.line(), t.procedure())),
         Some((i, b)) if t.line() > 0 => {
@@ -139,49 +140,43 @@ fn words(e: &TError, batch: Option<(usize, &Batch)>, batches: usize) -> RunError
 /// The run's error, in SQL Server's words: "Msg 208, Level 16, State 1, Line 2" and the message. Messages keeps
 /// the lines the run gave before it, then the error's.
 pub(super) fn run_error(e: &TError, conn: &Conn, ms: u64, before: &[Note], batch: Option<(usize, &Batch)>, batches: usize) -> RunOutcome {
-    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| words(e, batch, batches)))
+    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |t| words(t, batch, batches)))
 }
 
-/// Why Next has no page after this one
-const NO_ORDER: &str = "No order by, so there's no next page: SQL Server pages with offset, which needs one";
+impl OffsetLimit {
+    /// SQL Server's: `top (n)` after the query's own SELECT (and DISTINCT or ALL); a query where there's no such place
+    /// gets none. Paging past the first page needs the query's own ORDER BY (offset … fetch).
+    pub(in crate::db) const TOP: OffsetLimit = OffsetLimit {
+        word: "top",
+        added: |n| format!("top ({n})"),
+        write: |text, _, n| match guard::top_at(text) {
+            Some(at) => {
+                *text = format!("{} top ({n}){}", &text[..at], &text[at..]);
+                true
+            }
+            None => false,
+        },
+        unordered: " There's no order by, so it can't page past these.",
+        no_order: "No order by, so there's no next page: SQL Server pages with offset, which needs one",
+    };
+}
 
-/// The row limit on SQL Server, written into the first batch. The first page adds `top (n)` after the query's
-/// own SELECT; a later page runs it again with `offset … fetch`, which needs the query's own ORDER BY (without
-/// one: Err, there's no next page). A query with a top of its own, or an EXEC, runs as written.
+/// The row limit on SQL Server, written into the first batch (sql_run::plan_offset_page, OffsetLimit::TOP). A query
+/// with a top of its own, or an EXEC, runs as written.
 pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
-    let note = |text: String| Note::new(NoteKind::Note, text);
-    let (adds, notes) = sql_run::plan_limit(c, add_limit, offset, row_limit, "top", None);
-    let mut p = Page { adds, notes, ..Default::default() };
-    if p.adds {
-        let b = &mut batches[0];
-        if offset == 0 {
-            if let Some(at) = guard::top_at(&b.text) {
-                b.text = format!("{} top ({row_limit}){}", &b.text[..at], &b.text[at..]);
-                p.limit = Some(row_limit);
-                let more = if c.ordered { "" } else { " There's no order by, so it can't page past these." };
-                p.notes.push(note(format!("No top or offset of its own, so ypacapy added top ({row_limit}).{more}")));
-            }
-            if !c.ordered {
-                p.no_paging = Some(NO_ORDER.to_string());
-            }
-        } else if c.ordered {
-            let end = c.end.saturating_sub(b.start).min(b.text.len());
-            b.text = sql_run::offset_fetch(&b.text[..end], offset as usize, row_limit);
-            p.limit = Some(row_limit);
-            p.notes.push(note(sql_run::page_note(offset as usize, row_limit, &format!("offset {offset} rows fetch next {row_limit} rows only, after your order by"))));
-        } else {
-            return Err(NoNextPage(NO_ORDER));
-        }
-    } else if p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
-        p.notes.push(note(format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
+    let b = &mut batches[0];
+    let end = c.end.saturating_sub(b.start).min(b.text.len());
+    let mut p = sql_run::plan_offset_page(c, &mut b.text, end, add_limit, offset, row_limit, &OffsetLimit::TOP)?;
+    if !p.adds && p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
+        p.notes.push(Note::new(NoteKind::Note, format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
     }
     Ok(p)
 }
 
 /// The console's run: the guard, GO batches, the row limit, attention on Cancel and the timeout, history.
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Mssql, &conn, cx);
-    let mut batches = guard::go_batches(&run.text);
+    let (mut batches, c) = guard::script::<guard::Batch>(&req.sql);
+    let mut run = SqlRun::classified(req, Engine::Mssql, &conn, cx, c);
     if batches.is_empty() {
         return Err("Nothing to run.".into());
     }
@@ -192,7 +187,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     if let Some(ask) = run.ask(page.adds).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let Page { limit, no_paging, notes, .. } = page;
+    let Page { limit, no_paging, notes, limit_says, .. } = page;
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
     let database = run.database.clone();
     let open = cx.db.open::<SOpen>(&conn, &database);
@@ -201,17 +196,17 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
         if batches.len() > 1 && ran.is_ok() {
             g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
         }
-        Finish { limit, no_paging, ..Default::default() }
+        Finish { limit, no_paging, limit_says, ..Default::default() }
     };
-    let word = |e: &TError, own: &Batches| words(e, batches.get(own.batch).map(|b| (own.batch, b)), batches.len());
+    let word = |t: &TokenError, own: &Batches| words(t, batches.get(own.batch).map(|b| (own.batch, b)), batches.len());
     Ok(run.execute(Some(&sent), Gathered::new(notes), open, run_on, then, word).await)
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(stop)): Cancel or the timeout stopped it, `closed`
-/// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be leased
-/// is a failed connect: the run never sent a batch.
+/// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be opened is
+/// a failed connect, every client busy the run's error (lease_failed): the run never sent a batch.
 async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
-    let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
+    let mut lease = open.lease().await.map_err(lease_failed)?;
     g.col.mark = console::start();
     let outcome = race(run_batches(&mut lease, batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {

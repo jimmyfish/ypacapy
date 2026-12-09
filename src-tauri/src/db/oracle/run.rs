@@ -1,4 +1,4 @@
-//! Oracle's console runs: the statements of a script in turn, as the guard cuts them (`guard::oracle_units`: at a /
+//! Oracle's console runs: the statements of a script in turn, as the guard cuts them (`guard::script`: at a /
 //! alone on its line, and at ; outside PL/SQL), on a session of the run's own, committed at the end (Oracle commits
 //! around each DDL on its own, so a script with DDL in it lands in pieces: see `work`); the row limit as fetch first
 //! (offset … fetch next on later pages, after the query's own order by) where the guard puts it; DBMS_OUTPUT in
@@ -13,12 +13,8 @@ use oracledb::{Connection, Metadata};
 use super::output::{self, read_output};
 use super::quoted::{drop_quotes_fix, quoted_at};
 use super::*;
-use crate::db::run_log::Outcome;
-use crate::db::sql_run::{self, Failed, NoNextPage, Page, Ran};
-use crate::guard::{oracle_fold, oracle_units, Classified, OraFlavor, OraUnit};
-
-/// Why Next has no page after this one
-const NO_ORDER: &str = "No order by, so there's no next page: without one, Oracle can hand back the rows in a different order each time";
+use crate::db::sql_run::{self, Answer, Failed, NoNextPage, OffsetLimit, Page, Ran};
+use crate::guard::{Classified, OraFlavor, OraUnit};
 
 /// Oracle's own line after an anonymous block, as SQL*Plus prints it
 const BLOCK_DONE: &str = "PL/SQL procedure successfully completed.";
@@ -115,30 +111,29 @@ pub(super) fn limited(sql: &str, end: usize, rows: usize, offset: usize) -> Stri
     }
 }
 
-/// The row limit on Oracle, written into the unit the guard says takes it (`taker`, its `classified.end` in its own
-/// text): the first page adds fetch first; a later page runs it again with offset … fetch next, only after the query's
-/// own order by (without one: Err, there's no next page). A query with a limit of its own (fetch first, offset, rownum)
-/// goes as written; so does a run of several queries.
-fn plan_page(c: &Classified, taker: Option<usize>, units: &[OraUnit], stmts: &mut [Stmt], add_limit: bool, offset: usize, row_limit: usize) -> Result<Page, NoNextPage> {
-    let (adds, mut notes) = sql_run::plan_limit(c, add_limit, offset as u64, row_limit, "fetch first", None);
-    let (true, Some(i)) = (adds, taker) else { return Ok(Page { notes, ..Default::default() }) };
-    let note = |text: String| Note::new(NoteKind::Note, text);
-    let end = units[i].classified.end;
-    let st = &mut stmts[i];
-    let mut no_paging = None;
-    if offset == 0 {
-        st.text = limited(&st.text, end, row_limit, 0);
-        notes.push(note(format!("No fetch first or offset of its own, so ypacapy added fetch first {row_limit} rows only.")));
-        if !c.ordered {
-            no_paging = Some(NO_ORDER.to_string());
-        }
-    } else if c.ordered {
-        st.text = limited(&st.text, end, row_limit, offset);
-        notes.push(note(sql_run::page_note(offset, row_limit, &format!("offset {offset} rows fetch next {row_limit} rows only, after your order by"))));
-    } else {
-        return Err(NoNextPage(NO_ORDER));
+impl OffsetLimit {
+    /// Oracle's: ` fetch first n rows only` after the query's own end. Paging past the first page needs the query's own
+    /// order by: without one, Oracle can hand back the rows in a different order each time.
+    pub(in crate::db) const FETCH_FIRST: OffsetLimit = OffsetLimit {
+        word: "fetch first",
+        added: |n| format!("fetch first {n} rows only"),
+        write: |text, end, n| {
+            *text = limited(text, end, n, 0);
+            true
+        },
+        unordered: "",
+        no_order: "No order by, so there's no next page: without one, Oracle can hand back the rows in a different order each time",
+    };
+}
+
+/// The row limit on Oracle, written into the unit the guard says takes it (`taker`, its `end` in its own text), as
+/// sql_run::plan_offset_page writes it (OffsetLimit::FETCH_FIRST). A query with a limit of its own (fetch first,
+/// offset, rownum) goes as written; so does a run of several queries.
+fn plan_page(c: &Classified, taker: Option<usize>, units: &[OraUnit], stmts: &mut [Stmt], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
+    match taker {
+        Some(i) => sql_run::plan_offset_page(c, &mut stmts[i].text, units[i].end, add_limit, offset, row_limit, &OffsetLimit::FETCH_FIRST),
+        None => Ok(Page { notes: sql_run::plan_limit(c, add_limit, offset, row_limit, OffsetLimit::FETCH_FIRST.word, None).1, ..Default::default() }),
     }
-    Ok(Page { adds: true, limit: Some(row_limit), no_paging, notes })
 }
 
 /// The split's note: "Split at / into 2 statements. A ; inside begin … end doesn't split."
@@ -212,24 +207,20 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let rowids = req.rowids;
     // the script cut once: the guard's reading and the run's statements come from the same units
-    let units = oracle_units(&req.sql);
-    if units.is_empty() {
-        return Err("Nothing to run.".into());
-    }
-    let (c, taker) = oracle_fold(&units);
+    let (units, c) = crate::guard::script::<OraUnit>(&req.sql);
+    let taker = c.limit_at;
     let mut run = SqlRun::classified(req, Engine::Oracle, &conn, cx, c);
+    run.nothing_to_run()?;
     let text = run.text.clone();
     let mut stmts = statements_of(&text, &units);
-    let offset = run.rows.offset() as usize;
-    let page = match plan_page(&run.c, taker, &units, &mut stmts, run.rows.adds(), offset, run.row_limit) {
+    let page = match plan_page(&run.c, taker, &units, &mut stmts, run.rows.adds(), run.rows.offset(), run.row_limit) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
     if let Some(ask) = run.ask(page.adds).await? {
         return Ok(RunOutcome::Ask(ask));
     }
-    let Page { limit, no_paging, notes: page_notes, .. } = page;
-    let limit_says = limit.map(|n| if offset == 0 { format!("fetch first {n}") } else { format!("offset {offset}") });
+    let Page { limit, no_paging, notes: page_notes, limit_says, .. } = page;
     // the console history shows what was sent when ypacapy changed it (the row limit, an EXEC as its block)
     // (SQL*Plus's own commands aren't sent at all)
     let changed = stmts.iter().any(|s| s.client() || s.text != text[s.range.clone()]);
@@ -273,12 +264,6 @@ impl From<oracledb::Error> for Halt {
     }
 }
 
-/// What the statements left when they ended: what they gathered, and how they ended
-struct Job {
-    g: Gathered,
-    res: Result<(), Halt>,
-}
-
 /// The statements on a session of the run's own, off the async threads. Ok(None): done (also when they finished
 /// before Cancel reached them); Ok(Some(stop)): Cancel or the timeout stopped them, `closed` when ypacapy shut the
 /// session's socket to do it; Err(Stuck): Oracle refused the cancel and the socket couldn't be shut.
@@ -292,24 +277,19 @@ async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &
     let stop = Arc::new(AtomicBool::new(false));
     let timeout_s = w.timeout_s;
     let armed = timeout_s > 0;
-    let taken = std::mem::replace(g, Gathered::new(vec![]));
-    let job = tokio::task::spawn_blocking({
+    let job = g.off_thread({
         let (s, stop) = (session.clone(), stop.clone());
-        move || work(&s, &w, &stop, taken)
+        move |g| work(&s, &w, &stop, g)
     });
     match stop_blocking(&o.sessions, &session, job, &stop, &token, timeout_s).await {
-        Ok(Ok(Job { g: done, res })) => {
-            *g = done;
-            match res {
-                Ok(()) => Ok(None),
-                Err(Halt::Stopped { timeout }) => Ok(Some(Stop::new(if timeout { Why::Timeout } else { Why::Cancel }))),
-                Err(Halt::Err(e)) => Err(Failed::Run(e)),
-            }
-        }
+        Ok(Ok(res)) => match res {
+            Ok(()) => Ok(None),
+            Err(Halt::Stopped { timeout }) => Ok(Some(Stop::new(if timeout { Why::Timeout } else { Why::Cancel }))),
+            Err(Halt::Err(e)) => Err(Failed::Run(e)),
+        },
         Ok(Err(e)) => Err(Failed::Run(joined(e))),
         // back within STOP_WAIT: one that ran to its end (and committed) before the stop reached it is a normal finish
-        Err((stop, how, Some(Ok(Job { g: done, res })))) => {
-            *g = done;
+        Err((stop, how, Some(Ok(res)))) => {
             let stop = if how == Stopping::Shut { stop.closing() } else { stop };
             match res {
                 Ok(()) => Ok(None),
@@ -362,10 +342,10 @@ fn tidy(c: &Connection, w: &Work) -> Result<(), oracledb::Error> {
 /// The statements in turn, until one fails or `stop` is set, on `s`; then the run's commit, or its rollback. A session
 /// that can't be trusted after, or that the run may have changed, is spoiled (it closes instead of going back).
 /// Blocking.
-fn work(s: &Leased, w: &Work, stop: &AtomicBool, mut g: Gathered) -> Job {
+fn work(s: &Leased, w: &Work, stop: &AtomicBool, g: &mut Gathered) -> Result<(), Halt> {
     let c = &s.conn;
     let mut output = false;
-    let res = setup(c, w).map_err(Halt::from).and_then(|()| statements(c, w, stop, &mut g, &mut output));
+    let res = setup(c, w).map_err(Halt::from).and_then(|()| statements(c, w, stop, g, &mut output));
     // what the run wrote since its last DDL lands here, or not at all: Oracle commits around each DDL on its own, so
     // what ran before one already stayed
     let res = res.and_then(|()| c.commit().map_err(Halt::from));
@@ -393,20 +373,17 @@ fn work(s: &Leased, w: &Work, stop: &AtomicBool, mut g: Gathered) -> Job {
     if s.kept() && tidy(c, w).is_err() {
         s.spoil();
     }
-    Job { g, res }
+    res
 }
 
-/// One statement's answer
-enum Answer {
-    /// the result set (a table tab's ROWIDs already taken out of its columns); `lobs`: its CLOB, NCLOB and BLOB
-    /// columns (indexes into its columns); `cut`: a LOB cell had more than 1 MB, and shows its first 1 MB
-    Rows { set: ResultSet, lobs: Vec<usize>, cut: bool },
-    /// rows a DML statement changed
-    Count(u64),
-    /// an anonymous block ran
-    Block,
-    /// DDL (`ddl`: it committed what came before it), alter session, call …
-    Done { ddl: bool },
+/// What a statement's answer (a result set: a table tab's ROWIDs already taken out of its columns) says beside it, on
+/// Oracle: its CLOB, NCLOB and BLOB columns (`lobs`, indexes into its columns), a LOB cell that had more than 1 MB
+/// and shows its first 1 MB (`cut`), DDL that committed what came before it (`ddl`)
+#[derive(Default)]
+struct Aside {
+    lobs: Vec<usize>,
+    cut: bool,
+    ddl: bool,
 }
 
 /// Each statement in turn: what it gave to `g.col`, its lines to `g.notes`. DBMS_OUTPUT goes on before the first piece
@@ -432,7 +409,7 @@ fn statements(c: &Connection, w: &Work, stop: &AtomicBool, g: &mut Gathered, out
             *output = true;
         }
         let warned = c.last_warning().ok().flatten();
-        let answer = match one(c, st, w, stop) {
+        let (answer, aside) = match one(c, st, w, stop) {
             Ok(a) => a,
             Err(h) => {
                 if let Halt::Err(e) = &h {
@@ -453,35 +430,21 @@ fn statements(c: &Connection, w: &Work, stop: &AtomicBool, g: &mut Gathered, out
         if st.plsql() {
             read_output(c, &mut g.notes)?;
         }
-        let what = match answer {
-            Answer::Rows { set, lobs, cut } => {
-                lob_notes(&set, &lobs, cut, &mut g.notes);
-                g.col.finish_set(set);
-                continue;
-            }
-            Answer::Count(k) => {
-                g.own.changed |= k > 0;
-                g.notes.push(Note::new(NoteKind::Info, Outcome::Affected(k).message()));
-                Outcome::Affected(k)
-            }
-            Answer::Block => {
-                blocks = true;
-                g.notes.push(Note::new(NoteKind::Info, BLOCK_DONE));
-                Outcome::Done
-            }
-            Answer::Done { ddl } => {
-                if ddl {
-                    (g.own.changed, g.own.ddl) = (false, true);
-                }
-                g.notes.push(Note::new(NoteKind::Info, Outcome::Done.message()));
-                Outcome::Done
-            }
-        };
-        // a stored unit that didn't compile: Oracle creates it all the same and says so in a warning
-        if let Some(w) = c.last_warning().ok().flatten().filter(|w| Some(w) != warned.as_ref()) {
-            g.notes.push(Note::new(NoteKind::Err, format!("Warning: {}. user_errors says what didn't compile.", w.trim_end_matches('.'))));
+        match &answer {
+            Answer::Rows(set) => lob_notes(set, &aside.lobs, aside.cut, &mut g.notes),
+            Answer::Count(k) => g.own.changed |= *k > 0,
+            Answer::Done(_) if aside.ddl => (g.own.changed, g.own.ddl) = (false, true),
+            Answer::Done(_) => {}
         }
-        g.col.finish(what);
+        blocks |= st.block();
+        let rows = matches!(answer, Answer::Rows(_));
+        g.answer(answer);
+        // a stored unit that didn't compile: Oracle creates it all the same and says so in a warning
+        if !rows {
+            if let Some(w) = c.last_warning().ok().flatten().filter(|w| Some(w) != warned.as_ref()) {
+                g.notes.push(Note::new(NoteKind::Err, format!("Warning: {}. user_errors says what didn't compile.", w.trim_end_matches('.'))));
+            }
+        }
     }
     if blocks {
         g.notes.push(Note::new(NoteKind::Note, "ypacapy turns DBMS_OUTPUT on for a run with PL/SQL in it and reads it back after each block."));
@@ -503,7 +466,7 @@ fn lob_notes(set: &ResultSet, lobs: &[usize], cut: bool, notes: &mut Vec<Note>) 
 /// One statement, its rows read to the end or to the cap (one more tells whether there are more). A table tab's read
 /// (`w.rowids`: the request says its first column is the hidden ROWID) has that column taken out: the rows' ROWIDs go
 /// to the set's rowids, beside them. Blocking.
-fn one(c: &Connection, st: &Stmt, w: &Work, stop: &AtomicBool) -> Result<Answer, Halt> {
+fn one(c: &Connection, st: &Stmt, w: &Work, stop: &AtomicBool) -> Result<(Answer, Aside), Halt> {
     let cap = w.cap;
     let batch = (cap.saturating_add(1)).clamp(2, 1000) as u32;
     let mut s = c.statement(&st.text)?.fetch_lobs().prefetch_rows(batch).fetch_array_size(batch).build()?;
@@ -511,11 +474,13 @@ fn one(c: &Connection, st: &Stmt, w: &Work, stop: &AtomicBool) -> Result<Answer,
         let (dml, ddl) = (s.is_dml(), s.is_ddl());
         let r = s.execute(&[])?;
         return Ok(if st.block() {
-            Answer::Block
+            // an anonymous block ran
+            (Answer::Done(Some(BLOCK_DONE.into())), Aside::default())
         } else if dml {
-            Answer::Count(r.rows_affected())
+            (Answer::Count(r.rows_affected()), Aside::default())
         } else {
-            Answer::Done { ddl }
+            // DDL, alter session, call …
+            (Answer::Done(None), Aside { ddl, ..Default::default() })
         });
     }
     let mut cursor = s.query(&[])?;
@@ -547,7 +512,7 @@ fn one(c: &Connection, st: &Stmt, w: &Work, stop: &AtomicBool) -> Result<Answer,
     if rowid {
         set.rowids = Some(ids);
     }
-    Ok(Answer::Rows { set, lobs, cut })
+    Ok((Answer::Rows(set), Aside { lobs, cut, ..Default::default() }))
 }
 
 /// Whether the schema (`owner`, else the session's current one) has a table, view or synonym called `name`: one

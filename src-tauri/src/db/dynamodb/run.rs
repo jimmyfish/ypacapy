@@ -5,14 +5,12 @@
 use aws_sdk_dynamodb::types::{AttributeValue, ConsumedCapacity, ReturnConsumedCapacity};
 
 use super::super::{Capacity, ScanNote};
+use super::super::page_memo;
 use super::super::run_log::Outcome;
 use super::super::sql_run::{self, Failed, Gathered, Ran};
 use super::errors::{words, Said};
 use super::partiql::{self, Target, Verb};
 use super::*;
-
-/// Pages read again to reach one whose NextToken wasn't kept, at most
-const WALK_PAGES: u64 = 50;
 
 /// What a run keeps beside its result sets: the capacity it used, the last scan, whether a page follows, and the
 /// statement now running (its table, verb and shape), for its error's words
@@ -72,42 +70,24 @@ async fn send(o: &DyOpen, sql: &str, limit: Option<usize>, token: Option<String>
     Ok(Answer { items: out.items().to_vec(), next: out.next_token().map(String::from), read, write })
 }
 
+/// How the walk back to a page names what it's missing
+const WALK: page_memo::Words = page_memo::Words { token: "DynamoDB's LastEvaluatedKey", things: "items" };
+
 /// The paged select's page at `offset`, from the NextToken kept for it; one that wasn't kept is reached by reading
 /// the pages before it again. Also: the page's number, and whether it had to walk there.
 async fn read_page(o: &DyOpen, sql: &str, size: usize, offset: u64, strong: bool) -> Result<(Answer, u64, bool), DErr> {
-    let key = |at: u64| (sql.to_string(), size, at);
-    let page_no = offset / size as u64 + 1;
-    let mut walked_units = 0.0;
-    let (token, walked) = if offset == 0 {
-        (None, false)
-    } else if let Some(t) = o.page_token(&key(offset)) {
-        (Some(t), false)
-    } else {
-        if page_no - 1 > WALK_PAGES {
-            return Err(DErr::Other(format!("ypacapy no longer has DynamoDB's LastEvaluatedKey for page {page_no}. Run the query again from the first page.")));
-        }
-        // page by page from the start, keeping each token
-        let (mut t, mut at) = (None, 0);
-        while at < offset {
-            let a = send(o, sql, Some(size), t.take(), strong, true).await?;
-            walked_units += a.read;
-            at += size as u64;
-            match a.next {
-                Some(n) => {
-                    o.keep_page(key(at), n.clone());
-                    t = Some(n);
-                }
-                None => return Err(DErr::Other("There are no more pages: the items changed since the last one.".into())),
-            }
-        }
-        (t, true)
+    let place = (sql.to_string(), size);
+    let walk = |t| async move {
+        let a = send(o, sql, Some(size), t, strong, true).await?;
+        Ok::<_, DErr>((a.next, a.read))
     };
+    let (token, walked) = o.pages.walk_to(&place, size, offset, &WALK, DErr::Other, walk).await?;
     let mut a = send(o, sql, Some(size), token, strong, true).await?;
     if let Some(n) = &a.next {
-        o.keep_page(key(offset + size as u64), n.clone());
+        o.pages.keep(&place, offset + size as u64, n.clone());
     }
-    a.read += walked_units;
-    Ok((a, page_no, walked))
+    a.read += walked.iter().sum::<f64>();
+    Ok((a, page_memo::page_no(size, offset), !walked.is_empty()))
 }
 
 /// The select read with a scan: its target's partition key (the table's, or the index's it names) isn't given with
@@ -165,24 +145,16 @@ pub(in crate::db) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Resu
     let row_limit = run.row_limit;
     let open = cx.db.open::<DyOpen>(&conn, "");
     let run_on = async |o: &DyOpen, r: &SqlRun<'_>, token, g: &mut Gathered<Own>| run_on(o, r, &stmts, paged, strong, token, g).await;
-    let mut kept: Option<Own> = None;
     // a next page only while DynamoDB gave back a NextToken for one
-    let then = |_: &Ran<Failed<DErr>>, g: &mut Gathered<Own>| {
-        kept = Some(g.own.clone());
-        Finish { limit: paged.then_some(row_limit), more: paged.then_some(g.own.more), ..Default::default() }
+    let then = |_: &Ran<Failed<DErr>>, g: &mut Gathered<Own>| Finish {
+        limit: paged.then_some(row_limit),
+        more: paged.then_some(g.own.more),
+        capacity: g.own.used.then_some(Capacity { read: g.own.read, write: g.own.write }),
+        scan: g.own.scan.take(),
+        ..Default::default()
     };
-    let word = |e: &DErr, own: &Own| match e {
-        DErr::Server(d) => words(d, &Said { conn: &conn, region: own.region.as_deref(), table: own.table.as_deref(), verb: own.verb, shape: own.shape.as_deref() }),
-        _ => RunError::default(),
-    };
-    let mut out = run.execute(None, Gathered::new(vec![]), open, run_on, then, word).await;
-    if let (RunOutcome::Done(d), Some(own)) = (&mut out, kept) {
-        if own.used {
-            d.capacity = Some(Capacity { read: own.read, write: own.write });
-        }
-        d.scan = own.scan;
-    }
-    Ok(out)
+    let word = |d: &DyDb, own: &Own| words(d, &Said { conn: &conn, region: own.region.as_deref(), table: own.table.as_deref(), verb: own.verb, shape: own.shape.as_deref() });
+    Ok(run.execute(None, Gathered::new(vec![]), open, run_on, then, word).await)
 }
 
 /// The statements in turn. The paged one (the run's only statement, a select) reads the page at the run's offset;

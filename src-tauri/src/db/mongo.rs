@@ -6,29 +6,35 @@
 //! - Info is one $collStats (storage stats are metadata), read when the dialog opens and on Refresh
 //! - indexes are listIndexes
 //!
-//! The console takes mongosh text (mongo_shell parses it). Each run carries maxTimeMS, so the statement
+//! The console takes mongosh text (`shell` parses it). Each run carries maxTimeMS, so the statement
 //! timeout stops the work on the server, not only the wait here.
 //!
 //! This file holds the connection, its errors, the tree, Info and the tab's count. `exec` runs one statement of the
 //! console, `find` is a find as both the console and the tab send it, `run` is the console's run and the collection
 //! tab's find.
 
+use std::future::Future;
+
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
 use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, Tls, TlsOptions};
 use mongodb::{Client, Database, IndexModel};
 
-use super::rest::PageErr;
+use super::page::PageErr;
 use super::*;
 use crate::conns::TlsMode;
-use crate::mongo_shell;
 
 mod exec;
 mod find;
 mod run;
+pub(crate) mod shell;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod opts_tests;
+#[cfg(test)]
+mod shell_tests;
 
 pub use run::run;
 
@@ -60,9 +66,7 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
         format!("mongodb+srv://{host}/")
     } else {
         // a seed list stays as typed: h1:27017,h2:27017; a host without a port takes the Port field
-        let port = port_of(conn);
-        let hosts: Vec<String> = host.split(',').map(str::trim).filter(|h| !h.is_empty()).map(|h| if h.rsplit_once(':').is_some_and(|(_, p)| p.parse::<u16>().is_ok()) && !h.ends_with(']') { h.to_string() } else { format!("{h}:{port}") }).collect();
-        format!("mongodb://{}/", hosts.join(","))
+        format!("mongodb://{}/", seed_list(conn).join(","))
     };
     let mut o = ClientOptions::parse(&uri).await.map_err(|e| err_text(&e))?;
     o.app_name = Some(trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()));
@@ -134,31 +138,29 @@ async fn server_of(client: &Client) -> Result<String, MError> {
     Ok(s)
 }
 
-async fn connect(conn: &Conn, password: Option<String>) -> Result<(Client, String), String> {
-    let o = client_options(conn, password).await?;
-    let client = Client::with_options(o).map_err(|e| err_text(&e))?;
+/// Signing in: the client and what the server is. Lost when no server answered (`lost`); a setting, a file or a
+/// refused sign-in otherwise.
+async fn connect(conn: &Conn, password: Option<String>) -> Result<(Client, String), OpenErr> {
+    let o = client_options(conn, password).await.map_err(OpenErr::refused)?;
+    let client = Client::with_options(o).map_err(|e| open_err(&e))?;
     match server_of(&client).await {
         Ok(s) => Ok((client, s)),
         Err(e) => {
             client.shutdown().immediate(true).await;
-            Err(err_text(&e))
+            Err(open_err(&e))
         }
     }
 }
 
+/// The driver's error on connecting, in its words; lost when nothing answered
+fn open_err(e: &MError) -> OpenErr {
+    OpenErr::new(err_text(e), lost(e))
+}
+
 /// One client per connection, for every database on it
 impl Kept for MOpen {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.mongo
-    }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, password: Option<String>) -> Result<Self, OpenErr> {
+    type Key = PerConn;
+    async fn connect(conn: &Conn, _key: &PerConn, password: Option<String>) -> Result<Self, OpenErr> {
         let (client, server) = connect(conn, password).await?;
         Ok(MOpen { client, server, heartbeat: conn.heartbeat })
     }
@@ -220,30 +222,12 @@ fn lost(e: &MError) -> bool {
     matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. } | ErrorKind::Io(_) | ErrorKind::ConnectionPoolCleared { .. } | ErrorKind::DnsResolve { .. })
 }
 
-fn run_error(e: &MError, conn: &Conn, ms: u64) -> RunOutcome {
-    if lost(e) {
-        let gone = RunError::connection_lost(conn, err_text(e), "Nothing was changed.".into(), ms);
-        if matches!(e.kind.as_ref(), ErrorKind::ServerSelection { .. }) {
-            return RunOutcome::Error(RunError { title: format!("No server answered for {}", conn.name), ..gone });
-        }
-        return RunOutcome::Error(gone);
-    }
-    let msg = match e.kind.as_ref() {
+/// The server's error in its own words: a command's message, without the code name err_text puts first
+fn said(e: &MError) -> String {
+    match e.kind.as_ref() {
         ErrorKind::Command(c) => c.message.clone(),
         _ => err_text(e),
-    };
-    RunOutcome::Error(RunError { title: capitalise(msg.lines().next().unwrap_or("")), says: says(e), message: msg, ms, ..Default::default() })
-}
-
-/// A run the server failed: MaxTimeMSExpired is the statement timeout; a lost connection is dropped (lose)
-async fn failed(state: &DbState, conn: &Conn, e: &MError, ms: u64) -> RunOutcome {
-    if code_name(e) == Some("MaxTimeMSExpired") {
-        return RunOutcome::cancelled(ms, Stop::new(Why::Timeout));
     }
-    if lost(e) {
-        state.lose(conn).await;
-    }
-    run_error(e, conn, ms)
 }
 
 /// mongosh's way of printing a value, on one line: { status: 1, created_at: -1 }
@@ -317,12 +301,45 @@ pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<O
     Ok(OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur })
 }
 
+/// The server's error for a tab or the tree: lost when nothing answered
+fn page_err(e: MError) -> PageErr {
+    if lost(&e) {
+        PageErr::lost(err_text(&e))
+    } else {
+        PageErr::server(err_text(&e))
+    }
+}
+
+/// A read of the tree on the connection's client, as page::tab_read does a tab's (the tree's caller has the
+/// connection and the console's label already): one that couldn't open, or that nothing answered, drops the
+/// connection, for the heartbeat to open again
+async fn tree_read<T, Fut>(state: &DbState, conn: &Conn, read: impl FnOnce(Arc<MOpen>) -> Fut) -> Result<T, String>
+where
+    Fut: Future<Output = Result<T, PageErr>>,
+{
+    let (got, lost) = match state.open::<MOpen>(conn, "").await {
+        Ok(open) => {
+            let got = read(open).await;
+            let lost = matches!(got, Err(PageErr::Lost { .. }));
+            (got, lost)
+        }
+        Err(e) => (Err(PageErr::lost(e.message)), e.lost),
+    };
+    if lost {
+        state.lose(conn).await;
+    }
+    got.map_err(String::from)
+}
+
 /// One database of the tree: its collections and views, loaded when it is expanded
 pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result<SchemaObjects, String> {
-    let open = state.open::<MOpen>(conn, "").await?;
+    tree_read(state, conn, |open| collections_in(open, database)).await
+}
+
+async fn collections_in(open: Arc<MOpen>, database: &str) -> Result<SchemaObjects, PageErr> {
     let db = open.client.database(database);
     let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
-    let mut specs = listed.map_err(|e| err_text(&e))?;
+    let mut specs = listed.map_err(page_err)?;
     specs.retain(|s| !s.name.starts_with("system."));
     specs.sort_by(|a, b| a.name.cmp(&b.name));
     let kinds: Vec<&str> = specs
@@ -366,7 +383,10 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
 
 /// A collection's indexes, for its Indexes view: keys as mongosh prints them, the options that matter
 pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &str) -> Result<TableInfo, String> {
-    let open = state.open::<MOpen>(conn, "").await?;
+    tree_read(state, conn, |open| indexes_in(open, database, collection)).await
+}
+
+async fn indexes_in(open: Arc<MOpen>, database: &str, collection: &str) -> Result<TableInfo, PageErr> {
     let coll = open.client.database(database).collection::<Document>(collection);
     let st = console::start();
     let listed = async { coll.list_indexes().await?.try_collect::<Vec<IndexModel>>().await }.await;
@@ -383,7 +403,7 @@ pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &
         }
         Err(e) => {
             console::log(&st, text).err(err_text(&e)).send();
-            return Err(err_text(&e));
+            return Err(page_err(e));
         }
     };
     let indexes = list
@@ -408,6 +428,35 @@ pub async fn indexes(state: &DbState, conn: &Conn, database: &str, collection: &
         })
         .collect();
     Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![], kind: None })
+}
+
+/// MongoDB: mongosh text, its own guard kinds and runner. The tree's "schema" is a database, a table its collection;
+/// documents have no declared columns.
+pub(in crate::db) struct Mongo;
+
+impl EngineDriver for Mongo {
+    type Open = MOpen;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn, database).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        collections(state, conn, schema).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        indexes(state, conn, schema, table).await
+    }
+    fn info_label(&self) -> &'static str {
+        "Indexes"
+    }
+    fn read_only(&self, _conn: &Conn) -> String {
+        "Editing documents in the grid is not available for MongoDB yet.".into()
+    }
 }
 
 // ---------- commands: the collection tab and Info ----------
@@ -441,27 +490,18 @@ pub async fn mongo_find(req: FindRequest, state: State<'_, DbState>, settings: S
 /// the tab's find reads it, so a typo never reaches the server.
 #[tauri::command]
 pub async fn mongo_count(id: String, database: String, collection: String, filter: String, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<u64, PageErr> {
-    console::scope(&id, Who::App, format!("{collection} · Count"), async {
-        let conn = conns::find(&id).map_err(PageErr::server)?;
-        let filter = mongo_shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
-        // could not open: lost, as any tab read's
-        let open = state.open::<MOpen>(&conn, "").await.map_err(|e| PageErr::Lost { message: e.into() })?;
+    let filter = shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
+    let settings = settings.inner();
+    page::tab_read(&state, &id, &[Engine::Mongo], format!("{collection} · Count"), |open: Arc<MOpen>, conn| async move {
         let coll = open.client.database(&database_of(&conn, Some(&database))).collection::<Document>(&collection);
         let text = format!("{}.countDocuments({})", coll_text(&collection), shell(&Bson::Document(filter.clone())));
-        let n = console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(&settings))), |n| console::thousands(*n), err_text).await;
-        match n {
-            Ok(n) => Ok(n),
-            Err(e) if lost(&e) => {
-                state.lose(&conn).await;
-                Err(PageErr::Lost { message: err_text(&e) })
-            }
-            Err(e) => Err(PageErr::server(err_text(&e))),
-        }
+        console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(settings))), |n| console::thousands(*n), err_text).await.map_err(page_err)
     })
     .await
 }
 
 #[derive(Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct CollInfo {
     /// collection, view or timeseries
@@ -491,15 +531,13 @@ pub struct CollInfo {
 /// scanned), summed over shards. Read when the dialog opens and on Refresh, never on its own.
 #[tauri::command]
 pub async fn mongo_stats(id: String, database: Option<String>, collection: String, state: State<'_, DbState>) -> Result<CollInfo, String> {
-    let conn = conns::find(&id)?;
-    console::scope(&id, Who::App, format!("{collection} · Info"), async {
-        let open = state.open::<MOpen>(&conn, "").await?;
-        stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await
-    })
-    .await
+    let what = format!("{collection} · Info");
+    let got = page::tab_read(&state, &id, &[Engine::Mongo], what, |open: Arc<MOpen>, conn| async move { stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await }).await;
+    // the Info dialog shows the words
+    got.map_err(String::from)
 }
 
-async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
+async fn stats(db: &Database, collection: &str) -> Result<CollInfo, PageErr> {
     let collection = collection.to_string();
     let mut info = CollInfo { read_at: conns::now_ms(), kind: "collection".into(), ..Default::default() };
     let listed = console::sent(format!("db.getCollectionInfos({{ name: {} }})", shell(&Bson::String(collection.clone()))))
@@ -526,7 +564,7 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
         Ok(c) => {
             let r = c.try_collect::<Vec<Document>>().await;
             console::log(&st, agg).of(&r, |d| console::count(d.len(), "shard"), err_text).send();
-            r.map_err(|e| err_text(&e))?
+            r.map_err(page_err)?
         }
         // older servers and some hosted tiers: the collStats command
         Err(e) => {
@@ -534,7 +572,7 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, String> {
             let r = console::sent(format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))))
                 .run(db.run_command(doc! { "collStats": collection.clone() }), console::ok, err_text)
                 .await;
-            vec![doc! { "storageStats": r.map_err(|e| err_text(&e))? }]
+            vec![doc! { "storageStats": r.map_err(page_err)? }]
         }
     };
     let add = |a: Option<i64>, b: Option<i64>| match (a, b) {

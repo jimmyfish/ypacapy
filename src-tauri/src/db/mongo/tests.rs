@@ -1,6 +1,5 @@
 use super::exec::{exec, ExecErr, Out};
 use super::*;
-use crate::mongo_shell;
 
 /// A MongoDB to run against, with nothing in it worth keeping: it uses the database ypacapy_test.
 /// YPACAPY_TEST_MONGO=localhost:27017 cargo test --lib mongo -- --ignored
@@ -11,7 +10,7 @@ fn conn() -> Conn {
 
 async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, ExecErr> {
     let open = state.open::<MOpen>(c, "").await.unwrap();
-    let cmd = mongo_shell::parse_command(src).unwrap();
+    let cmd = shell::parse_command(src).unwrap();
     exec(&open.client.database("ypacapy_test"), &open.client, &cmd, limit, 0, Duration::from_secs(10)).await
 }
 

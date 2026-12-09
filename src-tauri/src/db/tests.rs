@@ -39,7 +39,7 @@ fn a_stop_says_why_and_whether_it_closed() {
 /// Where it ran and how the limit reads go to the app in camelCase, and only when the engine says
 #[test]
 fn run_done_says_where_and_how_only_when_set() {
-    let v = serde_json::to_value(RunOutcome::Done(RunDone { at: Some("service ERPPDB1, schema FINANCE".into()), limit_says: Some("fetch first 20".into()), ..Default::default() })).unwrap();
+    let v = serde_json::to_value(RunOutcome::Done(RunDone { finish: Finish { at: Some("service ERPPDB1, schema FINANCE".into()), limit_says: Some("fetch first 20".into()), ..Default::default() }, ..Default::default() })).unwrap();
     assert_eq!(v["at"], "service ERPPDB1, schema FINANCE");
     assert_eq!(v["limitSays"], "fetch first 20");
     let v = serde_json::to_value(RunOutcome::Done(RunDone::default())).unwrap();
@@ -136,15 +136,46 @@ pub(super) fn conn(engine: Engine) -> Conn {
 /// A live test's connection: conn(engine) pointed at the host:port in env var `at` (default `default`, whose port
 /// also stands in when the variable has none), signed in as `user`, with no database picked.
 pub(super) fn live_conn(engine: Engine, at: &str, default: &str, user: &str) -> Conn {
-    let mut c = conn(engine);
     let at = std::env::var(at).unwrap_or_else(|_| default.into());
+    conn_at(engine, &at, default, user)
+}
+
+/// conn(engine) at `at`, "host:port" (the port of `default` when it has none), signed in as `user`, with no database
+/// picked
+fn conn_at(engine: Engine, at: &str, default: &str, user: &str) -> Conn {
+    let mut c = conn(engine);
     let fallback = default.split_once(':').map_or("", |(_, p)| p);
-    let (h, p) = at.split_once(':').unwrap_or((&at, fallback));
+    let (h, p) = at.split_once(':').unwrap_or((at, fallback));
     c.host = Some(h.into());
     c.port = p.parse().ok();
     c.user = Some(user.into());
     c.database = None;
     c
+}
+
+/// A live test's connection from env var `var`, written `user/password@host:port/database` (the port of `default` when
+/// it has none), and its password. None when the variable isn't set: the live tests then pass without doing anything.
+pub(super) fn live_login(engine: Engine, var: &str, default: &str) -> Option<(Conn, String)> {
+    login_of(engine, &std::env::var(var).ok()?, default)
+}
+
+/// `user/password@host:port/database` as a connection and its password; None when it doesn't read that way
+fn login_of(engine: Engine, v: &str, default: &str) -> Option<(Conn, String)> {
+    let (cred, at) = v.trim().rsplit_once('@')?;
+    let (user, pw) = cred.split_once('/')?;
+    let (host_port, database) = at.split_once('/')?;
+    let mut c = conn_at(engine, host_port, default, user);
+    c.database = Some(database.into());
+    Some((c, pw.into()))
+}
+
+/// A DbState holding `c`'s open K, connected with the test's secret (no keychain in tests)
+pub(super) async fn opened<K: Kept>(c: &Conn, secret: Option<String>) -> Result<DbState, OpenErr> {
+    let state = DbState::default();
+    let key = K::key(c, "").map_err(OpenErr::refused)?;
+    let open = K::connect(c, &key, secret).await?;
+    state.keep(key, Arc::new(open));
+    Ok(state)
 }
 
 #[test]
@@ -154,11 +185,20 @@ fn live_conn_reads_host_and_port() {
     assert_eq!(c.engine, Engine::Clickhouse);
 }
 
+#[test]
+fn a_login_reads_user_password_host_port_and_database() {
+    let (c, pw) = login_of(Engine::Oracle, "finance/capy@localhost:1522/FREEPDB1", "localhost:1521").unwrap();
+    assert_eq!((c.host.as_deref(), c.port, c.user.as_deref(), c.database.as_deref(), pw.as_str()), (Some("localhost"), Some(1522), Some("finance"), Some("FREEPDB1"), "capy"));
+    // no port: the default's; a password with an @ in it
+    let (c, pw) = login_of(Engine::Oracle, "ops/p@ss@db.internal/ERP", "localhost:1521").unwrap();
+    assert_eq!((c.host.as_deref(), c.port, c.user.as_deref(), pw.as_str()), (Some("db.internal"), Some(1521), Some("ops"), "p@ss"));
+    assert!(login_of(Engine::Oracle, "no-at-sign", "localhost:1521").is_none());
+}
+
 async fn open(engine: Engine) -> Open {
     let c = conn(engine);
     let pool = connect(&c, "", None, false, 2).await.expect("connect");
-    let (server, mariadb) = server_version(&pool).await.unwrap();
-    Open { pool, server, mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() }
+    Open::new(&c, pool).await.unwrap()
 }
 
 pub(super) fn done(e: Exec) -> Collected {
@@ -206,7 +246,7 @@ async fn postgres_runs() {
     // the database's own error, with psql's caret
     let sql = "select totl from pg_class";
     let e = execute(&o, None, sql, 10, CancellationToken::new(), 10).await.err().unwrap();
-    let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, sql, &conn(Engine::Postgres), 1) else { panic!() };
+    let RunOutcome::Error(RunError { says, title, recover, .. }) = run_error(&e, sql, o.dialect, &conn(Engine::Postgres), 1) else { panic!() };
     assert_eq!(recover, None);
     assert!(title.starts_with("Column \"totl\" does not exist"), "{title}");
     assert!(says.unwrap().contains("LINE 1: select totl from pg_class\n               ^"));
@@ -218,7 +258,7 @@ async fn postgres_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
     // and a save: the transaction is dropped, nothing kept
     let t = Instant::now();
-    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::TimedOut { .. }));
+    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::Stopped(_)));
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // catalog
@@ -241,11 +281,12 @@ async fn postgres_catalog() {
     .await
     .unwrap();
     let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-    let objs = schema_objects(&pool, &schema).await.unwrap();
+    let o = Open::new(&c, pool).await.unwrap();
+    let objs = schema_objects(&o, &schema).await.unwrap();
     let names: Vec<&str> = objs.tables.iter().map(|t| t.name.as_str()).collect();
     assert_eq!(names, ["cust", "ord"]);
     assert_eq!(objs.tables[1].estimate, Some(0));
-    let info = table_catalog(&pool, &schema, "ord", false).await.unwrap();
+    let info = table_catalog(&o, &schema, "ord").await.unwrap();
     let cols: Vec<(&str, &str, bool)> = info.columns.iter().map(|c| (c.name.as_str(), c.ty.as_str(), c.nullable)).collect();
     assert_eq!(cols[0], ("id", "bigint", false));
     assert!(info.columns[0].primary);
@@ -273,7 +314,8 @@ async fn postgres_diagram() {
     .await
     .unwrap();
     let schema = first(&raw_rows(&pool, "select nspname::text from pg_namespace where oid = pg_my_temp_schema()").await.unwrap());
-    let d = serde_json::to_value(erd::diagram(&pool, &schema, None, true).await.unwrap()).unwrap();
+    let o = Open::new(&c, pool).await.unwrap();
+    let d = serde_json::to_value(erd::diagram(&o, &schema, None, true).await.unwrap()).unwrap();
     // views are left out
     let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["cust", "line", "ord", "prof"]);
@@ -286,10 +328,10 @@ async fn postgres_diagram() {
     assert_eq!(d["keys"].as_array().unwrap().len(), 3);
     // picked tables only: line and ord, the composite key between them, nothing of cust or prof
     let picked = ["line".to_string(), "ord".to_string()];
-    let d = serde_json::to_value(erd::diagram(&pool, &schema, Some(&picked), true).await.unwrap()).unwrap();
+    let d = serde_json::to_value(erd::diagram(&o, &schema, Some(&picked), true).await.unwrap()).unwrap();
     let names: Vec<&str> = d["tables"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(names, ["line", "ord"]);
-    let mut l = erd::links(&pool, &schema).await.unwrap();
+    let mut l = erd::links(&o, &schema).await.unwrap();
     l.sort();
     assert_eq!(l, [["line", "ord"], ["ord", "cust"], ["prof", "cust"]].map(|p| p.map(String::from)));
 }
@@ -312,7 +354,7 @@ async fn sqlite_runs() {
     let mut c = conn(Engine::Sqlite);
     c.file = Some(file.to_string_lossy().into_owned());
     let pool = connect(&c, "", None, false, 1).await.unwrap();
-    let o = Open { pool, server: String::new(), mariadb: false, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
+    let o = Open::new(&c, pool).await.unwrap();
     let r = done(execute(&o, None, "select id, name, price, blob, ok, 1 + 1 as two from t", 100, CancellationToken::new(), 10).await.unwrap());
     let s = &r.sets[0];
     assert_eq!(s.rows.len(), 2);
@@ -332,9 +374,9 @@ async fn sqlite_runs() {
     assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
     raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
     raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
-    let objs = schema_objects(&o.pool, "main").await.unwrap();
+    let objs = schema_objects(&o, "main").await.unwrap();
     assert_eq!(objs.tables.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["c", "o", "t"]);
-    let info = table_catalog(&o.pool, "main", "o", false).await.unwrap();
+    let info = table_catalog(&o, "main", "o").await.unwrap();
     assert!(info.columns[0].primary);
     assert_eq!(info.columns[1].references.as_deref(), Some("c.id"));
     assert_eq!(info.foreign_keys[0].on_delete, "cascade");
@@ -343,10 +385,10 @@ async fn sqlite_runs() {
     let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
     assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
     let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
-    assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+    assert_eq!(cols(table_catalog(&o, "main", "t").await.unwrap()), ["id", "label", "price", "ok", "region"]);
     let bad = stmts(&["ALTER TABLE t RENAME COLUMN label TO title", "ALTER TABLE t DROP COLUMN nope"]);
     assert!(matches!(apply(&o, &bad, 10, true).await.unwrap(), Applied::Failed { index: 1, .. }));
-    assert_eq!(cols(table_catalog(&o.pool, "main", "t", false).await.unwrap()), ["id", "label", "price", "ok", "region"]);
+    assert_eq!(cols(table_catalog(&o, "main", "t").await.unwrap()), ["id", "label", "price", "ok", "region"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -367,12 +409,11 @@ async fn mariadb_runs() {
     let pw = || Some("capy".to_string());
     // the MySQL driver, and the server says which of the two it is
     let setup = connect(&c, "", pw(), false, 1).await.expect("connect");
-    assert_eq!(setup.kind(), Sqlx::Mysql);
+    assert!(matches!(setup, Pool::My(_)));
     fetch_raw(&setup, "create database if not exists ypacapy_test").await.unwrap();
     c.database = Some("ypacapy_test".into());
     let pool = connect(&c, "", pw(), false, 3).await.expect("connect");
-    let (server, mariadb) = server_version(&pool).await.unwrap();
-    let o = Open { server, mariadb, pool, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
+    let o = Open::new(&c, pool).await.unwrap();
     assert!(o.server.starts_with("MariaDB 11."), "{}", o.server);
 
     // a database is the schema, and a connection limited to one reads no other
@@ -390,15 +431,15 @@ async fn mariadb_runs() {
     assert_eq!(r.sets[0].rows[1][1].as_deref(), Some("b"));
 
     // the tree and the column editor: MariaDB's defaults are SQL already
-    let objs = schema_objects(&o.pool, "ypacapy_test").await.unwrap();
+    let objs = schema_objects(&o, "ypacapy_test").await.unwrap();
     assert!(objs.tables.iter().any(|t| t.name == "capy_orders"));
-    let info = table_catalog(&o.pool, "ypacapy_test", "capy_orders", o.server.starts_with("MariaDB")).await.unwrap();
+    let info = table_catalog(&o, "ypacapy_test", "capy_orders").await.unwrap();
     let note = info.columns.iter().find(|c| c.name == "note").unwrap();
     assert_eq!(note.default.as_deref(), Some("'pending'"));
     assert!(note.mysql.is_some());
 
     // the diagram
-    let d = erd::diagram(&o.pool, "ypacapy_test", None, false).await.unwrap();
+    let d = erd::diagram(&o, "ypacapy_test", None, false).await.unwrap();
     assert_eq!(serde_json::to_value(&d).unwrap()["keys"].as_array().map(Vec::len), Some(1));
 
     // Cancel: KILL QUERY from another connection
@@ -413,7 +454,7 @@ async fn mariadb_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // read only: a write fails at the server
-    let ro = Open { pool: connect(&c, "", pw(), true, 1).await.unwrap(), server: o.server.clone(), mariadb: o.mariadb, heartbeat: None, tx_pooler: false, tx_path: Default::default() };
+    let ro = Open::new(&c, connect(&c, "", pw(), true, 1).await.unwrap()).await.unwrap();
     assert!(execute(&ro, None, "insert into capy_orders (note) values ('c')", 10, CancellationToken::new(), 10).await.is_err());
 
     done(execute(&o, None, "drop table capy_items, capy_orders", 10, CancellationToken::new(), 30).await.unwrap());
@@ -438,10 +479,10 @@ fn a_save_misses_when_a_row_statement_changes_other_than_one_row() {
     assert!(matches!(miss_of(5, false, 2), Some(super::edits::Applied::Miss { index: 5, n: 2 })));
 }
 
-/// Qdrant's console parses with es_req's parser but gives its own examples, never Elasticsearch's.
+/// Qdrant's console parses with rest::req's parser but gives its own examples, never Elasticsearch's.
 #[test]
 fn qdrant_parse_errors_give_qdrant_examples() {
-    let qd = |src: &str| crate::es_req::parse_with(src, &crate::qd_req::EXAMPLES).expect_err("an error").message;
+    let qd = |src: &str| crate::db::rest::req::parse_with(src, &crate::db::qdrant::guard::EXAMPLES).expect_err("an error").message;
     for src in ["", "   \n\n", "collections/products\n{}", "hello"] {
         let m = qd(src);
         assert!(m.contains("GET collections"), "{src:?}: {m}");
@@ -449,12 +490,12 @@ fn qdrant_parse_errors_give_qdrant_examples() {
         assert!(!m.contains("_cat/indices"), "{src:?}: {m}");
     }
     // a good request still parses
-    assert!(crate::es_req::parse_with("GET collections", &crate::qd_req::EXAMPLES).is_ok());
+    assert!(crate::db::rest::req::parse_with("GET collections", &crate::db::qdrant::guard::EXAMPLES).is_ok());
 }
 
 #[test]
 fn elasticsearch_parse_errors_keep_its_examples() {
-    let es = |src: &str| crate::es_req::parse(src).expect_err("an error").message;
+    let es = |src: &str| crate::db::rest::req::parse(src).expect_err("an error").message;
     assert!(es("").contains("GET _cat/indices?v"));
     assert!(es("hello").contains("GET orders/_search"));
     assert!(!es("hello").contains("GET collections"));
@@ -616,7 +657,7 @@ fn engines_lists_every_variant_once() {
 fn no_connect_and_unread_errors() {
     let mut c = conn(Engine::Postgres);
     c.name = "orders-db".into();
-    let e = RunError::no_connect(&c, "m".into(), 5);
+    let e = RunError::couldnt_connect(&c, "m".into(), 5, true);
     assert_eq!(e.title, "Couldn't connect to orders-db");
     assert_eq!(e.message, "m");
     assert_eq!(e.ms, 5);

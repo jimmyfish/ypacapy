@@ -1,13 +1,18 @@
 //! The console's run on the engines whose guard reads kinds and that send a list, one item after another: Redis's
-//! commands, and the requests of Elasticsearch, OpenSearch and Qdrant. Parse, the write guard, each item in order on
-//! the engine's connection under Cancel and the timeout, the outcome and its history row. The engine says only what
-//! is its own, through Steps.
+//! commands, and the requests of Elasticsearch, OpenSearch and Qdrant. Parse, each item classified once (its kind
+//! decides the guard's ask, whether it wrote and whether the tree is stale), each item in order on the engine's
+//! connection under Cancel and the timeout, the outcome and its history row. The engine says only what is its own,
+//! through Steps.
 //!
-//! MongoDB's run is one statement, not a list: it shares the start, the guard and the history row (Begun).
+//! A MongoDB run is a list of one call: an item can be refused before it's sent (an argument ypacapy can't pass), the
+//! server can stop it at the statement timeout itself, and the client waits a little longer than the server does.
 
 use std::future::Future;
 
+use super::kinds::{self, Class, OpGuard, WriteKind};
+use super::outcome::Finish;
 use super::*;
+pub(in crate::db) use sql_run::Fault;
 
 /// The hint under a lost connection when nothing ran before the item that lost it
 const RESEND: &str = "A read is safe to send again; Capy never resends a write on its own.";
@@ -35,10 +40,19 @@ impl<'a> Begun<'a> {
         self.conn.timeout_s(self.cx.settings)
     }
 
-    /// The write guard on the run's ops (kind, what asks), in the engine's Vocab: Some(the ask) when it wants an
-    /// approval first. The run's approval is spent here.
-    pub async fn ask(&mut self, ops: Ops, unknown: bool) -> Result<Option<RunOutcome>, String> {
-        let ask = guard::check_ops(ops, unknown, self.conn, self.req.approval.take(), self.cx.guard).await?;
+    pub fn conn(&self) -> &Conn {
+        self.conn
+    }
+
+    pub fn settings(&self) -> &SettingsState {
+        self.cx.settings
+    }
+
+    /// The write guard on the run's ops (kind's name, what asks), in the engine's Vocab: Some(the ask) when it wants
+    /// an approval first. The run's approval is spent here.
+    /// `targets`: what the ops that name one act on, for the ask's words.
+    pub async fn ask(&mut self, ops: Vec<(&'static str, String)>, targets: &[(String, guard::Target)], unknown: bool) -> Result<Option<RunOutcome>, String> {
+        let ask = guard::check_ops(ops, targets, unknown, self.conn, self.req.approval.take(), self.cx.guard).await?;
         Ok(ask.map(RunOutcome::Ask))
     }
 
@@ -50,72 +64,80 @@ impl<'a> Begun<'a> {
     }
 }
 
-/// The guard's ops: (kind, what asks)
-pub(in crate::db) type Ops = Vec<(&'static str, String)>;
-
 /// The document and key engines' count for History: what the run changed, else the last set's documents (its rows
 /// when it has none)
 pub(in crate::db) fn doc_rows(sets: &[ResultSet], affected: &Option<u64>) -> Option<i64> {
     affected.map(|a| a as i64).or(sets.last().map(|s| s.docs.as_ref().map_or(s.rows.len(), Vec::len) as i64))
 }
 
-/// The text, read: its items, and what the guard asks about
-pub(in crate::db) struct Parsed<I> {
-    pub items: Vec<I>,
-    pub ops: Ops,
-    /// an item the guard can't read (asked about as unreadable)
-    pub unknown: bool,
-}
-
-/// Why an item didn't come back fine
-pub(in crate::db) enum Fault<R> {
-    /// the connection is gone: the transport's words
-    Lost(String),
-    /// no answer, and the connection isn't gone (HTTP: the request couldn't be sent)
-    NoAnswer(String),
-    /// the server answered with a refusal, which the engine words
-    Refused(R),
-}
-
-/// What one reply shows: its set, its lines in Messages, and whether it changed the tree (a create, a drop)
+/// What one reply shows: its set, and its lines in Messages
 pub(in crate::db) struct Shown {
-    pub set: ResultSet,
+    /// None: nothing to show (a MongoDB call that answered without documents)
+    pub set: Option<ResultSet>,
     pub messages: Vec<String>,
-    pub ddl: bool,
+    /// the row limit ypacapy added to it; the run's is the last item's
+    pub limit: Option<usize>,
 }
+
+/// How an item the server didn't carry out ends the run
+pub(in crate::db) enum Ended {
+    /// the server refused it: the engine's error box (the run sets its ms)
+    Error(RunError),
+    /// the engine wouldn't send it (an argument it can't pass): these words, and nothing was sent
+    NotSent(String),
+    /// the connection is gone, in the engine's words: the run drops it like Fault::Lost
+    Lost(RunError),
+    /// the server itself stopped it (MongoDB's maxTimeMS: Why::Timeout)
+    Stopped(Why),
+}
+
+/// The kind an engine's guard reads its items as
+pub(in crate::db) type KindOf<S> = <<S as Steps>::Guard as OpGuard>::Kind;
 
 /// What an engine brings to the shared run
 pub(in crate::db) trait Steps {
-    /// the connection's open client, kept for the session
-    type Open: Send + Sync;
+    /// the connection's open client, kept for the session: opened once the guard let the run through
+    type Open: Kept;
     /// what one run sends on: Redis's console connection; nothing for HTTP
     type Session: Send;
     /// one request or command, as parsed
     type Item: Send + Sync;
     type Reply: Send + Sync;
-    /// a refusal, as the server sent it
+    /// a refusal, as the server sent it (Fault::Server)
     type Refusal: Send;
+    /// what each item is, for the guard: read once per item, after the parse
+    type Guard: OpGuard;
     /// "request", "command": what the hint names
     const NOUN: &'static str;
 
-    /// The text into items and the guard's ops; or the error box that says why not (nothing was sent). The run sets
-    /// its ms.
-    fn parse(sql: &str, conn: &Conn) -> Result<Parsed<Self::Item>, Box<RunError>>;
-    /// the connection's client, opened once the guard let the run through
-    fn open(state: &DbState, conn: &Conn) -> impl Future<Output = Result<Arc<Self::Open>, String>> + Send;
-    fn session(open: &Self::Open) -> impl Future<Output = Result<Self::Session, Fault<Self::Refusal>>> + Send;
-    /// sends one item, recorded in the console history as it replies
-    fn send(open: &Self::Open, session: &mut Self::Session, item: &Self::Item) -> impl Future<Output = Result<Self::Reply, Fault<Self::Refusal>>> + Send;
-    /// the item is a write: the last one's reply says what it changed
-    fn wrote(item: &Self::Item) -> bool;
+    /// The text into items; or the error box that says why not (nothing was sent). The run sets its ms.
+    fn parse(sql: &str, conn: &Conn) -> Result<Vec<Self::Item>, Box<RunError>>;
+    /// what of an item the guard reads
+    fn guarded(item: &Self::Item) -> &<Self::Guard as OpGuard>::Item;
+    /// How long the run waits on the client for a statement timeout of `timeout_s` (0: none)
+    fn wait_s(timeout_s: u64) -> u64 {
+        timeout_s
+    }
+    fn session(open: &Self::Open, begun: &Begun<'_>) -> impl Future<Output = Result<Self::Session, Fault<Self::Refusal>>> + Send;
+    /// sends one item, recorded in the console history as it replies; `write`: it's a write (the history's flag)
+    fn send(open: &Self::Open, session: &mut Self::Session, item: &Self::Item, write: bool) -> impl Future<Output = Result<Self::Reply, Fault<Self::Refusal>>> + Send;
     /// Cancel, the timeout or a lost connection gave up on the run: Redis drops the console's connection, which may
     /// still have the command running
     fn given_up(_open: &Self::Open) -> impl Future<Output = ()> + Send {
         async {}
     }
-    /// The server's refusal of `item` as an error box; `ran` says what ran before it. The run sets its ms.
-    fn refused(open: &Self::Open, sql: &str, item: &Self::Item, refusal: Self::Refusal, ran: Option<String>) -> impl Future<Output = RunError> + Send;
-    fn shown(open: &Self::Open, conn: &Conn, item: &Self::Item, reply: &Self::Reply, ms: u64) -> Shown;
+    /// The server's refusal of `item`; `ran` says what ran before it
+    fn refused(open: &Self::Open, sql: &str, item: &Self::Item, refusal: Self::Refusal, ran: Option<String>) -> impl Future<Output = Ended> + Send;
+    fn shown(open: &Self::Open, conn: &Conn, item: &Self::Item, write: bool, reply: &Self::Reply, ms: u64) -> Shown;
+    /// The reply left the tree stale (a create, a drop): told by the item's kind, unless the engine knows from the
+    /// reply
+    fn ddl(class: &Class<KindOf<Self>>, _reply: &Self::Reply) -> bool {
+        matches!(class, Class::Write(k) if k.is_ddl())
+    }
+    /// The run ends with rows to show, by the last item: when it reads
+    fn ends_with_rows(write: bool, _reply: &Self::Reply) -> bool {
+        !write
+    }
     /// a last line for Messages, after every reply's
     fn footer(_open: &Self::Open, _conn: &Conn) -> Option<String> {
         None
@@ -124,7 +146,7 @@ pub(in crate::db) trait Steps {
     fn affected(item: &Self::Item, reply: &Self::Reply) -> Option<u64>;
     fn server(open: &Self::Open) -> String;
     /// what the history row names as the database
-    fn history_db(open: &Self::Open) -> String;
+    fn history_db(open: &Self::Open, begun: &Begun<'_>) -> String;
 }
 
 /// "The 3 requests before it ran.": what ran before the item that failed; None when it was the first
@@ -139,37 +161,53 @@ fn ran_before(n: usize, noun: &str) -> Option<String> {
 /// A console run, item by item. The engine's client opens only once the guard let the run through.
 pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let mut begun = Begun::new(req, conn, cx);
-    let Parsed { items, ops, unknown } = match S::parse(&begun.req.sql, conn) {
+    let items = match S::parse(&begun.req.sql, conn) {
         Ok(p) => p,
         Err(e) => return Ok(RunOutcome::Error(RunError { ms: begun.ms(), ..*e })),
     };
-    if let Some(ask) = begun.ask(ops, unknown).await? {
+    // each item's kind, read once: the ask, what wrote and what left the tree stale all come from these
+    let classes: Vec<Class<KindOf<S>>> = items.iter().map(|i| <S::Guard as OpGuard>::classify(S::guarded(i))).collect();
+    if let Some((i, why)) = classes.iter().enumerate().find_map(|(i, c)| if let Class::Refused(why) = c { Some((i, *why)) } else { None }) {
+        let title = format!("Capy won't send {}", <S::Guard as OpGuard>::name(S::guarded(&items[i])));
+        return Ok(RunOutcome::Error(RunError { title, message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ms: begun.ms(), ..Default::default() }));
+    }
+    let ops = kinds::ops_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
+    let targets = kinds::targets_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
+    if let Some(ask) = begun.ask(kinds::named(ops), &targets, classes.contains(&Class::Unknown)).await? {
         return Ok(ask);
     }
+    let wrote = |i: usize| matches!(classes[i], Class::Write(_));
     let (token, running) = cx.db.track(&begun.req.run_id);
     let started_at = conns::now_ms();
-    let open = match S::open(cx.db, conn).await {
+    let open = match cx.db.open::<S::Open>(conn, "").await {
         Ok(o) => o,
-        Err(e) => return Ok(RunOutcome::Error(RunError::no_connect(conn, e, begun.ms()))),
+        Err(e) => {
+            // nothing answered: dropped like a lost run, so the heartbeat opens it again
+            let e = RunError::couldnt_connect(conn, e.message, begun.ms(), e.lost);
+            if e.lost() {
+                cx.db.lose(conn).await;
+            }
+            return Ok(RunOutcome::Error(e));
+        }
     };
     // console history: one entry per item, as each replies; the one in flight when Cancel or the timeout drops the
     // work is told by race. Step holds each reply by its item's index.
     let work = async {
-        let mut session = match S::session(&open).await {
+        let mut session = match S::session(&open, &begun).await {
             Ok(s) => s,
             Err(f) => return Step::Failed(vec![], 0, f),
         };
         let mut done = vec![];
         for (i, item) in items.iter().enumerate() {
             let t1 = Instant::now();
-            match S::send(&open, &mut session, item).await {
+            match S::send(&open, &mut session, item, wrote(i)).await {
                 Ok(r) => done.push((i, r, t1.elapsed().as_millis() as u64)),
                 Err(f) => return Step::Failed(done, i, f),
             }
         }
         Step::Done(done)
     };
-    let step = race(work, &token, begun.timeout_s()).await.unwrap_or_else(Step::Cancelled);
+    let step = race(work, &token, S::wait_s(begun.timeout_s())).await.unwrap_or_else(Step::Cancelled);
     drop(running);
     let elapsed = begun.ms();
     let outcome = match step {
@@ -185,29 +223,43 @@ pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'
                     cx.db.lose(conn).await;
                     RunError::connection_lost(conn, message, ran.unwrap_or_else(|| RESEND.into()), elapsed)
                 }
-                Fault::NoAnswer(message) => RunError { title: format!("The {} didn't get an answer", S::NOUN), message, hint: ran, ..Default::default() },
-                Fault::Refused(r) => S::refused(&open, &begun.req.sql, &items[i], r, ran).await,
+                Fault::Other(message) => RunError { title: format!("The {} didn't get an answer", S::NOUN), message, hint: ran, ..Default::default() },
+                Fault::Server(r) => match S::refused(&open, &begun.req.sql, &items[i], r, ran.clone()).await {
+                    Ended::Error(e) => e,
+                    Ended::NotSent(message) => RunError { title: message.clone(), message, hint: Some(ran.unwrap_or_else(|| format!("Nothing was sent to {}.", conn.name))), ..Default::default() },
+                    Ended::Lost(e) => {
+                        S::given_up(&open).await;
+                        cx.db.lose(conn).await;
+                        e
+                    }
+                    Ended::Stopped(why) => {
+                        let outcome = RunOutcome::cancelled(elapsed, Stop::new(why));
+                        begun.remember(S::history_db(&open, &begun), started_at, elapsed, &outcome).await;
+                        return Ok(outcome);
+                    }
+                },
             };
             RunOutcome::Error(RunError { ms: elapsed, ..e })
         }
         Step::Done(replies) => {
             let mut messages = vec![];
             let mut sets = vec![];
-            let mut ddl = false;
+            let (mut ddl, mut limit) = (false, None);
             for (i, r, t1) in &replies {
-                let shown = S::shown(&open, conn, &items[*i], r, *t1);
+                let shown = S::shown(&open, conn, &items[*i], wrote(*i), r, *t1);
                 messages.extend(shown.messages);
-                ddl |= shown.ddl;
-                sets.push(shown.set);
+                ddl |= S::ddl(&classes[*i], r);
+                limit = shown.limit;
+                sets.extend(shown.set);
             }
             messages.extend(S::footer(&open, conn));
             let (last, last_reply, _) = replies.last().expect("at least one item");
-            let wrote = S::wrote(&items[*last]);
+            let wrote = wrote(*last);
             let affected = if wrote { S::affected(&items[*last], last_reply) } else { None };
-            RunOutcome::Done(RunDone { affected, last_is_query: !wrote, sets, messages: infos(messages), ms: elapsed, limit: None, ddl, server: S::server(&open), ..Default::default() })
+            RunOutcome::Done(RunDone { affected, last_is_query: S::ends_with_rows(wrote, last_reply), sets, messages: infos(messages), ms: elapsed, ddl, server: S::server(&open), finish: Finish { limit, ..Default::default() } })
         }
     };
-    begun.remember(S::history_db(&open), started_at, elapsed, &outcome).await;
+    begun.remember(S::history_db(&open, &begun), started_at, elapsed, &outcome).await;
     Ok(outcome)
 }
 

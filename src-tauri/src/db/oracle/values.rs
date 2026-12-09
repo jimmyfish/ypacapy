@@ -11,6 +11,8 @@ use oracledb::{
     DB_TYPE_TIMESTAMP_LTZ, DB_TYPE_TIMESTAMP_TZ, DB_TYPE_UNKNOWN, DB_TYPE_VECTOR,
 };
 
+use crate::db::hex_upper;
+
 /// What a cell reads of a CLOB, NCLOB or BLOB: 1 MB, the rest stays on the server
 pub(super) const CELL_MAX: usize = 1 << 20;
 
@@ -38,17 +40,6 @@ pub(super) fn is_lob(m: &Metadata) -> bool {
 /// The hidden ROWID column a table tab's read starts with
 pub(super) fn is_rowid(m: &Metadata) -> bool {
     m.db_type() == DB_TYPE_ROWID
-}
-
-/// Bytes as upper-case hex, the way Oracle shows RAW
-pub(super) fn hex(b: &[u8]) -> String {
-    const D: &[u8; 16] = b"0123456789ABCDEF";
-    let mut s = String::with_capacity(b.len() * 2);
-    for x in b {
-        s.push(D[(x >> 4) as usize] as char);
-        s.push(D[(x & 15) as usize] as char);
-    }
-    s
 }
 
 /// A DATE or TIMESTAMP: "2026-12-08 10:06:07", the fraction to `digits` places (TIMESTAMP(6): .418302), and " +00:00"
@@ -145,7 +136,7 @@ fn json_into(v: &JsonValue, out: &mut String) {
         JsonValue::Timestamp(t) => json_str(&stamp(t, if t.nanoseconds() == 0 { 0 } else { 6 }), out),
         JsonValue::IntervalDS(i) => json_str(&interval_ds(i, 6), out),
         JsonValue::IntervalYM(i) => json_str(&interval_ym(i), out),
-        JsonValue::Raw(b) | JsonValue::JsonId(b) => json_str(&hex(b), out),
+        JsonValue::Raw(b) | JsonValue::JsonId(b) => json_str(&hex_upper(b), out),
         JsonValue::Vector(v) => out.push_str(&vector(v)),
         JsonValue::JsonArray(items) => {
             out.push('[');
@@ -210,7 +201,7 @@ fn lob(mut l: Lob, text: bool, cut: &mut bool) -> Result<String, oracledb::Error
         }
     }
     if !text {
-        return Ok(hex(&got));
+        return Ok(hex_upper(&got));
     }
     // cut at CELL_MAX: back to the last whole character
     if let Err(e) = std::str::from_utf8(&got) {
@@ -241,7 +232,7 @@ pub(super) fn cell(row: &mut Row, i: usize, m: &Metadata, cut: &mut bool) -> Res
     } else if t == DB_TYPE_INTERVAL_DS {
         row.get::<Option<OracleIntervalDS>>(i)?.map(|v| interval_ds(&v, digits))
     } else if is(&[DB_TYPE_RAW, DB_TYPE_LONG_RAW]) {
-        row.get::<Option<Vec<u8>>>(i)?.map(|b| hex(&b))
+        row.get::<Option<Vec<u8>>>(i)?.map(|b| hex_upper(&b))
     } else if t == DB_TYPE_BOOLEAN {
         row.get::<Option<bool>>(i)?.map(|b| if b { "true".into() } else { "false".into() })
     } else if t == DB_TYPE_JSON {

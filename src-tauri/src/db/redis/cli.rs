@@ -6,6 +6,8 @@
 //! The write guard reads the command name (and, for a few, a subcommand or option) against the lists below.
 //! A command that is in none of them is asked about as unreadable: ypacapy cannot say whether it writes.
 
+use crate::db::kinds::{self, Class, OpGuard, Row, WriteKind};
+use crate::db::text_err::TextErr;
 use crate::guard::Vocab;
 
 /// One command of the console text
@@ -32,30 +34,14 @@ impl Cmd {
     }
 }
 
-#[derive(Debug, PartialEq)]
-pub struct ParseError {
-    pub message: String,
-    pub line: usize,
-    /// 0-based column, in characters
-    pub column: usize,
-}
-
-impl ParseError {
-    /// redis-cli's complaint, with the line and a caret under the place
-    pub fn says(&self, src: &str) -> String {
-        let line = src.lines().nth(self.line).unwrap_or("");
-        format!("{} at line {}, column {}\n{line}\n{}^", self.message, self.line + 1, self.column + 1, " ".repeat(self.column))
-    }
-}
-
 fn hex(c: char) -> Option<u8> {
     c.to_digit(16).map(|d| d as u8)
 }
 
 /// One line into its words
-fn split_line(line: &str, n: usize) -> Result<Vec<Vec<u8>>, ParseError> {
+fn split_line(line: &str, n: usize) -> Result<Vec<Vec<u8>>, TextErr> {
     let chars: Vec<char> = line.chars().collect();
-    let err = |message: &str, column: usize| ParseError { message: message.into(), line: n, column };
+    let err = |message: &str, column: usize| TextErr::new(message, n, Some(column));
     let mut out = vec![];
     let mut i = 0;
     while i < chars.len() {
@@ -147,7 +133,7 @@ fn split_line(line: &str, n: usize) -> Result<Vec<Vec<u8>>, ParseError> {
 }
 
 /// The console text into commands, one per line
-pub fn parse(src: &str) -> Result<Vec<Cmd>, ParseError> {
+pub fn parse(src: &str) -> Result<Vec<Cmd>, TextErr> {
     let mut cmds = vec![];
     for (n, line) in src.lines().enumerate() {
         let t = line.trim();
@@ -160,15 +146,56 @@ pub fn parse(src: &str) -> Result<Vec<Cmd>, ParseError> {
         }
     }
     if cmds.is_empty() {
-        return Err(ParseError { message: "There is no command to run".into(), line: 0, column: 0 });
+        return Err(TextErr::new("There is no command to run", 0, Some(0)));
     }
     Ok(cmds)
 }
 
 // ---------- the write guard's lists ----------
 
-/// The kinds Commands to ask about lists, in its order (src/types.ts REDIS_KINDS, the same order)
-pub const KINDS: [&str; 12] = ["strings", "hashes", "lists", "sets", "zsets", "streams", "keys", "expire", "flush", "scripts", "server", "KEYS"];
+/// The kinds Commands to ask about lists, in its order (src/types.ts REDIS_KINDS, the same order). KEYS is a read, but
+/// one that blocks the server while it walks every key: it asks as a kind of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RedisKind {
+    Strings,
+    Hashes,
+    Lists,
+    Sets,
+    Zsets,
+    Streams,
+    Keys,
+    Expire,
+    Flush,
+    Scripts,
+    Server,
+    KeysCmd,
+}
+
+/// Final is by command (is_final), not by kind. After keys or flush the tree is stale.
+impl WriteKind for RedisKind {
+    const ROWS: &'static [Row<Self>] = &[
+        Row::of(RedisKind::Strings, "strings"),
+        Row::of(RedisKind::Hashes, "hashes"),
+        Row::of(RedisKind::Lists, "lists"),
+        Row::of(RedisKind::Sets, "sets"),
+        Row::of(RedisKind::Zsets, "zsets"),
+        Row::of(RedisKind::Streams, "streams"),
+        Row::of(RedisKind::Keys, "keys").ddl(),
+        Row::of(RedisKind::Expire, "expire"),
+        Row::of(RedisKind::Flush, "flush").ddl(),
+        Row::of(RedisKind::Scripts, "scripts"),
+        Row::of(RedisKind::Server, "server"),
+        Row::of(RedisKind::KeysCmd, "KEYS"),
+    ];
+    /// Commands to ask about lists them in its order
+    const SORTS_OPS: bool = true;
+    fn at(self) -> usize {
+        self as usize
+    }
+}
+
+/// Every kind's name, in Commands to ask about's order
+pub const KINDS: [&str; 12] = kinds::names(RedisKind::ROWS);
 
 const STRINGS: &[&str] = &["SET", "SETNX", "SETEX", "PSETEX", "MSET", "MSETNX", "APPEND", "INCR", "INCRBY", "INCRBYFLOAT", "DECR", "DECRBY", "SETRANGE", "GETSET", "GETDEL", "GETEX", "SETBIT", "BITOP", "PFADD", "PFMERGE"];
 const HASHES: &[&str] = &["HSET", "HSETNX", "HMSET", "HDEL", "HINCRBY", "HINCRBYFLOAT", "HEXPIRE", "HPEXPIRE", "HEXPIREAT", "HPEXPIREAT", "HPERSIST", "HGETDEL", "HGETEX", "HSETEX"];
@@ -216,54 +243,43 @@ const REFUSED: &[(&str, &str)] = &[
 ];
 
 /// What one command is, for the guard
-#[derive(Debug, PartialEq)]
-pub enum Kind {
-    Read,
-    /// one of KINDS
-    Write(&'static str),
-    /// not on any list: asked about as unreadable
-    Unknown,
-    /// never sent; the reason
-    Refused(&'static str),
-}
-
-pub fn kind(c: &Cmd) -> Kind {
+fn kind(c: &Cmd) -> Class<RedisKind> {
     let name = c.name();
     let n = name.as_str();
     if let Some((_, why)) = REFUSED.iter().find(|(r, _)| *r == n) {
-        return Kind::Refused(why);
+        return Class::Refused(why);
     }
     if n == "CLIENT" && c.upper(1).as_deref() == Some("REPLY") {
-        return Kind::Refused("CLIENT REPLY would stop the replies the console shows.");
+        return Class::Refused("CLIENT REPLY would stop the replies the console shows.");
     }
     let sub = c.upper(1).unwrap_or_default();
-    let w = |k: &'static str| Kind::Write(k);
+    let w = Class::Write;
     match n {
-        "KEYS" => w("KEYS"),
+        "KEYS" => w(RedisKind::KeysCmd),
         // SORT and the geo radius reads write when they STORE
-        "SORT" | "SORT_RO" => if n == "SORT" && c.has("STORE") { w("keys") } else { Kind::Read },
-        "GEORADIUS" | "GEORADIUSBYMEMBER" => if c.has("STORE") || c.has("STOREDIST") { w("zsets") } else { Kind::Read },
+        "SORT" | "SORT_RO" => if n == "SORT" && c.has("STORE") { w(RedisKind::Keys) } else { Class::Read },
+        "GEORADIUS" | "GEORADIUSBYMEMBER" => if c.has("STORE") || c.has("STOREDIST") { w(RedisKind::Zsets) } else { Class::Read },
         // BITFIELD writes with SET or INCRBY; BITFIELD_RO never
-        "BITFIELD" => if c.has("SET") || c.has("INCRBY") { w("strings") } else { Kind::Read },
-        "BITFIELD_RO" => Kind::Read,
-        "CONFIG" => if sub == "GET" || sub == "HELP" { Kind::Read } else { w("server") },
-        "SCRIPT" => if sub == "FLUSH" || sub == "KILL" { w("server") } else { Kind::Read },
-        "FUNCTION" => if matches!(sub.as_str(), "LIST" | "DUMP" | "STATS" | "HELP") { Kind::Read } else { w("scripts") },
-        "ACL" => if matches!(sub.as_str(), "WHOAMI" | "LIST" | "USERS" | "GETUSER" | "CAT" | "LOG" | "DRYRUN" | "GENPASS" | "HELP") { Kind::Read } else { w("server") },
-        "CLIENT" => if matches!(sub.as_str(), "KILL" | "PAUSE" | "UNPAUSE" | "NO-EVICT" | "NO-TOUCH") { w("server") } else { Kind::Read },
-        _ if STRINGS.contains(&n) => w("strings"),
-        _ if HASHES.contains(&n) => w("hashes"),
-        _ if LISTS.contains(&n) => w("lists"),
-        _ if SETS.contains(&n) => w("sets"),
-        _ if ZSETS.contains(&n) => w("zsets"),
-        _ if STREAMS.contains(&n) => w("streams"),
-        _ if KEYS_W.contains(&n) => w("keys"),
-        _ if EXPIRE.contains(&n) => w("expire"),
-        _ if FLUSH.contains(&n) => w("flush"),
-        _ if SCRIPTS.contains(&n) => w("scripts"),
-        _ if SERVER.contains(&n) => w("server"),
-        _ if READS.contains(&n) => Kind::Read,
-        _ => Kind::Unknown,
+        "BITFIELD" => if c.has("SET") || c.has("INCRBY") { w(RedisKind::Strings) } else { Class::Read },
+        "BITFIELD_RO" => Class::Read,
+        "CONFIG" => if sub == "GET" || sub == "HELP" { Class::Read } else { w(RedisKind::Server) },
+        "SCRIPT" => if sub == "FLUSH" || sub == "KILL" { w(RedisKind::Server) } else { Class::Read },
+        "FUNCTION" => if matches!(sub.as_str(), "LIST" | "DUMP" | "STATS" | "HELP") { Class::Read } else { w(RedisKind::Scripts) },
+        "ACL" => if matches!(sub.as_str(), "WHOAMI" | "LIST" | "USERS" | "GETUSER" | "CAT" | "LOG" | "DRYRUN" | "GENPASS" | "HELP") { Class::Read } else { w(RedisKind::Server) },
+        "CLIENT" => if matches!(sub.as_str(), "KILL" | "PAUSE" | "UNPAUSE" | "NO-EVICT" | "NO-TOUCH") { w(RedisKind::Server) } else { Class::Read },
+        _ if STRINGS.contains(&n) => w(RedisKind::Strings),
+        _ if HASHES.contains(&n) => w(RedisKind::Hashes),
+        _ if LISTS.contains(&n) => w(RedisKind::Lists),
+        _ if SETS.contains(&n) => w(RedisKind::Sets),
+        _ if ZSETS.contains(&n) => w(RedisKind::Zsets),
+        _ if STREAMS.contains(&n) => w(RedisKind::Streams),
+        _ if KEYS_W.contains(&n) => w(RedisKind::Keys),
+        _ if EXPIRE.contains(&n) => w(RedisKind::Expire),
+        _ if FLUSH.contains(&n) => w(RedisKind::Flush),
+        _ if SCRIPTS.contains(&n) => w(RedisKind::Scripts),
+        _ if SERVER.contains(&n) => w(RedisKind::Server),
+        _ if READS.contains(&n) => Class::Read,
+        _ => Class::Unknown,
     }
 }
 
@@ -276,32 +292,28 @@ pub fn is_final(ops: &[String]) -> bool {
 }
 
 /// Commands to ask about, for the guard: final by command (is_final), not by kind; after keys or flush the tree is stale
-pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |_, ops| is_final(ops), ddl: &["keys", "flush"] };
+pub static VOCAB: Vocab = Vocab { kinds: &KINDS, is_final: |_, ops| is_final(ops) };
 
-/// The kinds and the commands behind them (kind, COMMAND), and whether any command is unknown; the reason
-/// for the first refused command, if one is
-/// (kind, COMMAND) pairs, in Commands to ask about's order
-pub type Ops = Vec<(&'static str, String)>;
+/// Redis's guard: a command's kind, and how the ask names it
+pub struct RedisGuard;
 
-pub fn kinds(cmds: &[Cmd]) -> Result<(Ops, bool), (usize, &'static str)> {
-    let mut ops: Vec<(&'static str, String)> = vec![];
-    let mut unknown = false;
-    for (i, c) in cmds.iter().enumerate() {
-        match kind(c) {
-            Kind::Refused(why) => return Err((i, why)),
-            Kind::Write(k) => {
-                let op = if matches!(k, "server" | "scripts") && c.args.len() > 1 && matches!(c.name().as_str(), "CONFIG" | "SCRIPT" | "FUNCTION" | "ACL" | "CLIENT") { format!("{} {}", c.name(), c.upper(1).unwrap_or_default()) } else { c.name() };
-                if !ops.iter().any(|(_, o)| *o == op) {
-                    ops.push((k, op));
-                }
-            }
-            Kind::Unknown => unknown = true,
-            Kind::Read => {}
+impl OpGuard for RedisGuard {
+    type Item = Cmd;
+    type Kind = RedisKind;
+    fn classify(c: &Cmd) -> Class<RedisKind> {
+        kind(c)
+    }
+    /// The command (DEL); for a server or scripts write with a subcommand, both (CONFIG SET)
+    fn label(c: &Cmd, k: RedisKind) -> String {
+        if matches!(k, RedisKind::Server | RedisKind::Scripts) && c.args.len() > 1 && matches!(c.name().as_str(), "CONFIG" | "SCRIPT" | "FUNCTION" | "ACL" | "CLIENT") {
+            format!("{} {}", c.name(), c.upper(1).unwrap_or_default())
+        } else {
+            c.name()
         }
     }
-    // in Commands to ask about's order
-    ops.sort_by_key(|(k, _)| KINDS.iter().position(|x| x == k));
-    Ok((ops, unknown))
+    fn name(c: &Cmd) -> String {
+        c.name()
+    }
 }
 
 #[cfg(test)]
@@ -327,26 +339,32 @@ mod tests {
     #[test]
     fn says_where_the_text_is_wrong() {
         let e = parse("GET \"open").unwrap_err();
-        assert_eq!((e.line, e.column), (0, 4));
+        assert_eq!((e.line, e.col), (0, Some(4)));
         assert!(parse("SET k \"a\"b").is_err());
         assert!(parse("# only a comment").is_err());
     }
 
     #[test]
+    fn rows_make_the_vocab() {
+        kinds::rows_in_order::<RedisKind>();
+        kinds::vocab_matches::<RedisKind>(&VOCAB);
+    }
+
+    #[test]
     fn classifies_for_the_guard() {
         let k = |s: &str| kind(&parse(s).unwrap()[0]);
-        assert_eq!(k("get a"), Kind::Read);
-        assert_eq!(k("DEL a b"), Kind::Write("keys"));
-        assert_eq!(k("KEYS session:*"), Kind::Write("KEYS"));
-        assert_eq!(k("CONFIG GET maxmemory"), Kind::Read);
-        assert_eq!(k("config set maxmemory 1gb"), Kind::Write("server"));
-        assert_eq!(k("SORT list STORE out"), Kind::Write("keys"));
-        assert_eq!(k("SORT list"), Kind::Read);
-        assert_eq!(k("JSON.SET doc $ 1"), Kind::Unknown);
-        assert!(matches!(k("SELECT 1"), Kind::Refused(_)));
-        assert!(matches!(k("MULTI"), Kind::Refused(_)));
-        let (ops, unknown) = kinds(&parse("DEL a\nGET b\nEXPIRE c 10\nDEL d").unwrap()).unwrap();
-        assert_eq!(ops, vec![("keys", "DEL".to_string()), ("expire", "EXPIRE".to_string())]);
+        assert_eq!(k("get a"), Class::Read);
+        assert_eq!(k("DEL a b"), Class::Write(RedisKind::Keys));
+        assert_eq!(k("KEYS session:*"), Class::Write(RedisKind::KeysCmd));
+        assert_eq!(k("CONFIG GET maxmemory"), Class::Read);
+        assert_eq!(k("config set maxmemory 1gb"), Class::Write(RedisKind::Server));
+        assert_eq!(k("SORT list STORE out"), Class::Write(RedisKind::Keys));
+        assert_eq!(k("SORT list"), Class::Read);
+        assert_eq!(k("JSON.SET doc $ 1"), Class::Unknown);
+        assert!(matches!(k("SELECT 1"), Class::Refused(_)));
+        assert!(matches!(k("MULTI"), Class::Refused(_)));
+        let (ops, unknown) = kinds::ops_of::<RedisGuard>(&parse("DEL a\nGET b\nEXPIRE c 10\nDEL d").unwrap());
+        assert_eq!(ops, vec![(RedisKind::Keys, "DEL".to_string()), (RedisKind::Expire, "EXPIRE".to_string())]);
         assert!(!unknown);
         assert!(is_final(&["DEL".into()]));
         assert!(!is_final(&["LPUSH".into(), "KEYS".into()]));

@@ -18,7 +18,6 @@
 //! statements, `values` turns items into the grid's text, `errors` reads what went wrong, `run` is the console's run
 //! and `edits` the grid's saves.
 
-use std::collections::VecDeque;
 use std::sync::Mutex as StdMutex;
 
 use aws_config::retry::RetryConfig;
@@ -44,11 +43,9 @@ mod tests;
 pub(super) use edits::apply_edits;
 pub(super) use run::run;
 
+use super::page_memo::PageMemo;
 use super::sql_run::RunErr;
 use errors::{from_sdk, profile_of, test_words, DErr, DyDb};
-
-/// NextTokens kept per connection; past this the oldest go
-const KEPT_PAGES: usize = 400;
 
 /// The tree reads DescribeTable for this many tables at once
 const DESCRIBE_AT_ONCE: usize = 8;
@@ -189,31 +186,8 @@ pub(crate) fn shape_of(d: &TableDescription) -> Shape {
 
 // ---------- the connection ----------
 
-/// A NextToken's place: the text, the page size, and the offset of the page it fetches
-type PageKey = (String, usize, u64);
-
-/// The NextTokens a connection kept, by place; past KEPT_PAGES the first kept go
-#[derive(Default)]
-struct Pages {
-    tokens: HashMap<PageKey, String>,
-    order: VecDeque<PageKey>,
-}
-
-impl Pages {
-    fn get(&self, key: &PageKey) -> Option<String> {
-        self.tokens.get(key).cloned()
-    }
-    fn keep(&mut self, key: PageKey, token: String) {
-        if self.tokens.insert(key.clone(), token).is_none() {
-            self.order.push_back(key);
-        }
-        while self.order.len() > KEPT_PAGES {
-            if let Some(old) = self.order.pop_front() {
-                self.tokens.remove(&old);
-            }
-        }
-    }
-}
+/// A NextToken's place: the text and the page size (the memo adds the offset of the page it fetches)
+type PagePlace = (String, usize);
 
 pub struct DyOpen {
     client: Client,
@@ -223,7 +197,8 @@ pub struct DyOpen {
     pub heartbeat: Option<bool>,
     /// what DescribeTable said, by table: kept for the session, read again by the tree and Keys and indexes
     shapes: StdMutex<HashMap<String, Arc<Shape>>>,
-    pages: StdMutex<Pages>,
+    /// the NextTokens the console's paged selects were given, by place and the offset of the page each fetches
+    pages: PageMemo<PagePlace, String>,
 }
 
 /// The HTTPS client: rustls on ring (as every other engine here), the macOS roots
@@ -284,7 +259,7 @@ fn server_of(conn: &Conn, region: &str) -> String {
 /// Signing in: the client, and its credentials asked for once now, so an expired SSO session or a profile that
 /// isn't there says so when the connection opens, not at its first read
 async fn connect(conn: &Conn, password: Option<String>) -> Result<DyOpen, OpenErr> {
-    let (cfg, region) = sdk_config(conn, password).await?;
+    let (cfg, region) = sdk_config(conn, password).await.map_err(OpenErr::refused)?;
     if let Some(creds) = cfg.credentials_provider() {
         if let Err(e) = creds.provide_credentials().await {
             let text = aws_sdk_dynamodb::error::DisplayErrorContext(&e).to_string();
@@ -337,29 +312,12 @@ impl DyOpen {
         }
         self.describe(table).await
     }
-    fn page_token(&self, key: &PageKey) -> Option<String> {
-        self.pages.lock().ok()?.get(key)
-    }
-    fn keep_page(&self, key: PageKey, token: String) {
-        if let Ok(mut p) = self.pages.lock() {
-            p.keep(key, token);
-        }
-    }
 }
 
 /// A connection's client, opened on first use
 impl Kept for DyOpen {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.dynamodb
-    }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
+    type Key = PerConn;
+    async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
         connect(conn, secret).await
     }
     fn heartbeat(&self) -> Option<bool> {
@@ -503,4 +461,36 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
         indexes.push(TableIndex::new(i.name.clone(), typed_keys(&s, &i.partition, i.sort.as_ref()), m.join(", "), false, false));
     }
     Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
+}
+
+/// DynamoDB: one SDK client per connection, on one region; the region is the tree's only schema, and there are no
+/// databases. PartiQL pages by NextToken; the grid's edits go as one ExecuteTransaction. No foreign keys: no diagram.
+pub(in crate::db) struct Dynamodb;
+
+impl EngineDriver for Dynamodb {
+    type Open = DyOpen;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        table_columns(state, conn, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: &str) -> Result<TableInfo, String> {
+        table_info(state, conn, table).await
+    }
+    fn info_label(&self) -> &'static str {
+        "Keys and indexes"
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        apply_edits(req, conn, cx).await
+    }
 }

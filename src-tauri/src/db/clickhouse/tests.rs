@@ -150,7 +150,7 @@ async fn clickhouse_runs() {
     let e = o.send("select throwIf(number = 3, 'boom') from numbers(10) settings max_block_size = 1", &Opts::default(), 100, |_, _, _| {}).await.unwrap_err();
     assert!(matches!(&e, ChErr::Server(ChServer { code: 395, .. })), "{e:?}");
     let e = o.send("select sleepEachRow(1) from numbers(10) settings max_block_size = 1", &Opts { timeout_s: 1, ..Default::default() }, 100, |_, _, _| {}).await.unwrap_err();
-    let RunOutcome::Error(re) = run_error(&e, &c, 1, &[], 1) else { panic!() };
+    let re = sql_run::error_of(&e, &c, 1, &[], |s| words(s, 1));
     assert_eq!(re.title, "Stopped at the 1 s statement timeout", "{e:?}");
 
     // a session carries SET from one statement to the next
@@ -175,7 +175,7 @@ async fn clickhouse_runs() {
 
     // the catalog: the tree, columns and keys
     let state = DbState::default();
-    state.clickhouse.lock().await.insert(c.id.clone(), Arc::new(ch().await));
+    state.keep(PerConn(c.id.clone()), Arc::new(ch().await));
     let objs = schema_objects(&state, &c, "ypacapy_test").await.unwrap();
     let ev = objs.tables.iter().find(|t| t.name == "capy_events").unwrap();
     assert_eq!((ev.kind.as_str(), ev.estimate), ("table", Some(1000)));

@@ -178,7 +178,7 @@ async fn catalog_checks() {
     let cfg = config(&c, "capy", pw());
     let first = dial(&cfg, false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     let open = Arc::new(SOpen::new(cfg, false, Duration::from_secs(5), first, "SQL Server".into(), None));
-    state.mssql.lock().await.insert(("t".into(), "capy".into()), open.clone());
+    state.keep::<SOpen>(("t".into(), "capy".into()), open.clone());
 
     let info = open_info(&state, &c, "capy").await.unwrap();
     assert_eq!(info.database, "capy");

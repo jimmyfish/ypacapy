@@ -18,18 +18,20 @@ use tiberius::{AuthMethod, Client, ColumnData, ColumnType, Config, EncryptionLev
 use tokio::net::TcpStream;
 use tokio_util::compat::{Compat, TokioAsyncWriteCompatExt};
 
-use super::idle::{self, Idle, Shut};
+use super::idle::{self, Checkout, Idle};
+use super::sql_run::Failed;
 use super::*;
 use crate::conns::TlsMode;
 use crate::guard::Batch;
 
 type MsClient = Client<Compat<TcpStream>>;
-pub(super) type Rows = Vec<Vec<Option<String>>>;
 
 /// Clients per connection and database: the console's tabs, a table tab and the tree at once
 const CLIENTS: usize = 4;
 /// An idle client older than this answers `select 1` before it's used again (servers drop idle sessions)
 const STALE: Duration = Duration::from_secs(30);
+/// How long a stale idle client gets to answer `select 1` before a new one is opened instead
+const PING_WAIT: Duration = Duration::from_secs(5);
 /// How long Cancel waits for SQL Server to acknowledge the attention before it closes the connection
 const ATTENTION_WAIT: Duration = Duration::from_secs(5);
 
@@ -58,20 +60,43 @@ impl SOpen {
         SOpen { cfg, named, wait, idle, server, heartbeat }
     }
 
-    pub(super) async fn lease(&self) -> Result<Lease, TError> {
-        let permit = self.idle.permit(self.wait).await.map_err(|shut| match shut {
-            Shut::Closed => io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into()),
-            // every slot busy is not a lost connection: not Io, so is_lost keeps the pool and the runs on it
-            Shut::Busy => TError::Conversion(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs()).into()),
-        })?;
-        // one that doesn't answer is dropped, which closes it
-        while let Some((mut c, stale)) = self.idle.take() {
-            if !stale || ping(&mut c, Duration::from_secs(5)).await {
-                return Ok(self.idle.lease(permit, c));
-            }
+    /// A client of its own for one run, save or catalog read: once one of CLIENTS is free (waiting `wait` at most), an
+    /// idle one that still answers (one that doesn't is dropped, which closes it), else a new one
+    pub(super) async fn lease(&self) -> Result<Lease, LeaseErr> {
+        let answers = |mut c: MsClient| async move { ping(&mut c, PING_WAIT).await.then_some(c) };
+        let fresh = |permit| async move { Ok::<_, TError>((dial(&self.cfg, self.named, self.wait).await?, permit)) };
+        self.idle.checkout(self.wait, answers, fresh).await.map_err(|e| match e {
+            Checkout::Closed => LeaseErr::Open(io_err(std::io::ErrorKind::NotConnected, "The connection was closed.".into())),
+            Checkout::Busy => LeaseErr::Busy(format!("All {CLIENTS} connections stayed busy for {} s.", self.wait.as_secs())),
+            Checkout::Dial(e) => LeaseErr::Open(e),
+        })
+    }
+}
+
+/// Why there's no client to lease
+pub(super) enum LeaseErr {
+    /// every client stayed busy for the whole wait: the words. Not a lost connection: the pool and the runs on it stay.
+    Busy(String),
+    /// no client could be opened (a closed connection reads as one): the driver's error
+    Open(TError),
+}
+
+/// A lease that failed, as a run's or a save's failure: every client busy is the run's error, as Oracle's busy sessions
+/// are (never "Couldn't connect"); a client that couldn't be opened is a failed connect, lost when nothing answered
+pub(super) fn lease_failed(e: LeaseErr) -> Failed<TError> {
+    match e {
+        LeaseErr::Busy(words) => Failed::Run(TError::Conversion(words.into())),
+        LeaseErr::Open(e) => Failed::Connect(open_err(&e)),
+    }
+}
+
+/// A catalog read words either the same way: its message
+impl From<LeaseErr> for TError {
+    fn from(e: LeaseErr) -> Self {
+        match e {
+            LeaseErr::Busy(words) => TError::Conversion(words.into()),
+            LeaseErr::Open(e) => e,
         }
-        let c = dial(&self.cfg, self.named, self.wait).await?;
-        Ok(self.idle.lease(permit, c))
     }
 }
 
@@ -179,15 +204,6 @@ async fn version(c: &mut MsClient) -> Result<(String, String), TError> {
 /// field is where a SQL Server connection starts, not a limit (see `pinned`): any database asked for opens.
 impl Kept for SOpen {
     type Key = (String, String);
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<Self::Key, Arc<Self>>> {
-        &state.mssql
-    }
-    fn key(conn: &Conn, database: &str) -> Result<Self::Key, String> {
-        Ok((conn.id.clone(), database.to_string()))
-    }
-    fn conn_id(key: &Self::Key) -> &str {
-        &key.0
-    }
     async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
         let cfg = config(conn, &key.1, secret);
         let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
@@ -204,23 +220,21 @@ impl Kept for SOpen {
     async fn beat(&self) -> Option<bool> {
         // None after close, too
         let slot = self.idle.try_permit()?;
-        if let Some((mut c, _)) = self.idle.take() {
+        let check = |mut c: MsClient| async move {
             let ok = console::ping("select 1", BEAT_WAIT, async { if ping(&mut c, BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
-            if ok {
-                // back idle as the lease ends
-                drop(self.idle.lease(slot, c));
-                return Some(true);
-            }
-            // dropped, which closes it; the fresh one below is tried under the same slot
-            drop(c);
-        }
-        let fresh = async {
-            let mut c = dial(&self.cfg, self.named, BEAT_WAIT).await?;
-            let s = c.simple_query("select 1").await?;
-            s.into_results().await?;
-            Ok::<_, TError>(c)
+            ok.then_some(c)
         };
-        Some(console::ping("select 1", BEAT_WAIT, fresh, |_| "1 row".into(), ms_err).await)
+        // tried under the same slot; it closes again after (only an idle one that answered goes back)
+        let fresh = |slot| async move {
+            let open = async {
+                let mut c = dial(&self.cfg, self.named, BEAT_WAIT).await?;
+                let s = c.simple_query("select 1").await?;
+                s.into_results().await?;
+                Ok::<_, TError>(c)
+            };
+            if console::ping("select 1", BEAT_WAIT, open, |_| "1 row".into(), ms_err).await { Ok((None, slot)) } else { Err(()) }
+        };
+        Some(self.idle.beat(slot, check, fresh).await.is_ok())
     }
     /// a run still holding a client keeps it until it ends; the idle ones close now
     fn closed(gone: Vec<Arc<Self>>) {
@@ -294,7 +308,6 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
 
 pub async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.open::<SOpen>(conn, database).await?;
-    let first_col = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect::<Vec<_>>();
     // the person's databases first, then master, model, msdb and tempdb
     let databases = first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?);
     let cur = catalog(&open, "select db_name(), schema_name()", &[]).await?;
@@ -313,11 +326,48 @@ fn r_or(s: String, or: &str) -> String {
     }
 }
 
+/// SQL Server: GO batches, top or offset … fetch, TDS attention on Cancel
+pub(in crate::db) struct Mssql;
+
+impl EngineDriver for Mssql {
+    type Open = SOpen;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn, database).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        schema_objects(state, conn, database, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        table_columns(state, conn, database, schema, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        table_info(state, conn, database, schema, table).await
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        apply_edits(req, conn, cx).await
+    }
+    const DIAGRAMS: bool = true;
+    async fn diagram(&self, open: &SOpen, _conn: &Conn, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        erd::sqlserver::diagram(open, schema, picked).await
+    }
+    async fn links(&self, open: &SOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        erd::sqlserver::links(open, schema).await
+    }
+}
+
 mod edits;
 mod run;
 mod schema;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod busy_tests;
 
 pub use edits::apply_edits;
 pub use run::run;

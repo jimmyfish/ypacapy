@@ -46,9 +46,7 @@ pub(in crate::db) async fn diagram(open: &crate::db::duckdb::DkOpen, s: &str, pi
             &binds,
         )
         .await?;
-    let mut tables = tables_of(&cols);
-    add_uniques(&mut tables, &uniques);
-    Ok(SchemaDiagram { tables, keys: keys_of(&keys) })
+    Ok(assemble(&cols, &keys, &uniques))
 }
 
 /// Which tables of the schema reference which (referencing, referenced)
@@ -60,5 +58,5 @@ pub(in crate::db) async fn links(open: &crate::db::duckdb::DkOpen, s: &str) -> R
             &[s],
         )
         .await?;
-    Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
+    Ok(pairs(&rows))
 }

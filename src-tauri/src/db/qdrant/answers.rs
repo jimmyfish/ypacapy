@@ -63,13 +63,8 @@ impl Console for QOpen {
     fn stand_in(&self) -> String {
         server_line(self)
     }
-    const EXAMPLES: &'static es_req::Examples = &qd_req::EXAMPLES;
-    fn kind(r: &Req) -> Kind {
-        qd_req::kind(r)
-    }
-    fn ops(reqs: &[Req]) -> es_req::Ops {
-        qd_req::kinds(reqs)
-    }
+    type Guard = super::guard::QdGuard;
+    const EXAMPLES: &'static Examples = &super::guard::EXAMPLES;
     /// Qdrant's error: 400 Bad Request: Wrong input: Vector dimension error: expected dim: 768, got 4. The reason is
     /// Qdrant's own words, after the status.
     fn says(r: &Resp) -> Said {
@@ -125,19 +120,17 @@ impl Console for QOpen {
         let (title, hint) = titled(reason);
         Refused { title, hint, fix: None }
     }
-    fn reply(r: &Req, resp: &Resp, ms: u64) -> Reply {
+    fn reply(_r: &Req, write: bool, resp: &Resp, ms: u64) -> Reply {
         let mut set = shown(resp);
         let mut notes: Vec<String> = set.note.iter().cloned().collect();
         let v = resp.value();
         let took = v.as_ref().and_then(|v| v.get("time").and_then(Value::as_f64)).map(|s| format!(" ({} ms Qdrant's own time)", (s * 1000.0).round())).unwrap_or_default();
-        let mut ddl = false;
-        if let (Kind::Write(k), Some(v)) = (qd_req::kind(r), &v) {
+        if let (true, Some(v)) = (write, &v) {
             notes.extend(wrote_line(v));
-            ddl = qd_req::VOCAB.is_ddl(k);
         }
         if set.columns.is_empty() && set.docs.is_none() {
             set.note = None;
         }
-        Reply { set, line: format!("{} in {ms} ms{took}", Self::short(resp)), notes, ddl }
+        Reply { set, line: format!("{} in {ms} ms{took}", Self::short(resp)), notes }
     }
 }

@@ -1,5 +1,5 @@
 //! What the HTTP engines share. Elasticsearch, OpenSearch and Qdrant speak JSON over HTTP (reqwest, rustls), and
-//! their consoles take the same text (es_req parses it: a method line, then a JSON body). ClickHouse uses the client,
+//! their consoles take the same text (req.rs parses it: a method line, then a JSON body). ClickHouse uses the client,
 //! the sign-in and the open/cache/heartbeat here, with a console run of its own (clickhouse.rs). This holds:
 //! - the HTTP client for a connection, one request recorded in the console history, and its answer (Resp)
 //! - a JSON answer as a table: objects flattened to dotted paths, columns in first-seen order
@@ -14,11 +14,13 @@ use serde_json::Value;
 
 use super::*;
 use crate::conns::TlsMode;
-use crate::es_req::{self, Kind, Req};
 
+pub mod req;
 mod run;
 
+use req::{Examples, Req};
 pub use run::{run, Console, Refused, Reply};
+pub(in crate::db) use super::client::test;
 #[cfg(test)]
 pub(in crate::db) use run::Call;
 
@@ -185,10 +187,9 @@ impl<C: Console> Http<C> {
 pub trait RestClient: Send + Sync + Sized + 'static {
     /// the engines this client serves: a tab's read on any other connection is refused
     const ENGINES: &'static [Engine];
-    /// the open clients, by connection id
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>>;
-    /// opens a client: what the server says it is, signed in with the keychain's secret
-    fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, String>> + Send;
+    /// opens a client: what the server says it is, signed in with the keychain's secret. Lost when nothing answered
+    /// (`lost`, or a read's PageErr::Lost).
+    fn connect(conn: &Conn, secret: Option<String>) -> impl Future<Output = Result<Self, OpenErr>> + Send;
     fn http(&self) -> &Http<Self>;
     /// the heartbeat's request: a method and a path
     const PING: (Method, &'static str);
@@ -200,74 +201,45 @@ pub trait RestClient: Send + Sync + Sized + 'static {
     }
 }
 
-/// A REST client is kept like any driver's open one (kept::open, close, heartbeat): one per connection, opened on
-/// demand and kept for the session, C::PING its heartbeat
-impl<C: RestClient> Kept for C {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        <C as RestClient>::cache(state)
-    }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
-        Ok(<C as RestClient>::connect(conn, secret).await?)
-    }
-    fn heartbeat(&self) -> Option<bool> {
-        self.http().heartbeat
-    }
-    async fn beat(&self) -> Option<bool> {
-        let (method, path) = C::PING;
-        let line = format!("{method} /{path}");
-        let rq = self.http().call(method, path);
-        let call = async move { rq.send().await.and_then(|r| r.error_for_status()) };
-        Some(console::ping(&line, BEAT_WAIT, call, |r| r.status().as_u16().to_string(), err_text).await)
-    }
-}
-
-/// A connection's open client, for a tab's read. One that fails to open is lost: opening is part of connecting.
-pub(super) async fn open_of<C: RestClient>(state: &DbState, id: &str) -> Result<Arc<C>, PageErr> {
-    let conn = conns::find(id).map_err(PageErr::server)?;
-    if !C::ENGINES.contains(&conn.engine) {
-        let names: Vec<&str> = C::ENGINES.iter().map(|e| e.label()).collect();
-        return Err(PageErr::server(format!("This connection isn't {}", names.join(" or "))));
-    }
-    state.open::<C>(&conn, "").await.map_err(|e| PageErr::Lost { message: e.into() })
+/// Opening the connection: the kept client, and what stands in for a database and a schema
+pub(super) async fn open_info<C: Console>(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
+    let open = state.open::<C>(conn, "").await?;
+    Ok(OpenInfo::single(open.server(), open.stand_in()))
 }
 
 /// One read a tab (or a tree row) makes, in the console history as "<name> · <what>": the name as a path segment
-/// (`path`: the engine's segment for it), the connection's client, then `read` with both. A box the read needs is
-/// checked before this, so one that's refused is refused before the client opens.
+/// (`path`: the engine's segment for it, checked before anything opens), then `read` with the connection's client and
+/// the segment (page::tab_read)
 pub(super) async fn tab_read<C, T, F, Fut>(state: &DbState, id: &str, name: &str, path: fn(&str) -> Result<String, PageErr>, what: &str, read: F) -> Result<T, PageErr>
 where
     C: RestClient,
     F: FnOnce(Arc<C>, String) -> Fut,
     Fut: Future<Output = Result<T, PageErr>>,
 {
-    console::scope(id, Who::App, format!("{name} · {what}"), async {
-        let seg = path(name)?;
-        let open = open_of::<C>(state, id).await?;
-        read(open, seg).await
-    })
-    .await
+    let seg = path(name)?;
+    super::page::tab_read::<C, _, _, _>(state, id, <C as RestClient>::ENGINES, format!("{name} · {what}"), |open, _| read(open, seg)).await
 }
 
-/// New connection > Test: a client of its own (not kept), the engine's own read, timed together
-pub(super) async fn test<C: RestClient>(conn: &Conn, secret: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let open = C::connect(conn, secret).await?;
-    let (server, note) = open.tested().await?;
-    Ok(TestResult { server, ms: t.elapsed().as_millis() as u64, note, mismatch: None })
+/// A REST console's driver, one per client type: Elasticsearch and OpenSearch (`EOpen`), Qdrant (`QOpen`). Each
+/// reads its console text with its own guard (elastic/guard.rs, qdrant/guard.rs); connecting, Test, the run and the
+/// heartbeat are this module's. Their sidebars are their own, and documents have no declared columns.
+pub(in crate::db) struct Rest<C>(PhantomData<fn() -> C>);
+
+impl<C> Rest<C> {
+    pub const NEW: Rest<C> = Rest(PhantomData);
 }
 
-/// Opening the connection: the kept client, and what stands in for a database and a schema
-pub(super) async fn open_info<C: Console>(state: &DbState, conn: &Conn) -> Result<OpenInfo, String> {
-    let open = state.open::<C>(conn, "").await?;
-    let s = open.stand_in();
-    Ok(OpenInfo { server: open.server(), databases: vec![s.clone()], database: s.clone(), schemas: vec![s.clone()], default_schema: s })
+impl<C: Console> EngineDriver for Rest<C> {
+    type Open = C;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test::<C>(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        open_info::<C>(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run::<C>(req, &conn, cx).await
+    }
 }
 
 
@@ -313,54 +285,11 @@ fn request_text(method: &Method, path: &str, body: Option<&str>) -> String {
     }
 }
 
-/// Why something a tab reads (a page of hits or points, a count, an index's info) didn't come, as the tab shows it
-#[derive(Serialize, Debug)]
-#[serde(tag = "kind", rename_all = "camelCase")]
-pub enum PageErr {
-    /// a box of the tab (Elasticsearch: query, sort, _source; Qdrant: filter, payload, order, point, vector)
-    /// isn't what the server takes: read here, so nothing was sent. The title, and the whole message under it.
-    Box { field: &'static str, title: String, message: String },
-    /// the server took the request and refused a box's value (Qdrant: a vector of the wrong size)
-    Rejected { field: &'static str, title: String, message: String },
-    /// the server didn't answer, or the connection couldn't open
-    Lost { message: String },
-    /// the server wants an index on a field before it takes what a box asked (Qdrant: order_by on a field without a
-    /// range index). The tab offers to make it: a write, behind the guard. The title and the hint, in the engine's
-    /// words.
-    NeedsIndex { field: String, title: String, hint: String, message: String },
-    /// anything else the server said, or a read that can't be asked for
-    Server { message: String },
-}
-
+/// A transport error: lost when the server is gone
 impl PageErr {
-    /// A box's text the server wouldn't take: "The filter isn't JSON", and what's wrong with it when there's more
-    pub fn bad(field: &'static str, title: impl Into<String>, more: Option<String>) -> PageErr {
-        let title = title.into();
-        let message = match more {
-            Some(m) => format!("{title}: {m}"),
-            None => format!("{title}."),
-        };
-        PageErr::Box { field, title, message }
-    }
-    pub fn server(message: impl Into<String>) -> PageErr {
-        PageErr::Server { message: message.into() }
-    }
-    /// A transport error: lost when the server is gone
     pub fn sent(e: reqwest::Error) -> PageErr {
         let message = err_text(&e);
         if lost(&e) { PageErr::Lost { message } } else { PageErr::Server { message } }
-    }
-    pub fn message(&self) -> &str {
-        match self {
-            PageErr::Box { message, .. } | PageErr::Rejected { message, .. } | PageErr::Lost { message } | PageErr::NeedsIndex { message, .. } | PageErr::Server { message } => message,
-        }
-    }
-}
-
-/// Where only words go (connecting, the tree), the error is its message
-impl From<PageErr> for String {
-    fn from(e: PageErr) -> String {
-        e.message().to_string()
     }
 }
 

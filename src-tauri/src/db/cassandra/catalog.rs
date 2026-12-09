@@ -40,6 +40,11 @@ pub(super) async fn query_rows(s: &Session, sql: &str, params: &[&str]) -> Resul
         .await
 }
 
+/// The first column of each row, rows whose first cell is NULL left out: a catalog read of names
+fn names(rows: Rows) -> Vec<String> {
+    rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()
+}
+
 /// Where a keyspace's tables and columns are listed: Cassandra 4 and up keep the virtual keyspaces' in
 /// system_virtual_schema
 fn schema_of(ks: &str) -> &'static str {
@@ -54,11 +59,11 @@ fn schema_of(ks: &str) -> &'static str {
 /// one asked for, else the connection's own, else the first that isn't Cassandra's.
 pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<OpenInfo, String> {
     let o = state.open::<COpen>(conn, "").await?;
-    let s = o.any().await.map_err(|e| e.text())?;
-    let mut all: Vec<String> = query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await.map_err(|e| e.text())?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
+    let s = o.any().await?;
+    let mut all = names(query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await?);
     // Cassandra 4 and up: system_views and system_virtual_schema live in the virtual schema
     if let Ok(v) = query_rows(&s, "select keyspace_name from system_virtual_schema.keyspaces", &[]).await {
-        all.extend(v.into_iter().filter_map(|r| r.into_iter().next().flatten()));
+        all.extend(names(v));
     }
     all.sort();
     all.dedup();
@@ -75,10 +80,9 @@ pub async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<O
 /// row counts: Cassandra has none to read without scanning.
 pub async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Result<SchemaObjects, String> {
     let o = state.open::<COpen>(conn, "").await?;
-    let s = o.any().await.map_err(|e| e.text())?;
+    let s = o.any().await?;
     let schema = schema_of(ks);
-    let names = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect::<Vec<_>>();
-    let mut tables: Vec<TreeTable> = names(query_rows(&s, &format!("select table_name from {schema}.tables where keyspace_name = ?"), &[ks]).await.map_err(|e| e.text())?)
+    let mut tables: Vec<TreeTable> = names(query_rows(&s, &format!("select table_name from {schema}.tables where keyspace_name = ?"), &[ks]).await?)
         .into_iter()
         .map(|name| TreeTable { name, kind: "table".into(), estimate: None })
         .collect();
@@ -109,9 +113,9 @@ struct CqlCol {
 /// A table's (or view's) columns in Cassandra's own order: the partition key, the clustering columns, then the rest
 /// by name
 async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, String> {
-    let s = o.any().await.map_err(|e| e.text())?;
+    let s = o.any().await?;
     let sql = format!("select column_name, type, kind, position, clustering_order from {}.columns where keyspace_name = ? and table_name = ?", schema_of(ks));
-    let rows = query_rows(&s, &sql, &[ks, table]).await.map_err(|e| e.text())?;
+    let rows = query_rows(&s, &sql, &[ks, table]).await?;
     let mut cols: Vec<CqlCol> = rows.iter().map(|r| CqlCol { name: col(r, 0), ty: col(r, 1), kind: col(r, 2), position: col(r, 3).parse().unwrap_or(-1), order: col(r, 4) }).collect();
     let rank = |k: &str| match k {
         "partition_key" => 0,
@@ -157,12 +161,12 @@ pub async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &str) -> 
     if !cols.is_empty() {
         indexes.push(TableIndex::new("PRIMARY KEY", vec![primary_key(&cols)], "partition, clustering", true, true));
     }
-    let s = o.any().await.map_err(|e| e.text())?;
+    let s = o.any().await?;
     // options is a map<text, text>: its target is the column, or keys(col), values(col) …
     // the virtual keyspaces have no system_schema.indexes rows; a cluster without the table says Invalid: none
     let rows = match query_rows(&s, "select index_name, kind, options from system_schema.indexes where keyspace_name = ? and table_name = ?", &[ks, table]).await {
         Err(CErr::Server(CDb { e: DbError::Invalid, .. })) => vec![],
-        r => r.map_err(|e| e.text())?,
+        r => r?,
     };
     for r in rows {
         let opts: Value = serde_json::from_str(&col(&r, 2)).unwrap_or(Value::Null);

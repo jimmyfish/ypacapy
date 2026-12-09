@@ -28,9 +28,20 @@ pub(in crate::db) enum Shut {
     Busy,
 }
 
+/// Why a checkout gave no lease
+#[derive(Debug)]
+pub(in crate::db) enum Checkout<E> {
+    /// the connection was closed (before or while waiting)
+    Closed,
+    /// every slot stayed taken for the whole wait: the run's error, never a failed connect
+    Busy,
+    /// none idle answered and a new one didn't open: the engine's error
+    Dial(E),
+}
+
 /// Drops what closes (a connection, with its permit after it) on a blocking thread: a sign-off waits on the server.
 /// Inline when there's no tokio runtime to hand it to.
-fn drop_off<T: Send + 'static>(gone: T) {
+pub(in crate::db) fn drop_off<T: Send + 'static>(gone: T) {
     match tokio::runtime::Handle::try_current() {
         Ok(rt) => drop(rt.spawn_blocking(move || drop(gone))),
         Err(_) => drop(gone),
@@ -110,6 +121,51 @@ impl<C: Send + 'static> Idle<C> {
         idle.pop().map(|(c, at)| (c, at.elapsed() >= self.store.stale))
     }
 
+    /// A connection for one run, save or catalog read (SQL Server's clients and Oracle's sessions alike): once one of
+    /// the `cap` slots is free (waiting up to `wait`), the idle one put back last, `ping`ed first when it sat longer
+    /// than `stale` (Some: it answered; one that didn't is dropped, which closes it, and the next one tried); none
+    /// left, a new one from `dial`. `dial` holds the slot and hands it back with the connection, so one that signs in
+    /// after the caller gave up on it can keep the slot until it has closed (Oracle's, on its thread).
+    pub async fn checkout<E>(
+        &self,
+        wait: Duration,
+        mut ping: impl AsyncFnMut(C) -> Option<C>,
+        dial: impl AsyncFnOnce(Permit) -> Result<(C, Permit), E>,
+    ) -> Result<Lease<C>, Checkout<E>> {
+        let permit = self.permit(wait).await.map_err(|shut| match shut {
+            Shut::Closed => Checkout::Closed,
+            Shut::Busy => Checkout::Busy,
+        })?;
+        while let Some((c, stale)) = self.take() {
+            if !stale {
+                return Ok(self.lease(permit, c));
+            }
+            if let Some(c) = ping(c).await {
+                return Ok(self.lease(permit, c));
+            }
+        }
+        let (c, permit) = dial(permit).await.map_err(Checkout::Dial)?;
+        Ok(self.lease(permit, c))
+    }
+
+    /// The heartbeat under `permit` (try_permit's): `check` on the idle one put back last (Some: it answered, and goes
+    /// back idle; one that didn't is dropped, which closes it); when none was idle or it didn't answer, `fresh` opens a
+    /// new one and checks it, to tell a stale connection from a server that's gone (Ok(Some): it goes idle). Err: the
+    /// new one's.
+    pub async fn beat<E>(&self, permit: Permit, check: impl AsyncFnOnce(C) -> Option<C>, fresh: impl AsyncFnOnce(Permit) -> Result<(Option<C>, Permit), E>) -> Result<(), E> {
+        if let Some((c, _)) = self.take() {
+            if let Some(c) = check(c).await {
+                // back idle as the lease ends
+                drop(self.lease(permit, c));
+                return Ok(());
+            }
+        }
+        if let (Some(c), permit) = fresh(permit).await? {
+            drop(self.lease(permit, c));
+        }
+        Ok(())
+    }
+
     /// A connection handed out under `permit`: it comes back when the lease ends
     pub fn lease(&self, permit: Permit, c: C) -> Lease<C> {
         Lease { c: Some(c), permit: Some(permit), store: self.store.clone(), keep: AtomicBool::new(true) }
@@ -173,6 +229,10 @@ impl<C: Send + 'static> Drop for Lease<C> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "idle_tests.rs"]
+mod idle_tests;
 
 #[cfg(test)]
 mod tests {

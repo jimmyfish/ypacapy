@@ -1,18 +1,18 @@
 //! The console's run: each command in turn on the console's connection, through the shared runner (step_run).
-//! Here: the parse, the guard's kinds, the WRONGTYPE fix and how a reply shows.
+//! Here: the parse, the WRONGTYPE fix and how a reply shows; the guard's kinds are cli.rs's.
 
 use super::types::RedisType;
 use super::values::{query, summary, table};
 use super::*;
-use crate::db::step_run::{self, Fault, Parsed, Shown, Steps};
-use crate::redis_cli::{self, Cmd, Kind};
+use super::cli::{self, Cmd, RedisGuard};
+use crate::db::step_run::{self, Begun, Ended, Fault, Shown, Steps};
 
 /// Redis's part of the shared run
 struct RedisSteps;
 
 /// A lost connection, or the server's error
 fn fault(e: RedisError) -> Fault<RedisError> {
-    if lost(&e) { Fault::Lost(err_text(&e)) } else { Fault::Refused(e) }
+    if lost(&e) { Fault::Lost(err_text(&e)) } else { Fault::Server(e) }
 }
 
 impl Steps for RedisSteps {
@@ -21,33 +21,26 @@ impl Steps for RedisSteps {
     type Item = Cmd;
     type Reply = Value;
     type Refusal = RedisError;
+    type Guard = RedisGuard;
     const NOUN: &'static str = "command";
 
-    fn parse(sql: &str, conn: &Conn) -> Result<Parsed<Cmd>, Box<RunError>> {
-        let cmds = redis_cli::parse(sql).map_err(|e| Box::new(RunError::unread(conn, "Capy couldn't make sense of the command", Some(e.says(sql)), e.message.clone(), 0)))?;
-        let (ops, unknown) = match redis_cli::kinds(&cmds) {
-            Ok(k) => k,
-            Err((i, why)) => return Err(Box::new(RunError { title: format!("Capy won't send {}", cmds[i].name()), message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ..Default::default() })),
-        };
-        Ok(Parsed { items: cmds, ops, unknown })
+    fn parse(sql: &str, conn: &Conn) -> Result<Vec<Cmd>, Box<RunError>> {
+        cli::parse(sql).map_err(|e| Box::new(RunError::unread(conn, "Capy couldn't make sense of the command", Some(e.says(sql)), e.message.clone(), 0)))
     }
-    async fn open(state: &DbState, conn: &Conn) -> Result<Arc<ROpen>, String> {
-        Ok(state.open::<ROpen>(conn, "").await?)
+    fn guarded(c: &Cmd) -> &Cmd {
+        c
     }
-    async fn session(open: &ROpen) -> Result<MultiplexedConnection, Fault<RedisError>> {
+    async fn session(open: &ROpen, _begun: &Begun<'_>) -> Result<MultiplexedConnection, Fault<RedisError>> {
         open.console().await.map_err(fault)
     }
-    async fn send(_open: &ROpen, con: &mut MultiplexedConnection, c: &Cmd) -> Result<Value, Fault<RedisError>> {
-        console::sent(line_text(&c.args)).flag_if(Self::wrote(c), console::Flag::Write).run(query(c).query_async::<Value>(con), Value::short, err_text).await.map_err(fault)
-    }
-    fn wrote(c: &Cmd) -> bool {
-        matches!(redis_cli::kind(c), Kind::Write(_))
+    async fn send(_open: &ROpen, con: &mut MultiplexedConnection, c: &Cmd, write: bool) -> Result<Value, Fault<RedisError>> {
+        console::sent(line_text(&c.args)).flag_if(write, console::Flag::Write).run(query(c).query_async::<Value>(con), Value::short, err_text).await.map_err(fault)
     }
     /// the command may still be running on the server; this connection is not used again
     async fn given_up(open: &ROpen) {
         open.drop_console().await;
     }
-    async fn refused(open: &ROpen, _sql: &str, c: &Cmd, e: RedisError, ran: Option<String>) -> RunError {
+    async fn refused(open: &ROpen, _sql: &str, c: &Cmd, e: RedisError, ran: Option<String>) -> Ended {
         let msg = err_text(&e);
         let (mut title, mut hint, mut fix) = (capitalise(msg.lines().next().unwrap_or("")), ran.clone(), None);
         if e.code() == Some("WRONGTYPE") && c.args.len() > 1 {
@@ -61,21 +54,20 @@ impl Steps for RedisSteps {
             if let Some(ty) = real.as_deref().and_then(RedisType::of) {
                 let words = ty.words();
                 title = format!("{key} is {words}, and {} does not read {}", c.name(), if ty == RedisType::String { "strings" } else { "that type" });
-                let reader = ty.reader(&key);
+                let reader = ty.reader(&c.args[1]);
                 hint = Some(format!("Redis checked the key's type and read nothing. {} reads {words} whole.{}", reader.split(' ').next().unwrap_or(""), ran.map(|r| format!(" {r}")).unwrap_or_default()));
                 fix = Some(reader);
             }
         }
-        RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, recover: fix.map(|command| Recover::use_and_run(command, None)), ..Default::default() }
+        Ended::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, recover: fix.map(|command| Recover::use_and_run(command, None)), ..Default::default() })
     }
-    fn shown(_open: &ROpen, _conn: &Conn, c: &Cmd, v: &Value, ms: u64) -> Shown {
+    fn shown(_open: &ROpen, _conn: &Conn, c: &Cmd, _write: bool, v: &Value, ms: u64) -> Shown {
         let mut messages = vec![format!("{} replied {} in {ms} ms", c.name(), summary(v))];
         let (columns, mut rows, note) = table(c, v);
         messages.extend(note);
         let truncated = rows.len() > HARD_CAP;
         rows.truncate(HARD_CAP);
-        let ddl = matches!(redis_cli::kind(c), Kind::Write(k) if redis_cli::VOCAB.is_ddl(k));
-        Shown { set: ResultSet { columns, rows, truncated, raw: Some(raw(v)), ..Default::default() }, messages, ddl }
+        Shown { set: Some(ResultSet { columns, rows, truncated, raw: Some(raw(v)), ..Default::default() }), messages, limit: None }
     }
     fn footer(open: &ROpen, conn: &Conn) -> Option<String> {
         Some(format!("From {}, db{} ({})", conn.name, open.db, open.server))
@@ -89,7 +81,7 @@ impl Steps for RedisSteps {
     fn server(open: &ROpen) -> String {
         open.server.clone()
     }
-    fn history_db(open: &ROpen) -> String {
+    fn history_db(open: &ROpen, _begun: &Begun<'_>) -> String {
         open.db.to_string()
     }
 }
@@ -99,3 +91,7 @@ impl Steps for RedisSteps {
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     step_run::run::<RedisSteps>(req, &conn, cx).await
 }
+
+#[cfg(test)]
+#[path = "steps_tests.rs"]
+mod steps_tests;

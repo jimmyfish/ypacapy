@@ -23,7 +23,6 @@
 //! addresses, TLS), `errors` reads what went wrong, `values` turns cells into text, `catalog` reads the tree and a
 //! table's columns, `run` is the console's run.
 
-use std::collections::VecDeque;
 use std::num::NonZeroUsize;
 
 use scylla::client::execution_profile::ExecutionProfile;
@@ -50,10 +49,8 @@ pub use run::run;
 
 use catalog::query_rows;
 use errors::{connect_err, CErr};
+use super::page_memo::PageMemo;
 use super::sql_run::RunErr;
-
-/// Paging states kept per connection; past this the oldest go
-const KEPT_PAGES: usize = 400;
 
 /// A keyspace Cassandra keeps for itself: system and every system_* (src/lib/caps.ts lists them for the tree)
 fn is_system(ks: &str) -> bool {
@@ -90,31 +87,8 @@ fn cl_name(c: Consistency) -> &'static str {
 
 // ---------- sessions ----------
 
-/// A paging state's place: keyspace, text, page size, and the offset of the page it fetches
-type PageKey = (String, String, usize, u64);
-
-/// The paging states a connection kept, by place; past KEPT_PAGES the first kept go
-#[derive(Default)]
-struct Pages {
-    states: HashMap<PageKey, PagingState>,
-    order: VecDeque<PageKey>,
-}
-
-impl Pages {
-    fn get(&self, key: &PageKey) -> Option<PagingState> {
-        self.states.get(key).cloned()
-    }
-    fn keep(&mut self, key: PageKey, state: PagingState) {
-        if self.states.insert(key.clone(), state).is_none() {
-            self.order.push_back(key);
-        }
-        while self.order.len() > KEPT_PAGES {
-            if let Some(old) = self.order.pop_front() {
-                self.states.remove(&old);
-            }
-        }
-    }
-}
+/// A paging state's place: keyspace, text and page size (the memo adds the offset of the page it fetches)
+type PagePlace = (String, String, usize);
 
 pub struct COpen {
     /// what every session of the connection is built from: the nodes that answered, the user, TLS, the address
@@ -127,10 +101,11 @@ pub struct COpen {
     pub server: String,
     pub heartbeat: Option<bool>,
     /// by keyspace; "" is the session without one
-    sessions: tokio::sync::Mutex<HashMap<String, Arc<Session>>>,
+    sessions: Keep<String, Session>,
     /// where the connection's own keyspace (its Keyspace field) went
     home: String,
-    pages: std::sync::Mutex<Pages>,
+    /// the paging states the console's paged selects were given, by place and the offset of the page each fetches
+    pages: PageMemo<PagePlace, PagingState>,
 }
 
 /// Requests at the connection's consistency, in `dc` with no failover; no timeout of the driver's own (the run's
@@ -143,10 +118,11 @@ fn profile(conn: &Conn, dc: Option<&str>) -> ExecutionProfile {
     p.build()
 }
 
-/// The connection's session settings, with no datacenter preference yet: the first answer says which ones there are
-async fn template(conn: &Conn, password: Option<String>) -> Result<SessionBuilder, String> {
-    let tls = net::tls_config(conn)?;
-    let nodes = net::reachable(conn).await?;
+/// The connection's session settings, with no datacenter preference yet: the first answer says which ones there are.
+/// Lost when no node of Host answers (`net::reachable`); a TLS file that doesn't read is refused.
+async fn template(conn: &Conn, password: Option<String>) -> Result<SessionBuilder, OpenErr> {
+    let tls = net::tls_config(conn).map_err(OpenErr::refused)?;
+    let nodes = net::reachable(conn).await.map_err(|e| OpenErr::new(e, true))?;
     let reach = Arc::new(net::Reach::new(&nodes));
     let mut b = SessionBuilder::new()
         .known_nodes_addr(nodes)
@@ -190,18 +166,19 @@ async fn version(s: &Session, release: &str) -> String {
 
 /// Signing in: a session in the connection's keyspace, its version, cluster and datacenter. An empty Datacenter
 /// field is the datacenter of the node that answered; one the cluster doesn't have is an error naming the ones it does.
-async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize), String> {
+/// Lost when nothing answered; once a node has, a session that doesn't open was refused (the sign-in, the keyspace).
+async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize), OpenErr> {
     let home = trimmed(&conn.database).unwrap_or_default();
     let template = template(conn, password).await?;
-    let s = open_in(&template, &home).await?;
-    let (release, cluster, here) = local(&s).await.map_err(|e| e.text())?;
+    let s = open_in(&template, &home).await.map_err(OpenErr::refused)?;
+    let (release, cluster, here) = local(&s).await.map_err(|e| OpenErr::new(e.text(), matches!(e, CErr::Lost(_))))?;
     let members = s.get_cluster_state().get_nodes_info().to_vec();
     let mut dcs: Vec<String> = members.iter().filter_map(|n| n.datacenter.clone()).collect();
     dcs.sort();
     dcs.dedup();
     let dc = match trimmed(&conn.datacenter) {
         Some(d) if !dcs.contains(&d) => {
-            return Err(format!("There's no datacenter {d} in {cluster}. It has {}.", dcs.join(", ")));
+            return Err(OpenErr::refused(format!("There's no datacenter {d} in {cluster}. It has {}.", dcs.join(", "))));
         }
         Some(d) => d,
         // stay where the first answer came from
@@ -217,7 +194,7 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize)
         cluster,
         server,
         heartbeat: conn.heartbeat,
-        sessions: tokio::sync::Mutex::new(HashMap::from([(home.clone(), Arc::new(s))])),
+        sessions: Keep::holding(home.clone(), s),
         home,
         pages: Default::default(),
     };
@@ -228,35 +205,18 @@ impl COpen {
     /// The session in `keyspace` ("" is the connection's own), opened on first use
     async fn session(&self, keyspace: &str) -> Result<Arc<Session>, CErr> {
         let ks = if keyspace.is_empty() { self.home.as_str() } else { keyspace };
-        kept(&self.sessions, ks.to_string(), async { console::again("Connect", open_in(&self.template, ks)).await.map_err(CErr::Other) }).await
+        self.sessions.get_or_open(ks.to_string(), async { console::again("Connect", open_in(&self.template, ks)).await.map_err(CErr::Other) }).await
     }
     /// The session catalog reads go through: any will do, the names are all written out
     async fn any(&self) -> Result<Arc<Session>, CErr> {
         self.session("").await
     }
-    fn page_state(&self, key: &PageKey) -> Option<PagingState> {
-        self.pages.lock().ok()?.get(key)
-    }
-    fn keep_page(&self, key: PageKey, state: PagingState) {
-        if let Ok(mut p) = self.pages.lock() {
-            p.keep(key, state);
-        }
-    }
 }
 
 /// A connection's sessions, opened on first use with its own keyspace's
 impl Kept for COpen {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.cassandra
-    }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, secret: Option<String>) -> Result<Self, OpenErr> {
+    type Key = PerConn;
+    async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
         Ok(connect(conn, secret).await?.0)
     }
     fn heartbeat(&self) -> Option<bool> {
@@ -265,7 +225,7 @@ impl Kept for COpen {
     /// `select release_version from system.local` through the session its catalog reads use (the connection's own
     /// keyspace's, open since connecting)
     async fn beat(&self) -> Option<bool> {
-        let s = self.sessions.lock().await.get(&self.home).cloned()?;
+        let s = self.sessions.get(&self.home)?;
         let sql = "select release_version from system.local";
         Some(console::ping(sql, BEAT_WAIT, async { s.query_unpaged(sql, ()).await.map_err(CErr::from) }, |_| "1 row".into(), CErr::text).await)
     }
@@ -286,4 +246,34 @@ pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, S
     let ms = t.elapsed().as_millis() as u64;
     let note = format!("cluster {}, datacenter {} ({})", open.cluster, open.dc, console::count(n, "node"));
     Ok(TestResult { server: open.server.clone(), ms, note: Some(note), mismatch: None })
+}
+
+/// Cassandra: a driver session per keyspace; the keyspace is the schema
+pub(in crate::db) struct Cassandra;
+
+impl EngineDriver for Cassandra {
+    type Open = COpen;
+    async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
+        test(conn, password).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn, database).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        table_columns(state, conn, schema, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        table_info(state, conn, schema, table).await
+    }
+    /// An update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one
+    /// behind. The grid stays read only, as ClickHouse's.
+    fn read_only(&self, conn: &Conn) -> String {
+        driver::tables_read_only(conn)
+    }
 }

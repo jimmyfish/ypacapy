@@ -19,7 +19,7 @@ use sqlx::{Column, Either, Executor, Row, TypeInfo, ValueRef};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tokio_util::sync::CancellationToken;
 
-use crate::conns::{self, Conn, Engine, SslMode, Sqlx};
+use crate::conns::{self, Conn, Engine, SslMode};
 use crate::console::{self, Flag, Who};
 use crate::guard::{self, Approval, GuardState};
 use crate::settings::SettingsState;
@@ -60,6 +60,8 @@ mod idle;
 /// What a driver keeps open per connection: one open per key, closing, the heartbeat
 mod kept;
 mod outcome;
+/// Paging tokens kept per connection, and the walk back to a page whose token wasn't (Cassandra, DynamoDB)
+mod page_memo;
 mod pg_types;
 mod run_log;
 /// What the commands hand the app and take from it: result sets, the tree, a table's info, a run's request
@@ -71,41 +73,40 @@ mod supabase;
 mod supabase_tests;
 /// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
 mod step_run;
+/// The kinds of write of the engines whose guard reads a list (Redis, the REST engines, MongoDB), typed, and the
+/// guard's Vocab derived from them
+pub(crate) mod kinds;
+/// Why console text didn't parse, and where: one error for every console that reads its own text
+pub(crate) mod text_err;
+/// A tab's own reads: why one didn't come (PageErr), and the one way each runs
+mod page;
+/// The engines that keep one client per connection (Redis, the REST clients): keeping it, Test, opening it
+mod client;
 /// The TLS files a connection names, read for the engines that build their own TLS
 mod tls;
 
 use history::{remember, sql_rows};
-use kept::kept;
-use kept::{Kept, Life, OpenErr};
+use kept::{Keep, Kept, OpenErr, PerConn};
+use page::PageErr;
 pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
 use outcome::{infos, Step, Stop, Why};
 use run_log::{Collected, End, Outcome};
 pub use shapes::*;
 use sql_run::{Finish, SqlRun};
-use driver::driver;
+use driver::{driver, EngineDriver};
 use edits::{Applied, EditOutcome, EditRequest};
 
 /// Rows kept from one result set when no row limit could be added to the query itself.
 const HARD_CAP: usize = 10_000;
 
+/// A sqlx pool, by the driver it speaks. Which engine is behind it (PostgreSQL or CockroachDB, MySQL or MariaDB) is
+/// the Open's dialect, not the pool's.
 pub enum Pool {
+    /// PostgreSQL, CockroachDB and Supabase
     Pg(PgPool),
+    /// MySQL and MariaDB
     My(MySqlPool),
     Lite(SqlitePool),
-    /// CockroachDB, on the PostgreSQL driver
-    Crdb(PgPool),
-}
-
-impl Pool {
-    /// Which engine the pool speaks: every catalog read and run matches on this
-    pub fn kind(&self) -> Sqlx {
-        match self {
-            Pool::Pg(_) => Sqlx::Postgres,
-            Pool::My(_) => Sqlx::Mysql,
-            Pool::Lite(_) => Sqlx::Sqlite,
-            Pool::Crdb(_) => Sqlx::Cockroach,
-        }
-    }
 }
 
 /// Runs the same block once per driver, with `$p` bound to that driver's pool (concrete types per arm).
@@ -115,7 +116,6 @@ macro_rules! on_pool {
             Pool::Pg($p) => $body,
             Pool::My($p) => $body,
             Pool::Lite($p) => $body,
-            Pool::Crdb($p) => $body,
         }
     };
 }
@@ -127,18 +127,14 @@ use pools::*;
 
 pub struct Open {
     pool: Pool,
+    /// what sets the engine apart; MySQL's is MariaDB's once the server's version says so
+    dialect: &'static Dialect,
     /// "PostgreSQL 16.4"
     server: String,
-    /// a MySQL connection's server is MariaDB (its version says so): its catalog writes defaults its own way
-    mariadb: bool,
     /// the connection's own heartbeat choice; None follows Settings
     heartbeat: Option<bool>,
-    /// Supabase's Transaction pooler (Conn::tx_pooler): the tab's schema goes in the run's own text, and there's no
-    /// backend to cancel
-    tx_pooler: bool,
-    /// Transaction pooler: the schema the last run that was only a `set search_path` named, after it ran. The next
-    /// run can't see that SET, so a missing table there names this schema in its hint and Fix.
-    tx_path: std::sync::Mutex<Option<String>>,
+    /// Supabase's Transaction pooler (Conn::tx_pooler), None on any other way in
+    tx: Option<supabase::TxPooler>,
 }
 
 /// What a run or a save reads besides its request: the open connections, the settings, the write guard and the
@@ -153,28 +149,9 @@ pub struct Ctx<'a> {
 
 #[derive(Default)]
 pub struct DbState {
-    /// sqlx pools: (connection id, database; "" for the connection's own)
-    pools: tokio::sync::Mutex<HashMap<(String, String), Arc<Open>>>,
-    /// MongoDB: one client per connection, for every database on it
-    mongo: tokio::sync::Mutex<HashMap<String, Arc<mongo::MOpen>>>,
-    /// Redis: one entry per connection, on its own database
-    redis: tokio::sync::Mutex<HashMap<String, Arc<redis::ROpen>>>,
-    /// Elasticsearch and OpenSearch: one HTTP client per connection
-    elastic: tokio::sync::Mutex<HashMap<String, Arc<elastic::EOpen>>>,
-    /// Qdrant: one HTTP client per connection
-    qdrant: tokio::sync::Mutex<HashMap<String, Arc<qdrant::QOpen>>>,
-    /// SQL Server: (connection id, database; "" for the connection's own), a few clients each
-    mssql: tokio::sync::Mutex<HashMap<(String, String), Arc<mssql::SOpen>>>,
-    /// ClickHouse: one HTTP client per connection, the database picked per request
-    clickhouse: tokio::sync::Mutex<HashMap<String, Arc<clickhouse::CHOpen>>>,
-    /// Cassandra: one entry per connection, a driver session per keyspace inside
-    cassandra: tokio::sync::Mutex<HashMap<String, Arc<cassandra::COpen>>>,
-    /// DuckDB: one entry per connection, on the database open on its file (shared by connections on the same file)
-    duckdb: tokio::sync::Mutex<HashMap<String, Arc<duckdb::DkOpen>>>,
-    /// DynamoDB: one SDK client per connection, on its region (or its endpoint)
-    dynamodb: tokio::sync::Mutex<HashMap<String, Arc<dynamodb::DyOpen>>>,
-    /// Oracle: one entry per connection, on its one service (a schema is picked per run, not per connection)
-    oracle: tokio::sync::Mutex<HashMap<String, Arc<oracle::OrOpen>>>,
+    /// What every engine keeps open, by its open type and key (each engine's `Kept` impl says what one is: a sqlx
+    /// pool per connection and database, one MongoDB client per connection, …)
+    opens: kept::Opens,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
     lost: std::sync::Mutex<HashMap<String, Conn>>,
@@ -184,6 +161,25 @@ pub struct DbState {
 
 fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Bytes as upper-case hex, the way SQL Server shows binary and Oracle shows RAW (a BLOB cell's MB of it too)
+fn hex_upper(b: &[u8]) -> String {
+    const D: &[u8; 16] = b"0123456789ABCDEF";
+    let mut s = String::with_capacity(b.len() * 2);
+    for x in b {
+        s.push(D[(x >> 4) as usize] as char);
+        s.push(D[(x & 15) as usize] as char);
+    }
+    s
+}
+
+/// A catalog read's rows, every value as text (None: NULL)
+type TextRows = Vec<Vec<Option<String>>>;
+
+/// Each row's first value, NULLs left out: a catalog read of names
+fn first_col(rows: TextRows) -> Vec<String> {
+    rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()
 }
 
 // ---------- connecting ----------
@@ -201,6 +197,34 @@ fn host_of(conn: &Conn) -> String {
 
 fn port_of(conn: &Conn) -> u16 {
     conn.port.unwrap_or(conn.engine.default_port())
+}
+
+/// The Host field's seed list, each with a port: "10.0.0.5, 10.0.0.6:9043" → ["10.0.0.5:9042", "10.0.0.6:9043"].
+/// An IPv6 address goes in brackets: "::1" is that address on the Port field's port, never host "::" port 1.
+fn seed_list(conn: &Conn) -> Vec<String> {
+    let port = port_of(conn);
+    let host = host_of(conn);
+    host.split(',')
+        .map(str::trim)
+        .filter(|h| !h.is_empty())
+        .map(|h| {
+            let colons = h.matches(':').count();
+            if h.starts_with('[') {
+                if h.contains("]:") {
+                    h.to_string()
+                } else {
+                    format!("{h}:{port}")
+                }
+            } else if colons == 1 {
+                h.to_string()
+            } else if colons > 1 {
+                // a bare IPv6 address
+                format!("[{h}]:{port}")
+            } else {
+                format!("{h}:{port}")
+            }
+        })
+        .collect()
 }
 
 /// The field trimmed; None when it is empty
@@ -224,23 +248,9 @@ fn first(rows: &[Vec<Option<String>>]) -> String {
 }
 
 /// The database a connection is limited to: its Database field, when filled (PostgreSQL and MySQL).
+/// Which engines limit is EngineSpec::pins_database.
 fn pinned(conn: &Conn) -> Option<&str> {
-    match conn.engine {
-        // SQLite has no databases; a MongoDB or SQL Server connection's Database is where it starts, not a limit
-        Engine::Postgres | Engine::Mysql | Engine::Mariadb | Engine::Cockroach | Engine::Supabase => conn.database.as_deref().map(str::trim).filter(|d| !d.is_empty()),
-        Engine::Sqlite
-        | Engine::Mongo
-        | Engine::Redis
-        | Engine::Elasticsearch
-        | Engine::Opensearch
-        | Engine::Mssql
-        | Engine::Qdrant
-        | Engine::Clickhouse
-        | Engine::Cassandra
-        | Engine::Duckdb
-        | Engine::Dynamodb
-        | Engine::Oracle => None,
-    }
+    conn.database.as_deref().map(str::trim).filter(|d| conn.engine.spec().pins_database && !d.is_empty())
 }
 
 fn outside(db: &str) -> String {
@@ -327,7 +337,7 @@ impl DbState {
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {
-        driver(conn.engine).kept().reopen(self, conn).await
+        driver(conn.engine).reopen(self, conn).await
     }
     /// Drop everything the connection has open, on every engine (only its own has anything)
     async fn drop_conn(&self, id: &str) {
@@ -335,7 +345,7 @@ impl DbState {
             l.remove(id);
         }
         for d in driver::ALL {
-            d.kept().close(self, id).await;
+            d.close(self, id);
         }
     }
 }
@@ -385,25 +395,9 @@ pub async fn close_connection(id: String, state: State<'_, DbState>) -> Result<(
 
 // ---------- commands: catalog ----------
 
+/// An identifier quoted for `engine`'s SQL (EngineSpec::quote: backticks on MySQL and MariaDB, double quotes elsewhere)
 fn quote_ident(engine: Engine, s: &str) -> String {
-    match engine {
-        Engine::Mysql | Engine::Mariadb => format!("`{}`", s.replace('`', "``")),
-        Engine::Postgres
-        | Engine::Supabase
-        | Engine::Sqlite
-        | Engine::Mongo
-        | Engine::Redis
-        | Engine::Elasticsearch
-        | Engine::Opensearch
-        | Engine::Mssql
-        | Engine::Qdrant
-        | Engine::Cockroach
-        | Engine::Clickhouse
-        | Engine::Cassandra
-        | Engine::Duckdb
-        | Engine::Dynamodb
-        | Engine::Oracle => format!("\"{}\"", s.replace('"', "\"\"")),
-    }
+    engine.quote_ident(s)
 }
 
 /// One schema of the tree, loaded when it is expanded.
@@ -584,7 +578,7 @@ pub fn start_heartbeat(app: AppHandle) {
                 beat.done(&c.id, Some(up));
             }
             for d in driver::ALL {
-                d.kept().heartbeat(&state, global, &mut beat).await;
+                d.heartbeat(&state, global, &mut beat).await;
             }
         }
     });
@@ -592,3 +586,5 @@ pub fn start_heartbeat(app: AppHandle) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod seed_tests;

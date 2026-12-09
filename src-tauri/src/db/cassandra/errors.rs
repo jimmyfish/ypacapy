@@ -3,7 +3,7 @@
 use scylla::errors::{DbError, ExecutionError, NewSessionError, RequestAttemptError};
 
 use crate::conns::Conn;
-use crate::db::sql_run::{EngineErr, Fault, RunErr};
+use crate::db::sql_run::{Fault, RunErr};
 
 /// Cassandra's own error: its code and its words
 #[derive(Debug)]
@@ -13,14 +13,15 @@ pub(super) struct CDb {
 }
 
 /// What went wrong: Cassandra's own error, a connection that's gone, or anything else on the way
-pub(super) type CErr = EngineErr<CDb>;
+pub(super) type CErr = Fault<CDb>;
 
 impl RunErr for CDb {
+    type Server = CDb;
     fn text(&self) -> String {
         says(&self.e, &self.msg)
     }
-    fn fault(&self) -> Fault {
-        Fault::Server
+    fn fault(&self) -> Fault<&CDb> {
+        Fault::Server(self)
     }
     fn lost_hint(_: &Conn) -> String {
         "Cassandra stopped answering while the statement ran. A write may still have landed.".into()
@@ -41,6 +42,13 @@ impl From<ExecutionError> for CErr {
             ExecutionError::EmptyPlan => CErr::Other("No node in this connection's datacenter answers. Check Datacenter in its settings.".into()),
             e => CErr::Other(e.to_string()),
         }
+    }
+}
+
+/// The tree's and a table's reads say what went wrong in the error's line
+impl From<CErr> for String {
+    fn from(e: CErr) -> String {
+        e.text()
     }
 }
 

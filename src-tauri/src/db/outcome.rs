@@ -42,12 +42,14 @@ impl Stop {
 /// One Messages line and what it is: info (what the server says), print (a SQL Server batch's PRINT), note
 /// (ypacapy's own), err (the server's error)
 #[derive(Serialize, Debug, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Note {
     pub(in crate::db) kind: NoteKind,
     pub(in crate::db) text: String,
 }
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "lowercase")]
 pub enum NoteKind {
     Info,
@@ -74,13 +76,36 @@ pub(in crate::db) fn infos(v: Vec<String>) -> Vec<Note> {
 
 /// How much a server read to answer a run
 #[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct ReadStats {
     pub rows: u64,
     pub bytes: u64,
 }
 
+/// `run:progress`, while a run's statement is out: the rows the server has read of the rows it expects to read (the
+/// total can grow), bytes, and the engine's own estimate of how much is done, 0 to 100, when it makes one (DuckDB's;
+/// ClickHouse sends rows and bytes). The window keeps the latest per run id (src/lib/progress.ts).
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::db) struct ProgressEvent<'a> {
+    pub run_id: &'a str,
+    pub read: u64,
+    pub total: u64,
+    pub bytes: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub percent: Option<f64>,
+}
+
+impl ProgressEvent<'_> {
+    /// Sends it to the window
+    pub fn emit(self) {
+        crate::console::emit("run:progress", self);
+    }
+}
+
 /// DynamoDB: the read and write capacity units a run consumed, summed over its statements
 #[derive(Serialize, Clone, Debug, Default, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 pub struct Capacity {
     pub read: f64,
     pub write: f64,
@@ -89,6 +114,7 @@ pub struct Capacity {
 /// DynamoDB: a select DynamoDB answered with a scan (no partition key given with =): what it read, and the index a
 /// Query could use instead
 #[derive(Serialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanNote {
     pub table: String,
@@ -104,44 +130,78 @@ pub struct ScanNote {
 }
 
 /// A run that finished. Build one with only the fields it has: `RunDone { sets, ms, server, ..Default::default() }`.
+/// What the engine adds besides is its `finish`, in the same JSON object; `done.limit` reads it too (Deref).
 #[derive(Serialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct RunDone {
     pub sets: Vec<ResultSet>,
     pub messages: Vec<Note>,
     pub ms: u64,
-    /// the row limit ypacapy added, if it did
-    pub limit: Option<usize>,
     pub affected: Option<u64>,
     /// CREATE, ALTER or DROP ran: the schema tree reloads
     pub ddl: bool,
     pub last_is_query: bool,
     pub server: String,
+    #[serde(flatten)]
+    pub finish: Finish,
+}
+
+impl std::ops::Deref for RunDone {
+    type Target = Finish;
+    fn deref(&self) -> &Finish {
+        &self.finish
+    }
+}
+
+impl std::ops::DerefMut for RunDone {
+    fn deref_mut(&mut self) -> &mut Finish {
+        &mut self.finish
+    }
+}
+
+/// What a finished run says besides its sets and counts, each when the engine knows it: RunDone's own part, flattened
+/// into its JSON. An engine's SQL run hands it SqlRun at the end (SqlRun::execute's `then`); a RunDone built by hand
+/// sets what it has: `finish: Finish { limit, ..Default::default() }`.
+#[derive(Serialize, Default, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct Finish {
+    /// the row limit ypacapy added, if it did
+    pub limit: Option<usize>,
     /// where it ran, when the engine says more than the server: "service ERPPDB1, schema FINANCE"
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub at: Option<String>,
     /// how the row limit ypacapy added reads, when it isn't "limit n": "fetch first 20", "offset 20"
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub limit_says: Option<String>,
     /// why Next has no page after this one (SQL Server without an order by)
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub no_paging: Option<String>,
     /// whether there's a page after this one, when the engine knows (Cassandra's paging state); None: Next guesses
     /// from the page's rows
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub more: Option<bool>,
     /// rows and bytes the server read to answer (ClickHouse's progress), summed over the run's statements
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub read: Option<ReadStats>,
     /// DynamoDB: read and write capacity units the run consumed
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub capacity: Option<Capacity>,
     /// DynamoDB: the select read the table with a scan; what it read and the index a Query could use
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub scan: Option<ScanNote>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum RunOutcome {
     Done(RunDone),
@@ -155,6 +215,7 @@ pub enum RunOutcome {
         ms: u64,
         timeout: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
+        #[cfg_attr(test, ts(as = "Option<bool>", optional))]
         closed: bool,
     },
 }
@@ -173,6 +234,7 @@ impl RunOutcome {
 
 /// A run that failed. Build one with only the fields it has: `RunError { title, message, ms, ..Default::default() }`.
 #[derive(Serialize, Default, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct RunError {
     pub title: String,
@@ -183,9 +245,11 @@ pub struct RunError {
     pub ms: u64,
     /// what the app offers under the error, if anything
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub recover: Option<Recover>,
     /// SQL Server: Messages as the run left them, the lines before the error, then the error's
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Note>>", optional))]
     pub messages: Vec<Note>,
     /// why it failed, for the session: the app reads `recover`, which the constructors derive from it
     #[serde(skip)]
@@ -225,11 +289,6 @@ impl RunError {
         RunError::caused(Cause::Lost, format!("Lost the connection to {}", conn.name), message, Some(hint), ms)
     }
 
-    /// "Couldn't connect to {name}": the client never opened, with Reconnect under it
-    pub fn no_connect(conn: &Conn, message: String, ms: u64) -> RunError {
-        RunError::couldnt_connect(conn, message, ms, true)
-    }
-
     /// "Couldn't connect to {name}": `lost`, nothing answered (Reconnect under it); else the server refused (a
     /// password, a database it doesn't have), which reconnecting wouldn't change
     pub fn couldnt_connect(conn: &Conn, message: String, ms: u64, lost: bool) -> RunError {
@@ -247,6 +306,14 @@ impl RunError {
     }
 }
 
+impl RunError {
+    /// The server's error in its own words (Oracle's, DuckDB's): `bare`, its message without the server's head, is the
+    /// message and, capitalised and without its closing `ends`, the title; `says` is all it said
+    pub(in crate::db) fn said(bare: String, says: String, ends: &[char]) -> RunError {
+        RunError { title: super::capitalise(bare.trim_end_matches(ends)), message: bare, says: Some(says), ..Default::default() }
+    }
+}
+
 /// How a run of one request or command after another ended: every reply (the item, its reply, its ms); the replies
 /// before the one that failed, its index and why; or Cancel or the timeout stopped it
 pub(in crate::db) enum Step<I, R, E> {
@@ -257,6 +324,7 @@ pub(in crate::db) enum Step<I, R, E> {
 
 /// The one way on the app offers under an error
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Recover {
     /// the connection is gone: Reconnect

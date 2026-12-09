@@ -9,23 +9,26 @@
 //!   count is one _count, only when asked
 //! - the heartbeat is HEAD /
 //!
-//! The console takes Kibana Dev Tools text (es_req parses it). Each request goes as written. Cancel and the
-//! request timeout stop the wait here; a task the cluster started (a _delete_by_query) runs on there.
+//! The console takes Kibana Dev Tools text (rest/req.rs parses it, guard.rs reads what each request does). Each
+//! request goes as written. Cancel and the request timeout stop the wait here; a task the cluster started (a
+//! _delete_by_query) runs on there.
 
 use reqwest::Method;
 use serde_json::{json, Map, Value};
 
-use super::rest::{self, flatten, json_box, num, rows_of, rows_or_one, Console, Http, PageErr, Preview, Refused, Reply, Resp, RestClient, Said, Sign, JSON, NDJSON};
+use super::rest::req::Req;
+use super::rest::{self, flatten, json_box, num, rows_of, rows_or_one, Console, Http, Preview, Refused, Reply, Resp, RestClient, Said, Sign, JSON, NDJSON};
 use super::*;
 use crate::conns::SearchAuth;
-use crate::es_req::{self, Kind, Req};
 
 mod answers;
+pub mod guard;
 mod search;
 mod tree;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)] #[path = "elastic/steps_tests.rs"] mod steps_tests;
 
 pub use search::*;
 pub use tree::*;
@@ -76,18 +79,15 @@ pub fn base_url(conn: &Conn) -> Result<String, String> {
 
 impl RestClient for EOpen {
     const ENGINES: &'static [Engine] = &[Engine::Elasticsearch, Engine::Opensearch];
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.elastic
-    }
-    async fn connect(conn: &Conn, password: Option<String>) -> Result<Self, String> {
+    async fn connect(conn: &Conn, password: Option<String>) -> Result<Self, OpenErr> {
         let password = password.filter(|p| !p.is_empty());
         let sign = match (conn.auth, trimmed(&conn.user)) {
             (Some(SearchAuth::None), _) => Sign::None,
-            (Some(SearchAuth::Key), _) => Sign::Header("Authorization", format!("ApiKey {}", password.clone().ok_or("Paste the API key. It's kept in the system keychain.")?)),
+            (Some(SearchAuth::Key), _) => Sign::Header("Authorization", format!("ApiKey {}", password.clone().ok_or_else(|| OpenErr::refused("Paste the API key. It's kept in the system keychain."))?)),
             (_, Some(u)) => Sign::Basic(u, password),
             (_, None) => Sign::None,
         };
-        let http = Http::new(conn, base_url(conn)?, sign)?;
+        let http = Http::new(conn, base_url(conn).map_err(OpenErr::refused)?, sign).map_err(OpenErr::refused)?;
         let mut open = EOpen { http, server: conn.engine.label().into(), product: "Elasticsearch", cluster: String::new() };
         let root = open.http.read(Method::GET, "", None).await?;
         open.product = if root.pointer("/version/distribution").and_then(Value::as_str) == Some("opensearch") { "OpenSearch" } else { "Elasticsearch" };

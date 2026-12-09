@@ -60,7 +60,7 @@ pub fn cell(v: &AttributeValue) -> (Option<String>, &'static str) {
         AttributeValue::N(n) => (Some(n.clone()), "N"),
         AttributeValue::Bool(b) => (Some(b.to_string()), "BOOL"),
         AttributeValue::Null(_) => (None, "NULL"),
-        AttributeValue::B(b) => (Some(hex(b.as_ref())), "B"),
+        AttributeValue::B(b) => (Some(format!("0x{}", hex(b.as_ref()))), "B"),
         AttributeValue::M(_) => (Some(json(v).to_string()), "M"),
         AttributeValue::L(_) => (Some(json(v).to_string()), "L"),
         AttributeValue::Ss(_) => (Some(json(v).to_string()), "SS"),

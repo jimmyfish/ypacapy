@@ -7,7 +7,7 @@ use crate::db::rest::resp;
 #[test]
 fn parse_errors_give_qdrant_examples() {
     for text in ["", "{}"] {
-        let m = es_req::parse_with(text, QOpen::EXAMPLES).unwrap_err().message;
+        let m = rest::req::parse_with(text, QOpen::EXAMPLES).unwrap_err().message;
         assert!(m.contains("GET collections") && !m.contains("orders") && !m.contains("_cat"), "{m}");
     }
 }

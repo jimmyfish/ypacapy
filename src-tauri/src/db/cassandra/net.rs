@@ -15,29 +15,7 @@ use crate::conns::TlsMode;
 
 /// The Host field's nodes, each with a port: "10.0.0.5, 10.0.0.6:9043" → ["10.0.0.5:9042", "10.0.0.6:9043"]
 pub(super) fn nodes_of(conn: &Conn) -> Vec<String> {
-    let port = port_of(conn);
-    let host = host_of(conn);
-    host.split(',')
-        .map(str::trim)
-        .filter(|h| !h.is_empty())
-        .map(|h| {
-            let colons = h.matches(':').count();
-            if h.starts_with('[') {
-                if h.contains("]:") {
-                    h.to_string()
-                } else {
-                    format!("{h}:{port}")
-                }
-            } else if colons == 1 {
-                h.to_string()
-            } else if colons > 1 {
-                // a bare IPv6 address
-                format!("[{h}]:{port}")
-            } else {
-                format!("{h}:{port}")
-            }
-        })
-        .collect()
+    seed_list(conn)
 }
 
 /// How long a node's own address gets to answer before the one in Host stands in for it

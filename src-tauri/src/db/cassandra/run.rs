@@ -7,14 +7,12 @@ use scylla::response::query_result::QueryResult;
 use scylla::response::{PagingState, PagingStateResponse};
 use scylla::statement::Statement;
 
+use super::super::page_memo;
 use super::super::sql_run::{self, Failed, Ran};
 use super::errors::CDb;
 use super::errors::says;
 use super::values::rows_of;
 use super::*;
-
-/// Pages read again to reach one whose state wasn't kept, at most
-const WALK_PAGES: u64 = 50;
 
 /// `USE ks` (or `use "Ks"`): the keyspace as Cassandra names it
 pub(super) fn use_of(sql: &str) -> Option<String> {
@@ -42,7 +40,7 @@ pub(super) fn with_allow_filtering(sql: &str) -> String {
 
 /// Cassandra's error in its words, with what to try. `one`: the run is that one statement (`text`), so the fix
 /// can be offered.
-fn words(e: &CDb, text: &str, one: bool) -> RunError {
+pub(super) fn words(e: &CDb, text: &str, one: bool) -> RunError {
     let CDb { e: db, msg } = e;
     let mut recover = None;
     let (title, hint) = match db {
@@ -81,15 +79,6 @@ fn words(e: &CDb, text: &str, one: bool) -> RunError {
     RunError { title, says: Some(says(db, msg)), message: msg.clone(), hint, recover, ..Default::default() }
 }
 
-/// What the run's error says, in Cassandra's words, with what to try
-#[cfg(test)]
-pub(super) fn run_error(e: &CErr, conn: &Conn, ms: u64, before: &[Note], text: &str, one: bool) -> RunOutcome {
-    RunOutcome::Error(sql_run::error_of(e, conn, ms, before, |e| match e {
-        CErr::Server(d) => words(d, text, one),
-        _ => RunError::default(),
-    }))
-}
-
 /// One statement's page: `size` rows at most, from `state`
 pub(super) async fn page(s: &Session, sql: &str, size: usize, state: PagingState) -> Result<(QueryResult, PagingStateResponse), CErr> {
     let mut st = Statement::new(sql.to_string());
@@ -121,10 +110,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, paged, token, g).await;
     // a next page only while Cassandra gave back a paging state for one
     let then = |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit: paged.then_some(row_limit), more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
-    let word = |e: &CErr, _: &()| match e {
-        CErr::Server(d) => words(d, &text, one),
-        _ => RunError::default(),
-    };
+    let word = |d: &CDb, _: &()| words(d, &text, one);
     Ok(run.execute(None, Gathered::new(notes), open, run_on, then, word).await)
 }
 
@@ -200,39 +186,28 @@ fn logged_batch_note(sql: &str) -> Option<Note> {
     logged.then(|| Note::new(NoteKind::Note, "A logged batch: Cassandra writes it to its batch log first, so it all lands even if a node fails mid-way."))
 }
 
+/// How the walk back to a page names what it's missing
+const WALK: page_memo::Words = page_memo::Words { token: "Cassandra's paging state", things: "rows" };
+
 /// The paged query's page at `offset`, from the paging state kept for it; one that wasn't kept is reached by
 /// reading the pages before it again. Its note says which, and whether a page follows.
 pub(super) async fn read_page(o: &COpen, s: &Session, ks: &str, sql: &str, size: usize, offset: u64) -> Result<(QueryResult, bool, Note), CErr> {
-    let key = |at: u64| (ks.to_string(), sql.to_string(), size, at);
-    let page_no = offset / size as u64 + 1;
-    let (state, walked) = if offset == 0 {
-        (PagingState::start(), false)
-    } else if let Some(st) = o.page_state(&key(offset)) {
-        (st, false)
-    } else {
-        if page_no - 1 > WALK_PAGES {
-            return Err(CErr::Other(format!("ypacapy no longer has Cassandra's paging state for page {page_no}. Run the query again from the first page.")));
-        }
-        // page by page from the start, keeping each state
-        let mut st = PagingState::start();
-        let mut at = 0;
-        while at < offset {
-            let (_, more) = page(s, sql, size, st).await?;
-            at += size as u64;
-            match more {
-                PagingStateResponse::HasMorePages { state } => {
-                    o.keep_page(key(at), state.clone());
-                    st = state;
-                }
-                PagingStateResponse::NoMorePages => return Err(CErr::Other("There are no more pages: the rows changed since the last one.".into())),
-            }
-        }
-        (st, true)
+    let place = (ks.to_string(), sql.to_string(), size);
+    let page_no = page_memo::page_no(size, offset);
+    let walk = |st: Option<PagingState>| async move {
+        let more = match page(s, sql, size, st.unwrap_or_else(PagingState::start)).await?.1 {
+            PagingStateResponse::HasMorePages { state } => Some(state),
+            PagingStateResponse::NoMorePages => None,
+        };
+        Ok::<_, CErr>((more, ()))
     };
+    let (state, walked) = o.pages.walk_to(&place, size, offset, &WALK, CErr::Other, walk).await?;
+    let walked = !walked.is_empty();
+    let state = state.unwrap_or_else(PagingState::start);
     let (r, more) = page(s, sql, size, state).await?;
     let more = match more {
         PagingStateResponse::HasMorePages { state } => {
-            o.keep_page(key(offset + size as u64), state);
+            o.pages.keep(&place, offset + size as u64, state);
             true
         }
         PagingStateResponse::NoMorePages => false,

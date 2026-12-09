@@ -16,12 +16,14 @@ pub(super) struct Find {
     /// as written: a negative limit is one batch, sent as its size
     pub limit: Option<i64>,
     pub hint: Option<Hint>,
+    /// the find's own maxTimeMS, under the statement timeout; None: the statement timeout
+    pub max_time: Option<Duration>,
 }
 
 impl Find {
-    /// The driver's find, stopped on the server at `max_time`
+    /// The driver's find, stopped on the server at its own maxTimeMS, else at `max_time`
     pub fn on(self, coll: &Collection<Document>, max_time: Duration) -> action::Find<'_, Document> {
-        let mut f = coll.find(self.filter).max_time(max_time);
+        let mut f = coll.find(self.filter).max_time(self.max_time.unwrap_or(max_time));
         if let Some(p) = self.projection {
             f = f.projection(p);
         }
@@ -40,7 +42,7 @@ impl Find {
         f
     }
 
-    /// The find command explain() reads the plan of: the filter, projection, sort and limit
+    /// The find command explain() reads the plan of: the filter, projection, sort, limit, hint and maxTimeMS
     pub fn command(&self, coll: &str) -> Document {
         let mut find = doc! { "find": coll, "filter": self.filter.clone() };
         if let Some(p) = &self.projection {
@@ -51,6 +53,18 @@ impl Find {
         }
         if let Some(l) = self.limit {
             find.insert("limit", l);
+        }
+        match &self.hint {
+            Some(Hint::Name(n)) => {
+                find.insert("hint", n.clone());
+            }
+            Some(Hint::Keys(k)) => {
+                find.insert("hint", k.clone());
+            }
+            _ => {}
+        }
+        if let Some(t) = self.max_time {
+            find.insert("maxTimeMS", t.as_millis() as i64);
         }
         find
     }

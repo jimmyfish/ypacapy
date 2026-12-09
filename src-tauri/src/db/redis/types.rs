@@ -1,7 +1,7 @@
 //! The key types ypacapy reads, as TYPE names them: each one's O(1) length, the command that reads it whole, and its
 //! name in words. A module's type (or none, for a key that's gone) is none of these.
 
-use super::values::quoted;
+use super::arg_text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum RedisType {
@@ -39,9 +39,10 @@ impl RedisType {
         }
     }
 
-    /// For WRONGTYPE: the command that reads a key of this type whole
-    pub fn reader(self, key: &str) -> String {
-        let k = if key.chars().any(|c| c.is_whitespace() || c == '"' || c == '\'') { quoted(key.as_bytes()) } else { key.to_string() };
+    /// For WRONGTYPE: the command that reads a key of this type whole, the key as the console line writes it
+    /// (arg_text), so the command reads back the very same key
+    pub fn reader(self, key: &[u8]) -> String {
+        let k = arg_text(key);
         match self {
             RedisType::String => format!("GET {k}"),
             RedisType::Hash => format!("HGETALL {k}"),

@@ -8,7 +8,7 @@ use super::partiql::Verb;
 use super::Shape;
 use crate::conns::{AwsAuth, Conn};
 use crate::db::outcome::{Recover, RunError};
-use crate::db::sql_run::{EngineErr, Fault, RunErr};
+use crate::db::sql_run::{Fault, RunErr};
 use crate::db::{capitalise, trimmed};
 
 /// DynamoDB's own error (or STS's), or signing in that failed before anything was sent
@@ -21,7 +21,7 @@ pub(in crate::db) enum DyDb {
 }
 
 /// What went wrong: DynamoDB's own error, a connection that's gone, or anything else on the way
-pub(in crate::db) type DErr = EngineErr<DyDb>;
+pub(in crate::db) type DErr = Fault<DyDb>;
 
 impl DyDb {
     pub(in crate::db) fn message(&self) -> &str {
@@ -33,6 +33,7 @@ impl DyDb {
 }
 
 impl RunErr for DyDb {
+    type Server = DyDb;
     fn text(&self) -> String {
         match self {
             DyDb::Service { code, message } if message.is_empty() => code.clone(),
@@ -40,8 +41,8 @@ impl RunErr for DyDb {
             DyDb::SignIn(text) => text.clone(),
         }
     }
-    fn fault(&self) -> Fault {
-        Fault::Server
+    fn fault(&self) -> Fault<&DyDb> {
+        Fault::Server(self)
     }
     fn lost_hint(_: &Conn) -> String {
         "DynamoDB stopped answering while the statement ran. A write may still have landed.".into()

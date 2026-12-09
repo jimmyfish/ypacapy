@@ -12,7 +12,7 @@ pub(in crate::db) async fn links(open: &mssql::SOpen, s: &str) -> Result<Vec<[St
         &[s],
     )
     .await?;
-    Ok(rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect())
+    Ok(pairs(&rows))
 }
 
 /// SQL Server: like PostgreSQL, the picked tables and the tables of other schemas their keys reach, either way
@@ -66,7 +66,5 @@ pub(in crate::db) async fn diagram(open: &mssql::SOpen, s: &str, picked: Option<
         &binds,
     )
     .await?;
-    let mut tables = tables_of(&cols);
-    add_uniques(&mut tables, &uniques);
-    Ok(SchemaDiagram { tables, keys: keys_of(&keys) })
+    Ok(assemble(&cols, &keys, &uniques))
 }

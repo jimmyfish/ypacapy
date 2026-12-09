@@ -2,7 +2,7 @@
 //! statement timeout, the outcome and History, around each driver's own `apply` (sqlx here, SQL Server in
 //! mssql/edits.rs, DuckDB in duckdb/edits.rs).
 
-use super::sql_run::Failed;
+use super::sql_run::{conclude, Entry, Failed, Served};
 use super::*;
 
 /// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
@@ -103,9 +103,9 @@ pub(in crate::db) async fn transaction<C, E>(
 pub(in crate::db) async fn timed<E>(timeout_s: u64, work: impl std::future::Future<Output = Result<Applied<E>, E>>, stop: impl FnOnce()) -> Result<Applied<E>, E> {
     match race(work, &CancellationToken::new(), timeout_s).await {
         Ok(r) => r,
-        Err(_) => {
+        Err(s) => {
             stop();
-            Ok(Applied::TimedOut { closed: false })
+            Ok(Applied::Stopped(s))
         }
     }
 }
@@ -138,14 +138,10 @@ pub async fn apply_edits(
 }
 
 /// A save on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB)
-pub(in crate::db) async fn sqlx_apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
-    let approval = req.approval.take();
-    let (st, req): (&DbState, &EditRequest) = (cx.db, &req);
-    let apply = |database: String, timeout_s: u64| async move {
-        let open = st.open::<Open>(conn, &database).await.map_err(Failed::Connect)?;
-        Ok::<_, Failed<sqlx::Error>>(apply(&open, &req.statements, timeout_s, req.ddl).await.map(|a| (a, open.server.clone()))?)
-    };
-    save(req, approval, conn, cx, apply, |e, stmt, ms| run_error(e, stmt, conn, ms)).await
+pub(in crate::db) async fn sqlx_apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+    let d = Dialect::of_conn(conn)?;
+    let on = async |open: &Open, req: &EditRequest, timeout_s: u64| apply(open, &req.statements, timeout_s, req.ddl).await.map_err(Failed::Run);
+    save(req, conn, cx, on, |e, stmt, ms| run_error(e, stmt, d, conn, ms)).await
 }
 
 /// What the write guard would ask before this SQL runs, without running it or touching the database: None when
@@ -164,8 +160,8 @@ pub(in crate::db) enum Applied<E> {
     /// statement `index` changed `n` rows, not one: rolled back
     Miss { index: usize, n: u64 },
     Failed { index: usize, err: E },
-    /// the statement timeout stopped it; `closed`: ypacapy closed the connection to stop it
-    TimedOut { closed: bool },
+    /// the statement timeout stopped it (Stop.closed: ypacapy closed the connection to stop it)
+    Stopped(Stop),
 }
 
 /// A grid save's rule for one statement: it must change exactly one row; DDL only has to run. None: it counts
@@ -178,56 +174,55 @@ pub(in crate::db) fn missed<E>(index: usize, ddl: bool, n: u64) -> Option<Applie
     }
 }
 
-/// A save on any SQL engine around its driver's `apply`: the write guard, the statement timeout, the outcome
-/// (the row a miss or an error stopped on), a failed connect, a lost connection marked, and the history entry.
-/// `failed` words the driver's error for the statement it stopped on (or the whole save's text).
-pub(in crate::db) async fn save<E, Fut>(
-    req: &EditRequest,
-    approval: Option<Approval>,
+/// A save on any SQL engine, `K` being its open connection: the write guard; the connection's open one for the
+/// request's database (one that doesn't open is a failed connect); the driver's `apply` on it, with the statement
+/// timeout in seconds; then the outcome (the row a miss or an error stopped on) and the run's end (`conclude`: a
+/// failed connect worded, a lost connection marked, the history entry). `failed` words the driver's error for the
+/// statement it stopped on (or the whole save's text).
+pub(in crate::db) async fn save<K: Kept + Served, E>(
+    mut req: EditRequest,
     conn: &Conn,
     cx: Ctx<'_>,
-    apply: impl FnOnce(String, u64) -> Fut,
+    apply: impl AsyncFnOnce(&K, &EditRequest, u64) -> Result<Applied<E>, Failed<E>>,
     failed: impl Fn(&E, &str, u64) -> RunOutcome,
-) -> Result<EditOutcome, String>
-where
-    Fut: std::future::Future<Output = Result<(Applied<E>, String), Failed<E>>>,
-{
-    let Ctx { db: state, settings, guard: guard_state, store } = cx;
+) -> Result<EditOutcome, String> {
     let sql = req.statements.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
     let c = guard::classify(&sql, conn.engine);
-    if let Some(ask) = guard::check(&c, conn, approval, guard_state).await? {
+    if let Some(ask) = guard::check(&c, conn, req.approval.take(), cx.guard).await? {
         return Ok(EditOutcome { outcome: RunOutcome::Ask(ask), statement: None });
     }
     let started_at = conns::now_ms();
     let t = Instant::now();
     let database = req.database.clone().unwrap_or_default();
-    let timeout_s = conn.timeout_s(settings);
-    let res = apply(database.clone(), timeout_s).await;
+    let timeout_s = conn.timeout_s(cx.settings);
+    let res = match cx.db.open::<K>(conn, &database).await {
+        Ok(open) => apply(&open, &req, timeout_s).await.map(|a| (a, open.server().to_string())),
+        Err(e) => Err(Failed::Connect(e)),
+    };
     let ms = t.elapsed().as_millis() as u64;
     let statement = match &res {
         Ok((Applied::Miss { index, .. } | Applied::Failed { index, .. }, _)) => Some(*index),
         _ => None,
     };
-    let outcome = match res {
-        Ok((Applied::Done(n), server)) => RunOutcome::Done(RunDone {
+    let ended = match res {
+        Ok((Applied::Done(n), server)) => Ok(RunOutcome::Done(RunDone {
             sets: vec![],
             messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }.into()],
             ms,
-            limit: None,
             affected: if req.ddl { None } else { Some(n) },
             ddl: req.ddl,
             last_is_query: false,
             server,
             ..Default::default()
-        }),
-        Ok((Applied::Miss { index, n }, _)) => RunOutcome::Error(RunError {
+        })),
+        Ok((Applied::Miss { index, n }, _)) => Ok(RunOutcome::Error(RunError {
             title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
             says: Some(req.statements[index].clone()),
             message: "The transaction was rolled back, so nothing was saved.".into(),
             hint: Some(if n == 0 { "The row may have been changed or deleted since it was read. Refresh, then edit again.".into() } else { "Its key does not pick out a single row.".into() }),
             ms,
             ..Default::default()
-        }),
+        })),
         Ok((Applied::Failed { index, err }, _)) => {
             let mut out = failed(&err, &req.statements[index], ms);
             // the statement is one line ypacapy wrote: where the server stopped in it says nothing about the row
@@ -236,17 +231,12 @@ where
                     e.hint = None;
                 }
             }
-            out
+            Ok(out)
         }
-        Ok((Applied::TimedOut { closed }, _)) => RunOutcome::cancelled(ms, if closed { Stop::new(Why::Timeout).closing() } else { Stop::new(Why::Timeout) }),
-        Err(Failed::Connect(e)) => RunOutcome::Error(RunError::couldnt_connect(conn, e.message, ms, e.lost)),
-        Err(Failed::Run(e)) => failed(&e, &sql, ms),
+        Ok((Applied::Stopped(stop), _)) => Ok(RunOutcome::cancelled(ms, stop)),
+        Err(Failed::Connect(e)) => Err(e),
+        Err(Failed::Run(e)) => Ok(failed(&e, &sql, ms)),
     };
-    if outcome.lost() {
-        state.lose(conn).await;
-    }
-    if conn.keeps_history(settings) {
-        remember(store, conn, database, sql, started_at, ms, &outcome, sql_rows).await;
-    }
+    let outcome = conclude(cx, conn, ms, ended, Some(Entry { database, text: sql, started_at, rows: sql_rows })).await;
     Ok(EditOutcome { outcome, statement })
 }

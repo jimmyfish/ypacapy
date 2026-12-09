@@ -3,10 +3,6 @@
 
 use super::*;
 
-fn hex_upper(b: &[u8]) -> String {
-    b.iter().map(|x| format!("{x:02X}")).collect()
-}
-
 /// A value as text, the way SSMS shows it: bit as 1 or 0, binary as 0x…, uniqueidentifier in capitals,
 /// datetime with milliseconds, datetime2 and time with the fraction they have
 pub(super) fn cell(d: &ColumnData<'static>) -> Option<String> {
@@ -87,7 +83,7 @@ pub(super) fn row_cells(r: &tiberius::Row) -> Vec<Option<String>> {
 }
 
 /// Rows of a catalog query, every value as text; binds are @P1, @P2 …
-pub(super) async fn query_rows(c: &mut MsClient, sql: &str, binds: &[&str]) -> Result<Rows, TError> {
+pub(super) async fn query_rows(c: &mut MsClient, sql: &str, binds: &[&str]) -> Result<TextRows, TError> {
     let mut q = tiberius::Query::new(sql);
     for b in binds {
         q.bind(b.to_string());
@@ -98,7 +94,7 @@ pub(super) async fn query_rows(c: &mut MsClient, sql: &str, binds: &[&str]) -> R
 
 /// The console's view of a catalog statement: its binds after it, as @P1 = '…'
 /// A catalog read on a pooled client: one console history entry
-pub(in crate::db) async fn catalog(open: &SOpen, sql: &str, binds: &[&str]) -> Result<Rows, String> {
+pub(in crate::db) async fn catalog(open: &SOpen, sql: &str, binds: &[&str]) -> Result<TextRows, String> {
     let fetch = async {
         let mut l = open.lease().await?;
         let r = query_rows(&mut l, sql, binds).await;
@@ -142,7 +138,6 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &st
     .await?;
     let procedures = catalog(&open, "select name from sys.procedures where schema_id = schema_id(@P1) order by name", &[s]).await?;
     let functions = catalog(&open, "select name from sys.objects where schema_id = schema_id(@P1) and type in ('FN', 'IF', 'TF', 'FS', 'FT') order by name", &[s]).await?;
-    let names = |rows: Rows| rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
     Ok(SchemaObjects {
         tables: tables
             .iter()
@@ -151,8 +146,8 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, database: &str, s: &st
                 TreeTable { name: col(r, 0), estimate: if kind == "table" { r.get(2).cloned().flatten().and_then(|v| v.parse().ok()) } else { None }, kind }
             })
             .collect(),
-        functions: names(functions),
-        procedures: Some(names(procedures)),
+        functions: first_col(functions),
+        procedures: Some(first_col(procedures)),
         ..Default::default()
     })
 }

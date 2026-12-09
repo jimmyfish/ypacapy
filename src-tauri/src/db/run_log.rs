@@ -84,18 +84,29 @@ pub enum End {
 }
 
 /// The run's console history entries: one per statement when the statements written match what the server
-/// finished, else one for the whole text. A failed or stopped run adds the statement it stopped on.
-pub fn entries(engine: Engine, sql: &str, c: &Collected, end: End) -> Vec<Log> {
-    // one entry for `text`, standing for these finished statements
-    let entry = |text: &str, done: &[Finished], started: &Started| {
+/// finished, else one for the whole text. A failed or stopped run adds the statement it stopped on. `text`: the run's
+/// text, as the guard read it (`c`); `sent`: what went to the server instead, when that differs (it's read once here).
+/// What each entry says (a write, a query) comes from that one reading, never a reading of each piece again.
+pub fn entries(engine: Engine, text: &str, c: &guard::Classified, sent: Option<&str>, col: &Collected, end: End) -> Vec<Log> {
+    let own;
+    let (sql, c) = match sent {
+        Some(s) if s != text => {
+            own = guard::classify(s, engine);
+            (s, &own)
+        }
+        _ => (text, c),
+    };
+    // one entry for `text`, standing for these finished statements: `query`, it answers with rows; `writes`, a
+    // statement in it writes
+    let entry = |text: &str, query: bool, writes: bool, done: &[Finished], started: &Started| {
         let result = match done {
             // a query that returned no rows reports 0 affected: 0 rows
-            [f] if f.what == Outcome::Affected(0) && guard::is_query(text, engine) => "0 rows".into(),
+            [f] if f.what == Outcome::Affected(0) && query => "0 rows".into(),
             [f] => f.what.word(),
             [.., last] => format!("{} statements, last {}", done.len(), last.what.word()),
             [] => "ok".into(),
         };
-        let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_) | Outcome::Done)) && guard::writes(text, engine);
+        let wrote = done.iter().any(|f| matches!(f.what, Outcome::Affected(_) | Outcome::Done)) && writes;
         console::log(started, text).result(result).took(done.iter().map(|f| f.ms).sum()).flag_if(wrote, Flag::Write)
     };
     let stop_on = |text: &str, started: &Started| match &end {
@@ -103,25 +114,25 @@ pub fn entries(engine: Engine, sql: &str, c: &Collected, end: End) -> Vec<Log> {
         End::Cancelled { timeout } => Some(console::log(started, text).cancelled(*timeout)),
         End::Done => None,
     };
-    let pieces = guard::split(sql, engine);
+    let pieces: Vec<guard::Part> = c.parts(sql).into_iter().filter(|p| !p.text.is_empty()).collect();
     let stopped = !matches!(end, End::Done);
-    let n = c.done.len();
+    let n = col.done.len();
     let mut out = vec![];
     if pieces.len() == n + usize::from(stopped) || (stopped && n < pieces.len()) {
-        for (f, text) in c.done.iter().zip(&pieces) {
-            out.push(entry(text, std::slice::from_ref(f), &f.started));
+        for (f, p) in col.done.iter().zip(&pieces) {
+            out.push(entry(p.text, p.query, p.writes, std::slice::from_ref(f), &f.started));
         }
         if stopped {
-            out.extend(stop_on(&pieces[n], &c.mark));
+            out.extend(stop_on(pieces[n].text, &col.mark));
         }
         return out;
     }
     // the server's count differs (a procedure body, a dialect quirk): the whole text as one entry
-    let first = c.done.first().map(|f| f.started).unwrap_or(c.mark);
+    let first = col.done.first().map(|f| f.started).unwrap_or(col.mark);
     if stopped {
         out.extend(stop_on(sql, &first));
     } else {
-        out.push(entry(sql, &c.done, &first));
+        out.push(entry(sql, c.last_is_query, !c.kinds.is_empty(), &col.done, &first));
     }
     out
 }
@@ -145,8 +156,9 @@ mod tests {
         let s = |x: &str| x.to_string();
         let sql = "select * from t;\nupdate t set a = 1 where id = 2;\nselect * from t where false";
         let c = ran(&[Outcome::Rows { n: 20, more: false }, Outcome::Affected(1), Outcome::Affected(0)]);
+        let read = |sql: &str| guard::classify(sql, pg);
         assert_eq!(
-            peek(entries(pg, sql, &c, End::Done)),
+            peek(entries(pg, sql, &read(sql), None, &c, End::Done)),
             vec![
                 (s("select * from t"), s("20 rows"), None),
                 (s("update t set a = 1 where id = 2"), s("1 affected"), Some(Flag::Write)),
@@ -158,9 +170,12 @@ mod tests {
         assert_eq!(ran(&[Outcome::Rows { n: 1, more: true }]).affected(), None);
         // stopped on the second statement
         let c = ran(&[Outcome::Rows { n: 20, more: false }]);
-        assert_eq!(peek(entries(pg, sql, &c, End::Cancelled { timeout: true }))[1], (s("update t set a = 1 where id = 2"), s("timed out"), Some(Flag::Cancel)));
+        assert_eq!(peek(entries(pg, sql, &read(sql), None, &c, End::Cancelled { timeout: true }))[1], (s("update t set a = 1 where id = 2"), s("timed out"), Some(Flag::Cancel)));
         // the server finished more than were written: one entry for the whole text
         let c = ran(&[Outcome::Rows { n: 1, more: false }, Outcome::Rows { n: 1, more: false }]);
-        assert_eq!(peek(entries(pg, "select 1", &c, End::Done)), vec![(s("select 1"), s("2 statements, last 1 row"), None)]);
+        assert_eq!(peek(entries(pg, "select 1", &read("select 1"), None, &c, End::Done)), vec![(s("select 1"), s("2 statements, last 1 row"), None)]);
+        // what was sent differs from the text: that is what the entries show, read once
+        let c = ran(&[Outcome::Affected(1)]);
+        assert_eq!(peek(entries(pg, "select 1", &read("select 1"), Some("delete from t where id = 1"), &c, End::Done)), vec![(s("delete from t where id = 1"), s("1 affected"), Some(Flag::Write))]);
     }
 }

@@ -1,10 +1,10 @@
 use super::keys::read_key;
 use super::values::{quoted, table};
 use super::*;
-use crate::redis_cli::{self, Cmd};
+use super::cli::{self, Cmd};
 
 fn c(s: &str) -> Cmd {
-    redis_cli::parse(s).unwrap().remove(0)
+    cli::parse(s).unwrap().remove(0)
 }
 fn b(s: &str) -> Value {
     Value::BulkString(s.as_bytes().to_vec())

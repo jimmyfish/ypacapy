@@ -3,9 +3,11 @@
 //! catalog in `catalog`, the console's run in `run`. db.rs keeps what the other engines share.
 
 use super::*;
+use super::supabase::{self, TxPooler};
 
 mod catalog;
 mod dialect;
+pub(in crate::db) mod driver;
 mod run;
 pub(in crate::db) use catalog::*;
 pub(in crate::db) use dialect::*;
@@ -137,12 +139,13 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
     let db = Some(database).filter(|d| !d.is_empty()).or(conn.database.as_deref().filter(|d| !d.trim().is_empty()));
     let user = conn.user.clone().filter(|u| !u.trim().is_empty());
     let acquire = conn.connect_wait();
-    // Supabase takes SSL on every way in, so a connection without a choice requires it
-    let ssl = conn.ssl_mode.unwrap_or(if conn.engine == Engine::Supabase { SslMode::Require } else { SslMode::default() });
+    // a connection without a choice goes by its engine's (Supabase requires SSL)
+    let ssl = conn.ssl_mode.unwrap_or(conn.engine.spec().default_ssl);
     let ca = file(&conn.ssl_ca);
-    Ok(match conn.engine.sqlx() {
-        Some(kind @ (Sqlx::Postgres | Sqlx::Cockroach)) => {
-            let d = Dialect::of(kind);
+    // every other engine goes through its own module, never a sqlx pool
+    let d = Dialect::of_conn(conn).map_err(|e| sqlx::Error::Configuration(e.into()))?;
+    Ok(match d.wire {
+        Wire::Pg => {
             let app = conn.app_name.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("ypacapy");
             let mut o = PgConnectOptions::new()
                 .host(&host_of(conn))
@@ -175,15 +178,10 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             if read_only {
                 o = o.options([("default_transaction_read_only", "on")]);
             }
-            // Supavisor's Transaction pooler can't keep a prepared statement between transactions: sqlx then uses
-            // unnamed ones only
-            if conn.tx_pooler() {
-                o = o.statement_cache_capacity(0);
-            }
-            let pool = PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?;
-            if kind == Sqlx::Cockroach { Pool::Crdb(pool) } else { Pool::Pg(pool) }
+            let o = TxPooler::options(conn, o);
+            Pool::Pg(PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
-        Some(Sqlx::Mysql) => {
+        Wire::My => {
             let mut o = MySqlConnectOptions::new().host(&host_of(conn)).port(port_of(conn)).ssl_mode(match ssl {
                 SslMode::Disable => MySqlSslMode::Disabled,
                 SslMode::Prefer => MySqlSslMode::Preferred,
@@ -213,14 +211,12 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             });
             Pool::My(opts.connect_with(o).await?)
         }
-        Some(Sqlx::Sqlite) => {
+        Wire::Lite => {
             let file = conn.file.clone().unwrap_or_default();
             // opened in place, never created or copied
             let o = SqliteConnectOptions::new().filename(crate::paths::expand_tilde(file.trim())).create_if_missing(false).read_only(read_only);
             Pool::Lite(SqlitePoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
-        // every other engine goes through its own module, never a sqlx pool
-        None => return Err(sqlx::Error::Configuration(format!("{} has no sqlx pool", conn.engine.label()).into())),
     })
 }
 
@@ -237,7 +233,7 @@ pub(in crate::db) async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Re
             Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
         })
     };
-    console::sent(console::with_binds(sql, binds, pool.dialect().marks.binds())).run(fetch, rows_text, err_text).await
+    console::sent(console::with_binds(sql, binds, pool.marks().binds())).run(fetch, rows_text, err_text).await
 }
 
 /// Raw SQL (text protocol), rows only. One console history entry per call.
@@ -253,10 +249,21 @@ pub(in crate::db) async fn fetch_raw(pool: &Pool, sql: &str) -> Result<Vec<Vec<O
     })
 }
 
-/// The server's name and version, as the query line shows it ("PostgreSQL 16.4"), and whether it's MariaDB
-pub(in crate::db) async fn server_version(pool: &Pool) -> Result<(String, bool), sqlx::Error> {
-    let d = pool.dialect();
-    Ok((d.version)(&first(&raw_rows(pool, d.version_sql).await?)))
+/// The server's name and version, as the query line shows it ("PostgreSQL 16.4"), and the dialect it speaks: `d`,
+/// the connection's, unless the version says otherwise (MariaDB behind a MySQL connection)
+pub(in crate::db) async fn server_version(pool: &Pool, d: &'static Dialect) -> Result<(String, &'static Dialect), sqlx::Error> {
+    let (server, other) = (d.version)(&first(&raw_rows(pool, d.version_sql).await?));
+    Ok((server, other.unwrap_or(d)))
+}
+
+impl Open {
+    /// An Open on a pool `connect` opened for `conn`: the server's version read (the engine's name when it can't be),
+    /// which picks the dialect
+    pub(in crate::db) async fn new(conn: &Conn, pool: Pool) -> Result<Open, String> {
+        let d = Dialect::of_conn(conn)?;
+        let (server, dialect) = server_version(&pool, d).await.unwrap_or_else(|_| (conn.engine.label().to_string(), d));
+        Ok(Open { pool, dialect, server, heartbeat: conn.heartbeat, tx: TxPooler::of(conn) })
+    }
 }
 
 pub(in crate::db) fn err_text(e: &sqlx::Error) -> String {
@@ -314,33 +321,26 @@ pub(in crate::db) fn select_1(_: &()) -> String {
 /// A pool for a connection and database, kept for the session
 impl Kept for Open {
     type Key = (String, String);
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<Self::Key, Arc<Self>>> {
-        &state.pools
-    }
     /// a connection with a Database field opens that database only
     fn key(conn: &Conn, database: &str) -> Result<Self::Key, String> {
         Ok((conn.id.clone(), pool_db(conn, database)?.to_string()))
     }
-    fn conn_id(key: &Self::Key) -> &str {
-        &key.0
-    }
     async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
         let pool = connect(conn, &key.1, secret, false, 4).await.map_err(|e| OpenErr::new(err_text(&e), is_lost(&e)))?;
-        let (server, mariadb) = server_version(&pool).await.unwrap_or_else(|_| (conn.engine.label().to_string(), false));
-        Ok(Open { pool, server, mariadb, heartbeat: conn.heartbeat, tx_pooler: conn.tx_pooler(), tx_path: Default::default() })
+        Open::new(conn, pool).await.map_err(|e| OpenErr::new(e, false))
     }
     fn heartbeat(&self) -> Option<bool> {
         self.heartbeat
     }
     /// SQLite is never pinged
     fn beats(&self) -> bool {
-        self.pool.dialect().beats
+        self.dialect.beats
     }
     async fn beat(&self) -> Option<bool> {
         on_pool!(&self.pool, p => beat_pool!(p))
     }
     fn reopens(conn: &Conn) -> bool {
-        Dialect::of_conn(conn).beats
+        Dialect::of(conn.engine).is_some_and(|d| d.beats)
     }
     /// close() waits for every checked-out connection (a query still running) to come back: the closing tab doesn't
     /// wait for that. Off the map already, so reopening gets a fresh pool.
@@ -364,20 +364,16 @@ impl sql_run::Served for Open {
 /// Test on a sqlx pool: one connection, the server's version, closed again
 pub(in crate::db) async fn sqlx_test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
+    let d = Dialect::of_conn(conn)?;
     let pool = connect(conn, "", password, true, 1).await.map_err(|e| err_text(&e))?;
-    let server = server_version(&pool).await.map_err(|e| err_text(&e));
+    let server = server_version(&pool, d).await.map_err(|e| err_text(&e));
     let ms = t.elapsed().as_millis() as u64;
     on_pool!(&pool, p => p.close().await);
-    // Supabase: which way it went in, "PostgreSQL 17.6 on Supabase, Session pooler"
-    let server = match conn.supabase_way() {
-        Some(way) => format!("{} on Supabase, {}", server?.0, way.label()),
-        None => server?.0,
-    };
-    Ok(TestResult { server, ms, note: None, mismatch: None })
+    Ok(TestResult { server: supabase::served(conn, server?.0), ms, note: None, mismatch: None })
 }
 
 /// What the query line shows on a sqlx pool: the databases, the schemas, where it starts
 pub(in crate::db) async fn sqlx_open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.open::<Open>(conn, database).await?;
-    (open.pool.dialect().places)(&open, conn).await.map_err(|e| err_text(&e))
+    (open.dialect.places)(&open, conn).await.map_err(|e| err_text(&e))
 }

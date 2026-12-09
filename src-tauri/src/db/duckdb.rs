@@ -149,7 +149,7 @@ fn open_db(conn: &Conn) -> Result<Arc<Db>, String> {
 }
 
 /// A catalog read on a connection of its own: rows as text, nothing capped. Blocking.
-fn read(db: &Db, sql: &str, params: &[&str]) -> Result<Vec<Vec<Option<String>>>, String> {
+fn read(db: &Db, sql: &str, params: &[&str]) -> Result<TextRows, String> {
     let c = db.session()?;
     let mut st = c.prepare(sql).map_err(|e| e.to_string())?;
     let stream = st.stream_arrow(::duckdb::params_from_iter(params.iter())).map_err(|e| e.to_string())?;
@@ -167,7 +167,7 @@ fn version(db: &Db) -> Result<String, String> {
 
 impl DkOpen {
     /// A catalog read, in the console history
-    pub(in crate::db) async fn rows(&self, sql: &str, params: &[&str]) -> Result<Vec<Vec<Option<String>>>, String> {
+    pub(in crate::db) async fn rows(&self, sql: &str, params: &[&str]) -> Result<TextRows, String> {
         let db = self.db.clone();
         let (text, owned): (String, Vec<String>) = (sql.to_string(), params.iter().map(|p| p.to_string()).collect());
         let call = async move {
@@ -180,17 +180,9 @@ impl DkOpen {
 /// The connection's DuckDB file, opened on first use and kept for the session. Closing lets go of it: its database
 /// closes once no other connection or run holds it.
 impl Kept for DkOpen {
-    type Key = String;
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.duckdb
-    }
-    fn key(conn: &Conn, _database: &str) -> Result<String, String> {
-        Ok(conn.id.clone())
-    }
-    fn conn_id(key: &String) -> &str {
-        key
-    }
-    async fn connect(conn: &Conn, _key: &String, _secret: Option<String>) -> Result<Self, OpenErr> {
+    type Key = PerConn;
+    /// In-process: a file that doesn't open was refused (a lock, a path), never lost
+    async fn connect(conn: &Conn, _key: &PerConn, _secret: Option<String>) -> Result<Self, OpenErr> {
         let c = conn.clone();
         let (db, server) = tokio::task::spawn_blocking(move || {
             let db = open_db(&c)?;
@@ -198,7 +190,9 @@ impl Kept for DkOpen {
             Ok::<_, String>((db, server))
         })
         .await
-        .map_err(|e| e.to_string())??;
+        .map_err(|e| e.to_string())
+        .and_then(|r| r)
+        .map_err(OpenErr::refused)?;
         Ok(DkOpen { db, server })
     }
     fn heartbeat(&self) -> Option<bool> {
@@ -264,7 +258,7 @@ pub async fn open_info(state: &DbState, conn: &Conn) -> Result<OpenInfo, String>
             &[],
         )
         .await?;
-    let schemas: Vec<String> = rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
+    let schemas = first_col(rows);
     Ok(OpenInfo { server: o.server.clone(), databases: vec![], database: String::new(), schemas, default_schema: "main".into() })
 }
 
@@ -367,4 +361,40 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     idx.extend(own.iter().map(|r| TableIndex::new(col(r, 0), index_columns(&col(r, 1)), "art", truthy(&col(r, 2)), false)));
     let cols: Vec<ColRow> = cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect();
     Ok(build_info(cols, idx, fks))
+}
+
+/// DuckDB: a file opened in-process, so nothing to ping; the schema is one of the file's
+pub(in crate::db) struct Duckdb;
+
+impl EngineDriver for Duckdb {
+    type Open = DkOpen;
+    async fn test(&self, conn: &Conn, _password: Option<String>) -> Result<TestResult, String> {
+        test(conn).await
+    }
+    async fn open_info(&self, state: &DbState, conn: &Conn, _database: &str) -> Result<OpenInfo, String> {
+        open_info(state, conn).await
+    }
+    async fn run(&self, req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
+        run(req, conn, cx).await
+    }
+    async fn schema_objects(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str) -> Result<SchemaObjects, String> {
+        schema_objects(state, conn, schema).await
+    }
+    async fn table_columns(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
+        table_columns(state, conn, schema, table).await
+    }
+    async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
+        table_info(state, conn, schema, table).await
+    }
+    async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+        apply_edits(req, conn, cx).await
+    }
+    /// One database per file: the database asked for is the file's
+    const DIAGRAMS: bool = true;
+    async fn diagram(&self, open: &DkOpen, _conn: &Conn, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String> {
+        erd::duckdb::diagram(open, schema, picked).await
+    }
+    async fn links(&self, open: &DkOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
+        erd::duckdb::links(open, schema).await
+    }
 }

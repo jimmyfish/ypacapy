@@ -169,7 +169,7 @@ async fn duckdb_runs() {
 
     // one file can't be open both ways in this process; once the read-write one closes, read only opens it
     assert!(state.open::<DkOpen>(&ro, "").await.err().unwrap().message.contains("already open read-write"));
-    crate::db::kept::close::<DkOpen>(&state, &c.id).await;
+    crate::db::kept::close::<DkOpen>(&state, &c.id);
     let t = test(&ro).await.unwrap();
     assert_eq!(t.note.as_deref(), Some("2 tables and 1 view in main"));
     ro.statement_timeout = Some(5);
@@ -177,7 +177,7 @@ async fn duckdb_runs() {
     assert_eq!(e.title, "This connection opens the file read only");
     let RunOutcome::Done(d) = go(req("select count(*) from t", console), ro.clone()).await else { panic!() };
     assert_eq!(d.sets[0].rows[0][0].as_deref(), Some("2"));
-    crate::db::kept::close::<DkOpen>(&state, &ro.id).await;
+    crate::db::kept::close::<DkOpen>(&state, &ro.id);
 
     // an SQLite file says so
     let lite = dir.0.join("chinook.db");
@@ -357,6 +357,6 @@ async fn duckdb_edits_and_diagram() {
     assert_eq!(picked["tables"].as_array().unwrap().len(), 1);
     assert_eq!(crate::db::erd::duckdb::links(&open, "main").await.unwrap(), [["capys".to_string(), "habitats".to_string()]]);
     drop(open);
-    crate::db::kept::close::<DkOpen>(&state, &c.id).await;
+    crate::db::kept::close::<DkOpen>(&state, &c.id);
     drop(dir);
 }

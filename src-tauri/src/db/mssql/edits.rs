@@ -1,4 +1,4 @@
-//! SQL Server's grid saves, through db.rs's save(): one transaction with xact_abort on.
+//! SQL Server's grid saves, through edits.rs's save(): one transaction with xact_abort on.
 
 use super::run::run_error;
 use super::*;
@@ -11,23 +11,20 @@ const TX: TxWords = TxWords { begin: "set xact_abort on; begin tran", commit: "c
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,
 /// the last one: a trigger's counts come before it.
-pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
-    let approval = req.approval.take();
-    let req = &req;
-    let apply = |database: String, timeout_s: u64| async move {
-        let open = cx.db.open::<SOpen>(conn, &database).await.map_err(Failed::Connect)?;
-        let mut lease = open.lease().await.map_err(|e| Failed::Connect(open_err(&e)))?;
+pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+    let apply = async |open: &SOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<TError>, Failed<TError>> {
+        let mut lease = open.lease().await.map_err(lease_failed)?;
         let work = transaction(&mut lease, &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
         let out = timed(timeout_s, work, || {}).await;
         match &out {
             // stopped mid-statement: closing the connection rolls the transaction back on the server
-            Ok(Applied::TimedOut { .. }) => lease.spoil(),
+            Ok(Applied::Stopped(_)) => lease.spoil(),
             Err(e) if is_lost(e) => lease.spoil(),
             _ => {}
         }
-        Ok::<_, Failed<TError>>(out.map(|a| (a, open.server.clone()))?)
+        out.map_err(Failed::Run)
     };
-    save(req, approval, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
+    save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
 }
 
 /// Runs one statement and reads its whole reply; the rows it changed, by its last DONE count

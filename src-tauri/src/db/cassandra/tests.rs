@@ -4,7 +4,7 @@ use scylla::value::CqlValue;
 
 use super::errors::{says, CDb};
 use super::net::nodes_of;
-use super::run::{page, read_page, run_error, use_of, with_allow_filtering};
+use super::run::{page, read_page, use_of, with_allow_filtering, words};
 use super::values::{big_int, cell, date, decimal, duration, rows_of, time, timestamp};
 use super::*;
 use crate::guard::GuardState;
@@ -83,10 +83,10 @@ fn errors_read_as_cqlsh_prints_them() {
     assert_eq!(says(&DbError::Invalid, "Undefined column name nope"), "InvalidRequest: Error from server: code=2200 [Invalid query] message=\"Undefined column name nope\"");
     let c = super::super::tests::conn(Engine::Cassandra);
     let e = CErr::Server(CDb { e: DbError::Invalid, msg: "Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING".into() });
-    let RunOutcome::Error(re) = run_error(&e, &c, 4, &[], "select * from orders where status = 'unpaid'", true) else { panic!() };
+    let re = sql_run::error_of(&e, &c, 4, &[], |d| words(d, "select * from orders where status = 'unpaid'", true));
     assert_eq!(re.recover, Some(Recover::Fix { command: "select * from orders where status = 'unpaid' allow filtering".into(), label: "Add allow filtering and run".into() }));
     let e = CErr::Server(CDb { e: DbError::Unavailable { consistency: Consistency::LocalQuorum, required: 2, alive: 1 }, msg: "Cannot achieve consistency level LOCAL_QUORUM".into() });
-    let RunOutcome::Error(re) = run_error(&e, &c, 3, &[], "select 1", true) else { panic!() };
+    let re = sql_run::error_of(&e, &c, 3, &[], |d| words(d, "select 1", true));
     assert_eq!(re.title, "Not enough replicas up for LOCAL_QUORUM");
     assert!(re.says.unwrap().contains("code=1000"));
 }
@@ -124,7 +124,7 @@ async fn cassandra_runs() {
 
     let state = DbState::default();
     let (open, _) = connect(&c, pw.clone()).await.unwrap();
-    state.cassandra.lock().await.insert(c.id.clone(), Arc::new(open));
+    state.keep(PerConn(c.id.clone()), Arc::new(open));
     let o = state.open::<COpen>(&c, "").await.unwrap();
     assert_eq!(o.dc, "datacenter1");
     let s = o.any().await.unwrap();
@@ -184,7 +184,7 @@ async fn cassandra_runs() {
     assert_eq!(rows_of(r).unwrap().unwrap().1.len(), 9);
     assert!(!more);
     assert!(note.text.starts_with("Page 2, from the paging state of page 1."));
-    *o.pages.lock().unwrap() = Default::default();
+    o.pages.clear();
     let (r, _, note) = read_page(&o, &ks, "ypacapy_test", sql, 10, 20).await.unwrap();
     assert_eq!(rows_of(r).unwrap().unwrap().1.len(), 9);
     assert!(note.text.contains("read pages 1 to 2 again"));
@@ -198,7 +198,7 @@ async fn cassandra_runs() {
 
     // a filter off the partition key wants allow filtering, which Fix adds
     let e = page(&ks, "select * from orders_by_customer where total > 1", 10, PagingState::start()).await.unwrap_err();
-    let RunOutcome::Error(re) = run_error(&e, &c, 1, &[], "select * from orders_by_customer where total > 1", true) else { panic!() };
+    let re = sql_run::error_of(&e, &c, 1, &[], |d| words(d, "select * from orders_by_customer where total > 1", true));
     assert_eq!(re.title, "Cassandra won't filter this without allow filtering", "{e:?}");
     let Some(Recover::Fix { command, .. }) = re.recover else { panic!() };
     assert!(page(&ks, &command, 10, PagingState::start()).await.is_ok());
@@ -213,7 +213,7 @@ async fn cassandra_runs() {
     let mut st = Statement::new("select * from ypacapy_rf3.t where k = 1");
     st.set_consistency(Consistency::Quorum);
     let e: CErr = s.query_unpaged(st, ()).await.unwrap_err().into();
-    let RunOutcome::Error(re) = run_error(&e, &c, 1, &[], "", true) else { panic!() };
+    let re = sql_run::error_of(&e, &c, 1, &[], |d| words(d, "", true));
     assert_eq!(re.title, "Not enough replicas up for QUORUM", "{e:?}");
 
     // the catalog: keyspaces by name (the tree puts Cassandra's own last), starting in one of the person's, the tree,

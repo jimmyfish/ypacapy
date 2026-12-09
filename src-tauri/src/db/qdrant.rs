@@ -11,19 +11,19 @@
 //!   only when asked
 //! - the heartbeat is GET /healthz
 //!
-//! The console takes Elasticsearch's text (es_req parses it: a method line, then a JSON body); qd_req decides what
-//! the write guard asks about. Cancel and the request timeout stop the wait here; a write Qdrant took goes on.
+//! The console takes Elasticsearch's text (rest/req.rs parses it: a method line, then a JSON body); guard.rs decides
+//! what the write guard asks about. Cancel and the request timeout stop the wait here; a write Qdrant took goes on.
 
 use reqwest::Method;
 use serde_json::{json, Map, Value};
 
-use super::rest::{self, flatten, json_box, rows_of, rows_or_one, Console, Http, PageErr, Preview, Refused, Reply, Resp, RestClient, Said, Sign, JSON};
+use super::rest::req::{Examples, Req};
+use super::rest::{self, flatten, json_box, rows_of, rows_or_one, Console, Http, Preview, Refused, Reply, Resp, RestClient, Said, Sign, JSON};
 use super::*;
 use crate::conns::SearchAuth;
-use crate::es_req::{self, Kind, Req};
-use crate::qd_req;
 
 mod answers;
+pub mod guard;
 mod points;
 mod tree;
 
@@ -53,21 +53,18 @@ fn server_line(o: &QOpen) -> String {
 
 impl RestClient for QOpen {
     const ENGINES: &'static [Engine] = &[Engine::Qdrant];
-    fn cache(state: &DbState) -> &tokio::sync::Mutex<HashMap<String, Arc<Self>>> {
-        &state.qdrant
-    }
-    async fn connect(conn: &Conn, key: Option<String>) -> Result<Self, String> {
+    async fn connect(conn: &Conn, key: Option<String>) -> Result<Self, OpenErr> {
         let sign = match (conn.auth, key.filter(|k| !k.is_empty())) {
             (Some(SearchAuth::None), _) | (_, None) => Sign::None,
             (_, Some(k)) => Sign::Header("api-key", k),
         };
-        let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign)?;
+        let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign).map_err(OpenErr::refused)?;
         let mut open = QOpen { http, server: "Qdrant".into(), peers: 1 };
         let root = open.http.read(Method::GET, "", None).await?;
         let title = root.get("title").and_then(Value::as_str).unwrap_or("");
         if !title.to_lowercase().contains("qdrant") {
             let what = if root.pointer("/version/number").is_some() { "Elasticsearch or OpenSearch" } else { "something else" };
-            return Err(format!("{} answered, but it's {what}, not Qdrant. Qdrant's REST API is on port 6333.", open.http.base));
+            return Err(OpenErr::refused(format!("{} answered, but it's {what}, not Qdrant. Qdrant's REST API is on port 6333.", open.http.base)));
         }
         let version = root.get("version").and_then(Value::as_str).unwrap_or("");
         open.server = format!("Qdrant {version}").trim().to_string();

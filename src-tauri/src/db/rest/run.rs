@@ -1,8 +1,9 @@
 //! The console's run on a REST engine, through the shared runner (step_run): each request as written, in order. The
-//! engine says what is its own through Console: its guard's kinds, its error and reply words.
+//! engine says what is its own through Console: its guard, its error and reply words.
 
-use crate::db::step_run::{self, Fault, Parsed, Shown, Steps};
 use super::*;
+use crate::db::kinds::OpGuard;
+use crate::db::step_run::{self, Begun, Ended, Fault, Shown, Steps};
 
 /// One reply, as the console shows it
 pub struct Reply {
@@ -11,8 +12,6 @@ pub struct Reply {
     pub line: String,
     /// more lines for Messages: the set's note, what a write did
     pub notes: Vec<String>,
-    /// it changed the tree: a create, a drop, settings
-    pub ddl: bool,
 }
 
 /// A request the server refused, in this engine's words. The run adds the hint that requests before it ran, or
@@ -31,20 +30,19 @@ pub struct Call {
 }
 
 impl Call {
-    /// es_req takes only method names, so one that isn't an HTTP method is refused, never sent as another
+    /// req.rs takes only method names, so one that isn't an HTTP method is refused, never sent as another
     pub fn of(req: Req) -> Result<Call, String> {
         let method = Method::from_bytes(req.method.as_bytes()).map_err(|_| format!("{} isn't an HTTP method", req.method))?;
         Ok(Call { method, req })
     }
 }
 
-/// What a REST engine brings to the shared console run: what its write guard asks about, and its words
+/// What a REST engine brings to the shared console run: its write guard, and its words
 pub trait Console: RestClient {
+    /// what each request does, for the write guard (elastic/guard.rs, qdrant/guard.rs)
+    type Guard: OpGuard<Item = Req>;
     /// what stands in for a database and a schema in the context bar: the server has none to pick
     fn stand_in(&self) -> String;
-    fn kind(r: &Req) -> Kind;
-    /// the run's kinds, each with the requests behind it as the ask shows them
-    fn ops(reqs: &[Req]) -> es_req::Ops;
     /// a request's body type: JSON, unless the engine says otherwise (Elasticsearch's _bulk is NDJSON)
     fn body_type(_r: &Req) -> &'static str {
         JSON
@@ -58,7 +56,7 @@ pub trait Console: RestClient {
     /// a reply in a few words for the console history: "8 hits", "completed"
     fn short(r: &Resp) -> String;
     /// the examples a parse error gives: Elasticsearch's, unless the engine has its own
-    const EXAMPLES: &'static es_req::Examples = &es_req::ES_EXAMPLES;
+    const EXAMPLES: &'static Examples = &req::ES_EXAMPLES;
     /// "Elasticsearch 8.15.1", "Qdrant 1.16.2"
     fn server(&self) -> String;
     /// "Elasticsearch", "OpenSearch", "Qdrant"
@@ -69,7 +67,8 @@ pub trait Console: RestClient {
     fn history_db(&self) -> String;
     /// the server refused the request: reason is says' reason
     fn refused(&self, src: &str, reason: &str) -> Refused;
-    fn reply(r: &Req, resp: &Resp, ms: u64) -> Reply;
+    /// `write`: the guard read the request as a write
+    fn reply(r: &Req, write: bool, resp: &Resp, ms: u64) -> Reply;
     /// how many documents the last request wrote, when the server says
     fn affected(_resp: &Resp) -> Option<u64> {
         None
@@ -85,48 +84,40 @@ impl<C: Console> Steps for RestSteps<C> {
     type Item = Call;
     type Reply = Resp;
     type Refusal = Resp;
+    type Guard = C::Guard;
     const NOUN: &'static str = "request";
 
-    fn parse(sql: &str, conn: &Conn) -> Result<Parsed<Call>, Box<RunError>> {
+    fn parse(sql: &str, conn: &Conn) -> Result<Vec<Call>, Box<RunError>> {
         let title = "Capy couldn't make sense of the request";
-        let reqs = es_req::parse_with(sql, C::EXAMPLES).map_err(|e| {
-            let line = sql.lines().nth(e.line).unwrap_or("");
-            let says = format!("{} at line {}\n{line}", e.message, e.line + 1);
-            Box::new(RunError::unread(conn, title, Some(says), e.message, 0))
-        })?;
-        let ops = C::ops(&reqs);
-        let items = reqs.into_iter().map(Call::of).collect::<Result<Vec<_>, _>>().map_err(|m| Box::new(RunError::unread(conn, title, None, m, 0)))?;
-        Ok(Parsed { items, ops, unknown: false })
+        let reqs = req::parse_with(sql, C::EXAMPLES).map_err(|e| Box::new(RunError::unread(conn, title, Some(e.says(sql)), e.message.clone(), 0)))?;
+        reqs.into_iter().map(Call::of).collect::<Result<Vec<_>, _>>().map_err(|m| Box::new(RunError::unread(conn, title, None, m, 0)))
     }
-    async fn open(state: &DbState, conn: &Conn) -> Result<Arc<C>, String> {
-        Ok(state.open::<C>(conn, "").await?)
+    fn guarded(c: &Call) -> &Req {
+        &c.req
     }
-    async fn session(_open: &C) -> Result<(), Fault<Resp>> {
+    async fn session(_open: &C, _begun: &Begun<'_>) -> Result<(), Fault<Resp>> {
         Ok(())
     }
-    async fn send(open: &C, _session: &mut (), c: &Call) -> Result<Resp, Fault<Resp>> {
-        match open.send_req(c, Self::wrote(c)).await {
+    async fn send(open: &C, _session: &mut (), c: &Call, write: bool) -> Result<Resp, Fault<Resp>> {
+        match open.send_req(c, write).await {
             Ok(resp) if resp.ok() => Ok(resp),
-            Ok(resp) => Err(Fault::Refused(resp)),
+            Ok(resp) => Err(Fault::Server(resp)),
             Err(e) if lost(&e) => Err(Fault::Lost(err_text(&e))),
-            Err(e) => Err(Fault::NoAnswer(err_text(&e))),
+            Err(e) => Err(Fault::Other(err_text(&e))),
         }
     }
-    fn wrote(c: &Call) -> bool {
-        matches!(C::kind(&c.req), Kind::Write(_))
-    }
-    async fn refused(open: &C, sql: &str, c: &Call, resp: Resp, ran: Option<String>) -> RunError {
+    async fn refused(open: &C, sql: &str, c: &Call, resp: Resp, ran: Option<String>) -> Ended {
         let said = C::says(&resp);
         let Refused { title, hint, fix } = open.refused(sql, &said.reason);
         let hint = ran.or(hint).or_else(|| (resp.status == 404).then(|| format!("{} answered 404 to {}.", open.product(), c.req.head())));
         let recover = fix.map(|(command, word)| Recover::use_and_run(command, Some(&word)));
-        RunError { title, says: Some(said.text.clone()), message: said.text, hint, recover, ..Default::default() }
+        Ended::Error(RunError { title, says: Some(said.text.clone()), message: said.text, hint, recover, ..Default::default() })
     }
-    fn shown(open: &C, conn: &Conn, c: &Call, resp: &Resp, ms: u64) -> Shown {
-        let reply = C::reply(&c.req, resp, ms);
+    fn shown(open: &C, conn: &Conn, c: &Call, write: bool, resp: &Resp, ms: u64) -> Shown {
+        let reply = C::reply(&c.req, write, resp, ms);
         let mut messages = vec![format!("{}: {}, {}, {}", c.req.head(), resp.line(), reply.line, open.from(conn))];
         messages.extend(reply.notes);
-        Shown { set: reply.set, messages, ddl: reply.ddl }
+        Shown { set: Some(reply.set), messages, limit: None }
     }
     fn affected(_c: &Call, resp: &Resp) -> Option<u64> {
         C::affected(resp)
@@ -134,7 +125,7 @@ impl<C: Console> Steps for RestSteps<C> {
     fn server(open: &C) -> String {
         open.server()
     }
-    fn history_db(open: &C) -> String {
+    fn history_db(open: &C, _begun: &Begun<'_>) -> String {
         open.history_db()
     }
 }
@@ -143,3 +134,7 @@ impl<C: Console> Steps for RestSteps<C> {
 pub async fn run<C: Console>(req: RunRequest, conn: &Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     step_run::run::<RestSteps<C>>(req, conn, cx).await
 }
+
+#[cfg(test)]
+#[path = "steps_tests.rs"]
+mod steps_tests;

@@ -27,7 +27,7 @@ fn errors_read_like_dev_tools() {
 
 #[test]
 fn hits_buckets_and_cat_become_tables() {
-    let req = |p: &str| es_req::parse(&format!("GET {p}")).unwrap().remove(0);
+    let req = |p: &str| rest::req::parse(&format!("GET {p}")).unwrap().remove(0);
     let (s, note) = shown(&req("orders/_search"), &resp(200, r#"{"took":3,"hits":{"hits":[{"_id":"1","_source":{"status":"paid","customer":{"email":"a@x"}}},{"_id":"2","_source":{"total":5}}]}}"#));
     let names: Vec<&str> = s.columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["_id", "status", "customer.email", "total"]);
@@ -52,7 +52,7 @@ fn short_words_for_the_history() {
 }
 
 async fn one(o: &EOpen, src: &str) -> (Req, Resp) {
-    let c = Call::of(es_req::parse(src).expect("parses").remove(0)).expect("a method");
+    let c = Call::of(rest::req::parse(src).expect("parses").remove(0)).expect("a method");
     let resp = o.send_req(&c, false).await.expect("answers");
     (c.req, resp)
 }
@@ -71,7 +71,7 @@ async fn elastic_live() {
     // TLS on, to a cluster that speaks plain HTTP: the error says so
     let tls: Conn = serde_json::from_value(json!({ "id": "t2", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none", "tls": "on" })).unwrap();
     let e = <EOpen as RestClient>::connect(&tls, None).await.err().expect("TLS to plain HTTP fails");
-    assert!(e.contains("plain HTTP"), "{e}");
+    assert!(e.message.contains("plain HTTP"), "{}", e.message);
 
     // hits: _id, then _source flattened; docs are the hits as sent
     let (r, resp) = one(&o, "GET capy_capybaras/_search\n{ \"size\": 3, \"sort\": [{ \"born_on\": \"asc\" }] }").await;

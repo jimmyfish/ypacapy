@@ -1,13 +1,11 @@
 //! The tree's SCAN, a key tab's page and its Info: each read on the browse connection, in the console history as
-//! sent.
+//! sent. Each runs through page::tab_read, which opens the connection and drops it when a read lost it.
 
 use super::types::RedisType;
 use super::values::{cell, col, entries, pairs};
 use super::*;
 
-pub(super) async fn redis_scan_in(id: &str, cursor: String, pattern: Option<String>, state: &DbState) -> Result<ScanPage, String> {
-    let conn = conns::find(id)?;
-    let open = state.open::<ROpen>(&conn, "").await?;
+pub(super) async fn redis_scan_in(open: Arc<ROpen>, conn: Conn, cursor: String, pattern: Option<String>) -> Result<ScanPage, PageErr> {
     let mut c = open.browse();
     let count = conn.scan_count.filter(|n| *n > 0).unwrap_or(1000);
     let mut q = ::redis::cmd("SCAN");
@@ -33,15 +31,7 @@ pub(super) async fn redis_scan_in(id: &str, cursor: String, pattern: Option<Stri
         Ok::<_, RedisError>((next, keys, got))
     }
     .await;
-    let (next, keys, got) = match res {
-        Ok(r) => r,
-        Err(e) => {
-            if lost(&e) {
-                state.lose(&conn).await;
-            }
-            return Err(err_text(&e));
-        }
-    };
+    let (next, keys, got) = res.map_err(page_err)?;
     let int = |v: Option<&Value>| match v {
         Some(Value::Int(n)) => *n,
         _ => -1,
@@ -139,37 +129,27 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
     Ok(p)
 }
 
-pub(super) async fn redis_key_in(req: KeyRequest, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<KeyPage, String> {
-    let conn = conns::find(&req.conn_id)?;
-    let t = Instant::now();
-    let open = state.open::<ROpen>(&conn, "").await?;
-    let page = (conn.row_limit(&settings) as i64).clamp(1, 10_000);
+pub(super) async fn redis_key_in(open: Arc<ROpen>, conn: Conn, req: KeyRequest, t: Instant, state: &DbState, settings: &SettingsState) -> Result<KeyPage, PageErr> {
+    let page = (conn.row_limit(settings) as i64).clamp(1, 10_000);
     let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
     let out = race(read_key(&mut c, &req, page), &token, 0).await;
     drop(running);
     match out {
-        Err(_) => Err("Stopped reading the key.".into()),
+        Err(_) => Err(PageErr::server("Stopped reading the key.")),
         Ok(Ok(mut p)) => {
             p.ms = t.elapsed().as_millis() as u64;
             Ok(p)
         }
-        Ok(Err(e)) => {
-            if lost(&e) {
-                state.lose(&conn).await;
-            }
-            Err(err_text(&e))
-        }
+        Ok(Err(e)) => Err(page_err(e)),
     }
 }
 
-pub(super) async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> Result<KeyInfo, String> {
-    let conn = conns::find(id)?;
-    let open = state.open::<ROpen>(&conn, "").await?;
+pub(super) async fn redis_key_info_in(open: Arc<ROpen>, key: String) -> Result<KeyInfo, PageErr> {
     let mut c = open.browse();
     let k = key.as_bytes();
     let kt = arg_text(k);
-    let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(|e| err_text(&e))?;
+    let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(page_err)?;
     let len_cmd = RedisType::of(&kind).map(RedisType::len_cmd);
     let mut p = ::redis::pipe();
     p.ignore_errors();
@@ -181,7 +161,7 @@ pub(super) async fn redis_key_info_in(id: &str, key: &str, state: &DbState) -> R
     let got = console::sent(format!("OBJECT ENCODING {kt}; PTTL {kt}; MEMORY USAGE {kt} SAMPLES 5; OBJECT IDLETIME {kt}{len_text} (pipeline)"))
         .run(p.query_async::<Vec<Value>>(&mut c), replies, err_text)
         .await
-        .map_err(|e| err_text(&e))?;
+        .map_err(page_err)?;
     let int = |i: usize| match got.get(i) {
         Some(Value::Int(n)) => Some(*n),
         _ => None,

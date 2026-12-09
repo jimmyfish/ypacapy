@@ -91,10 +91,9 @@ pub fn es_search_request(req: SearchRequest) -> Result<Preview, PageErr> {
 #[tauri::command]
 pub async fn es_search(req: SearchRequest, state: State<'_, DbState>) -> Result<SearchPage, PageErr> {
     let label = req.label.clone().unwrap_or_else(|| format!("{} · Documents", req.index));
-    let id = req.id.clone();
-    console::scope(&id, Who::App, label, async move {
-        let (path, body) = search_request(&req)?;
-        let open = rest::open_of::<EOpen>(&state, &req.id).await?;
+    // every box is read before the client opens
+    let (path, body) = search_request(&req)?;
+    page::tab_read(&state, &req.id, <EOpen as RestClient>::ENGINES, label, |open: Arc<EOpen>, _| async move {
         let t = Instant::now();
         let v = open.http.read(Method::POST, &path, Some(body)).await?;
         let hits = v.pointer("/hits/hits").and_then(Value::as_array).cloned().unwrap_or_default();

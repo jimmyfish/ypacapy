@@ -37,26 +37,23 @@ async fn exec(s: Arc<Leased>, stop: Arc<AtomicBool>, sql: String) -> Result<u64,
 /// everything rolls back; DDL only has to run. The statement timeout stops the one running (`timed`); the session's
 /// calls give up CALL_GRACE past it meanwhile. A begin or a commit that failed leaves the session in a state nobody
 /// knows: spoiled.
-pub async fn apply_edits(mut req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
-    let approval = req.approval.take();
-    let req = &req;
-    let apply = |_database: String, timeout_s: u64| async move {
-        let open = cx.db.open::<OrOpen>(conn, "").await.map_err(Failed::Connect)?;
+pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
+    let apply = async |open: &OrOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<OrErr>, Failed<OrErr>> {
         let s = Arc::new(open.session(conn).await?);
         call_timeout(&s, call_wait(timeout_s));
         let stop = Arc::new(AtomicBool::new(false));
         let mut on = (s.clone(), stop.clone());
         let work = transaction(&mut on, &TX, &req.statements, req.ddl, |on, sql| Box::pin(exec(on.0.clone(), on.1.clone(), sql.to_string())), |e: &OrErr| e.to_string());
-        let out = timed(&open, &s, &stop, timeout_s, work).await;
+        let out = timed(open, &s, &stop, timeout_s, work).await;
         if out.is_err() {
             s.spoil();
         }
         if s.kept() {
             call_timeout(&s, Some(IDLE_CALL));
         }
-        Ok::<_, Failed<OrErr>>(out.map(|a| (a, open.server.clone()))?)
+        out.map_err(Failed::Run)
     };
-    save(req, approval, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
+    save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }
 
 /// A save's work under the statement timeout (0: none). When the timeout comes first, nothing more is sent (`stop`),
@@ -70,7 +67,8 @@ async fn timed(open: &OrOpen, s: &Arc<Leased>, stop: &AtomicBool, timeout_s: u64
         Err((_, how, _)) => {
             // the calls still waiting are told as timed out
             console::stopped(true);
-            Ok(Applied::TimedOut { closed: matches!(how, Stopping::Shut) })
+            let stop = Stop::new(Why::Timeout);
+            Ok(Applied::Stopped(if matches!(how, Stopping::Shut) { stop.closing() } else { stop }))
         }
     }
 }

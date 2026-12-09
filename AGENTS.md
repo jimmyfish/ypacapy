@@ -31,7 +31,7 @@ Run the `/hallmark` skill (the Skill tool, `hallmark`) before you start work on 
 This file names Hallmark, which counts as the owner naming it, so the skill's verbs apply here too (`redesign`, `audit`).
 
 - A proposal is a Hallmark preview, not a markdown plan or a written spec. Data-layer notes (Rust, guard rules, drivers) can go alongside it as written notes, not code, but the preview is the proposal.
-- The preview is built from `.hallmark/build/`: `build.mjs` and the `page-*.js` and `ypacapy.css` files there. Regenerate it with `node .hallmark/build/build.mjs`. Never edit `.hallmark/preview/` by hand.
+- The preview is built from `.hallmark/build/`: `build.mjs`, the shared build helpers in `kit.mjs`, each engine's pages in its `*-pages.mjs` (data in `*-data.mjs`), and the `page-*.js` and `ypacapy.css` files there. Regenerate it with `node .hallmark/build/build.mjs`. Never edit `.hallmark/preview/` by hand.
 - Nothing gets implemented until the owner approves the preview. That covers everything, not only `src/` components and CSS: no Rust commands, drivers, store actions, types, CI, test writing or test runs before approval. Before approval the only work is the preview itself (and the read-only research it needs). Show the preview, then stop and wait.
 
 ## Styles: one CSS file per component

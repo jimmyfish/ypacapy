@@ -68,7 +68,6 @@ export {
   LoaderCircle,
   Lock,
   LockOpen,
-  Minus,
   PanelLeftClose,
   PanelLeftOpen,
   Pin,
@@ -97,7 +96,6 @@ export {
   ChevronUp,
   Radio,
   ToggleLeft,
-  Trash2,
   TriangleAlert,
   Type,
   // Settings > Appearance: the editor font's glyph

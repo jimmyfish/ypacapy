@@ -6,7 +6,7 @@
 // static import below is fine; the last block checks the import in a child bun without one.
 
 import { describe, expect, test } from "bun:test";
-import { basename, COPY, detectOs, dirname, isMac, isMod, isOtherMod, keyLabel, keyParts, OS, osCopy } from "../src/lib/platform";
+import { basename, COPY, detectOs, isMac, isMod, isOtherMod, keyLabel, keyParts, OS, osCopy } from "../src/lib/platform";
 import type { Os, OsCopy } from "../src/lib/platform";
 
 // ---------- real user agents ----------
@@ -207,51 +207,35 @@ describe("keyParts", () => {
   });
 });
 
-// ---------- basename / dirname ----------
+// ---------- basename ----------
 
-// [path, dirname, basename]
-const PATHS: [string, string, string][] = [
+// [path, basename]
+const PATHS: [string, string][] = [
   // POSIX
-  ["/Users/capy/data/app.sqlite", "/Users/capy/data", "app.sqlite"],
-  ["/home/capy/.local/share/x.duckdb", "/home/capy/.local/share", "x.duckdb"],
-  ["data/x.db", "data", "x.db"],
+  ["/Users/capy/data/app.sqlite", "app.sqlite"],
+  ["/home/capy/.local/share/x.duckdb", "x.duckdb"],
+  ["data/x.db", "x.db"],
   // Windows drive paths
-  ["C:\\data\\x.sqlite", "C:\\data", "x.sqlite"],
-  ["C:\\Users\\Capy Bara\\Documents\\my db.duckdb", "C:\\Users\\Capy Bara\\Documents", "my db.duckdb"],
-  ["D:/forward/slashes.db", "D:/forward", "slashes.db"],
+  ["C:\\data\\x.sqlite", "x.sqlite"],
+  ["C:\\Users\\Capy Bara\\Documents\\my db.duckdb", "my db.duckdb"],
+  ["D:/forward/slashes.db", "slashes.db"],
   // UNC share
-  ["\\\\server\\share\\a.duckdb", "\\\\server\\share", "a.duckdb"],
+  ["\\\\server\\share\\a.duckdb", "a.duckdb"],
   // mixed separators: split on whichever comes last
-  ["C:\\data/sub\\x.db", "C:\\data/sub", "x.db"],
-  ["C:/data\\sub/x.db", "C:/data\\sub", "x.db"],
-  ["/mnt/c\\stuff\\y.sqlite", "/mnt/c\\stuff", "y.sqlite"],
+  ["C:\\data/sub\\x.db", "x.db"],
+  ["C:/data\\sub/x.db", "x.db"],
+  ["/mnt/c\\stuff\\y.sqlite", "y.sqlite"],
   // name only: no separator at all
-  ["x.duckdb", "", "x.duckdb"],
-  ["README", "", "README"],
+  ["x.duckdb", "x.duckdb"],
+  ["README", "README"],
 ];
 
 describe("basename", () => {
   test("last segment after / or \\", () => {
-    for (const [p, , base] of PATHS) expect([p, basename(p)]).toEqual([p, base]);
+    for (const [p, base] of PATHS) expect([p, basename(p)]).toEqual([p, base]);
   });
   test("empty path", () => {
     expect(basename("")).toBe("");
-  });
-});
-
-describe("dirname", () => {
-  test("everything before the last / or \\", () => {
-    for (const [p, dir] of PATHS) expect([p, dirname(p)]).toEqual([p, dir]);
-  });
-  test("no separator gives empty", () => {
-    expect(dirname("")).toBe("");
-    expect(dirname("x.db")).toBe("");
-  });
-  test("dirname + separator + basename rebuilds the path", () => {
-    for (const [p, dir, base] of PATHS) {
-      if (dir === "") expect(base).toBe(p);
-      else expect(p).toBe(dir + p[dir.length] + base);
-    }
   });
 });
 

@@ -190,5 +190,3 @@ export function schemeInk(id: string): string {
   return findScheme(id)?.g.fg ?? BUILTIN["ypacapy-light"].ink;
 }
 
-/** Families in order, for the grouped dropdown. */
-export const FAMILIES = [...new Set(SCHEMES.map((s) => s.family))];

@@ -154,7 +154,7 @@ where
     ops
 }
 
-/// A list's ops, and whether any item is unknown (the tests' and one-off callers' way in; a run classifies once)
+/// A list's ops, and whether any item is unknown (the tests' way in; a run classifies once)
 #[cfg(test)]
 pub(crate) fn ops_of<G: OpGuard>(items: &[G::Item]) -> (Ops<G::Kind>, bool) {
     let classes: Vec<Class<G::Kind>> = items.iter().map(G::classify).collect();

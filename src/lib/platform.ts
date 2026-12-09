@@ -52,11 +52,6 @@ export function basename(path: string): string {
   return path.slice(lastSep(path) + 1);
 }
 
-/** Everything before the last / or \ ("" if none). */
-export function dirname(path: string): string {
-  const i = lastSep(path);
-  return i < 0 ? "" : path.slice(0, i);
-}
 
 /**
  * The words that name this OS's things, as the approved Windows and Linux preview (2026-12-07) reads them.

@@ -9,7 +9,6 @@ import { isObj, shellInline, typeOf, type BsonType, type Obj } from "./bson";
 
 /** the types a field can be set to, in the order the type menu lists them */
 export const EDIT_TYPES = ["string", "int32", "int64", "double", "decimal128", "bool", "date", "objectId", "null", "object", "array"] as const;
-export type EditType = (typeof EDIT_TYPES)[number];
 export const TYPE_LABEL: Record<BsonType, string> = {
   objectId: "ObjectId",
   date: "Date",

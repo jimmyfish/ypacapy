@@ -1,61 +1,85 @@
 //! The guard's reading of sqlparser's AST: each parsed statement's kinds (nested ones too: CTEs, EXPLAIN ANALYZE, a
-//! procedure's OUTPUT … INTO), whether the run ends with rows, and the last query's own limit and shape for the row
-//! limit. guard.rs reads what the dialect can't parse by its words, and decides the row limit (`classify_one`).
+//! procedure's OUTPUT … INTO), whether it answers with rows, and a query's own limit and shape for the row limit.
+//! guard/read.rs reads what the dialect can't parse by its words.
 
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{Expr, LimitClause, MergeAction, Query, SetExpr, Statement, TopQuantity, Value, Visit, Visitor};
+use sqlparser::ast::{Expr, LimitClause, MergeAction, Query, SetExpr, Spanned, Statement, TopQuantity, Value, Visit, Visitor};
+use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::{apply, lead_of, Bound, Classified, EngineGuard, Kind, SqlGuard};
+use super::read::{stmt_of, MERGE_DOES};
+use super::tokens::{offset_of, Piece};
+use super::{lead_of, Bound, EngineGuard, Kind, QueryLimit, Read, Rows, SqlGuard, Stmt};
 
-/// What the AST says of the run's last statement, when it's a query: the query itself (an engine's limit rule reads
-/// more of it: Oracle's ROWNUM), its own limit, whether the row limit can go into it as it's shaped, and whether it's
-/// ordered
-pub(crate) struct QueryRead<'a> {
-    pub query: &'a Query,
-    /// its own TOP, FETCH, LIMIT or OFFSET (`limit_of`); None when it has none
-    pub own: Option<Bound>,
-    /// the run's one statement, a plain body (a select with no INTO; a union too, unless the limit goes into the select
-    /// itself), no locking clause and no FOR XML/JSON: the row limit fits, if it has no limit of its own
-    pub shape: bool,
-    /// an ORDER BY of its own
-    pub ordered: bool,
-}
-
-/// What the AST says: each statement's kinds, the queries' limits, and whether the last one answers with rows; and the
-/// last statement's reading when it's a query. `words` are the same run's statements as the tokenizer cuts them: the
-/// engine's own statements by their leading words (`g.lead`) add their kinds to the AST's, and the last one says
-/// whether the run ends with rows. A parsed statement of the engine's own that asks nothing says so in `own_kind`.
-pub(super) fn classify_parsed<'a>(stmts: &'a [Statement], words: &[Vec<Token>], g: &EngineGuard, c: &mut Classified) -> Option<QueryRead<'a>> {
-    c.count = stmts.len();
-    // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …), and so do
-    // an engine's own statements it says return rows
-    c.last_is_query = stmts.last().is_some_and(|s| matches!(s, Statement::Query(_)) || is_show(s) || g.sql.returns_rows.is_some_and(|rows| rows(s)));
-    for s in stmts {
-        classify_stmt(s, &g.sql, &mut c.kinds, &mut c.update_all);
+/// The group's statements as the dialect parsed them (`parsed`, from `text`, which starts at byte `start` of the run),
+/// one Stmt each, in the cut each sits in (`pieces`, the first being cut `first`). The engine's own statements by
+/// their leading words (`g.lead`) add their kinds to the AST's, and say whether theirs answers with rows. A parsed
+/// statement of the engine's own that asks nothing says so in `own_kind`.
+pub(super) fn read(parsed: &[Statement], text: &str, start: usize, pieces: &[Piece<Read>], first: usize, g: &EngineGuard, out: &mut Vec<Stmt>) {
+    if pieces.is_empty() {
+        return;
+    }
+    let from = out.len();
+    let mut j = 0;
+    for (i, s) in parsed.iter().enumerate() {
+        // one statement a cut, as the dialect and the cut mostly agree; else where the statement starts (T-SQL holds
+        // several in one cut)
+        j = if parsed.len() == pieces.len() { i } else { piece_of(s, text, start, pieces).unwrap_or(j).max(j) };
+        let p = &pieces[j];
+        let mut st = Stmt { cut: first + j, end: p.end, ..Default::default() };
+        classify_stmt(s, &g.sql, &mut st.kinds, &mut st.update_all);
+        // SHOW returns rows (MySQL's SHOW TABLES, PostgreSQL's SHOW search_path, CockroachDB's SHOW RANGES …), and so
+        // do an engine's own statements it says return rows
+        st.rows = matches!(s, Statement::Query(_)) || is_show(s) || g.sql.returns_rows.is_some_and(|rows| rows(s));
         if let Statement::Query(q) = s {
-            match limit_of(q) {
-                Some(l) => c.limits.push(l.rows()),
-                None => c.unlimited += 1,
-            }
+            st.query = Some(query_limit(q, &p.tokens, g));
         }
+        out.push(st);
     }
     // the engine's own statements by their words, over what the AST says
-    for (i, w) in words.iter().enumerate() {
-        if let Some(r) = lead_of(g.lead, w) {
-            apply(r, w, c, i + 1 == words.len());
+    for (j, p) in pieces.iter().enumerate() {
+        if let Some(r) = lead_of(g.lead, &p.tokens) {
+            let st = stmt_of(out, from, first + j, p.end);
+            st.kinds.extend(r.kinds);
+            if let Some(then) = r.then {
+                then(&p.tokens, st);
+            }
+            st.rows = r.rows != Rows::No;
         }
     }
-    let Some(Statement::Query(q)) = stmts.last() else { return None };
+}
+
+/// The piece a parsed statement starts in, by its span; None when the AST doesn't say where it starts
+fn piece_of(s: &Statement, text: &str, start: usize, pieces: &[Piece<Read>]) -> Option<usize> {
+    let at = s.span().start;
+    if at.line == 0 {
+        return None;
+    }
+    let at = start + offset_of(text, at.line, at.column);
+    pieces.iter().rposition(|p| p.first() <= at)
+}
+
+/// A parsed query's rows as the row limit sees them. Its own limit: the engine's words where they decide
+/// (SqlGuard::own_limit), else its TOP, FETCH, LIMIT or OFFSET (`limit_of`). It fits when it's a plain body (a select
+/// with no INTO; a union too, unless the limit goes into the select itself), no locking clause and no FOR XML/JSON, and
+/// the engine doesn't veto it.
+fn query_limit(q: &Query, tokens: &[Token], g: &EngineGuard) -> QueryLimit {
     let body = if g.sql.top_into_select {
         // top goes into the select itself: a union's first part only would be wrong
         matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none() && s.top.is_none())
     } else {
         matches!(q.body.as_ref(), SetExpr::Select(s) if s.into.is_none()) || matches!(q.body.as_ref(), SetExpr::SetOperation { .. } | SetExpr::Query(_))
     };
-    Some(QueryRead { query: q, own: limit_of(q), shape: stmts.len() == 1 && body && q.locks.is_empty() && q.for_clause.is_none(), ordered: q.order_by.is_some() })
+    QueryLimit {
+        own: match g.sql.own_limit {
+            Some(words) => words(tokens),
+            None => limit_of(q),
+        },
+        fits: body && q.locks.is_empty() && q.for_clause.is_none() && !g.sql.veto.is_some_and(|v| v(tokens)),
+        ordered: q.order_by.is_some(),
+    }
 }
 
 /// The statements sqlparser reads as a SHOW: each returns rows
@@ -81,7 +105,7 @@ fn is_show(s: &Statement) -> bool {
 }
 
 /// A plain number, as a row count; in parentheses too (`fetch first (1000) rows only`)
-pub(super) fn number(e: &Expr) -> Option<u64> {
+fn number(e: &Expr) -> Option<u64> {
     match e {
         Expr::Value(v) => match &v.value {
             Value::Number(s, _) => s.parse::<u64>().ok(),
@@ -168,7 +192,8 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {
         }
         Statement::Merge(m) => {
             out.insert(Kind::Merge);
-            out.extend(m.clauses.iter().flat_map(|c| merge_action(&c.action)));
+            let does: Vec<Keyword> = m.clauses.iter().flat_map(|c| merge_action(&c.action)).copied().collect();
+            out.extend(MERGE_DOES.iter().filter(|(w, _)| does.contains(w)).map(|&(_, k)| k));
         }
         Statement::Truncate { .. } => {
             out.insert(Kind::Truncate);
@@ -262,13 +287,14 @@ fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {
     }
 }
 
-/// What one WHEN clause of a MERGE does: INSERT, UPDATE (and the DELETE WHERE Oracle allows inside it), or DELETE
-fn merge_action(a: &MergeAction) -> Vec<Kind> {
+/// The word one WHEN clause of a MERGE does, as MERGE_DOES names it: INSERT, UPDATE (and the DELETE WHERE Oracle allows
+/// inside it), or DELETE
+fn merge_action(a: &MergeAction) -> &'static [Keyword] {
     match a {
-        MergeAction::Insert(_) => vec![Kind::Insert],
-        MergeAction::Update(u) if u.delete_predicate.is_some() => vec![Kind::Update, Kind::Delete],
-        MergeAction::Update(_) => vec![Kind::Update],
-        MergeAction::Delete { .. } => vec![Kind::Delete],
-        MergeAction::DoNothing { .. } => vec![],
+        MergeAction::Insert(_) => &[Keyword::INSERT],
+        MergeAction::Update(u) if u.delete_predicate.is_some() => &[Keyword::UPDATE, Keyword::DELETE],
+        MergeAction::Update(_) => &[Keyword::UPDATE],
+        MergeAction::Delete { .. } => &[Keyword::DELETE],
+        MergeAction::DoNothing { .. } => &[],
     }
 }

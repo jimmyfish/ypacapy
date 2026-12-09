@@ -1,32 +1,25 @@
 //! Cassandra's part of the write guard. CQL looks like SQL but isn't (ALLOW FILTERING, USING TTL, IF NOT EXISTS on an
 //! insert, uuid literals without quotes, BEGIN BATCH … APPLY BATCH), so sqlparser's dialects don't parse it: it is
-//! read by its words, from sqlparser's tokenizer, never a regex. Each statement's first word gives its kind. A batch
-//! is one statement to Cassandra, with semicolons inside: `split` keeps it whole, and the guard reads the statements
-//! in it, so a DELETE inside a BATCH asks as a DELETE. Both cut the text the same way (`batches`), so what the guard
-//! checks is what runs.
+//! read by its words, from sqlparser's tokenizer, never a regex. Each statement's first word gives its kind, read the
+//! shared way. A batch is one statement to Cassandra, with semicolons inside: the cut keeps it whole (`cut`), and the
+//! guard reads the statements in it (`batch`), so a DELETE inside a BATCH asks as a DELETE. What the guard checks is
+//! what runs.
 //! The row limit is the page size the driver asks for, so any one SELECT without a LIMIT of its own takes it; the
 //! text goes as written.
 
 use sqlparser::tokenizer::Token;
 
-use super::split::unreadable;
-use super::tokens::{limit_word, pieces, Piece};
-use super::{apply, lead, lead_rule, Bound, Classified, Cut, EngineGuard, Kind, Lead, Rows};
-use crate::conns::Engine;
+use super::read::read_words;
+use super::tokens::{is_word, joined, limit_word, pieces, Piece};
+use super::{lead, Bound, Cuts, EngineGuard, Lead, Read, Rows, Stmt, CASSANDRA};
 
 /// The run's statements, in order, as the person wrote them: split at the semicolons outside parentheses, except
 /// inside a BEGIN … APPLY BATCH, which goes to Cassandra as one statement, semicolons and all. Text that doesn't
-/// tokenize goes as one statement (`split::unreadable`).
-pub(super) fn split(sql: &str) -> Vec<Cut> {
-    match batches(sql) {
-        Some(b) => b.iter().map(|b| Cut { text: b[0].text.start..b[b.len() - 1].text.end, ..Cut::of(&b[0]) }).collect(),
-        None => unreadable(sql),
-    }
-}
-
-/// The run's statements as Cassandra takes them, each the pieces it's made of; None when the text doesn't tokenize
-fn batches(sql: &str) -> Option<Vec<Vec<Piece>>> {
-    pieces(sql, Engine::Cassandra).map(batched)
+/// tokenize goes as one statement nobody can read.
+pub(super) fn cut(sql: &str, g: &EngineGuard) -> Cuts {
+    let Some(parts) = pieces(sql, g.dialect) else { return Cuts::unreadable(sql) };
+    let pieces = batched(parts).into_iter().filter_map(joined).map(|p| p.tagged(Read::Sql { group: 0, adds: &[], words: None })).collect();
+    Cuts { pieces, groups: std::iter::once(0..sql.len()).collect() }
 }
 
 /// The pieces as Cassandra takes them: a run of pieces from BEGIN to APPLY BATCH is one batch, every other piece is
@@ -35,154 +28,48 @@ fn batched(parts: Vec<Piece>) -> Vec<Vec<Piece>> {
     let mut out: Vec<Vec<Piece>> = vec![];
     let mut in_batch = false;
     for part in parts {
-        let w = words(&part.tokens);
+        let ends = ends_batch(&part.tokens);
         match out.last_mut() {
             Some(batch) if in_batch => batch.push(part),
             _ => {
-                in_batch = w.first().is_some_and(|x| x == "BEGIN");
+                in_batch = is_word(part.tokens.iter().find(|t| matches!(t, Token::Word(_))), "BEGIN");
                 out.push(vec![part]);
             }
         }
-        if ends_batch(&w) {
+        if ends {
             in_batch = false;
         }
     }
     out
 }
 
-/// The tokens' words, in capitals
-fn words(tokens: &[Token]) -> Vec<String> {
-    super::words(tokens.iter()).collect()
+/// The statement's words end with APPLY BATCH
+fn ends_batch(tokens: &[Token]) -> bool {
+    let mut words = tokens.iter().rev().filter(|t| matches!(t, Token::Word(_)));
+    is_word(words.next(), "BATCH") && is_word(words.next(), "APPLY")
 }
 
-/// The words end with APPLY BATCH
-fn ends_batch(words: &[String]) -> bool {
-    words.ends_with(&["APPLY".to_string(), "BATCH".to_string()])
-}
-
-/// A batch's first statement: its words after BEGIN [UNLOGGED | COUNTER] BATCH [USING TIMESTAMP n] (the number is
-/// no word)
-fn after_batch_head(words: &[String]) -> &[String] {
-    let rest = words.iter().position(|w| w == "BATCH").map_or(words, |p| &words[p + 1..]);
-    if rest.first().is_some_and(|w| w == "USING") {
-        &rest[rest.len().min(2)..]
-    } else {
-        rest
-    }
-}
-
-/// CQL's statements by their first word: the kinds of write (as SQL's, but CQL has no MERGE), and the reads that answer
-/// with rows. Any other (USE, a batch's head) writes nothing and answers with none.
+/// CQL's own statements by their first words: a batch, read inside, and the reads that answer with rows. The writes
+/// read the shared way (as SQL's, but CQL has no MERGE); any other statement (USE) writes nothing and answers with none.
 pub(super) const LEAD: &[Lead] = &[
-    lead(&["INSERT"], &[Kind::Insert], Rows::No),
-    lead(&["UPDATE"], &[Kind::Update], Rows::No),
-    lead(&["DELETE"], &[Kind::Delete], Rows::No),
-    lead(&["ALTER"], &[Kind::Alter], Rows::No),
-    lead(&["DROP"], &[Kind::Drop], Rows::No),
-    lead(&["TRUNCATE"], &[Kind::Truncate], Rows::No),
-    lead(&["CREATE"], &[Kind::Create], Rows::No),
-    lead(&["GRANT"], &[Kind::Grant], Rows::No),
-    lead(&["REVOKE"], &[Kind::Revoke], Rows::No),
-    lead(&["SELECT"], &[], Rows::Yes),
-    lead(&["DESCRIBE"], &[], Rows::Yes),
-    lead(&["DESC"], &[], Rows::Yes),
-    lead(&["LIST"], &[], Rows::Yes),
+    lead(&["BEGIN", "UNLOGGED|COUNTER*", "BATCH"], &[], Rows::No).then(batch),
+    lead(&["DESCRIBE|DESC|LIST"], &[], Rows::Yes),
 ];
 
-/// The text read once: its statements (a batch is one, read inside, so a DELETE in a BATCH asks as a DELETE), the
-/// kinds they write, and the SELECTs' limits
-pub(super) fn classify(sql: &str, g: &EngineGuard) -> Classified {
-    let mut c = Classified { end: sql.trim_end().len(), ..Default::default() };
-    let Some(stmts) = batches(sql) else {
-        c.count = 1;
-        c.unreadable = true;
-        return c;
-    };
-    c.count = stmts.len().max(1);
-    for (i, group) in stmts.iter().enumerate() {
-        let first = words(&group[0].tokens);
-        let lead = first.first().map(String::as_str).unwrap_or("");
-        if lead == "BEGIN" {
-            for (j, s) in group.iter().enumerate() {
-                let all = words(&s.tokens);
-                let w = if j == 0 { after_batch_head(&all) } else { &all[..] };
-                if let Some(r) = lead_rule(g.lead, w) {
-                    apply(r, &s.tokens, &mut c, false);
-                }
-            }
-            continue;
-        }
-        let rule = lead_rule(g.lead, &first);
-        if let Some(r) = rule {
-            apply(r, &group[0].tokens, &mut c, false);
-        }
-        if lead == "SELECT" {
-            match select_limit(&group[0].tokens) {
-                Some(n) => c.limits.push(n.rows()),
-                None => c.unlimited += 1,
-            }
-        }
-        if i + 1 == stmts.len() {
-            c.last_is_query = rule.is_some_and(|r| r.rows == Rows::Yes);
-            c.limitable = stmts.len() == 1 && lead == "SELECT" && c.unlimited == 1;
-        }
+/// The statements in a batch, read the shared way: their kinds are the batch's. The first one follows the batch's
+/// head, BEGIN [UNLOGGED | COUNTER] BATCH [USING TIMESTAMP n]; the last one ends with APPLY BATCH.
+fn batch(s: &[Token], st: &mut Stmt) {
+    let head = s.iter().position(|t| is_word(Some(t), "BATCH")).map_or(0, |b| b + 1);
+    let head = if is_word(s.get(head), "USING") { (head + 3).min(s.len()) } else { head };
+    for inner in s[head..].split(|t| *t == Token::SemiColon) {
+        let mut one = Stmt::default();
+        read_words(inner, &CASSANDRA, &mut one);
+        st.kinds.extend(one.kinds);
     }
-    c
 }
 
-/// A SELECT's LIMIT of its own. PER PARTITION LIMIT caps rows per partition, not the result: it doesn't count.
-/// `tokens` without whitespace, as `pieces` gives them.
-fn select_limit(tokens: &[Token]) -> Option<Bound> {
-    limit_word(tokens, |before, _| matches!(before, Some(Token::Word(p)) if p.value.eq_ignore_ascii_case("PARTITION")))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::classify;
-    use super::split;
-    use crate::conns::Engine;
-
-    fn names(sql: &str) -> Vec<&'static str> {
-        classify(sql, Engine::Cassandra).names()
-    }
-
-    #[test]
-    fn cql_statements_by_kind() {
-        assert_eq!(names("insert into orders (id, total) values (5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21, 24.90) if not exists"), ["INSERT"]);
-        assert_eq!(names("update orders using ttl 60 set status = 'paid' where id = 1"), ["UPDATE"]);
-        assert_eq!(names("delete from orders where id = 1"), ["DELETE"]);
-        assert_eq!(names("truncate cart_items"), ["TRUNCATE"]);
-        assert_eq!(names("drop keyspace shop"), ["DROP"]);
-        assert_eq!(names("create table t (id uuid primary key) with gc_grace_seconds = 0"), ["CREATE"]);
-        assert_eq!(names("alter role ops with password = 'x'"), ["ALTER"]);
-        assert_eq!(names("grant select on keyspace shop to reader"), ["GRANT"]);
-        assert!(names("select * from orders where id = 1 allow filtering").is_empty());
-        assert!(names("use shop").is_empty());
-        assert!(names("describe tables").is_empty());
-    }
-
-    #[test]
-    fn a_batch_is_one_statement_read_inside() {
-        let sql = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch;";
-        // one statement, sent as written but for the semicolon that ends it
-        assert_eq!(split(sql).into_iter().map(|c| &sql[c.text]).collect::<Vec<_>>(), [sql.trim_end_matches(';')]);
-        assert_eq!(names(sql), ["UPDATE", "DELETE"]);
-        let c = classify(&format!("{sql}\nselect * from orders"), Engine::Cassandra);
-        assert_eq!(c.count, 2);
-        assert!(c.last_is_query);
-        assert_eq!(names("begin unlogged batch using timestamp 1700000000 insert into a (k) values (1); insert into b (k) values (2); apply batch"), ["INSERT"]);
-    }
-
-    #[test]
-    fn the_page_size_reaches_one_select_without_a_limit() {
-        let c = classify("select * from orders where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21", Engine::Cassandra);
-        assert!(c.limitable && c.last_is_query);
-        let c = classify("select * from orders limit 10", Engine::Cassandra);
-        assert!(!c.limitable);
-        assert_eq!(c.limits, [Some(10)]);
-        // PER PARTITION LIMIT caps each partition, not the result
-        assert!(classify("select * from orders per partition limit 1", Engine::Cassandra).limitable);
-        assert!(!classify("select * from a; select * from b", Engine::Cassandra).limitable);
-        assert!(!classify("insert into a (k) values (1) if not exists", Engine::Cassandra).last_is_query);
-    }
+/// A SELECT's LIMIT of its own (SqlGuard::own_limit). PER PARTITION LIMIT caps rows per partition, not the result: it
+/// doesn't count.
+pub(super) fn limit(s: &[Token]) -> Option<Bound> {
+    limit_word(s, |before, _| is_word(before, "PARTITION"))
 }

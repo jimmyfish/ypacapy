@@ -10,10 +10,11 @@
 use std::collections::BTreeSet;
 
 use sqlparser::ast::Statement;
-use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
-use super::{keywords, lead, scan_query, Classified, Kind, Lead, Rows};
+use super::read::{scan, Scan};
+use super::tokens::{is_word, top_level};
+use super::{lead, Kind, Lead, Rows, Stmt};
 
 /// A parsed statement of DuckDB's own: true when it was one (its kind, if any, is in `out`)
 pub(super) fn own_kind(s: &Statement, out: &mut BTreeSet<Kind>) -> bool {
@@ -48,87 +49,26 @@ pub(super) const LEAD: &[Lead] = &[
     lead(&["COPY"], &[], Rows::No).then(copy_kind),
     lead(&["EXPORT"], &[Kind::CopyTo], Rows::No),
     lead(&["IMPORT"], &[Kind::Create, Kind::Insert], Rows::No),
-    lead(&["INSTALL"], &[Kind::Install], Rows::No),
-    lead(&["FORCE", "INSTALL"], &[Kind::Install], Rows::No),
+    lead(&["FORCE*", "INSTALL"], &[Kind::Install], Rows::No),
     lead(&["LOAD"], &[Kind::Load], Rows::No),
-    // FROM t [SELECT …]: a query; a data-modifying word inside it still counts, as in the shared scan
-    lead(&["FROM"], &[], Rows::Yes).then(from_first),
-    lead(&["DESCRIBE"], &[], Rows::Yes),
-    lead(&["DESC"], &[], Rows::Yes),
-    lead(&["SUMMARIZE"], &[], Rows::Yes),
-    lead(&["PIVOT"], &[], Rows::Yes),
-    lead(&["UNPIVOT"], &[], Rows::Yes),
-    lead(&["SHOW"], &[], Rows::Yes),
-    lead(&["CALL"], &[], Rows::Yes),
-    lead(&["PRAGMA"], &[], Rows::Yes),
-    lead(&["ATTACH"], &[], Rows::No),
-    lead(&["DETACH"], &[], Rows::No),
-    lead(&["USE"], &[], Rows::No),
-    lead(&["SET"], &[], Rows::No),
-    lead(&["RESET"], &[], Rows::No),
-    lead(&["CHECKPOINT"], &[], Rows::No),
-    lead(&["FORCE"], &[], Rows::No),
+    // FROM t [SELECT …]: a query, its own limit by its words; a data-modifying word inside it still counts, as in a
+    // query the shared reading reads
+    lead(&["FROM"], &[], Rows::Query).then(from_first),
+    lead(&["DESCRIBE|DESC|SUMMARIZE|PIVOT|UNPIVOT|SHOW|CALL|PRAGMA"], &[], Rows::Yes),
+    lead(&["ATTACH|DETACH|USE|SET|RESET|CHECKPOINT|FORCE"], &[], Rows::No),
 ];
 
 /// COPY's direction: COPY … TO writes a file, COPY … FROM loads rows (INSERT)
-fn copy_kind(s: &[Token], c: &mut Classified) {
-    c.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
+fn copy_kind(s: &[Token], st: &mut Stmt) {
+    st.kinds.insert(if copies_out(s) { Kind::CopyTo } else { Kind::Insert });
 }
 
 /// A FROM-first query's data-modifying words, read as the shared scan reads a query's
-fn from_first(s: &[Token], c: &mut Classified) {
-    scan_query(&keywords(s).0, c);
+fn from_first(s: &[Token], st: &mut Stmt) {
+    scan(s, Scan::Writes, st);
 }
 
 /// A COPY statement's direction: TO at the top level (not inside the parenthesised query) writes a file
 fn copies_out(s: &[Token]) -> bool {
-    let mut depth = 0i32;
-    for t in s {
-        match t {
-            Token::LParen => depth += 1,
-            Token::RParen => depth -= 1,
-            Token::Word(w) if depth == 0 && w.keyword == Keyword::TO => return true,
-            Token::Word(w) if depth == 0 && w.keyword == Keyword::FROM => return false,
-            _ => {}
-        }
-    }
-    false
-}
-
-#[cfg(test)]
-mod tests {
-    use super::super::{classify, split, Engine};
-
-    fn kinds(sql: &str) -> Vec<&'static str> {
-        classify(sql, Engine::Duckdb).names()
-    }
-
-    #[test]
-    fn duckdb_statements() {
-        // files written on this Mac, extensions downloaded and run
-        assert_eq!(kinds("copy t to 'out.csv' (header)"), ["COPY … TO"]);
-        assert_eq!(kinds("COPY (select * from t where day >= '2026-12-01') TO '~/Desktop/dec.csv' (HEADER)"), ["COPY … TO"]);
-        assert_eq!(kinds("copy t from 'in.csv'"), ["INSERT"]);
-        assert_eq!(kinds("export database 'backup'"), ["COPY … TO"]);
-        assert_eq!(kinds("import database 'backup'"), ["INSERT", "CREATE"]);
-        assert_eq!(kinds("install httpfs"), ["INSTALL"]);
-        assert_eq!(kinds("force install spatial from core_nightly"), ["INSTALL"]);
-        assert_eq!(kinds("load httpfs"), ["LOAD"]);
-        assert_eq!(kinds("install httpfs;\nload httpfs;"), ["INSTALL", "LOAD"]);
-        // reads: FROM-first, SUMMARIZE, DESCRIBE, PIVOT, files queried in place
-        for q in ["from t", "from t select id where id > 2", "summarize t", "describe t", "show tables", "pivot t on country using sum(n)", "select * from read_parquet('x/*.parquet')", "select * from 'events.csv'", "pragma table_info('t')", "call duckdb_tables()"] {
-            assert!(kinds(q).is_empty(), "{q}: {:?}", kinds(q));
-            assert!(classify(q, Engine::Duckdb).last_is_query, "{q}");
-        }
-        // what changes nothing the guard asks about
-        for q in ["attach 'other.duckdb' as o", "detach o", "use o", "set threads = 2", "reset threads", "checkpoint"] {
-            assert!(kinds(q).is_empty(), "{q}: {:?}", kinds(q));
-            assert!(!classify(q, Engine::Duckdb).last_is_query, "{q}");
-        }
-        // plain SQL reads as on PostgreSQL
-        assert_eq!(kinds("update t set s = 'y' where id = 2"), ["UPDATE"]);
-        assert_eq!(kinds("create macro twice(x) as x * 2"), ["CREATE"]);
-        assert!(classify("select * from t", Engine::Duckdb).limitable);
-        assert_eq!(split("install httpfs; load httpfs", Engine::Duckdb), ["install httpfs", "load httpfs"]);
-    }
+    top_level(s).map(|i| &s[i]).find(|t| is_word(Some(t), "TO|FROM")).is_some_and(|t| is_word(Some(t), "TO"))
 }

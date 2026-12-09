@@ -1,0 +1,28 @@
+//! Cassandra: a batch is one statement, read inside; the page size is the row limit. Its kinds are in `cases`.
+
+use super::*;
+
+const CS: Engine = Engine::Cassandra;
+
+#[test]
+fn a_batch_is_one_statement_read_inside() {
+    let sql = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch;";
+    // one statement, sent as written but for the semicolon that ends it
+    assert_eq!(split(sql, CS), [sql.trim_end_matches(';')]);
+    let c = classify(&format!("{sql}\nselect * from orders"), CS);
+    assert_eq!(c.count, 2);
+    assert!(c.last_is_query);
+}
+
+#[test]
+fn the_page_size_reaches_one_select_without_a_limit() {
+    let c = classify("select * from orders where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21", CS);
+    assert!(c.limitable && c.last_is_query);
+    let c = classify("select * from orders limit 10", CS);
+    assert!(!c.limitable);
+    assert_eq!(c.limits, [Some(10)]);
+    // PER PARTITION LIMIT caps each partition, not the result
+    assert!(classify("select * from orders per partition limit 1", CS).limitable);
+    assert!(!classify("select * from a; select * from b", CS).limitable);
+    assert!(!classify("insert into a (k) values (1) if not exists", CS).last_is_query);
+}

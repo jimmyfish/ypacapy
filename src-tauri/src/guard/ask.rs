@@ -63,6 +63,7 @@ impl GuardState {
 
 /// What the person gave when ypacapy asked before a guarded run.
 #[derive(Deserialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Approval {
     Confirm,
@@ -71,11 +72,13 @@ pub enum Approval {
 }
 
 #[derive(Serialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct Ask {
     pub kinds: Vec<&'static str>,
     /// MongoDB: the methods the run calls that are asked about (deleteMany, $merge), shown in place of the kinds
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub ops: Option<Vec<String>>,
     /// low (confirm) or strict (passphrase)
     pub level: SecurityLevel,
@@ -89,18 +92,46 @@ pub struct Ask {
     /// The connection's warnings that apply to this run. They ask whatever the security level; only the
     /// connection's own switches turn them off.
     #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(as = "Option<Vec<Warning>>", optional))]
     pub warnings: Vec<Warning>,
+    /// The one op asked about, when it's the only one: what it acts on, where the guard can name it (the index a
+    /// DELETE drops). The ask says it in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub target: Option<Target>,
+}
+
+/// What one request acts on, as the ask words it: an index or data stream it deletes (Elasticsearch, OpenSearch), a
+/// collection it deletes or a payload index it adds (Qdrant)
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Target {
+    Index { name: String },
+    DataStream { name: String },
+    Collection { name: String },
+    PayloadIndex,
 }
 
 impl Ask {
     /// The ask to confirm (Low); Strict asks the same with the passphrase or Touch ID
     fn confirm(kinds: Vec<&'static str>, ops: Option<Vec<String>>, unreadable: bool, final_: bool) -> Ask {
-        Ask { kinds, ops, level: SecurityLevel::Low, touch_id: false, unreadable, error: None, final_, warnings: vec![] }
+        Ask { kinds, ops, level: SecurityLevel::Low, touch_id: false, unreadable, error: None, final_, warnings: vec![], target: None }
+    }
+}
+
+/// The target of the one op asked about (`asked`), from the run's ops that have one (`targets`: op, target); None when
+/// more than one op is asked about or it names none
+pub(super) fn target_of(asked: &[String], targets: &[(String, Target)]) -> Option<Target> {
+    match asked {
+        [one] => targets.iter().find(|(op, _)| op == one).map(|(_, t)| t.clone()),
+        _ => None,
     }
 }
 
 /// A run that may do more than was meant. SQL engines only (each run that goes through `check_sql`).
 #[derive(Serialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum Warning {
     /// A query can return more than BIG_LIMIT rows. limit: its LIMIT, or the row limit ypacapy adds (added);
@@ -175,9 +206,11 @@ pub(super) fn writes_in(ops: &[(&'static str, String)], kinds: &[&str]) -> Vec<&
 
 /// check() for a run read as ops, (kind, what asks), each kind one of the connection's engine's Vocab: MongoDB's
 /// methods, Redis's commands, the HTTP engines' requests. The ask shows the ops behind the kinds it asks about.
-pub async fn check_ops(ops: Vec<(&'static str, String)>, unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+/// `targets`: what the ops that name one act on (op, target), for the ask's words when it asks about one op.
+pub async fn check_ops(ops: Vec<(&'static str, String)>, targets: &[(String, Target)], unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
     let writes = writes_in(&ops, conn.engine.vocab().kinds);
-    ask_about(writes, unreadable, Some(ops), conn, approval, guard).await
+    let ask = ask_about(writes, unreadable, Some(ops), conn, approval, guard).await?;
+    Ok(ask.map(|a| Ask { target: target_of(a.ops.as_deref().unwrap_or_default(), targets), ..a }))
 }
 
 /// check() for any engine: `writes` are kinds of the engine's Vocab; `ops` what's behind them, as (kind, what asks),
@@ -212,5 +245,19 @@ async fn ask_about(writes: Vec<&'static str>, unreadable: bool, ops: Option<Vec<
         }
         Verdict::Refused(why) => Ok(Some(Ask { error: Some(why), ..ask })),
         Verdict::Missing => Ok(Some(ask)),
+    }
+}
+
+#[cfg(test)]
+mod target_tests {
+    use super::*;
+
+    #[test]
+    fn only_one_op_asked_about_gets_its_target() {
+        let targets = vec![("DELETE logs".to_string(), Target::Index { name: "logs".into() })];
+        assert_eq!(target_of(&["DELETE logs".into()], &targets), Some(Target::Index { name: "logs".into() }));
+        assert_eq!(target_of(&["DELETE logs".into(), "_bulk".into()], &targets), None);
+        assert_eq!(target_of(&["_bulk".into()], &targets), None);
+        assert_eq!(target_of(&[], &targets), None);
     }
 }

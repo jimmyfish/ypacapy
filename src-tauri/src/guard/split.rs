@@ -1,52 +1,37 @@
 //! A run cut into its statements, as the person wrote them: the console's history (`split`) and the piece ⌘↵ runs
-//! (`statement_at`). Every engine cuts where its guard reads: Oracle's script rule, Cassandra's batches, SQL Server's GO
-//! lines, the rest at top-level semicolons (`split_plain`).
+//! (`statement_at`). Both read the engine's one cut (`EngineGuard::cut`), the one the guard reads: Oracle's script
+//! rule, Cassandra's batches, SQL Server's GO lines, the rest at top-level semicolons (`plain`).
 
-use super::tokens::{pieces, trim, Piece};
-use super::{guard_of, Cut};
+use super::tokens::pieces;
+use super::{guard_of, Cut, Cuts, EngineGuard, Read};
 use crate::conns::Engine;
+
+/// The shared cut: the run at its top-level semicolons, read as one group (the dialect parses the run whole); text
+/// that doesn't tokenize is one statement nobody can read
+pub(super) fn plain(sql: &str, g: &EngineGuard) -> Cuts {
+    match pieces(sql, g.dialect) {
+        Some(p) => Cuts { pieces: p.into_iter().map(|p| p.tagged(Read::Sql { group: 0, adds: &[], words: None })).collect(), groups: std::iter::once(0..sql.len()).collect() },
+        None => Cuts::unreadable(sql),
+    }
+}
 
 /// The statements of a run as the person wrote them, trimmed, empty ones dropped. A Cassandra batch
 /// (BEGIN … APPLY BATCH) is one statement, semicolons and all; an Oracle script is cut as SQL*Plus cuts it (`/` lines,
-/// PL/SQL blocks whole: `oracle_units`); a SQL Server script at its GO lines first; every other engine's run is cut by
-/// `split_plain`. Every engine says "no statement" the same way: text that doesn't tokenize is one statement, the
-/// whole of it trimmed (`unreadable`); text of only whitespace and comments (`-- hi`, `go\ngo`) holds none.
+/// PL/SQL blocks whole); a SQL Server script at its GO lines first; every other engine's run at its top-level
+/// semicolons. Every engine says "no statement" the same way: text that doesn't tokenize is one statement, the whole
+/// of it trimmed; text of only whitespace and comments (`-- hi`, `go\ngo`) holds none.
 pub fn split(sql: &str, engine: Engine) -> Vec<String> {
     cuts(sql, engine).into_iter().map(|c| sql[c.text].to_string()).collect()
 }
 
-/// Where each statement `split` gives sits in the text (bytes), and where its first token starts
+/// Where each statement `split` gives sits in the text (bytes), and where its first token starts. An engine the guard
+/// doesn't read as SQL: the whole text.
 fn cuts(sql: &str, engine: Engine) -> Vec<Cut> {
-    let out = match guard_of(engine).split {
-        Some(own) => own(sql),
-        None => split_plain(sql, engine),
+    let cuts = match guard_of(engine) {
+        Some(g) => (g.cut)(sql, g),
+        None => Cuts::unreadable(sql),
     };
-    out.into_iter().filter(|c| !c.text.is_empty()).collect()
-}
-
-impl Cut {
-    /// A piece of a run, as a statement
-    pub(super) fn of<T>(p: &Piece<T>) -> Cut {
-        Cut { text: p.text.clone(), first: p.spans.first().map_or(p.text.start, |s| s.start) }
-    }
-}
-
-/// Text that doesn't tokenize: one statement nobody can read, the whole of it trimmed (none when that is empty)
-pub(super) fn unreadable(sql: &str) -> Vec<Cut> {
-    let text = trim(sql, 0, sql.len());
-    if text.is_empty() {
-        vec![]
-    } else {
-        vec![Cut { first: text.start, text }]
-    }
-}
-
-/// The run cut at top-level semicolons, as the guard reads it (`tokens::pieces`)
-pub(super) fn split_plain(sql: &str, engine: Engine) -> Vec<Cut> {
-    match pieces(sql, engine) {
-        Some(p) => p.iter().map(Cut::of).collect(),
-        None => unreadable(sql),
-    }
+    cuts.pieces.iter().map(Cut::of).filter(|c| !c.text.is_empty()).collect()
 }
 
 /// The statement around the cursor, as `split` cuts the run: where it starts and ends. `cursor` and both ends count

@@ -75,7 +75,35 @@ export const c = {
   json: (o) => (o === null ? NULLC() : `<td class="json" data-full="${esc(JSON.stringify(o))}">${jsonHtml(o)}</td>`),
 };
 // BSON types (MongoDB) read the same way: numbers, dates, booleans; objectId gets an id card (the key glyph is the primary-key mark), object braces, array brackets
-export const TYPE_ICON = (t0) => { const t = t0.replace(/^[^(]*\[\]$/, "array(").replace(/^(NUMBER|FLOAT|BINARY_FLOAT|BINARY_DOUBLE|INTEGER)\b.*/, "int").replace(/^(DATE|TIMESTAMP)\b.*/, "timestamp").replace(/^(struct|map)\(/, "object(").replace(/^(Nullable|LowCardinality)\((.*)\)$/, "$2").replace(/^(U?Int\d+|Float\d+|Decimal)\b.*/, "int").replace(/^DateTime64|^DateTime|^Date32|^Date$/, "timestamp").replace(/^Array\(/, "array(").replace(/^(Map|Tuple)\(/, "object(").replace(/^UUID$/, "uniqueidentifier").replace(/^Bool$/, "bool"); return (/^objectId/.test(t) ? "id-card" : /^object/.test(t) ? "braces" : /^array/.test(t) ? "brackets" : /^uniqueidentifier/.test(t) ? "id-card" : /^(int|numeric|float|real|double|decimal|serial|hugeint|uhugeint|ubigint|uinteger|usmallint|utinyint|bigint|smallint|tinyint|money)/.test(t) ? "hash" : /timestamp|^date|^time|^smalldatetime/.test(t) ? "calendar-clock" : /^(bool|bit$)/.test(t) ? "toggle-left" : /^json/.test(t) ? "braces" : "type"); };
+export const TYPE_ICON = (type) => {
+  // each engine's type names to a few families, in order: each rewrite reads the one before's result
+  const NAMES = [
+    [/^[^(]*\[\]$/, "array("], // PostgreSQL's int[]
+    [/^(NUMBER|FLOAT|BINARY_FLOAT|BINARY_DOUBLE|INTEGER)\b.*/, "int"], // Oracle
+    [/^(DATE|TIMESTAMP)\b.*/, "timestamp"], // Oracle
+    [/^(struct|map)\(/, "object("], // DuckDB
+    [/^(Nullable|LowCardinality)\((.*)\)$/, "$2"], // ClickHouse's wrappers, then its own names
+    [/^(U?Int\d+|Float\d+|Decimal)\b.*/, "int"],
+    [/^DateTime64|^DateTime|^Date32|^Date$/, "timestamp"],
+    [/^Array\(/, "array("],
+    [/^(Map|Tuple)\(/, "object("],
+    [/^UUID$/, "uniqueidentifier"],
+    [/^Bool$/, "bool"],
+  ];
+  // a family's glyph: the first that matches
+  const ICONS = [
+    [/^objectId/, "id-card"],
+    [/^object/, "braces"],
+    [/^array/, "brackets"],
+    [/^uniqueidentifier/, "id-card"],
+    [/^(int|numeric|float|real|double|decimal|serial|hugeint|uhugeint|ubigint|uinteger|usmallint|utinyint|bigint|smallint|tinyint|money)/, "hash"],
+    [/timestamp|^date|^time|^smalldatetime/, "calendar-clock"],
+    [/^(bool|bit$)/, "toggle-left"],
+    [/^json/, "braces"],
+  ];
+  const t = NAMES.reduce((s, [re, to]) => s.replace(re, to), type);
+  return ICONS.find(([re]) => re.test(t))?.[1] ?? "type";
+};
 // a column head: type glyph, name, a key mark when the catalog says so (table views only), the sort control; the type under it
 // an enum (o.enum) gets the one-of glyph: its type is the enum's own name, so the name alone can't tell
 export const th = (name, type, o = {}) => `<th scope="col"${o.num ? ' class="num"' : ""}${o.enum ? " data-enum" : ""} aria-sort="none"><button type="button" class="th-btn" title="Sort the rows on screen">${ic(o.enum ? "circle-dot" : TYPE_ICON(type), "t-ico")}<span class="col-name">${name}</span>${o.key ? `<span class="col-key" title="${o.key}">${ic(o.key === "Primary key" ? "key-round" : "link", "k-ico")}</span>` : ""}${ic("arrow-up-down", "sort-ico")}</button><span class="col-type">${type}</span></th>`;

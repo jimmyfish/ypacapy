@@ -112,9 +112,10 @@ jobs:
       # path dependency is fresh from its files' mtimes. A checkout stamps every file with
       # the run's time, newer than any cached build, so tiberius and oracledb rebuilt on
       # every run. Pinning their mtimes lets the cached build count as fresh; the vendor
-      # tree's hash goes into the cache key below, so a change to them misses the cache
-      # instead of reusing a stale build. (They sit outside src-tauri/ because rust-cache
-      # drops the build of every crate inside the workspace directory before saving.)
+      # tree's hash goes into shared-key below (rust-cache ignores `key` once shared-key is
+      # set), so a change to them misses the cache instead of reusing a stale build. (They
+      # sit outside src-tauri/ because rust-cache drops the build of every crate inside the
+      # workspace directory before saving.)
       - id: vendor
         shell: bash
         run: |
@@ -141,8 +142,7 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          shared-key: ${{ matrix.os }}-${{ matrix.target }}
-          key: vendor-${{ steps.vendor.outputs.tree }}
+          shared-key: ${{ matrix.os }}-${{ matrix.target }}-vendor-${{ steps.vendor.outputs.tree }}
           save-if: false
 
       - run: bun install --frozen-lockfile

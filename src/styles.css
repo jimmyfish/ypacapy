@@ -206,6 +206,10 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
   .backdrop, .backdrop > .dialog, .backdrop.closing, .backdrop.closing > .dialog { animation-duration: 1ms; }
 }
 
+/* no visible scrollbars in modals or dropdowns (.menu covers pickers and portalled menus); they still scroll by wheel, trackpad and keys */
+.backdrop, .backdrop *, .menu, .menu * { scrollbar-width: none; }
+.backdrop ::-webkit-scrollbar, .backdrop::-webkit-scrollbar, .menu ::-webkit-scrollbar, .menu::-webkit-scrollbar { display: none; }
+
 .dialog { width: 440px; max-width: calc(100vw - 32px); padding: var(--space-lg); border-radius: var(--radius-card); background: var(--color-paper); border: 1px solid var(--color-rule); }
 .dialog.wide { width: 820px; }
 .dialog h3 { font-size: var(--text-xl); font-weight: 600; margin-bottom: var(--space-md); }

@@ -6,7 +6,7 @@ import type { EngineDef } from "./types";
 
 export const postgres: EngineDef = {
   group: "SQL",
-  caps: { ...SQL, ...facts("postgres"), stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, sql: PG_SQL, scope: "schemaPick", label: "PG", words: "postgresql postgres pg", aliases: ["pg", "postgres", "postgresql"], drivers: /postgres|pgsql|psycopg|asyncpg|^pg$/, schemes: ["postgresql", "postgres"], schemeAliases: ["postgis", "pgsql"], dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, relational: relational({ matview: "materialized view" }) },
+  caps: { ...SQL, ...facts("postgres"), ddl: "schemas", sizes: "tables", stop: { via: "pg_cancel_backend", write: ROLLS_BACK }, sql: PG_SQL, scope: "schemaPick", label: "PG", words: "postgresql postgres pg", aliases: ["pg", "postgres", "postgresql"], drivers: /postgres|pgsql|psycopg|asyncpg|^pg$/, schemes: ["postgresql", "postgres"], schemeAliases: ["postgis", "pgsql"], dialect: "postgresql", says: "Postgres", columnTypes: PG_TYPES, relational: relational({ matview: "materialized view" }) },
   // PostgreSQL on a Supabase host works as is (same driver), but Supabase's name, pooler line and schema group are a
   // pick away
   conn: {

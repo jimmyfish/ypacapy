@@ -4,7 +4,7 @@
  */
 
 import type { Format as TableFormat } from "../lib/cells";
-import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, TableInfo, TreeTable } from "./wire";
+import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, Sizes, TableInfo, TreeTable, Ddl } from "./wire";
 
 /** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
  *  rendered from the documents */
@@ -113,8 +113,8 @@ export interface TableTab {
   as?: "table" | "json";
   /** SQL: a column head clicked: the rows are read again with `order by` this column (desc: descending) */
   order?: TableOrder;
-  /** columns is MongoDB's Fields (from the documents on screen) */
-  view: "rows" | "columns" | "indexes";
+  /** columns is MongoDB's Fields (from the documents on screen); size only where the engine reads a table's sizes */
+  view: "rows" | "columns" | "indexes" | "size" | "ddl";
   /** kept with the connection (a restart, a reconnect), first in the row, and not closed until unpinned */
   pinned?: boolean;
   run: RunState;
@@ -125,6 +125,12 @@ export interface TableTab {
   seenRows?: Record<number, number>;
   info?: TableInfo;
   infoError?: string;
+  /** the table's sizes on disk, read with its Info where the engine reads a table's (caps sizes "tables") */
+  size?: Sizes;
+  sizeError?: string;
+  /** the table's DDL (T28), read when its DDL view is first shown (never with the Info); Read again reads it over */
+  ddl?: Ddl;
+  ddlError?: string;
   /** Elasticsearch's index tab: the mapping (columns) and settings (indexes), as the server sent them */
   es?: { mapping?: unknown; settings?: unknown; error?: string };
   /** Qdrant's collection tab: its find bar, what its last page said, and its info */
@@ -228,7 +234,39 @@ export interface DiagramTab {
   run: RunState;
 }
 
-export type Tab = QueryTab | TableTab | KeyTab | DiagramTab;
+/** A schema's sizes on disk, from the catalog (Show sizes). Never pinned, nothing unsaved, never kept with the
+ *  workspace: Show sizes reads it again */
+export interface SizesTab {
+  id: string;
+  kind: "sizes";
+  database: string;
+  schema: string;
+  /** the last read */
+  data?: Sizes;
+  /** never pinned; here for the tab bar's sake */
+  pinned?: undefined;
+  /** the catalog read: running while it reads, an error's message when it failed */
+  run: RunState;
+}
+
+/** A schema's DDL as one script (T28, Show DDL on a schema), or the whole database's (whole). Never pinned, nothing
+ *  unsaved, never kept with the workspace: Show DDL reads it again */
+export interface DdlTab {
+  id: string;
+  kind: "ddl";
+  database: string;
+  schema: string;
+  /** every schema of the database (caps ddl "schemas"), not just `schema` */
+  whole: boolean;
+  /** the last read */
+  data?: Ddl;
+  /** never pinned; here for the tab bar's sake */
+  pinned?: undefined;
+  /** the catalog read: running while it reads, an error's message when it failed */
+  run: RunState;
+}
+
+export type Tab = QueryTab | TableTab | KeyTab | DiagramTab | SizesTab | DdlTab;
 export type TabKind = Tab["kind"];
 /** The tab of one kind */
 export type TabOf<K extends TabKind> = Extract<Tab, { kind: K }>;

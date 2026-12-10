@@ -102,6 +102,7 @@
   <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></symbol>
   <symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
   <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
   <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
   <symbol id="i-chevrons-down-up" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></symbol>
   <symbol id="i-circle-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
@@ -147,6 +148,8 @@
     <option value="./quickopen.html">Quick open</option>
     <option value="./table.html">Table</option>
     <option value="./diagram.html">Diagram</option>
+    <option value="./sizes.html">Schema sizes</option>
+    <option value="./ddl.html">Schema DDL</option>
     <option value="./mssql.html">SQL Server</option>
     <option value="./oracle.html">Oracle</option>
     <option value="./cockroach.html">CockroachDB</option>
@@ -254,7 +257,7 @@
       </div>
       <div class="tree" id="tree">
         <div class="row collection" data-row-menu="schema-menu" data-path="ap-southeast-1"><button type="button" class="row-main" data-group="ap-southeast-1" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">ap-southeast-1</span><span class="count">(6)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for ap-southeast-1" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:16px" data-path="ap-southeast-1/tables"><button type="button" class="row-main" data-group="ap-southeast-1/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(6)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Tables" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="ap-southeast-1/tables"><button type="button" class="row-main" data-group="ap-southeast-1/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(6)</span></button></div>
         <div class="row" style="--indent:40px" data-path="ap-southeast-1/tables/audit_log"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">audit_log</span><span class="count est" title="DynamoDB's own count, updated about every six hours">~6.4M</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for audit_log" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="ap-southeast-1/tables/carts"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">carts</span><span class="count est" title="DynamoDB's own count, updated about every six hours">~910</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for carts" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="ap-southeast-1/tables/customers"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">customers</span><span class="count est" title="DynamoDB's own count, updated about every six hours">~3.2k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for customers" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
@@ -265,10 +268,21 @@
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
+
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
           <hr>
           <button type="button" role="menuitem" class="danger">Truncate</button>
           <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="view-menu" role="menu" aria-label="View actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this view</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="fn-menu" role="menu" aria-label="Function actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
         </div>
         <div class="menu row-menu" id="schema-menu" role="menu" aria-label="Region actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh tables</button>

@@ -367,10 +367,14 @@
     close(); strict = false; failNext = false;
     for (const e of Object.keys(ENGINES)) ENGINES[e].cols = structuredClone(BASE[e].cols);
     const col = k.startsWith("col-") || k === "columns";
-    view = col ? "columns" : ["indexes"].includes(k) ? k : "rows";
+    view = col ? "columns" : ["indexes", "size"].includes(k) ? k : k.startsWith("ddl") ? "ddl" : "rows";
+    $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+    $$(".row.menu-open").forEach((r) => r.classList.remove("menu-open"));
+    if (k === "row-menu") setTimeout(() => $$(".row").find((r) => r.dataset.path === "public/tables/orders")?.querySelector(".row-more")?.click(), 0);
     where.value = k === "no-match" ? "status = 'lost'" : DEFAULT_WHERE;
     state = { "no-match": "empty", loading: "loading" }[k] || "full";
-    load(k === "col-mysql" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
+    load(k === "col-mysql" || k === "ddl-mysql" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
+    ddlShow(k);
     const by = (n) => rows.find((r) => r.orig?.name === n);
     if (["col-edit", "col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) {
       by("status").cur.name = "state";
@@ -404,3 +408,28 @@
     if (["col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) review();
     if (k === "col-fail") $("#col-form").requestSubmit();
   };
+
+  // DDL (T28): Postgres's text is rebuilt from the catalog, MySQL's is SHOW CREATE TABLE's. Copy answers with the check
+  // for 1.2 s (T01); Open in a console opens a new query tab holding the text, nothing run.
+  const ddlToast = $("#ddl-toast");
+  let ddlT;
+  const ddlSay = (t) => { ddlToast.textContent = t; ddlToast.hidden = false; clearTimeout(ddlT); ddlT = setTimeout(() => { ddlToast.hidden = true; }, 2400); };
+  const ddlCopy = $("#ddl-copy"), ddlCopyRest = ddlCopy.innerHTML;
+  let copyT;
+  function copied(on) {
+    clearTimeout(copyT);
+    ddlCopy.innerHTML = ddlCopyRest; ddlCopy.removeAttribute("data-copied"); ddlCopy.title = "Copy the DDL";
+    if (!on) return;
+    $("use", ddlCopy).setAttribute("href", "#i-check"); $("[data-cp-w]", ddlCopy).textContent = "Copied";
+    ddlCopy.title = "Copied"; ddlCopy.setAttribute("data-copied", "");
+  }
+  ddlCopy.addEventListener("click", () => { copied(true); copyT = setTimeout(() => copied(false), 1200); });
+  $("#ddl-console").addEventListener("click", () => ddlSay("Opened in Query 6. Nothing runs until you hit Run."));
+  function ddlShow(k) {
+    const my = engine === "mysql";
+    $("#ddl-pg").hidden = my; $("#ddl-my").hidden = !my;
+    $("#ddl-src").textContent = my ? "As MySQL's SHOW CREATE TABLE gives it, without the next AUTO_INCREMENT value." : "Rebuilt from the catalog: columns, keys, checks, indexes and comments.";
+    copied(k === "ddl-copied");
+    ddlToast.hidden = true;
+    if (k === "ddl-console") ddlSay("Opened in Query 6. Nothing runs until you hit Run.");
+  }

@@ -17,6 +17,7 @@ export {
   ArrowLeftToLine,
   ArrowRightToLine,
   CopyX,
+  ArrowLeft,
   ArrowRight,
   ArrowUp,
   ArrowUpDown,

@@ -1,31 +1,24 @@
 import type { SchemaObjects } from "../bindings/SchemaObjects";
 
 /**
- * A schema read again, merged into the one cached: what the new read says goes (its order, its tables and groups), but
- * anything that didn't change keeps the cached object, so a row that's the same doesn't draw again. A new table is
- * added, a gone one drops, an estimate that moved is the new row. Nothing changed at all: the cached one itself.
+ * A schema read again, against the one cached: nothing changed gives the cached object back, so the store doesn't
+ * change and nothing draws again; anything changed (a table added or gone, an estimate, a kind, the order) gives the
+ * fresh read. Either way the tree stays on screen: no schema goes back to loading.
  */
 
-/** the old list when it says the same as the new one; an absent group stays absent */
-const sameList = (old: string[] | undefined, fresh: string[] | undefined): string[] | undefined =>
-  old && fresh && old.length === fresh.length && old.every((x, i) => x === fresh[i]) ? old : fresh;
+/** equal lists, an absent group equal only to an absent one */
+const sameList = (a: string[] | undefined, b: string[] | undefined): boolean => a === b || (!!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]));
 
-const GROUPS = ["procedures", "packages", "sequences"] as const;
+const GROUPS = ["functions", "procedures", "packages", "sequences"] as const;
 
-export function mergeSchemaObjects(old: SchemaObjects, fresh: SchemaObjects): SchemaObjects {
-  const was = new Map(old.tables.map((t) => [t.name, t]));
-  const kept = fresh.tables.map((t) => {
-    const o = was.get(t.name);
-    return o && o.kind === t.kind && o.estimate === t.estimate ? o : t;
-  });
-  const tables = kept.length === old.tables.length && kept.every((t, i) => t === old.tables[i]) ? old.tables : kept;
-  const out: SchemaObjects = { tables, functions: sameList(old.functions, fresh.functions) ?? fresh.functions };
-  for (const g of GROUPS) {
-    const v = sameList(old[g], fresh[g]);
-    if (v) out[g] = v;
-  }
-  const same = out.tables === old.tables && out.functions === old.functions && GROUPS.every((g) => out[g] === old[g]);
-  return same ? old : out;
+export function sameOrFresh(old: SchemaObjects, fresh: SchemaObjects): SchemaObjects {
+  const sameTables =
+    old.tables.length === fresh.tables.length &&
+    old.tables.every((t, i) => {
+      const f = fresh.tables[i];
+      return t.name === f.name && t.kind === f.kind && t.estimate === f.estimate;
+    });
+  return sameTables && GROUPS.every((g) => sameList(old[g], fresh[g])) ? old : fresh;
 }
 
 /** the tables the cached read had that the new one doesn't */

@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from "react";
+import { useEffect, useLayoutEffect, useState, type CSSProperties, type MouseEvent, type ReactNode, type Ref } from "react";
 import { useDismiss } from "../lib/usePopover";
 import { Check, icoC } from "./Icon";
 
@@ -137,11 +137,19 @@ export function MenuButton({
   };
   const close = () => setOpen(false);
   const ref = useDismiss(open, close);
+  // no room under the button (a card in the last row): open the menu above it instead of stretching the page
+  const [up, setUp] = useState(false);
+  useLayoutEffect(() => {
+    const a = ref.current, m = a?.querySelector<HTMLElement>(".menu");
+    if (!open || !a || !m) return setUp(false);
+    const h = m.getBoundingClientRect().height, top = a.getBoundingClientRect().top;
+    setUp(m.getBoundingClientRect().bottom > innerHeight - 8 && top - h - 8 >= 8);
+  }, [open, ref]);
   useEffect(() => {
     if (open && autoFocus) ref.current?.querySelector<HTMLButtonElement>(".menu button")?.focus();
   }, [open, autoFocus, ref]);
   return (
-    <div className="menu-anchor" ref={ref}>
+    <div className={up ? "menu-anchor menu-anchor--up" : "menu-anchor"} ref={ref}>
       <button type="button" className="icon-btn" title={title} aria-label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         {icon}
       </button>

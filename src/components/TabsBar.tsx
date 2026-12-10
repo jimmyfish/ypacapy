@@ -10,7 +10,7 @@ import { LEVEL_ICON, LevelMenu } from "./LevelPicker";
 import { PointerMenu } from "./PointerMenu";
 import { SEP, type MenuItem } from "./MenuList";
 import { useLowerLevel } from "./AuthDialog";
-import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
+import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, FileCode, HardDrive, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
 /** a table tab's icon, by what its engine's tables hold: documents, points, or rows */
 const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
@@ -73,9 +73,9 @@ type BulkClose = { others: string[]; right: string[]; left: string[] };
 /**
  * A tab's right-click menu: Pin tab / Unpin tab, Close tab (off while pinned), and voidHTTP's Close other tabs, Close
  * tabs to the right and Close tabs to the left, each greyed out when there's nothing to close. Opens at the pointer.
- * A diagram can't be pinned (unpinnable): its note says Show diagram reopens it once saved.
+ * A diagram, sizes or DDL tab can't be pinned (unpinnable: the note saying why, and how it comes back).
  */
-function tabMenu({ pinned, unpinnable, bulk, onPin, onClose, onCloseMany }: { pinned: boolean; unpinnable?: boolean; bulk: BulkClose; onPin: () => void; onClose: () => void; onCloseMany: (ids: string[]) => void }): MenuItem[] {
+function tabMenu({ pinned, unpinnable, bulk, onPin, onClose, onCloseMany }: { pinned: boolean; unpinnable?: string; bulk: BulkClose; onPin: () => void; onClose: () => void; onCloseMany: (ids: string[]) => void }): MenuItem[] {
   return [
     ...(unpinnable ? [] : [{ label: pinned ? "Unpin tab" : "Pin tab", icon: pinned ? <PinOff {...ico} /> : <Pin {...ico} />, run: onPin }, SEP]),
     { label: "Close tab", icon: <X {...ico} />, kbd: keyLabel("⌘W"), disabled: pinned, run: onClose },
@@ -83,7 +83,7 @@ function tabMenu({ pinned, unpinnable, bulk, onPin, onClose, onCloseMany }: { pi
     { label: "Close tabs to the right", icon: <ArrowRightToLine {...ico} />, disabled: !bulk.right.length, run: () => onCloseMany(bulk.right) },
     { label: "Close tabs to the left", icon: <ArrowLeftToLine {...ico} />, disabled: !bulk.left.length, run: () => onCloseMany(bulk.left) },
     ...(pinned ? [{ note: "Unpin the tab to close it" }] : []),
-    ...(unpinnable ? [{ note: "Diagrams are not pinned. Once saved, Show diagram reopens this one as saved.", className: "tm-wrap" }] : []),
+    ...(unpinnable ? [{ note: unpinnable, className: "tm-wrap" }] : []),
   ];
 }
 
@@ -252,10 +252,10 @@ export function TabsBar() {
               <button
                 type="button"
                 className="tab-main"
-                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : name}
+                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : t.kind === "sizes" ? `Sizes of ${t.schema}` : t.kind === "ddl" ? `DDL of ${t.whole ? t.database || t.schema : t.schema}` : name}
                 onClick={() => st.setActiveTab(t.id)}
               >
-                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
+                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
                 <span className="name">{name}</span>
                 {unsaved && <span className="dirty" role="img" aria-label={t.kind === "diagram" ? "Unsaved layout" : "Unsaved changes"} />}
               </button>
@@ -285,7 +285,7 @@ export function TabsBar() {
           onClose={() => setMenu(null)}
           items={tabMenu({
             pinned: !!menuTab.pinned,
-            unpinnable: menuTab.kind === "diagram",
+            unpinnable: menuTab.kind === "diagram" ? "Diagrams are not pinned. Once saved, Show diagram reopens this one as saved." : menuTab.kind === "sizes" ? "Sizes tabs aren't pinned. Show sizes reads them again." : menuTab.kind === "ddl" ? "DDL tabs aren't pinned. Show DDL reads them again." : undefined,
             bulk: bulkOf(menuTab.id),
             onPin: () => st.pinTab(menuTab.id, !menuTab.pinned),
             onClose: () => st.closeTab(menuTab.id),

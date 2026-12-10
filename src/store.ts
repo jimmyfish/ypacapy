@@ -9,7 +9,7 @@ import { forgetPages, type RestSpec } from "./lib/tabPages";
 import { family } from "./lib/engines";
 import type { Ctx, Modal, State } from "./store/types";
 import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, rereadSchemas, uid, withoutTabs } from "./store/kit";
-import { droppedTables, mergeSchemaObjects } from "./lib/treeMerge";
+import { droppedTables, sameOrFresh } from "./lib/treeMerge";
 import { flushSoon, flushWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
@@ -17,6 +17,8 @@ import { connActions } from "./store/conns";
 import { familyReads, forgetInfoReads, tableActions } from "./store/families";
 import { redisActions, scanInstead } from "./store/redis";
 import { diagramActions } from "./store/diagrams";
+import { sizesActions } from "./store/sizes";
+import { ddlActions } from "./store/ddl";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
 export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, PassKind, StrictAsk, WriteWhat } from "./store/types";
@@ -140,6 +142,8 @@ export const useStore = create<State>()((set, get) => {
     ...tableActions(ctx),
     ...redisActions(ctx),
     ...diagramActions(ctx),
+    ...sizesActions(ctx),
+    ...ddlActions(ctx),
 
     setColEdits(tabId, d) {
       set((st) => {
@@ -348,8 +352,8 @@ export const useStore = create<State>()((set, get) => {
         const x = landing();
         if (!x) return true;
         const old = x.tree[schema]?.data;
-        // merged into what's loaded: unchanged rows keep their objects, and nothing changed changes nothing
-        const data = old ? mergeSchemaObjects(old, fresh) : fresh;
+        // nothing changed changes nothing; a change replaces the schema's data, the tree staying on screen
+        const data = old ? sameOrFresh(old, fresh) : fresh;
         if (data === old) return true;
         const gone = old ? droppedTables(old, fresh).map((t) => `${schema}.${t}`) : [];
         patchSession(id, (y) => {
@@ -393,7 +397,8 @@ export const useStore = create<State>()((set, get) => {
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
-      patchSession(id, () => ({ columns: {} }));
+      // a table's DDL read before may be stale too: dropped, so its DDL view reads it again when it shows
+      patchSession(id, (x) => ({ columns: {}, tabs: x.tabs.map((t) => (t.kind === "table" && (t.ddl || t.ddlError) ? { ...t, ddl: undefined, ddlError: undefined } : t)) }));
       loadTree(id, "refresh", Object.keys(s.tree));
     },
 
@@ -401,9 +406,6 @@ export const useStore = create<State>()((set, get) => {
       const id = connId ?? get().currentId;
       const s = id ? get().sessions[id] : undefined;
       if (!id || s?.status !== "open") return true;
-      // only SQL and MongoDB keep a schema tree to read again
-      const fam = family(engineOf(id)).family;
-      if (fam !== "sql" && fam !== "mongo") return true;
       const loaded = Object.keys(s.tree).filter((k) => s.tree[k].state === "loaded");
       const ok = await Promise.all(loaded.map((schema) => get().loadSchema(schema, id)));
       return ok.every(Boolean);
@@ -447,7 +449,8 @@ export const useStore = create<State>()((set, get) => {
       const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: "", offset: 0, view: "rows", run: { status: "idle" } };
       patchSession(id, (x) => ({ tabs: [...x.tabs, t], activeTabId: t.id }));
       // side by side: a page that needs the Info first (families.ts) waits on this same read, never a second one
-      void get().readTable(t.id);
+      // keepView: the first page doesn't take the tab back to its rows, so Show sizes and Show DDL can open it on theirs
+      void get().readTable(t.id, { keepView: true });
       void get().loadTableInfo(t.id);
     },
 
@@ -513,11 +516,13 @@ export const useStore = create<State>()((set, get) => {
       if (t?.run.status !== "running") return;
       const { runId, startedAt } = t.run;
       void api.cancelQuery(runId);
-      // a diagram's catalog read isn't a run Rust can stop: it ends here, and its answer is dropped when it lands. Nor
-      // is a table page waiting for its Info (families.ts; the one run with no text yet): it ends here, and the page
-      // isn't read once the Info lands
+      // a diagram's catalog read isn't a run Rust can stop (nor is a sizes or DDL read): it ends here, and its answer is
+      // dropped when it lands. Nor is a table page waiting for its Info (families.ts; the one run with no text yet): it
+      // ends here, and the page isn't read once the Info lands
       const ended = { status: "done" as const, runId, outcome: { kind: "cancelled" as const, ms: Date.now() - startedAt, timeout: false } };
       if (t.kind === "diagram") patchTab(tabId, "diagram", { run: ended });
+      else if (t.kind === "sizes") patchTab(tabId, "sizes", { run: ended });
+      else if (t.kind === "ddl") patchTab(tabId, "ddl", { run: ended });
       else if (t.kind === "table" && !t.run.text) patchTab(tabId, "table", { run: ended });
     },
 

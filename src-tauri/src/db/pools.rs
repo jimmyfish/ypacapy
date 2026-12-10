@@ -36,6 +36,7 @@ macro_rules! on_pool {
 }
 
 mod catalog;
+mod ddl;
 mod dialect;
 pub(in crate::db) mod driver;
 pub(in crate::db) mod edits;

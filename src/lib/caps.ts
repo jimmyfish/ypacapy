@@ -4,7 +4,7 @@
 // guard's kinds, its words), lib/dialect.ts each SQL dialect; the registry imports only those that import nothing
 // back, so lib/sql.ts and lib/engines.ts can read this file without a cycle.
 
-import type { Conn, Engine } from "../types";
+import type { Conn, Engine, TreeTable } from "../types";
 import { ENGINE_DEFS } from "./engine/registry";
 import type { EngineCaps, EngineDef } from "./engine/types";
 
@@ -40,6 +40,11 @@ export const dbIsSchema = (e: Engine | undefined): boolean => ["dbSchema", "dbTr
 /** The tree's top level is the databases (keyspaces) themselves, not a database's schemas (ClickHouse, Cassandra,
  *  MongoDB): the sidebar's heading, its Refresh and its filter's words say them, in caps' `db` words */
 export const treeOfDbs = (e: Engine | undefined): boolean => ["dbTree", "docTree"].includes(caps(e).scope);
+/** A tree kind listed with the views: a view, and a materialized view where the engine has no other kind of view
+ *  (Cassandra); elsewhere a materialized view sits with the tables */
+export const isViewKind = (e: Engine | undefined, k: TreeTable["kind"]): boolean => k === "view" || (k === "matview" && caps(e).relational?.matviewsIn === "views");
+/** The whole tree's Refresh, in the tree's words (the sidebar's button, ⇧⌘P) */
+export const refreshTreeLabel = (e: Engine | undefined): string => (treeOfDbs(e) ? `Refresh ${caps(e).db.toLowerCase()}s` : caps(e).scope === "region" ? "Refresh tables" : "Refresh schema");
 /** Its row limit counts the items read, not the rows returned (DynamoDB's Limit: caps' itemReads) */
 export const limitCountsReads = (e: Engine | undefined): boolean => !!caps(e).itemReads;
 /** each engine's default port */

@@ -1,14 +1,15 @@
 import "./ConnImportNote.css";
 import { useState } from "react";
 import { MISSING_LABEL, type ImportSeed } from "../lib/connImport";
-import { ClipboardCheck, TriangleAlert, X, ico, icoC } from "./Icon";
+import { ClipboardCheck, Pencil, TriangleAlert, X, ico, icoC } from "./Icon";
 
 /** "a", "a and b", "a, b and c" */
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** The note under New connection's head after an import: what it filled, from which keys, and what wasn't there. `guess`:
- *  the engine wasn't there, so the form's PostgreSQL is a guess. */
-export function ConnImportNote({ imported, guess, onHide }: { imported: ImportSeed; guess: boolean; onHide: () => void }) {
+ *  the engine wasn't there, so the form's PostgreSQL is a guess. In a Review from the import list, `changed` names what
+ *  differs from the clipboard's values and `onUndo` puts them back. */
+export function ConnImportNote({ imported, guess, onHide, changed = [], onUndo }: { imported: ImportSeed; guess: boolean; onHide: () => void; changed?: string[]; onUndo?: () => void }) {
   const { cand } = imported;
   // its keys list starts closed
   const [impKeys, setImpKeys] = useState(false);
@@ -73,6 +74,15 @@ export function ConnImportNote({ imported, guess, onHide }: { imported: ImportSe
           </div>
         )}
       </dl>
+      {changed.length > 0 && (
+        <p className="cxn-imp-chg">
+          <Pencil {...ico} />
+          <span>You changed {andList(changed)} here. It goes back to the list unsaved.</span>
+          <button type="button" className="btn btn--quiet" onClick={onUndo}>
+            Put back the clipboard's values
+          </button>
+        </p>
+      )}
     </div>
   );
 }

@@ -119,3 +119,54 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     let kind = Some(first(&kind)).filter(|k| !k.is_empty());
     Ok(TableInfo { kind, ..build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys) })
 }
+
+/// Sizes on disk (T27), from the segments: TABLE (and its partitions) as the data, the table's indexes' INDEX
+/// segments as indexes, its LOB segments and their LOB indexes as "LOBs". Catalog only. The signed-in user's own
+/// schema reads the USER_ views; another's reads the DBA_ ones (segments, indexes and LOBs alike, so one privilege
+/// covers all three), and Oracle's error is the answer when the user may not. A table with no segment yet (deferred
+/// segment creation) takes no space and isn't listed in a schema. A table: its indexes by name. A schema: its tables
+/// and the sum of all its segments.
+pub async fn sizes(state: &DbState, conn: &Conn, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+    let o = state.open::<OrOpen>(conn, "").await?;
+    let own = schema == o.user;
+    // the views, and the owner conditions the DBA_ views need (the USER_ ones are the user's already)
+    let (v, so, io, lo) = if own { ("user", "", "", "") } else { ("dba", "s.owner = :1 and ", "i.owner = s.owner and ", "l.owner = s.owner and ") };
+    let segs = format!(
+        "select t, part, name, sum(bytes) from ( \
+         select s.segment_name t, 'data' part, s.segment_name name, s.bytes from {v}_segments s \
+         where {so}s.segment_type in ('TABLE', 'TABLE PARTITION', 'TABLE SUBPARTITION') \
+         union all select i.table_name, 'index', i.index_name, s.bytes from {v}_segments s join {v}_indexes i on {io}i.index_name = s.segment_name \
+         where {so}i.table_owner = :1 and s.segment_type in ('INDEX', 'INDEX PARTITION', 'INDEX SUBPARTITION') \
+         union all select l.table_name, 'lob', l.segment_name, s.bytes from {v}_segments s join {v}_lobs l on {lo}s.segment_name in (l.segment_name, l.index_name) \
+         where {so}s.segment_type in ('LOBSEGMENT', 'LOBINDEX', 'LOB PARTITION', 'LOB SUBPARTITION') \
+         ) where t not like 'BIN$%'{} group by t, part, name",
+        if table.is_some() { " and t = :2" } else { "" }
+    );
+    let n = |r: &[Option<String>], i| col(r, i).parse::<i64>().unwrap_or(0);
+    let mut by: std::collections::BTreeMap<String, [i64; 3]> = Default::default();
+    let mut indexes = vec![];
+    let total = if own { "select sum(bytes) from user_segments" } else { "select sum(bytes) from dba_segments where owner = :1" };
+    let (rows, database) = match table {
+        Some(t) => {
+            // the asked table has its row even with no segment yet
+            by.insert(t.to_string(), [0; 3]);
+            (o.rows(&segs, &[schema, t]).await?, None)
+        }
+        None => {
+            let (s, p): (&[&str], &[&str]) = (&[schema], if own { &[] } else { &[schema] });
+            let [rows, total]: [TextRows; 2] =
+                o.rows_many(&[(segs.as_str(), s), (total, p)]).await?.try_into().map_err(|_| "Oracle's catalog didn't answer both reads.".to_string())?;
+            (rows, total.first().map(|r| n(r, 0)))
+        }
+    };
+    for r in &rows {
+        let b = n(r, 3);
+        let part = col(r, 1);
+        by.entry(col(r, 0)).or_default()[match part.as_str() { "data" => 0, "index" => 1, _ => 2 }] += b;
+        if table.is_some() && part == "index" {
+            indexes.push(IndexSize { name: col(r, 2), bytes: b });
+        }
+    }
+    let tables = by.into_iter().map(|(name, [d, i, l])| TableSize::new(name, d, Some(i), Some(l))).collect();
+    Ok(Sizes { tables, indexes, database, other_label: Some("LOBs".into()) }.biggest_first())
+}

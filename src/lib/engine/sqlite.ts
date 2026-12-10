@@ -4,7 +4,7 @@ import type { EngineDef } from "./types";
 
 export const sqlite: EngineDef = {
   group: "SQL",
-  caps: { ...SQL, ...facts("sqlite"), relational: relational({ defaultSchema: "main", schemaFixed: true, functions: null }), qualify: (s, t, q) => (s === "main" ? q(t) : `${q(s)}.${q(t)}`), stop: { line: "Stopping at the next row", any: "SQLite stops at the next row it reads." }, label: "SQLITE", words: "sqlite file", aliases: ["sqlite"], drivers: /sqlite/, schemes: ["sqlite"], dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
+  caps: { ...SQL, ...facts("sqlite"), ddl: "schema", sizes: "file", relational: relational({ defaultSchema: "main", schemaFixed: true, functions: null }), qualify: (s, t, q) => (s === "main" ? q(t) : `${q(s)}.${q(t)}`), stop: { line: "Stopping at the next row", any: "SQLite stops at the next row it reads." }, label: "SQLITE", words: "sqlite file", aliases: ["sqlite"], drivers: /sqlite/, schemes: ["sqlite"], dialect: "sqlite", columnTypes: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"] },
   conn: {
     ...FILE,
     url: { word: "URL", build: (p) => `sqlite:${p.file}`, fields: (p) => ({ file: p.file ?? "" }) },

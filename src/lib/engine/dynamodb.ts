@@ -528,7 +528,7 @@ export const AWS_REGIONS: readonly (readonly [string, string])[] = [
 export const dynamodb: EngineDef = {
   group: "Key-value",
   caps: {
-    ...SQL, ...facts("dynamodb"), stop: { write: "DynamoDB can't take back a write it already got, so this one may land after you stop it." },
+    ...SQL, ...facts("dynamodb"), sizes: "tables", stop: { write: "DynamoDB can't take back a write it already got, so this one may land after you stop it." },
     fullName: "Amazon DynamoDB",
     label: "DDB",
     words: "dynamodb dynamo ddb aws amazon partiql key value",

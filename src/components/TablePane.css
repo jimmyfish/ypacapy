@@ -1,3 +1,9 @@
 /* TablePane.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
 .url-field .where-k { padding: 0 var(--space-2xs) 0 var(--space-sm); font: 700 var(--text-md) var(--font-mono); color: var(--sql-keyword); }
 .url-field .where-in { font-family: var(--font-mono); font-size: var(--text-code); }
+/* the Size view (T27): the bar and the note are SizeBar.css's; a read that failed is one quiet line */
+.structure.sz .grid td.num { font-family: var(--font-table); font-variant-numeric: tabular-nums; }
+.sz-err { display: flex; align-items: flex-start; gap: var(--space-2xs); max-width: 640px; margin: var(--space-md) 0 0; color: var(--color-error); font-size: var(--text-sm); line-height: 1.45; }
+.sz-err .ico { width: 14px; height: 1.45em; flex-shrink: 0; }
+/* the DDL view (T28): where the text comes from, then its buttons, over the listing (DdlListing.css) */
+.ddl-tools .ddl-src { flex: 1; min-width: 0; margin: 0; color: var(--color-muted); font-size: var(--text-sm); }

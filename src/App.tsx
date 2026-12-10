@@ -6,6 +6,8 @@ import { Sidebar } from "./components/Sidebar";
 import { TabsBar } from "./components/TabsBar";
 import { QueryPane } from "./components/QueryPane";
 import { DiagramPane } from "./components/DiagramPane";
+import { SizesPane } from "./components/SizesPane";
+import { DdlPane } from "./components/DdlPane";
 import { KeyPane } from "./components/KeyPane";
 import { FAMILY_UI } from "./components/familyUi";
 import { Modals } from "./components/Modals";
@@ -15,7 +17,7 @@ import { DEFAULT_SCHEME, findScheme, isDark } from "./lib/themes";
 import { schemeTokens } from "./lib/themes";
 import { connColorId } from "./lib/connColors";
 import { MONO_FALLBACK, UI_FALLBACK, stack } from "./lib/fonts";
-import { useUpdates } from "./updates";
+import { checkUpdates, useUpdates } from "./updates";
 import { UpdateChip } from "./components/UpdateChip";
 import { RunsChip } from "./components/TaskManager";
 import { LinkBar, TabLink } from "./components/ConnStatus";
@@ -43,17 +45,8 @@ function closeTabOrModal() {
     if (ses?.activeTabId) s.closeTab(ses.activeTabId);
   }
 }
-/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux; ⇧⌘P's Settings). */
-export const openSettings = () => useStore.getState().openModal({ kind: "settings" });
-/** "Check for Updates…" (the app menu, ⇧⌘P): the chip's popover when there is something to act on, otherwise
- *  Settings > Updates */
-export async function checkUpdates() {
-  const u = useUpdates.getState();
-  const busy = ["downloading", "installing", "ready"].includes(u.state.kind);
-  const s = busy ? u.state : await u.check();
-  if (s.kind === "available" || busy) u.setPopover(true);
-  else useStore.getState().openModal({ kind: "settings", section: "updates" });
-}
+/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
+const openSettings = () => useStore.getState().openModal({ kind: "settings" });
 
 
 /**
@@ -213,6 +206,10 @@ function ConnWork() {
   if (tab.kind === "key") return <KeyPane key={tab.id} tab={tab} />;
   // an ER diagram of picked tables (SQL engines)
   if (tab.kind === "diagram") return <DiagramPane key={tab.id} tab={tab} />;
+  // a schema's tables by what they take on disk (T27)
+  if (tab.kind === "sizes") return <SizesPane key={tab.id} tab={tab} />;
+  // a schema's DDL as one script, or the whole database's (T28)
+  if (tab.kind === "ddl") return <DdlPane key={tab.id} tab={tab} />;
   // A table tab's pane, by engine family (components/familyUi.tsx). MongoDB: a collection under the query bar, not a
   // where clause. Elasticsearch and OpenSearch: an index's Query DSL box, its mapping and its settings. Qdrant: a
   // collection's points under a find bar (browse, similar to a point, a pasted vector), its info.

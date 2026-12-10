@@ -1,5 +1,5 @@
 import "./TablePane.css";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
@@ -15,14 +15,17 @@ import { ResultGrid, type ColKey, type GridEdit } from "./ResultGrid";
 import { hasNextPage, Pager, ToolbarSlot, useToolbarSlot } from "./ResultTools";
 import { ColumnEditor } from "./ColumnEditor";
 import { InfoTable } from "./InfoTable";
-import { ChevronRight, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
+import { SizeBar } from "./SizeBar";
+import { fmtSize } from "../lib/sizes";
+import { DdlButtons, DdlListing } from "./DdlListing";
+import { ChevronRight, CircleAlert, Info, KeyRound, Link, RotateCcw, Rows3, ScanSearch, SearchX, TriangleAlert, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
 
 const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-/** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys. */
+/** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys, its size and its DDL. */
 export function TablePane({ tab }: { tab: TableTab }) {
   const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
   // the grid's toolbar (paging | actions) sits on the Rows line
@@ -45,6 +48,18 @@ export function TablePane({ tab }: { tab: TableTab }) {
   // ⌘↵ re-reads the rows
   useRunKey(() => void st.readTable(tab.id));
 
+  // the DDL view (T28) reads the table's DDL when it shows with none; asked: a read is on its way (Try again starts its
+  // own), so showing the view again meanwhile doesn't read it twice
+  const ddlAsked = useRef(false);
+  const ddlShown = tab.view === "ddl" && !!caps(engine).ddl;
+  useEffect(() => {
+    if (tab.ddl || tab.ddlError) ddlAsked.current = false;
+    else if (ddlShown && !ddlAsked.current) {
+      ddlAsked.current = true;
+      void useStore.getState().loadTableDdl(tab.id);
+    }
+  }, [ddlShown, tab.ddl, tab.ddlError, tab.id]);
+
   if (!conn || !session) return null;
   const can = caps(conn.engine);
   const path = [conn.name, session.database, dbIsSchema(conn.engine) ? "" : tab.schema].filter(Boolean).join(" / ");
@@ -63,7 +78,13 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const where = tab.where.trim();
   /** the table's partition key, as its catalog gives it first (DynamoDB's where hint) */
   const pkName = tab.info?.columns.find((c) => c.primary)?.name;
-  const view = tab.view;
+  // sizes on disk (T27): a table's, never a view's (it holds no data of its own); a tab kept on Size where there's
+  // none shows its rows
+  const kind = tab.info?.kind ?? tab.treeKind;
+  const hasSize = can.sizes === "tables" && kind !== "view" && kind !== "foreign";
+  // DDL from the catalog (T28): any table the engine has DDL for, a view too
+  const hasDdl = !!can.ddl;
+  const view = (tab.view === "size" && !hasSize) || (tab.view === "ddl" && !hasDdl) ? "rows" : tab.view;
   const setView = (v: TableTab["view"]) => st.updateTab(tab.id, "table", { view: v });
   const shownSet: ResultSet | undefined = set && rows > 0 ? set : !noMatch ? page.empty : undefined;
   const edit: GridEdit = {
@@ -181,8 +202,89 @@ export function TablePane({ tab }: { tab: TableTab }) {
 
   const info = tab.info;
   const keyTable = can.itemReads?.keyTable;
+  const size = tab.size?.tables[0];
+  const sizeView = (
+    <div className="structure sz">
+      {size ? (
+        <SizeBar data={size.data} indexes={size.indexes} other={size.other} otherLabel={tab.size?.otherLabel ?? null} line="on disk, with its indexes" />
+      ) : (
+        !tab.sizeError && (
+          <div className="empty">
+            <span className="spinner" />
+            <strong>Reading the size of {tab.table}</strong>
+          </div>
+        )
+      )}
+      {tab.sizeError && (
+        <p className="sz-err">
+          <CircleAlert {...ico} />
+          <span>Couldn't read the size: {tab.sizeError}</span>
+        </p>
+      )}
+      {!!tab.size?.indexes.length && (
+        <InfoTable
+          title="Indexes"
+          cols={[
+            { head: "Name", cell: (i) => i.name },
+            { head: "Size", headClass: "num", cls: "num", cell: (i) => fmtSize(i.bytes) },
+          ]}
+          rows={tab.size.indexes}
+          rowKey={(i) => i.name}
+        />
+      )}
+      <p className="sz-note">
+        <Info {...ico} />
+        <span>From the catalog, so no row is read. Deleted rows can keep their space until the database reuses it.</span>
+      </p>
+    </div>
+  );
+  const ddl = tab.ddl;
+  const ddlView = ddl ? (
+    <div className="structure ddl">
+      <div className="ddl-tools">
+        <p className="ddl-src">{ddl.source}</p>
+        <DdlButtons text={ddl.text} title={`${tab.table} DDL`} />
+      </div>
+      <div className="ddl-card">
+        <DdlListing text={ddl.text} engine={conn.engine} label={`DDL of ${tab.table}`} />
+      </div>
+    </div>
+  ) : tab.ddlError ? (
+    <div className="state">
+      <EmptyState
+        tone="error"
+        icon={TriangleAlert}
+        title={
+          <>
+            Couldn't read the DDL of <Obj>{tab.table}</Obj>
+          </>
+        }
+        extra={<pre className="db-says es-says">{tab.ddlError}</pre>}
+        actions={
+          <button
+            type="button"
+            className="btn"
+            onClick={() => {
+              ddlAsked.current = true;
+              void st.loadTableDdl(tab.id, true);
+            }}
+          >
+            <RotateCcw {...ico} />
+            Try again
+          </button>
+        }
+      />
+    </div>
+  ) : (
+    <div className="state">
+      <div className="empty">
+        <span className="spinner" />
+        <strong>Reading the DDL</strong>
+      </div>
+    </div>
+  );
   const structure =
-    view === "rows" ? null : !info ? (
+    view === "rows" ? null : view === "size" ? sizeView : view === "ddl" ? ddlView : !info ? (
       <InfoState what="catalog" error={tab.infoError} />
     ) : keyTable ? (
       // no columns to edit (DynamoDB): the view besides the rows is the keys and indexes
@@ -239,7 +341,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       </div>
     );
   // the keys view is one subtab for every view besides the rows
-  const shownView = keyTable && view !== "rows" ? "indexes" : view;
+  const shownView = keyTable && view !== "rows" && view !== "size" && view !== "ddl" ? "indexes" : view;
   const scans = can.itemReads?.scans;
 
   return (
@@ -294,6 +396,8 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 { view: "columns" as const, label: "Columns", n: info?.columns.length },
                 { view: "indexes" as const, label: "Indexes", n: info?.indexes.length },
               ]),
+          ...(hasSize ? [{ view: "size" as const, label: "Size", n: tab.size?.tables[0] ? fmtSize(tab.size.tables[0].total) : undefined, title: "On disk, with its indexes" }] : []),
+          ...(hasDdl ? [{ view: "ddl" as const, label: "DDL" }] : []),
         ]}
         view={shownView}
         onView={setView}

@@ -71,6 +71,8 @@ pub(super) struct Index {
     pub items: Option<i64>,
     /// "Active", "Creating"; local indexes have none
     pub status: Option<String>,
+    /// IndexSizeBytes: DynamoDB's own, updated about every six hours
+    pub bytes: Option<i64>,
 }
 
 /// What DescribeTable says about a table, as ypacapy uses it: its keys (name and type tag), the type of every
@@ -84,6 +86,8 @@ pub(super) struct Shape {
     pub types: Vec<(String, String)>,
     pub indexes: Vec<Index>,
     pub items: Option<i64>,
+    /// TableSizeBytes, the table's own (its indexes not in it): updated about every six hours, as ItemCount
+    pub bytes: Option<i64>,
     /// provisioned units; None on demand
     pub read_units: Option<i64>,
     pub write_units: Option<i64>,
@@ -160,12 +164,13 @@ fn shape_of(d: &TableDescription) -> Shape {
                 projection: projection_words(g.projection()),
                 items: g.item_count(),
                 status: g.index_status().map(|s| capitalise(&s.as_str().to_lowercase())),
+                bytes: g.index_size_bytes(),
             }
         })
         .collect();
     indexes.extend(d.local_secondary_indexes().iter().map(|l| {
         let (partition, sort) = key_pair(l.key_schema());
-        Index { name: l.index_name().unwrap_or_default().to_string(), global: false, partition, sort, projection: projection_words(l.projection()), items: l.item_count(), status: None }
+        Index { name: l.index_name().unwrap_or_default().to_string(), global: false, partition, sort, projection: projection_words(l.projection()), items: l.item_count(), status: None, bytes: l.index_size_bytes() }
     }));
     let on_demand = d.billing_mode_summary().and_then(|b| b.billing_mode()).is_some_and(|m| *m == BillingMode::PayPerRequest);
     let units = d.provisioned_throughput().filter(|_| !on_demand);
@@ -178,6 +183,7 @@ fn shape_of(d: &TableDescription) -> Shape {
         types,
         indexes,
         items: d.item_count(),
+        bytes: d.table_size_bytes(),
         read_units: units.and_then(|u| units_of(u.read_capacity_units())),
         write_units: units.and_then(|u| units_of(u.write_capacity_units())),
         stream: d.stream_specification().filter(|s| s.stream_enabled()).map(|s| s.stream_view_type().map(|v| spoken(v.as_str())).unwrap_or_else(|| "on".into())),
@@ -454,6 +460,17 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
     Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
 }
 
+/// Sizes (T27), a table's only: DescribeTable's TableSizeBytes, and IndexSizeBytes for each index (read fresh, as
+/// Keys and indexes does). The region has no total of its own.
+pub(super) async fn sizes(state: &DbState, conn: &Conn, table: Option<&str>) -> Result<Sizes, String> {
+    let Some(table) = table else { return Err("DynamoDB gives sizes per table only.".into()) };
+    let o = state.open::<DyOpen>(conn, "").await?;
+    let s = o.describe(table).await.map_err(|e| e.text())?;
+    let indexes: Vec<IndexSize> = s.indexes.iter().map(|i| IndexSize { name: i.name.clone(), bytes: i.bytes.unwrap_or(0) }).collect();
+    let all = indexes.iter().map(|i| i.bytes).sum();
+    Ok(Sizes { tables: vec![TableSize::new(table, s.bytes.unwrap_or(0), Some(all), None)], indexes, ..Default::default() }.biggest_first())
+}
+
 /// DynamoDB: one SDK client per connection, on one region; the region is the tree's only schema, and there are no
 /// databases. PartiQL pages by NextToken; the grid's edits go as one ExecuteTransaction. No foreign keys: no diagram.
 pub(in crate::db) struct Dynamodb;
@@ -477,6 +494,9 @@ impl EngineDriver for Dynamodb {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: &str) -> Result<TableInfo, String> {
         table_info(state, conn, table).await
+    }
+    async fn sizes(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, table).await
     }
     fn info_label(&self) -> &'static str {
         "Keys and indexes"

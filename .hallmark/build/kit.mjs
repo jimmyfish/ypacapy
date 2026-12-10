@@ -16,7 +16,7 @@ const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "hous
   "columns-2", "play", "circle-check", "copy", "download", "circle-alert", "key-round", "key", "link", "folder-open", "type", "terminal",
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
-  "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
+  "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "arrow-left", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
   "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open", "clipboard-paste", "clipboard-x", "clipboard-check", "package", "code-xml"];
 // Lucide 1.x renamed fingerprint; the old name is what the pages use
 const RENAMED = { fingerprint: "fingerprint-pattern" };
@@ -155,7 +155,9 @@ const rail = `
     <button type="button" class="rail-item" data-rail="saved" aria-label="Saved queries" title="Saved queries">${ic("bookmark", "ico-lg")}</button>
   </nav>`;
 export const more = (name) => `<button type="button" class="icon-btn row-more" aria-label="More actions for ${name}" aria-haspopup="menu" title="More actions">${ic("ellipsis")}</button>`;
-export const group = (key, label, count, indent, open, folder = true) => `        <div class="row${indent ? "" : " collection"}"${indent ? ` style="--indent:${indent}px"` : ""} data-path="${key}"><button type="button" class="row-main" data-group="${key}" aria-expanded="${open}">${ic(open ? "chevron-down" : "chevron-right", "caret")}${folder ? ic("folder", "folder") : ""}<span class="name">${label}</span><span class="count">(${count})</span></button>${more(label)}</div>`;
+// A folder inside a schema (Tables, Views, a Redis prefix) is the app's FolderRow: it opens and closes, no "…" menu and no
+// right-click menu. Before this it fell through to the table menu, so Show DDL on Tables opened the first table's DDL.
+export const group = (key, label, count, indent, open, folder = true) => `        <div class="row${indent ? "" : " collection"}"${indent ? ` style="--indent:${indent}px"` : ""} data-path="${key}"><button type="button" class="row-main" data-group="${key}" aria-expanded="${open}">${ic(open ? "chevron-down" : "chevron-right", "caret")}${folder ? ic("folder", "folder") : ""}<span class="name">${label}</span><span class="count">(${count})</span></button>${indent && folder ? "" : more(label)}</div>`;
 // estTitle: where the estimate comes from, as the engine reads it
 export const item = (key, icon, name, est, current, href, estTitle = "Estimate from table statistics") => `        <div class="row" style="--indent:40px" data-path="${key}"${current ? ' aria-current="page"' : ""}><button type="button" class="row-main"${href ? ` data-href="${href}"` : ""}>${ic(icon, "kind")}<span class="name">${name}</span>${est ? `<span class="count est" title="${estTitle}">~${est}</span>` : ""}</button>${more(name)}</div>`;
 export const TABLES = [["orders", "12k"], ["order_items", "41k"], ["customers", "3.2k"], ["products", "640"], ["refunds", "318"], ["shipments", "11k"], ["warehouses", "4"], ["schema_migrations", "57"]];
@@ -167,18 +169,21 @@ ${schemaRow("public", "public", 13, 0, true, false)}
 ${group("public/tables", "Tables", 8, 16, true)}
 ${TABLES.map(([n, e]) => item(`public/tables/${n}`, "table-2", n, e, current === n, n === "orders" ? "./table.html" : "")).join("\n")}
 ${group("public/views", "Views", 2, 16, true)}
-${item("public/views/daily_revenue", "eye", "daily_revenue")}
-${item("public/views/open_orders", "eye", "open_orders")}
+${["daily_revenue", "open_orders"].map((n) => item(`public/views/${n}`, "eye", n).replace('class="row"', 'class="row" data-row-menu="view-menu"')).join("\n")}
 ${group("public/functions", "Functions", 3, 16, false)}
-${["order_total", "touch_updated_at", "refund_window"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" hidden')).join("\n")}
+${["order_total", "touch_updated_at", "refund_window"].map((n) => item(`public/functions/${n}`, "square-function", n).replace('class="row"', 'class="row" data-row-menu="fn-menu" hidden')).join("\n")}
 ${schemaRow("audit", "audit", 2, 0, false, false)}
 `;
 // The schema sidebar. Another engine passes its own tree and what it calls things: the head (title), the refresh
 // button (refresh) and the schema menu's (refreshItem, menuLabel), the filter's label and what it searches
 // (filterLabel, searchHelp). erd: false where there are no foreign keys, so no Show diagram in the menus.
 export const schemaSide = (current, {
-  tree = pgTree(current), title = "Schema", refresh = "Refresh schema", refreshItem = "Refresh schema", menuLabel = "Schema actions",
+  tree: own, title = "Schema", refresh = "Refresh schema", refreshItem = "Refresh schema", menuLabel = "Schema actions",
   filterLabel = "Filter tables, views and functions", searchHelp = "Searches table, view and function names in the schemas loaded so far.", erd = true,
+  // Show sizes (T27): Postgres's tree only for now; another engine opts in once its catalog read is settled
+  sizes = !own, sizesHref = "./sizes.html", tree = own ?? pgTree(current),
+  // Show DDL (T28): a table's opens its tab on the DDL view, a schema's opens the schema's script in a tab of its own
+  ddl = !own,
 } = {}) => `
     <aside class="sidebar" data-side="schema">
       <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
@@ -192,15 +197,31 @@ export const schemaSide = (current, {
           <button type="button" role="menuitem">${ic("table-2")}Open rows</button>
           <button type="button" role="menuitem">${ic("square-code")}New query on this table</button>${erd ? `
           <button type="button" role="menuitem" data-erd-open="table" data-href="./diagram.html?show=table">${ic("network")}Show diagram</button>` : ""}
+${ddl ? `
+          <button type="button" role="menuitem" data-href="./table.html?show=ddl">${ic("file-code")}Show DDL</button>` : ""}
           <button type="button" role="menuitem">${ic("copy")}Copy name</button>
           <hr>
           <button type="button" role="menuitem" class="danger">Truncate</button>
           <button type="button" role="menuitem" class="danger">Drop</button>
         </div>
+        <div class="menu row-menu" id="view-menu" role="menu" aria-label="View actions" hidden>
+          <button type="button" role="menuitem">${ic("table-2")}Open rows</button>
+          <button type="button" role="menuitem">${ic("square-code")}New query on this view</button>${ddl ? `
+          <button type="button" role="menuitem" data-ddl-obj data-href="./ddl.html?show=view-ddl">${ic("file-code")}Show DDL</button>` : ""}
+          <button type="button" role="menuitem">${ic("copy")}Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="fn-menu" role="menu" aria-label="Function actions" hidden>${ddl ? `
+          <button type="button" role="menuitem" data-ddl-obj data-href="./ddl.html?show=fn-ddl">${ic("file-code")}Show DDL</button>` : ""}
+          <button type="button" role="menuitem">${ic("copy")}Copy name</button>
+        </div>
         <div class="menu row-menu" id="schema-menu" role="menu" aria-label="${menuLabel}" hidden>
           <button type="button" role="menuitem">${ic("refresh-cw")}${refreshItem}</button>
           <button type="button" role="menuitem">${ic("copy")}Copy name</button>${erd ? `
-          <button type="button" role="menuitem" data-erd-open="schema" data-href="./diagram.html">${ic("network")}Show diagram</button>` : ""}
+          <button type="button" role="menuitem" data-erd-open="schema" data-href="./diagram.html">${ic("network")}Show diagram</button>` : ""}${sizes ? `
+          <button type="button" role="menuitem" data-href="${sizesHref}">${ic("hard-drive")}Show sizes</button>` : ""}${ddl ? `
+          <button type="button" role="menuitem" data-href="./ddl.html">${ic("file-code")}Show DDL</button>` : ""}
         </div>
       </div>
     </aside>`;
@@ -272,7 +293,7 @@ export const rowPick = (dflt, what = "Rows") => `<span class="row-pick"><span cl
 export const sel = (label, opts) => `<span class="ctx-select"><select aria-label="${label}">${opts.map((o) => `<option>${o}</option>`).join("")}</select>${ic("chevron-down")}</span>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["copy", "Copy buttons"]];
+const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["copy", "Copy buttons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip

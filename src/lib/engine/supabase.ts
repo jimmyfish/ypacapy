@@ -89,7 +89,7 @@ const PORT = ENGINE_FACTS.supabase.port;
 export const supabase: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, ...facts("supabase"), stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
+    ...SQL, ...facts("supabase"), ddl: "schemas", sizes: "tables", stop: { via: "pg_cancel_backend", write: ROLLS_BACK },
     // the Transaction pooler: no session id to cancel by, since the server connection behind it changes, so Stop only
     // closes the connection (db/pools/run.rs)
     stopOn: (c) =>

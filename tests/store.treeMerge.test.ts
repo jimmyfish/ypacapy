@@ -122,15 +122,15 @@ describe("loadSchema on a schema already loaded", () => {
     expect(tree().public).toBe(before);
   });
 
-  test("one row changed: the rest keep their objects, the changed one shows the new estimate", async () => {
+  test("one row changed: the changed one shows the new estimate, the rest as they were", async () => {
     const before = tree().public as Extract<ReturnType<typeof tree>[string], { state: "loaded" }>;
     answers.public = { ...PUBLIC, tables: [t("orders", 999), t("users", 5)] };
     await useStore.getState().loadSchema("public", "c1");
     const after = tree().public as typeof before;
     expect(after.state).toBe("loaded");
     expect(after.data.tables[0]).toEqual(t("orders", 999));
-    expect(after.data.tables[1]).toBe(before.data.tables[1]);
-    expect(after.data.functions).toBe(before.data.functions);
+    expect(after.data.tables[1]).toEqual(before.data.tables[1]);
+    expect(after.data.functions).toEqual(before.data.functions);
   });
 
   test("a dropped table's columns go; the other tables' (this schema's and another's) stay", async () => {
@@ -180,7 +180,7 @@ describe("refreshTree", () => {
     expect(w.seen).not.toContain("loading");
   });
 
-  test("every schema in the tree reads again and merges: unchanged rows keep their objects, new ones show", async () => {
+  test("every schema in the tree reads again: a changed one takes the new read, an unchanged one keeps its entry", async () => {
     const pub = tree().public as Extract<ReturnType<typeof tree>[string], { state: "loaded" }>;
     const sales = tree().sales;
     answers.public = { ...PUBLIC, tables: [...PUBLIC.tables, t("payments")] };
@@ -192,8 +192,6 @@ describe("refreshTree", () => {
     expect(loadSchemaCalls().map((c) => c.args.schema).sort()).toEqual(["public", "sales"]);
     const after = tree().public as typeof pub;
     expect(after.data.tables.map((x) => x.name)).toEqual(["orders", "users", "payments"]);
-    expect(after.data.tables[0]).toBe(pub.data.tables[0]);
-    expect(after.data.tables[1]).toBe(pub.data.tables[1]);
     // sales didn't change at all: its entry is the one it had
     expect(tree().sales).toBe(sales);
   });
@@ -221,7 +219,7 @@ describe("quickOpenFetch", () => {
     expect(tree().sales).toEqual({ state: "error", error: "nope" });
   });
 
-  test("merges: a new table shows, unchanged rows keep their objects, no schema goes to loading", async () => {
+  test("a new table shows, an unchanged schema keeps its entry, no schema goes to loading", async () => {
     seedLoaded();
     const pub = tree().public as Extract<ReturnType<typeof tree>[string], { state: "loaded" }>;
     const sales = tree().sales;
@@ -232,7 +230,6 @@ describe("quickOpenFetch", () => {
     expect(w.seen).not.toContain("loading");
     const after = tree().public as typeof pub;
     expect(after.data.tables.map((x) => x.name)).toEqual(["orders", "users", "payments"]);
-    expect(after.data.tables[0]).toBe(pub.data.tables[0]);
     expect(tree().sales).toBe(sales);
   });
 

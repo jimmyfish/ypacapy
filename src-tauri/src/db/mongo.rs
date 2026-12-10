@@ -430,6 +430,9 @@ impl EngineDriver for Mongo {
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         indexes(state, conn, schema, table).await
     }
+    async fn sizes(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, schema, table).await
+    }
     fn info_label(&self) -> &'static str {
         "Indexes"
     }
@@ -537,28 +540,12 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, PageErr> {
     if info.kind == "view" {
         return Ok(info);
     }
-    let st = console::start();
-    let agg = format!("{}.aggregate([ {{ $collStats: {{ storageStats: {{}} }} }} ])", coll_text(&collection));
-    let shards: Vec<Document> = match db.collection::<Document>(&collection).aggregate([doc! { "$collStats": { "storageStats": {} } }]).await {
-        Ok(c) => {
-            let r = c.try_collect::<Vec<Document>>().await;
-            console::log(&st, agg).of(&r, |d| console::count(d.len(), "shard"), err_text).send();
-            r.map_err(page_err)?
-        }
-        // older servers and some hosted tiers: the collStats command
-        Err(e) => {
-            console::log(&st, agg).err(err_text(&e)).send();
-            let r = console::sent(format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.clone()))))
-                .run(db.run_command(doc! { "collStats": collection.clone() }), console::ok, err_text)
-                .await;
-            vec![doc! { "storageStats": r.map_err(page_err)? }]
-        }
-    };
+    let shards = storage_stats(db, &collection).await?;
     let add = |a: Option<i64>, b: Option<i64>| match (a, b) {
         (None, None) => None,
         (a, b) => Some(a.unwrap_or(0) + b.unwrap_or(0)),
     };
-    for s in shards.iter().filter_map(|d| d.get_document("storageStats").ok()) {
+    for s in shards.iter() {
         info.count = add(info.count, num(s.get("count")));
         info.data_size = add(info.data_size, num(s.get("size")));
         info.storage_size = add(info.storage_size, num(s.get("storageSize")));
@@ -581,4 +568,61 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, PageErr> {
         _ => None,
     };
     Ok(info)
+}
+
+/// A collection's storage stats, one document per shard: $collStats (metadata, nothing scanned), or the collStats
+/// command where the stage isn't allowed
+async fn storage_stats(db: &Database, collection: &str) -> Result<Vec<Document>, PageErr> {
+    let st = console::start();
+    let agg = format!("{}.aggregate([ {{ $collStats: {{ storageStats: {{}} }} }} ])", coll_text(collection));
+    let shards: Vec<Document> = match db.collection::<Document>(collection).aggregate([doc! { "$collStats": { "storageStats": {} } }]).await {
+        Ok(c) => {
+            let r = c.try_collect::<Vec<Document>>().await;
+            console::log(&st, agg).of(&r, |d| console::count(d.len(), "shard"), err_text).send();
+            r.map_err(page_err)?
+        }
+        // older servers and some hosted tiers: the collStats command
+        Err(e) => {
+            console::log(&st, agg).err(err_text(&e)).send();
+            let r = console::sent(format!("db.runCommand({{ collStats: {} }})", shell(&Bson::String(collection.to_string()))))
+                .run(db.run_command(doc! { "collStats": collection }), console::ok, err_text)
+                .await;
+            vec![doc! { "storageStats": r.map_err(page_err)? }]
+        }
+    };
+    Ok(shards.into_iter().filter_map(|mut d| d.remove("storageStats").and_then(|s| s.as_document().cloned())).collect())
+}
+
+/// Sizes (T27), a database's only: every collection's storage stats (storageSize, compressed on disk, and
+/// totalIndexSize, summed over shards), eight at a time, and dbStats for the whole database. Views hold no data, so
+/// they're left out. One collection's sizes are its Info dialog's.
+pub async fn sizes(state: &DbState, conn: &Conn, database: &str, table: Option<&str>) -> Result<Sizes, String> {
+    if table.is_some() {
+        return Err("MongoDB gives sizes per database here. A collection's own are in its Info.".into());
+    }
+    Ok(page::read_on(state, conn, |open: Arc<MOpen>| sizes_in(open, database)).await?)
+}
+
+async fn sizes_in(open: Arc<MOpen>, database: &str) -> Result<Sizes, PageErr> {
+    let db = open.client.database(database);
+    let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
+    let names: Vec<String> = listed
+        .map_err(page_err)?
+        .into_iter()
+        .filter(|s| !matches!(s.collection_type, mongodb::results::CollectionType::View) && !s.name.starts_with("system."))
+        .map(|s| s.name)
+        .collect();
+    let mut tables = vec![];
+    for chunk in names.chunks(8) {
+        let got = futures_util::future::join_all(chunk.iter().map(|n| storage_stats(&db, n))).await;
+        for (name, shards) in chunk.iter().zip(got) {
+            let shards = shards?;
+            let sum = |k: &str| shards.iter().filter_map(|s| num(s.get(k))).sum::<i64>();
+            tables.push(TableSize::new(name.as_str(), sum("storageSize"), Some(sum("totalIndexSize")), None));
+        }
+    }
+    // the whole database, on disk: a user who may not run dbStats still gets the collections
+    let stats = console::sent("db.stats()").run(db.run_command(doc! { "dbStats": 1 }), console::ok, err_text).await.ok();
+    let database = stats.and_then(|s| Some(num(s.get("storageSize"))? + num(s.get("indexSize")).unwrap_or(0)));
+    Ok(Sizes { tables, database, ..Default::default() }.biggest_first())
 }

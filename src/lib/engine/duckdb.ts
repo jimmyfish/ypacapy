@@ -5,7 +5,7 @@ import type { EngineDef } from "./types";
 export const duckdb: EngineDef = {
   group: "Columnar",
   caps: {
-    ...SQL, ...facts("duckdb"), stop: { via: "an interrupt", write: ROLLS_BACK },
+    ...SQL, ...facts("duckdb"), ddl: "schemas", sizes: "file", stop: { via: "an interrupt", write: ROLLS_BACK },
     label: "DUCK",
     words: "duckdb duck parquet olap columnar analytics file",
     aliases: ["duckdb"],

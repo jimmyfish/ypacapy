@@ -343,8 +343,15 @@ impl EngineDriver for Mssql {
     async fn links(&self, open: &SOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
         erd::sqlserver::links(open, schema).await
     }
+    async fn sizes(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, database, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::ddl(state, conn, database, schema, target).await
+    }
 }
 
+mod ddl;
 mod edits;
 mod run;
 mod schema;
@@ -357,4 +364,4 @@ use edits::apply_edits;
 use run::run;
 pub(in crate::db) use schema::{catalog, is_pk, TYPE_OF};
 use schema::query_rows;
-use schema::{schema_objects, table_columns, table_info};
+use schema::{schema_objects, sizes, table_columns, table_info};

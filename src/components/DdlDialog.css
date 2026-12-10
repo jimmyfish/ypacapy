@@ -1,0 +1,10 @@
+/* DdlDialog.tsx (T28): a view's or a routine's DDL in the code dialog, the diagram's Mermaid dialog shape with rules of
+   its own (DiagramDialogs.css's .ec-dlg is that dialog's). The listing is DdlListing.css's */
+.dialog.auth.ddl-dlg { width: 640px; }
+.ddl-dlg .ask-what.ddl-dlg-card { display: flex; min-height: 160px; margin-bottom: 0; background: var(--color-paper); }
+.ddl-dlg .ddl-dlg-card .ddl-code { max-height: 360px; }
+.ddl-dlg .ddl-dlg-card .error-box .msg { white-space: pre-wrap; }
+.dialog.auth.ddl-dlg .ddl-dlg-actions { display: flex; align-items: center; gap: var(--space-xs); margin-top: var(--space-md); }
+.dialog.auth.ddl-dlg .ddl-dlg-actions .grow { flex: 1; }
+.dialog.auth.ddl-dlg .ddl-dlg-actions .auth-btn { min-width: 132px; }
+.dialog.auth.ddl-dlg .ddl-dlg-actions .auth-btn.ask-alt { width: auto; }

@@ -41,19 +41,22 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
   };
 
   return {
-    async saveImported(cands, colors) {
+    async saveImported(cands, colors, kept) {
       const { conns, settings, pass } = get();
       // the level a new connection gets, as the form starts it
       const level = newConnLevel(settings, pass.set);
       let saved = 0;
       const errors: string[] = [];
       for (const [i, c] of cands.entries()) {
-        if (!c.engine) continue;
+        // a row Review changed saves what the form built (an engine picked there makes an unknown one saveable)
+        const k = kept?.[i];
+        if (!c.engine && !k) continue;
         try {
-          await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "");
+          if (k) await api.saveConnection(k.conn, k.secret ?? "");
+          else await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "");
           saved++;
         } catch (e) {
-          errors.push(`${c.name}: ${errText(e)}`);
+          errors.push(`${k?.conn.name ?? c.name}: ${errText(e)}`);
         }
       }
       await get().refreshConns();

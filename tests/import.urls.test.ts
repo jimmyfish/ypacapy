@@ -73,6 +73,33 @@ describe("service envs", () => {
     expect(r.candidates[0].name).toBe("ledger");
   });
 
+  test("MONGODB_CONNECTION_URI, MONGODB_DB_NAME, MONGODB_USERNAME, MONGODB_PASSWORD are one candidate", () => {
+    const r = parseImport(
+      [
+        "LOG_LEVEL='debug'",
+        "MONGODB_CONNECTION_URI='mongodb+srv://cluster0.abcde.mongodb.net'",
+        "MONGODB_DB_NAME='ledger'",
+        "MONGODB_PASSWORD='m0ng'",
+        "MONGODB_USERNAME='svc'",
+        "REDIS_ADDRESS='10.0.0.5:6379'",
+        "REDIS_PASSWORD='r3d'",
+      ].join("\n"),
+    );
+    invariants(r);
+    expect(r.candidates.map((c) => c.engine)).toEqual(["mongo", "redis"]);
+    const mongo = r.candidates[0];
+    expect(mongo.conn).toMatchObject({ host: "cluster0.abcde.mongodb.net", srv: true, database: "ledger", user: "svc" });
+    expect(mongo.password).toBe("m0ng");
+    expect(mongo.keys.map((k) => k.key)).toEqual(["MONGODB_CONNECTION_URI", "MONGODB_DB_NAME", "MONGODB_PASSWORD", "MONGODB_USERNAME"]);
+  });
+
+  test("a lone DB_NAME stays with DB_HOST", () => {
+    const r = parseImport("DB_HOST=pg.internal\nDB_PORT=5432\nDB_NAME=shop\nDB_USER=app\n");
+    invariants(r);
+    expect(r.candidates.length).toBe(1);
+    expect(r.candidates[0].conn).toMatchObject({ host: "pg.internal", database: "shop", user: "app" });
+  });
+
   test("the same connection under two keys is one candidate with both keys", () => {
     const uri = "mongodb://u:p@mongo.internal:27017/users";
     const r = parseImport(`MONGODB_CONNECTION_URI=${uri}\nORDERS_MONGODB_CONNECTION_URI=${uri}\nREDIS_ADDR=redis.internal:6379\n`);

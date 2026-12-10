@@ -19,3 +19,8 @@
 .cxn-imp-map small { margin-left: var(--space-xs); color: var(--color-muted); font-size: var(--text-xs); }
 .cxn-imp-unused dt, .cxn-imp-unused dd code { color: var(--color-muted); }
 .cxn-imp-unused dd { display: flex; flex-wrap: wrap; gap: 2px var(--space-xs); }
+/* Review from the import list: what was changed here, and the button that puts the clipboard's values back */
+.cxn-imp-chg { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; color: var(--color-ink-2); }
+.cxn-imp-chg .ico { flex-shrink: 0; width: 14px; height: 14px; color: var(--color-link); }
+.cxn-imp-chg span { flex: 1; min-width: 0; }
+.cxn-imp .cxn-imp-chg .btn { min-height: 28px; padding: 0 var(--space-xs); font-size: var(--text-sm); }

@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { getVersion } from "@tauri-apps/api/app";
 import { checkForUpdate, hasPendingUpdate, installUpdate, restartToUpdate, type UpdateState } from "./lib/updater";
 import { DEV_BUILD } from "./build";
+import { useStore } from "./store";
 
 interface Updates {
   state: UpdateState;
@@ -75,6 +76,16 @@ export const useUpdates = create<Updates>((set, get) => ({
     return restartToUpdate();
   },
 }));
+
+/** "Check for Updates…" (the app menu, ⇧⌘P): the chip's popover when there is something to act on, otherwise
+ *  Settings > Updates */
+export async function checkUpdates() {
+  const u = useUpdates.getState();
+  const inFlight = ["downloading", "installing", "ready"].includes(u.state.kind);
+  const s = inFlight ? u.state : await u.check();
+  if (s.kind === "available" || inFlight) u.setPopover(true);
+  else useStore.getState().openModal({ kind: "settings", section: "updates" });
+}
 
 getVersion()
   .then((version) => useUpdates.setState({ version }))

@@ -1,14 +1,15 @@
 import "./ImportModal.css";
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useStore } from "../store";
-import { dupeOf, type ImportCandidate, type ImportResult } from "../lib/connImport";
+import type { Conn } from "../types";
+import { dupeOf, type ImportResult, type ReviewKept } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { ENGINE_FULL_NAME } from "../lib/caps";
 import { COPY } from "../lib/platform";
 import { EmptyState } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { Dialog } from "./Dialog";
-import { ChevronRight, CircleAlert, ClipboardPaste, ClipboardX, Copy, Database, Eye, EyeOff, KeyRound, Plus, RefreshCw, ico, icoC } from "./Icon";
+import { ChevronRight, CircleAlert, ClipboardPaste, ClipboardX, Copy, Database, Eye, EyeOff, KeyRound, Pencil, Plus, RefreshCw, ico, icoC } from "./Icon";
 
 const DOTS = "••••••••";
 const WORDS = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine"];
@@ -19,9 +20,8 @@ const countTitle = (n: number) => `${n < WORDS.length ? WORDS[n] : n} connection
 /** "a Laravel .env", "key and value rows", "JSON": the label as it reads after "From" */
 const fromLabel = (label: string) => (label === "key and value rows" || label === "JSON" ? label : `a ${label}`);
 
-/** user@host:port/db, or the file for SQLite and DuckDB */
-const whereOf = (c: ImportCandidate) => {
-  const k = c.conn;
+/** user@host:port/db, or the file for SQLite and DuckDB: from the clipboard's fields, or what Review kept */
+const whereOf = (k: Partial<Conn>) => {
   if (k.file) return k.file;
   return `${k.user ? `${k.user}@` : ""}${k.host ?? ""}${k.port ? `:${k.port}` : ""}${k.database ? `/${k.database}` : ""}`;
 };
@@ -96,6 +96,10 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
   const [rawOpen, setRawOpen] = useState(false);
   const [rawShown, setRawShown] = useState(false);
   const [saving, setSaving] = useState(false);
+  // what each row's Review kept, by row: unsaved until the list's Save. The ref is what leave reads, so a Review
+  // opened from the one before it ("Review redis next") starts on what was kept, not on an old render's copy
+  const [kept, setKept] = useState<(ReviewKept | undefined)[]>([]);
+  const keptRef = useRef(kept);
   const saveRef = useRef<HTMLButtonElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
 
@@ -114,13 +118,48 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
     return next;
   };
 
-  const review = (cand: ImportCandidate) => useStore.getState().openModal({ kind: "connect", imported: { cand, label: result.label, unused: result.unused } });
+  /** the row's name as the list shows it: renamed in Review, or the clipboard's */
+  const nameOf = (i: number, from = kept) => from[i]?.draft.name || cands[i].name;
+
+  const keep = (i: number, k: ReviewKept | undefined) => {
+    const next = [...keptRef.current];
+    next[i] = k;
+    keptRef.current = next;
+    setKept(next);
+    // an engine picked in Review makes an unknown row saveable, so it's ticked; back to unknown, it can't be
+    if (!cands[i].engine) setTicked((t) => (!!k !== t.has(i) ? flip(t, i) : t));
+  };
+
+  // Review saves nothing: the form opens over the list, and Back to the list, Escape or "Review <next> next" brings
+  // what changed back to the row, for the list's Save to store with the rest
+  const review = (i: number) => {
+    const from = keptRef.current;
+    useStore.getState().pushModal({
+      kind: "connect",
+      imported: {
+        cand: cands[i],
+        label: result.label,
+        unused: result.unused,
+        review: {
+          n: i + 1,
+          of: cands.length,
+          color: ((useStore.getState().conns.length + i) % CONN_COLOR_COUNT) + 1,
+          kept: from[i],
+          nextName: cands[i + 1] ? nameOf(i + 1, from) : undefined,
+          leave: (k, next) => {
+            keep(i, k ?? undefined);
+            if (next && cands[i + 1]) review(i + 1);
+          },
+        },
+      },
+    });
+  };
 
   const save = async () => {
     setSaving(true);
     try {
-      const picked = cands.flatMap((c, i) => (ticked.has(i) ? [{ c, color: ((conns.length + i) % CONN_COLOR_COUNT) + 1 }] : []));
-      await useStore.getState().saveImported(picked.map((p) => p.c), picked.map((p) => p.color));
+      const picked = cands.flatMap((c, i) => (ticked.has(i) ? [{ c, color: ((conns.length + i) % CONN_COLOR_COUNT) + 1, k: kept[i] }] : []));
+      await useStore.getState().saveImported(picked.map((p) => p.c), picked.map((p) => p.color), picked.map((p) => p.k));
     } finally {
       setSaving(false);
     }
@@ -132,14 +171,20 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
       <ul className="imp-list" aria-labelledby={titleId}>
         {cands.map((c, i) => {
           const dupe = dupes[i];
-          const noeng = !c.engine;
+          // back from Review: the row shows what the form kept, not the clipboard's values
+          const k = kept[i];
+          const name = nameOf(i);
+          const engine = k?.conn.engine ?? c.engine;
+          const password = k ? k.password : c.password;
+          const noeng = !engine;
           const id = `${uid}-${i}`;
-          const where = whereOf(c);
-          const color = ((conns.length + i) % CONN_COLOR_COUNT) + 1;
+          const where = whereOf(k?.conn ?? c.conn);
+          // a colour picked in Review is the one Save stores
+          const color = k?.conn.color ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1;
           const keys = c.keys.length;
           const shown = shownPass.has(i);
           return (
-            <li key={i} className="imp-row" data-flag={noeng ? "noeng" : dupe ? "dupe" : undefined}>
+            <li key={i} className="imp-row" data-flag={k ? "edit" : noeng ? "noeng" : dupe ? "dupe" : undefined}>
               <input
                 type="checkbox"
                 className="imp-check"
@@ -150,12 +195,12 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
                 onChange={() => setTicked((t) => flip(t, i))}
               />
               <span className="proj-tile imp-tile" style={{ "--fg": `var(--proj-${color}-fg)`, "--bg": `var(--proj-${color}-bg)` } as CSSProperties}>
-                {c.engine ? <EngineIcon engine={c.engine} size={18} /> : <Database {...ico} />}
+                {engine ? <EngineIcon engine={engine} size={18} /> : <Database {...ico} />}
               </span>
               <div className="imp-main">
                 <label className="imp-name" htmlFor={id}>
-                  {c.name}
-                  <span className="imp-eng">{c.engine ? ENGINE_FULL_NAME[c.engine] : "Engine unknown"}</span>
+                  {name}
+                  <span className="imp-eng">{engine ? ENGINE_FULL_NAME[engine] : "Engine unknown"}</span>
                 </label>
                 {where && (
                   <code className="imp-where" id={`${id}-w`}>
@@ -163,10 +208,10 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
                   </code>
                 )}
                 <p className="imp-meta">
-                  {c.password ? (
+                  {password ? (
                     <span className="imp-pass">
-                      Password <span className={`imp-sec${shown ? " shown" : ""}`}>{shown ? c.password : DOTS}</span>
-                      <EyeBtn on={shown} label={`the password for ${c.name}`} onToggle={() => setShownPass((s) => flip(s, i))} />
+                      Password <span className={`imp-sec${shown ? " shown" : ""}`}>{shown ? password : DOTS}</span>
+                      <EyeBtn on={shown} label={`the password for ${name}`} onToggle={() => setShownPass((s) => flip(s, i))} />
                     </span>
                   ) : (
                     <span className="imp-pass imp-pass--none">No password</span>
@@ -177,22 +222,28 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
                     {c.passwordNote ? `. ${c.passwordNote}` : ""}
                   </span>
                 </p>
-                {noeng ? (
-                  <span className="imp-flag imp-flag--warn">
-                    <CircleAlert {...ico} />
-                    Couldn't tell the engine. Review it to pick one.
+                {k ? (
+                  <span className="imp-flag imp-flag--edit">
+                    <Pencil {...ico} />
+                    Changed in Review: {k.changed.map((l) => (l === "Name" ? `Name, was ${c.name}` : l)).join("; ")}. Not saved yet.
                   </span>
                 ) : (
-                  dupe && (
-                    <span className="imp-flag">
-                      <Copy {...ico} />
-                      Already on Home as {dupe.name}
+                  noeng && (
+                    <span className="imp-flag imp-flag--warn">
+                      <CircleAlert {...ico} />
+                      Couldn't tell the engine. Review it to pick one.
                     </span>
                   )
                 )}
+                {dupe && (
+                  <span className="imp-flag">
+                    <Copy {...ico} />
+                    Already on Home as {dupe.name}
+                  </span>
+                )}
               </div>
-              <button type="button" className="btn btn--quiet imp-review" onClick={() => review(c)}>
-                Review
+              <button type="button" className="icon-btn imp-review" aria-label={`Review and edit ${name}`} title="Review and edit" onClick={() => review(i)}>
+                <Pencil {...ico} />
               </button>
             </li>
           );
@@ -212,7 +263,7 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
             return (
               <span key={i} className="imp-l" data-unused={to < 0 ? "" : undefined}>
                 <span className="imp-t">{lineText(t, result.lineSecret[i] ?? "", rawShown)}</span>
-                {to >= 0 && t.trim() && cands[to] && <span className="imp-to">{cands[to].name}</span>}
+                {to >= 0 && t.trim() && cands[to] && <span className="imp-to">{nameOf(to)}</span>}
               </span>
             );
           })}
@@ -234,7 +285,7 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
         </button>
         <button type="button" className="btn btn--primary imp-save" ref={saveRef} disabled={!n || saving} onClick={() => void save()}>
           <Plus {...ico} />
-          {n ? `Save ${n}` : "Save"}
+          {n ? `Save ${n} connection${n === 1 ? "" : "s"}` : "Save"}
         </button>
       </footer>
     </>

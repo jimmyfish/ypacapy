@@ -86,7 +86,7 @@ export async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: 
         tabs.push({ id: t.id || uid(), kind: "key", key: t.key, pattern: typeof t.pattern === "string" ? t.pattern : "", ...(t.ascending ? { ascending: true } : {}), ...(t.as === "text" || t.as === "json" ? { as: t.as } : {}), starts: [""], page: 0, ...pinned, run: { status: "idle" } });
       } else if (t.kind === "table") {
         if (typeof t.schema !== "string" || typeof t.table !== "string" || !t.table) continue;
-        const view = t.view === "columns" || t.view === "indexes" ? t.view : "rows";
+        const view = t.view === "columns" || t.view === "indexes" || t.view === "size" || t.view === "ddl" ? t.view : "rows";
         const str = (v: unknown) => (typeof v === "string" && v ? { v } : null);
         tabs.push({
           id: t.id || uid(),

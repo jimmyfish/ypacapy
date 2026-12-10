@@ -25,6 +25,7 @@ use ::duckdb::{AccessMode, Config, Connection};
 
 use super::*;
 
+mod ddl;
 mod edits;
 mod run;
 mod values;
@@ -354,6 +355,17 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     Ok(build_info(cols, idx, fks))
 }
 
+/// Sizes (T27): the file's only, as DuckDB splits nothing per table. pragma_database_size's total blocks × block size:
+/// the whole file as allocated, free blocks (space DuckDB reuses) included; the write-ahead log isn't counted.
+pub async fn sizes(state: &DbState, conn: &Conn, table: Option<&str>) -> Result<Sizes, String> {
+    if table.is_some() {
+        return Err("DuckDB gives the whole file's size only.".into());
+    }
+    let o = state.open::<DkOpen>(conn, "").await?;
+    let rows = o.rows("select total_blocks * block_size from pragma_database_size() where database_name = current_database()", &[]).await?;
+    Ok(Sizes { database: first(&rows).parse().ok(), ..Default::default() })
+}
+
 /// DuckDB: a file opened in-process, so nothing to ping; the schema is one of the file's
 pub(in crate::db) struct Duckdb;
 
@@ -376,6 +388,12 @@ impl EngineDriver for Duckdb {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         table_info(state, conn, schema, table).await
+    }
+    async fn sizes(&self, state: &DbState, conn: &Conn, _database: &str, _schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::ddl(state, conn, schema, target).await
     }
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         apply_edits(req, conn, cx).await

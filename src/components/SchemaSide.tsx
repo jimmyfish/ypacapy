@@ -4,13 +4,13 @@ import { useCurrent, useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { qualified } from "../lib/sql";
 import type { Engine, TreeTable } from "../types";
-import { caps, treeOfDbs } from "../lib/caps";
+import { caps, isViewKind, refreshTreeLabel, treeOfDbs } from "../lib/caps";
 import { copyText } from "../lib/copyText";
 import { listOr } from "../lib/words";
 import { mongoColl } from "../lib/mongosh";
 import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
-import { Braces, Copy, Database, Eye, Folder, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
+import { Braces, Copy, Database, Eye, FileCode, Folder, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 
 type TreeKind = TreeTable["kind"];
@@ -92,6 +92,17 @@ export function SchemaSide() {
     { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(engine, schema, name)}\n`) },
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
+    // DDL from the catalog (T28): a table's opens its tab on the DDL view; a view has no tab of its own, so its
+    // statement opens in the code dialog
+    ...(can.ddl
+      ? [
+          {
+            label: "Show DDL",
+            icon: <FileCode {...ico} />,
+            run: () => (isView(kind) ? st.openModal({ kind: "ddl", connId: id, database: session.database, schema, name, what: "view" }) : st.openTableDdl(schema, name, kind)),
+          },
+        ]
+      : []),
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard. An engine with no
     // DDL (DynamoDB's PartiQL has no truncate or drop) offers neither
@@ -104,12 +115,20 @@ export function SchemaSide() {
         ]),
   ];
 
+  // a function's, procedure's, package's or sequence's menu: its name to copy, and a function's or procedure's DDL
+  // (T28) in the code dialog
+  const codeMenu = (schema: string, name: string, kind: CodeKind): MenuItem[] => [
+    ...(can.ddl && (kind === "function" || kind === "procedure")
+      ? [{ label: "Show DDL", icon: <FileCode {...ico} />, run: () => st.openModal({ kind: "ddl", connId: id, database: session.database, schema, name, what: "routine" }) }]
+      : []),
+    { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
+  ];
+
   // MongoDB: admin, config and local go last, under System databases, folded until opened; Cassandra's system_*
   const sysOpen = !!session.expanded["~system/"] || !!q;
   // what the filter searches, in the tree's words
   const { objects, names } = tree.words;
-  // a materialized view is listed with the tables unless the engine has no other kind of view (Cassandra)
-  const isView = (k: TreeKind) => k === "view" || (k === "matview" && rel?.matviewsIn === "views");
+  const isView = (k: TreeKind) => isViewKind(engine, k);
   // each schema's groups, and what of them the filter finds: filtered before anything is drawn, so "Nothing matches"
   // knows up front
   const shape = (schema: string) => {
@@ -154,6 +173,10 @@ export function SchemaSide() {
             { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(schema) },
             // ER diagram: engines with foreign keys
             ...(can.diagram ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, null) }] : []),
+            // sizes on disk, from the catalog (T27); DynamoDB's region has no schema read, only a table's
+            ...(can.sizes && can.scope !== "region" ? [{ label: "Show sizes", icon: <HardDrive {...ico} />, run: () => st.openSizes(schema) }] : []),
+            // the schema's DDL as one script, in a tab of its own (T28)
+            ...(can.ddl && can.scope !== "region" ? [{ label: "Show DDL", icon: <FileCode {...ico} />, run: () => st.openDdl(schema) }] : []),
           ]}
           open={open}
           onToggle={() => st.toggle(schema)}
@@ -203,7 +226,7 @@ export function SchemaSide() {
                         indent={base + 40}
                         current={cur}
                         name={it.name}
-                        items={isFn ? [{ label: "Copy name", icon: <Copy {...ico} />, run: () => copy(it.name) }] : tree.leaf === "collection" ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
+                        items={isFn ? codeMenu(schema, it.name, kind) : tree.leaf === "collection" ? collMenu(schema, it.name, kind === "view") : tableMenu(schema, it.name, kind)}
                       >
                         <button type="button" className="row-main" onClick={() => (isFn ? copy(it.name) : st.openTable(schema, it.name))} title={isFn ? "Copy the name" : `Open the ${leaf.open} of ${it.name}`}>
                           <Kind {...icoC("kind")} />
@@ -223,7 +246,7 @@ export function SchemaSide() {
       </div>
     );
   };
-  const refreshAll = dbs ? `Refresh ${top}s` : region ? "Refresh tables" : "Refresh schema";
+  const refreshAll = refreshTreeLabel(engine);
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
   // an engine's own schemas fold in one group under its name and glyph (Supabase's, Oracle's): caps' schemaTree.systemGroup is

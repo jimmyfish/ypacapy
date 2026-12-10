@@ -19,7 +19,7 @@ const MONGO_URL = new RegExp(String.raw`^(${schemeAlt(SCHEMES)}):\/\/${LOGIN}([^
 
 export const mongo: EngineDef = {
   group: "Document",
-  caps: { ...BASE, ...facts("mongo"), stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: SCHEMES, lang: "mongosh", scope: "docTree", schemaTree: { leaf: "collection", words: { objects: "collections and views", names: "collection and view names" }, system: ["admin", "config", "local"] } },
+  caps: { ...BASE, ...facts("mongo"), sizes: "schema", stop: { write: "MongoDB may still finish this write after you stop it." }, family: "mongo", label: "MDB", words: "mongodb mongo atlas", aliases: ["mongo", "mongodb"], drivers: /mongo/, schemes: SCHEMES, lang: "mongosh", scope: "docTree", schemaTree: { leaf: "collection", words: { objects: "collections and views", names: "collection and view names" }, system: ["admin", "config", "local"] } },
   // MongoDB: mongodb:// or mongodb+srv:// (no port); a seed list stays as typed; the rest rides in the query string
   conn: {
     addr: "net",

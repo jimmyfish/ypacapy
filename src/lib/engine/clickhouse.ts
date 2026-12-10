@@ -16,7 +16,7 @@ const GEN = genUrl(SCHEMES);
 export const clickhouse: EngineDef = {
   group: "Columnar",
   caps: {
-    ...SQL, ...facts("clickhouse"), stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
+    ...SQL, ...facts("clickhouse"), ddl: "schema", sizes: "tables", stop: { via: "KILL QUERY", write: "A stopped insert may have written part of its rows: ClickHouse has no transactions." },
     label: "CH",
     words: "clickhouse ch olap columnar analytics",
     aliases: ["clickhouse", "ch"],

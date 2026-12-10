@@ -85,7 +85,7 @@ function parseMssql(t: string): ParsedUrl | null {
 export const mssql: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, ...facts("mssql"), stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
+    ...SQL, ...facts("mssql"), ddl: "schemas", sizes: "tables", stop: { via: "an attention signal", write: "Stopping rolls back the statement it's on. Batches before it stay done." },
     label: "MS",
     words: "sql server sqlserver mssql microsoft azure t-sql tsql",
     aliases: ["mssql", "sqlserver"],

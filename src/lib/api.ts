@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, TableInfo, TestResult } from "../types";
+import type { Approval, Ask, CollInfo, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -51,6 +51,11 @@ export const api = {
   schemaDiagram: (id: string, database: string, schema: string, tables: string[]) => invoke<SchemaDiagram>("schema_diagram", { id, database, schema, tables }),
   /** the diagram picker's Add linked tables: [referencing, referenced] table pairs within the schema, one catalog read */
   schemaLinks: (id: string, database: string, schema: string) => invoke<[string, string][]>("schema_links", { id, database, schema }),
+  /** sizes on disk from the catalog, never a count: one table and its indexes, or (table null) every table of the
+   *  schema and the database's total */
+  objectSizes: (id: string, database: string, schema: string, table: string | null) => invoke<Sizes>("object_sizes", { id, database, schema, table }),
+  /** DDL from the catalog (T28): a table's, view's or routine's, or a whole schema's or database's as one script */
+  objectDdl: (id: string, database: string, schema: string, target: DdlTarget) => invoke<Ddl>("object_ddl", { id, database, schema, target }),
   /** strong: DynamoDB's Reads on the query line (strongly consistent); undefined: the connection's own default.
    *  rowids: a table page whose first column is the hidden ROWID (its dialect's rowid select), which Rust moves into
    *  the set's rowids */

@@ -339,7 +339,13 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .structure { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-md) var(--space-md); }
 .structure h4 { margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
 .structure .grid-wrap { margin: 0; overflow: visible; }
-.structure .grid thead th { position: static; }
+/* a structure grid's head is one line (no type under the name, as the result grid has), so it stands as tall as its
+   rows, at the UI's own size, centred */
+.structure .grid thead th { position: static; height: 34px; padding-block: 0; vertical-align: middle; font-size: var(--text-md); }
+/* the wrap doesn't clip (the pane scrolls a wide grid), so the head's filled corner cells round with the wrap's
+   corners instead of painting square over its border */
+.structure .grid thead th:first-child { border-top-left-radius: calc(var(--radius-control) - 1px); }
+.structure .grid thead th:last-child { border-top-right-radius: calc(var(--radius-control) - 1px); }
 /* states: loading, empty and error take voidHTTP's .empty and .error-box */
 .state { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .error-box .hint-line { color: var(--color-ink-2); max-width: 60ch; }
@@ -379,6 +385,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 /* results toolbar: copy and export at the right, each with its menu of formats */
 .res-actions { display: flex; gap: var(--space-2xs); margin-left: auto; }
 .menu-anchor { position: relative; }
+.menu-anchor--up > .menu { top: auto; bottom: calc(100% + var(--space-2xs)); }
 .res-actions .menu { min-width: 200px; }
 /* the results toolbar sits above the grid, so its menus open over the sticky column heads */
 .res-tools { position: relative; z-index: calc(var(--z-sticky) + 1); }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { buildConn, connSecret, draftTls, newDraft, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
+import { buildConn, connSecret, draftTls, newDraft, reviewChanges, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
 import { addrOf, connSpec, dbField as dbFieldOf } from "../lib/connSpec";
 import { caps, PORTS } from "../lib/caps";
@@ -14,8 +14,8 @@ import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { Dialog } from "./Dialog";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
-import { ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
-import type { ImportSeed, MissingField } from "../lib/connImport";
+import { ArrowLeft, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
+import type { ImportSeed, MissingField, ReviewKept } from "../lib/connImport";
 import { OptUnit, useProtectLock } from "./ConnFields";
 import { AwsFields, Block } from "./ConnBlocks";
 import { ConnOptions } from "./ConnOptions";
@@ -55,6 +55,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   // where the fields start: the connection being edited, or what an import found (conn still means editing everywhere
   // else: the id, the level, the Unchanged placeholder)
   const cand = imported?.cand;
+  // opened from a row's Review on the import list: nothing saves here, the changes go back to the row
+  const review = imported?.review;
   const seed: Partial<Conn> = conn ?? (cand ? { ...cand.conn, name: cand.name, engine: cand.engine ?? undefined } : {});
   // the import's marks: filled fields and the ones the clipboard didn't have; editing a field drops its mark
   const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m] ?? []));
@@ -84,11 +86,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const settings = useStore((s) => s.settings);
   const passSet = useStore((s) => s.pass.set);
   const [tab, setTab] = useState<ConnTab>("general");
-  // where the fields started; a new one's level from Settings › Security (Low when that says Strict but no
-  // passphrase is set)
-  const [start] = useState<ConnDraft>(() =>
-    newDraft(seed, { conn, color: (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) }),
+  // what the clipboard (or the connection being edited) fills in; a new one's level from Settings › Security (Low when
+  // that says Strict but no passphrase is set). A Review starts in the colour the list drew the row in
+  const [origin] = useState<ConnDraft>(() =>
+    newDraft(seed, { conn, color: review?.color ?? (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) }),
   );
+  // where the fields start: what an earlier Review of this row kept, or the clipboard's values
+  const start = review?.kept?.draft ?? origin;
   // the fields, and the URL while it is being typed (null shows the one built from the fields)
   const [form, setForm] = useState<{ draft: ConnDraft; url: string | null }>(() => ({ draft: start, url: null }));
   const { draft, url: urlDraft } = form;
@@ -104,21 +108,21 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const { engine, name } = draft;
   const [touched, setTouched] = useState(false);
   // an import writes its password in, so the eye is there to check it
-  const [password, setPassword] = useState(cand?.password ?? "");
+  const [password, setPassword] = useState(review?.kept?.password ?? cand?.password ?? "");
   // Password eye: there only while the field holds something typed (or moved over from a URL) in this dialog. An edit
   // starts empty, Unchanged, so the keychain's password is never on show; emptying the field hides it again
   const [showPass, setShowPass] = useState(false);
   const shown = showPass && !!password;
   // a field keeps the import's mark (filled, or missing) while it holds what the import put there
   const mark = (f: ImpField): Record<string, string> => {
-    if (!cand || (f === "password" ? password !== (cand.password ?? "") : draft[f] !== start[f])) return {};
+    if (!cand || (f === "password" ? password !== (cand.password ?? "") : draft[f] !== origin[f])) return {};
     return impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {};
   };
   const passRef = useRef<HTMLInputElement>(null);
   // a Strict connection stays open for lowering only while this dialog is open
   useProtectLock();
   // the Connection type: Default (the fields), URL only, or Elastic Cloud's Cloud ID in place of Host and Port
-  const [mode, setMode] = useState<"fields" | "url" | "cloud">(seed.cloudId ? "cloud" : "fields");
+  const [mode, setMode] = useState<"fields" | "url" | "cloud">(start.cloudId ? "cloud" : "fields");
   const test = useConnTest();
   const { line, setLine } = test;
   // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
@@ -147,6 +151,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const { help } = can;
   // the database field's label, help and placeholder (Oracle: Service name or SID, as the fields are)
   const dbField = dbFieldOf(draft);
+  // a Review's note and Back to the list name what differs from the clipboard's values
+  const changed = review ? reviewChanges(origin, draft, password !== (cand?.password ?? ""), dbField.label) : [];
   // the engine's blocks of its own fields, drawn with the dialog's fields and marks
   const bp = { draft, set, mark, untest: () => setLine(null) };
   const urlOnly = mode === "url";
@@ -235,15 +241,39 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     // Stop test: the same button while a test runs; nothing was saved
     if (action === "test" && test.stop()) return;
     if (action === "test") return runTest();
+    // a Review never saves: its changes go back to the list, and the list's Save saves them
+    if (review) return;
     const c = build();
     try {
       // the password as connSecret says (a new connection without one stores none; an edit keeps the keychain's when
       // the field is empty). Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
-      await useStore.getState().saveConn(c, connSecret(draft, { conn, password }).save, { saved: onClose, reconnect: true, open: action === "connect" });
+      await useStore.getState().saveConn(c, connSecret(draft, { conn, password }).save, {
+        saved: action === "connect" ? () => useStore.getState().openModal(null) : onClose,
+        reconnect: true,
+        open: action === "connect",
+      });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
     }
+  };
+
+  // Review's ways out (Back to the list, Review the next one, Escape, a press outside): the changes go back to the row
+  // unsaved, as the connection the list's Save stores. A test still running stops. An empty name leaves too: nothing is
+  // saved here, and the list shows the row as it is
+  const leave = (next: boolean) => {
+    if (!review) return;
+    test.stop();
+    const kept: ReviewKept | null = changed.length ? { draft, password, conn: build(), secret: connSecret(draft, { password }).save, changed } : null;
+    onClose();
+    review.leave(kept, next);
+  };
+
+  // Put back the clipboard's values: the form as the clipboard filled it
+  const undo = () => {
+    setForm({ draft: origin, url: null });
+    setPassword(cand?.password ?? "");
+    setLine(null);
   };
 
   const tabKey = (e: React.KeyboardEvent, i: number) => {
@@ -262,22 +292,29 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
       headClass="cxn-head"
       // the badge is the connection as Home and the tab strip will show it: its engine, in its colour
       tile={<ConnTile conn={{ engine, color: draft.color }} typed />}
-      title={conn ? "Edit connection" : "New connection"}
-      sub={`Everything stays on ${COPY.here}, in ${COPY.dataDir}.`}
+      title={conn ? "Edit connection" : review && cand ? `Review ${cand.name}` : "New connection"}
+      sub={
+        review
+          ? `Connection ${review.n} of ${review.of} from the clipboard. Nothing saves here: your changes go back to the list, and Save there saves them.`
+          : `Everything stays on ${COPY.here}, in ${COPY.dataDir}.`
+      }
       headEnd={
-        // one connection in the clipboard opens a fresh New connection, filled; two or more (or none), the import list
-        !conn && (
+        // one connection in the clipboard opens a fresh New connection, filled; two or more (or none), the import list.
+        // Not while reviewing one of the list's: that import is already open under the form
+        !conn &&
+        !review && (
           <button type="button" className="btn btn--quiet cxn-paste" title="Fill this form from the clipboard" onClick={() => void useStore.getState().importClipboard()}>
             <ClipboardPaste {...ico} />
             Import from clipboard
           </button>
         )
       }
-      onClose={onClose}
+      // in a Review, Escape and a press outside keep the changes, as Back to the list does
+      onClose={review ? () => leave(false) : onClose}
     >
       {/* what an import filled, from which keys, and what wasn't there. Values are never repeated here, so it can't
-          show the password */}
-      {cand && imported && impNote && <ConnImportNote imported={imported} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} />}
+          show the password. A Review's changes show in it, so it's back while there are some, even after Hide */}
+      {cand && imported && (impNote || changed.length > 0) && <ConnImportNote imported={imported} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} changed={changed} onUndo={undo} />}
       <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
         <div className="cxn-id">
           <div className="cxn-f">
@@ -534,16 +571,33 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
           <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
             {testing ? "Stop test" : "Test connection"}
           </button>
-          <button type="button" className="btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="btn" value="save" disabled={testing}>
-            Save
-          </button>
-          <button type="submit" className="btn btn--primary" value="connect" disabled={testing}>
-            <PlugZap {...ico} />
-            Save &amp; Connect
-          </button>
+          {review ? (
+            // Review from the import list: nothing saves here, so neither way out says Save
+            <>
+              {review.nextName && (
+                <button type="button" className="btn" disabled={testing} onClick={() => leave(true)}>
+                  Review {review.nextName} next
+                </button>
+              )}
+              <button type="button" className="btn btn--primary" disabled={testing} onClick={() => leave(false)}>
+                <ArrowLeft {...ico} />
+                {changed.length ? "Keep my changes, back to the list" : "Back to the list"}
+              </button>
+            </>
+          ) : (
+            <>
+              <button type="button" className="btn" onClick={onClose}>
+                Cancel
+              </button>
+              <button type="submit" className="btn" value="save" disabled={testing}>
+                Save
+              </button>
+              <button type="submit" className="btn btn--primary" value="connect" disabled={testing}>
+                <PlugZap {...ico} />
+                Save &amp; Connect
+              </button>
+            </>
+          )}
         </footer>
       </form>
     </Dialog>

@@ -36,6 +36,7 @@ use scylla::statement::Consistency;
 use super::*;
 
 mod catalog;
+mod ddl;
 mod errors;
 mod net;
 mod run;
@@ -262,6 +263,9 @@ impl EngineDriver for Cassandra {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         table_info(state, conn, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::ddl(state, conn, schema, target).await
     }
     /// An update is an upsert and a delete writes a tombstone, so an edit could bring back a row or leave one
     /// behind. The grid stays read only, as ClickHouse's.

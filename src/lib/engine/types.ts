@@ -179,6 +179,13 @@ export interface EngineCaps {
   noDdl?: true;
   /** ER diagrams: it declares foreign keys */
   diagram: boolean;
+  /** sizes on disk, from the catalog (T27): tables (a table tab's Size view and the schema's Show sizes), schema
+   *  (Show sizes only), file (Show sizes, the whole file only); undefined: the engine doesn't report sizes */
+  sizes?: "tables" | "schema" | "file";
+  /** DDL from the catalog (T28): a table tab's DDL view, Show DDL on a table, view, routine and schema. schemas: a
+   *  database holds several schemas, so the schema's DDL tab also offers Whole database; schema: the schema only;
+   *  undefined: the engine has no DDL (MongoDB, Redis, Elasticsearch, Qdrant, DynamoDB) */
+  ddl?: "schemas" | "schema";
   /** the column editor changes its tables' columns (ALTER TABLE); false: there's no column editor */
   alter: boolean;
   /** how its databases and schemas lay out (Scope) */

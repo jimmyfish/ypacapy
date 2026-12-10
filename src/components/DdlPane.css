@@ -1,0 +1,15 @@
+/* DdlPane.tsx (T28): a schema's DDL tab. The listing card fills the pane and scrolls itself; the chips before the
+   buttons jump to a part of the script. The listing's frame is DdlListing.css's, the note is SizeBar.css's .sz-note */
+.ddl-body .req-title { align-items: center; }
+/* the switch and Read again sit at the right, the switch or not */
+.ddl-body .req-title .path { margin-right: auto; }
+.ddl-body .req-title .btn-refresh { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; }
+.ddl-body .structure.ddl { overflow: hidden; padding-top: 0; }
+.ddl-body .ddl-card--tall { flex: 1; min-height: 0; }
+.structure.ddl .ddl-note { margin-top: 0; }
+.ddl-jump { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-2xs); min-width: 0; }
+.ddl-chip { display: inline-flex; align-items: center; gap: var(--space-2xs); height: 28px; padding: 0 var(--space-xs); border: 1px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper); color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.ddl-chip .n { color: var(--color-muted); font-family: var(--font-table); font-variant-numeric: tabular-nums; }
+.ddl-chip:hover { border-color: var(--color-field-edge); color: var(--color-ink); }
+.ddl-chip:active { background: var(--color-paper-2); }
+.ddl-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }

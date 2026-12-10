@@ -39,6 +39,15 @@ pub(super) trait EngineDriver: Sync + 'static {
     fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> impl Future<Output = Result<TableInfo, String>> + Send {
         async { Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None }) }
     }
+    /// Sizes on disk from the catalog (T27). `table`: that table and its indexes; None: every table of `schema`
+    /// plus the database's total. Err by default: the engine doesn't report sizes.
+    fn sizes(&self, _state: &DbState, conn: &Conn, _database: &str, _schema: &str, _table: Option<&str>) -> impl Future<Output = Result<Sizes, String>> + Send {
+        async move { Err(format!("{} doesn't report sizes.", conn.engine.label())) }
+    }
+    /// DDL (T28): the statements that make `target` again, from the catalog only. Err by default: the engine has no DDL.
+    fn ddl(&self, _state: &DbState, conn: &Conn, _database: &str, _schema: &str, _target: &DdlTarget) -> impl Future<Output = Result<Ddl, String>> + Send {
+        async move { Err(format!("{} has no DDL to show.", conn.engine.label())) }
+    }
     /// What `table_info` reads, for the console history's label
     fn info_label(&self) -> &'static str {
         "Columns"
@@ -97,6 +106,8 @@ pub(super) trait Driver: Sync {
     async fn schema_objects(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaObjects, String>;
     async fn table_columns(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String>;
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String>;
+    async fn sizes(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String>;
+    async fn ddl(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String>;
     fn info_label(&self) -> &'static str;
     fn lost_hint(&self, conn: &Conn) -> String;
     fn did_not_run(&self) -> &'static str;
@@ -130,6 +141,12 @@ impl<E: EngineDriver> Driver for E {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         EngineDriver::table_info(self, state, conn, database, schema, table).await
+    }
+    async fn sizes(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        EngineDriver::sizes(self, state, conn, database, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        EngineDriver::ddl(self, state, conn, database, schema, target).await
     }
     fn info_label(&self) -> &'static str {
         EngineDriver::info_label(self)

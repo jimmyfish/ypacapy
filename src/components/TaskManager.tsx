@@ -59,7 +59,7 @@ export function useRuns(): RunItem[] {
       if (!conn || !ses) continue;
       for (const t of ses.tabs) {
         if (t.run.status !== "running") continue;
-        const label = t.kind === "query" ? t.title : t.kind === "table" ? t.table : t.kind === "key" ? t.key : "Diagram";
+        const label = t.kind === "query" ? t.title : t.kind === "table" ? t.table : t.kind === "key" ? t.key : t.kind === "ddl" ? `DDL of ${t.whole ? t.database || t.schema : t.schema}` : "Diagram";
         const text = t.run.text ?? (t.kind === "query" ? t.sql : "");
         out.push({ runId: t.run.runId, tabId: t.id, conn, label, text, startedAt: t.run.startedAt, write: isWrite(conn.engine, text) });
       }

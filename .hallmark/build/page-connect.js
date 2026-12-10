@@ -621,23 +621,69 @@
     missing: { sum: "3 keys starting with <code>DB_</code>, from a .env.", name: "billing", engine: "", host: "", port: "", db: "billing", user: "billing_app", pass: "q7#Lm2!vR9",
       map: [["DB_NAME", "Database and Name"], ["DB_USER", "User"], ["DB_PASS", "Password"]], unused: ["DB_POOL"],
       miss: "Not in the clipboard: the engine, Host and Port. PostgreSQL is only a guess, so check it." },
+    redis: { sum: "3 keys starting with <code>REDIS_</code>, from a Laravel .env.", name: "redis", engine: "redis", host: "cache-prod.internal.shop.id", port: "6379",
+      map: [["REDIS_HOST", "Host"], ["REDIS_PORT", "Port"], ["REDIS_PASSWORD", "Password", "null means none"]], unused: ["REDIS_CLIENT"] },
+  };
+  // Review from the import list (proposal): the same form, opened over the list for one connection it found. Nothing
+  // saves here, so the head says so, Import from clipboard and Save & Connect are gone, and the two ways out name where
+  // they go. Back to the list (and Escape, and a click outside) takes the changes back to the row unsaved; the list's
+  // Save N connections saves them with the rest. Put back the clipboard's values undoes them.
+  const RV = {
+    "rv-shop": { d: "env", n: 1, back: "env", next: ["redis", "rv-redis"] },
+    "rv-shop-edited": { d: "env", n: 1, back: "edited", next: ["redis", "rv-redis"], name: "shop_prod", changed: ["Name"] },
+    "rv-redis": { d: "redis", n: 2, back: "env" },
   };
   const pvBase = window.pvShow, imp = f("c-imp"), impMore = f("c-imp-more"), impMap = f("c-imp-map"), impMiss = f("c-imp-miss");
   const IMP_FIELDS = { name: "c-name", host: "c-host", port: "c-port", db: "c-db", user: "c-user", pass: "c-pass" };
   const impKeys = (open) => { impMap.hidden = !open; impMore.setAttribute("aria-expanded", String(open)); impMore.textContent = open ? "Hide keys" : "Show keys"; };
   impMore.addEventListener("click", () => impKeys(impMap.hidden));
   f("c-imp-x").addEventListener("click", () => { imp.hidden = true; });
-  form.addEventListener("input", (e) => { e.target.removeAttribute("data-imp"); e.target.removeAttribute("data-imp-miss"); });
+  const chg = f("c-imp-chg"), rvNext = f("c-rv-next"), rvBack = f("c-rv-back"), backdrop = $(".backdrop"), SUB = f("cx-sub").textContent;
+  let rv = null, rvKey = "", changed = new Set();
+  const showChanged = () => {
+    const list = [...changed];
+    chg.hidden = !list.length;
+    chg.querySelector("span").textContent = list.length ? `You changed ${list.join(", ")} here. It goes back to the list unsaved.` : "";
+    $("span", rvBack).textContent = list.length ? "Keep my changes, back to the list" : "Back to the list";
+  };
+  const review = (r) => {
+    rv = r;
+    $$("[data-std]").forEach((b) => { b.hidden = !!r; });
+    $$("[data-rv]").forEach((b) => { b.hidden = !r; });
+    f("c-paste").hidden = !!r;
+    if (!r) { f("cx-sub").textContent = SUB; backdrop.dataset.close = "./home.html"; chg.hidden = true; return; }
+    const d = IMP[r.d];
+    $("#cx-title").textContent = `Review ${d.name}`;
+    f("cx-sub").textContent = `Connection ${r.n} of 2 from the clipboard. Nothing saves here: your changes go back to the list, and Save there saves them.`;
+    rvNext.hidden = !r.next;
+    if (r.next) { rvNext.textContent = `Review ${r.next[0]} next`; rvNext.dataset.href = `./connect.html?show=${r.next[1]}`; }
+    rvBack.dataset.href = backdrop.dataset.close = `./import.html?show=${r.back}`;
+    changed = new Set(r.changed || []); showChanged();
+  };
+  form.addEventListener("input", (e) => {
+    e.target.removeAttribute("data-imp"); e.target.removeAttribute("data-imp-miss");
+    if (!rv) return;
+    const l = e.target.id && $(`label[for="${e.target.id}"]`);
+    if (l) { changed.add(l.textContent.trim()); showChanged(); rvBack.dataset.href = backdrop.dataset.close = "./import.html?show=edited"; }
+  });
+  f("c-imp-undo").addEventListener("click", () => window.pvShow(rvKey === "rv-shop-edited" ? "rv-shop" : rvKey));
   window.pvShow = (k) => {
     $$("[data-imp], [data-imp-miss]").forEach((x) => { x.removeAttribute("data-imp"); x.removeAttribute("data-imp-miss"); });
-    const d = k.startsWith("clip-") ? IMP[k === "clip-missing" ? "missing" : "env"] : null;
-    pvBase(d ? (d.engine === "mysql" ? "mysql" : "postgres") : k);
+    const r = RV[k] || null; rvKey = k;
+    const d = r ? IMP[r.d] : k.startsWith("clip-") ? IMP[k === "clip-missing" ? "missing" : "env"] : null;
+    review(null);
+    pvBase(d ? (["mysql", "redis"].includes(d.engine) ? d.engine : "postgres") : k);
     imp.hidden = !d; if (!d) return;
     setEngine(d.engine || "postgres");
     if (d.engine) f("c-engine-btn").setAttribute("data-imp", ""); else f("c-engine-btn").setAttribute("data-imp-miss", "");
     for (const [key, id] of Object.entries(IMP_FIELDS)) {
-      const el = f(id); el.value = d[key];
-      el.setAttribute(d[key] ? "data-imp" : "data-imp-miss", "");
+      // a key the engine's import doesn't fill (Redis has no user or database here) stays empty and unmarked
+      const el = f(id); el.value = d[key] ?? "";
+      if (key in d) el.setAttribute(d[key] ? "data-imp" : "data-imp-miss", "");
+    }
+    if (r) {
+      review(r);
+      if (r.name) { const nm = f("c-name"); nm.value = r.name; nm.removeAttribute("data-imp"); }
     }
     name.removeAttribute("aria-invalid"); help.classList.remove("err"); help.textContent = "";
     toUrl(); syncEye(); showPass(k === "clip-pass");

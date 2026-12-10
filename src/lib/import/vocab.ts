@@ -18,10 +18,13 @@ const WORDS: Record<string, Field> = {
   FILE: "file", PATH: "file",
   SSL: "tls", SSLMODE: "tls", TLS: "tls",
 };
-/** field names made of more than one word, longest first */
-const MULTI: [string[], Field][] = [
+/** field names made of more than one word, longest first. A third item true: only after a prefix (MONGODB_CONNECTION_URI
+ *  is the URL beside MONGODB_USERNAME; a lone CONNECTION_URI stays URI under CONNECTION_) */
+const MULTI: [string[], Field, boolean?][] = [
   [["DRIVER", "CLASS", "NAME"], "engine"],
   [["CONNECTION", "STRING"], "url"],
+  [["CONNECTION", "URI"], "url", true],
+  [["CONNECTION", "URL"], "url", true],
   [["CONN", "STR"], "url"],
   [["SSL", "MODE"], "tls"],
   [["USER", "NAME"], "user"],
@@ -104,7 +107,8 @@ export function keyInfo(e: Entry): KeyInfo {
   // which of the last words name a field
   let n = 0;
   let field: Field | null = null;
-  for (const [m, f] of MULTI) {
+  for (const [m, f, afterPrefix] of MULTI) {
+    if (afterPrefix && e.path.length === 1 && tail.length <= m.length) continue;
     if (tail.length >= m.length && m.every((w, i) => tail[tail.length - m.length + i] === w)) {
       n = m.length;
       field = f;

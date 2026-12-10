@@ -268,7 +268,7 @@ export const ORACLE_SQL = sqlDialect({
 export const oracle: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, ...facts("oracle"), stop: { via: "alter system cancel sql", write: ROLLS_BACK },
+    ...SQL, ...facts("oracle"), ddl: "schema", sizes: "tables", stop: { via: "alter system cancel sql", write: ROLLS_BACK },
     cancelled: "ypacapy sent alter system cancel sql from a second session, and Oracle stopped the statement with ORA-01013. Anything it wrote is rolled back. The connection stays open.",
     label: "OR",
     words: "oracle ora pl/sql plsql tns sid service name pdb",

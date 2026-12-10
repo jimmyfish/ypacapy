@@ -7,7 +7,7 @@
 
 import type { Conn, Engine, SecurityLevel } from "../types";
 import { PORTS, caps } from "./caps";
-import { buildConn, draftTls, newDraft } from "./connDraft";
+import { buildConn, draftTls, newDraft, type ConnDraft } from "./connDraft";
 import { addrOf } from "./connSpec";
 import { UPPER_KEY, entry, readEnv, readJson, readRows, readUrl, readYaml, urlish, type Entry } from "./import/readers";
 import { keyInfo, type KeyInfo } from "./import/vocab";
@@ -166,6 +166,15 @@ function read(norm: string, r: ImportResult) {
     const g = infos[i].gid;
     groups.set(g, [...(groups.get(g) ?? []), i]);
   });
+  // MONGODB_DB_NAME beside MONGODB_USERNAME: a DB_ group that holds only its NAME joins the group before it
+  // (SOURCE_DB_NAME beside SOURCE_DB_HOST stays where it is)
+  for (const [g, idx] of groups) {
+    const parent = g.endsWith("_DB") ? groups.get(g.slice(0, -3)) : undefined;
+    if (!parent || !idx.every((i) => infos[i].word === "NAME")) continue;
+    parent.push(...idx);
+    parent.sort((a, b) => a - b);
+    groups.delete(g);
+  }
   for (const idx of groups.values()) addGroup(r, idx.map((i) => entries[i]), idx.map((i) => infos[i]));
   awsKeys(r, entries);
   finish(r, entries);
@@ -331,4 +340,36 @@ export interface ImportSeed {
   label: string;
   /** ImportResult.unused, for the note's Not used row */
   unused: string[];
+  /** opened from a row's Review on the import list: the form saves nothing, and its changes go back to the row */
+  review?: ImportReview;
+}
+
+/** What Review on the import list kept for a row: the form as it was at Back to the list, not saved yet */
+export interface ReviewKept {
+  /** the form's fields, so the row's Review opens on them again */
+  draft: ConnDraft;
+  /** the Password field as it was */
+  password: string;
+  /** the connection the list's Save stores, built as the form's Save builds it (id "": a new one) */
+  conn: Conn;
+  /** the password that Save stores (connSecret's save): "" or null stores none */
+  secret: string | null;
+  /** what differs from the clipboard's values, as reviewChanges words it: "Name", "Host" */
+  changed: string[];
+}
+
+/** A row's Review on the import list (preview .hallmark/preview/connect.html?show=rv-shop) */
+export interface ImportReview {
+  /** the row's place in the list, from 1, and the list's length: "Connection 1 of 2 from the clipboard" */
+  n: number;
+  of: number;
+  /** the colour the list drew the row's tile in; the form starts with it */
+  color: number;
+  /** what an earlier Review kept for this row: the form opens on it instead of the clipboard's values */
+  kept?: ReviewKept;
+  /** the next row's name, for "Review redis next"; none on the last row */
+  nextName?: string;
+  /** the form is leaving (it has closed itself first): what it kept goes to the row (null: nothing differs from the
+   *  clipboard's values, so the row drops what it kept). next: open the next row's Review */
+  leave: (kept: ReviewKept | null, next: boolean) => void;
 }

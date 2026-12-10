@@ -1,9 +1,9 @@
-import type { ImportCandidate, ImportResult, ImportSeed } from "../lib/connImport";
+import type { ImportCandidate, ImportResult, ImportSeed, ReviewKept } from "../lib/connImport";
 import type { Edits } from "../lib/edit";
 import type { ColDraft } from "../lib/alter";
 import type { RestSpec } from "../lib/tabPages";
 import type { FamilyReads } from "./families";
-import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder } from "../types";
+import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
 export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
@@ -113,7 +113,9 @@ export type Modal =
   /** every run on every open connection, with Stop (TaskManager.tsx) */
   | { kind: "tasks" }
   /** ⌘P quick open (QuickOpen.tsx); actions: opened with ⇧⌘P, on its actions */
-  | { kind: "quickopen"; actions?: boolean };
+  | { kind: "quickopen"; actions?: boolean }
+  /** Show DDL on a view or a routine (T28): its statement in a code dialog, read when it opens (DdlDialog.tsx) */
+  | { kind: "ddl"; connId: string; database: string; schema: string; name: string; what: "view" | "routine" };
 
 /** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
 export type WriteWhat = { help: string; label: string; safe?: boolean };
@@ -176,8 +178,9 @@ export interface State {
    * none, open the import list. The text isn't kept. */
   importClipboard(): Promise<void>;
   /** saves imported connections as new ones, each with its password in the keychain; a toast says how many.
-   * colors: each one's colour, as the import list drew its tile; missing = the next ones in turn */
-  saveImported(cands: ImportCandidate[], colors?: number[]): Promise<void>;
+   * colors: each one's colour, as the import list drew its tile; missing = the next ones in turn. kept: what a row's
+   * Review kept, by index: that row saves its built connection and password instead of the clipboard's */
+  saveImported(cands: ImportCandidate[], colors?: number[], kept?: (ReviewKept | undefined)[]): Promise<void>;
   deleteConn(id: string): Promise<void>;
   /** copies a connection (and its keychain password) next to it */
   duplicateConn(id: string): Promise<void>;
@@ -208,7 +211,7 @@ export interface State {
 
   toggle(path: string): void;
   /** reads a schema's tree into `connId`'s session (the current one when omitted). One already loaded stays on screen
-   *  and the new read merges into it (lib/treeMerge.ts); a failed read keeps it. false: the read failed */
+   *  and the new read replaces it only when it changed (lib/treeMerge.ts); a failed read keeps it. false: the read failed */
   loadSchema(schema: string, connId?: string): Promise<boolean>;
   /** Refresh, DDL ypacapy ran, the column editor: autocomplete's columns go and every schema in the tree reads again
    *  and merges */
@@ -247,6 +250,23 @@ export interface State {
   readDiagram(tabId: string, opts?: { reload?: boolean }): Promise<void>;
   /** Save: the picks, every box where it is, zoom and column detail, into the workspace */
   saveDiagram(tabId: string, view?: DiagramTab["view"]): void;
+  /** Show sizes: the schema's sizes tab on the current connection, the open one if there is one, else a new one read now */
+  openSizes(schema: string): void;
+  /** a sizes tab's catalog read, again (Read again); a read started since drops this one's answer */
+  readSizes(tabId: string): Promise<void>;
+  /** a table tab's sizes, where the engine reads a table's (caps sizes "tables"); loadTableInfo starts it */
+  loadTableSize(tabId: string): Promise<void>;
+  /** Show DDL on a schema (T28): its DDL tab on the current connection, the open one if there is one, else a new one
+   *  read now */
+  openDdl(schema: string): void;
+  /** a DDL tab's catalog read, again (Read again, the Whole database switch); a read started since drops this one's answer */
+  readDdl(tabId: string): Promise<void>;
+  /** the DDL tab's This schema / Whole database switch: reads again when it changes */
+  setDdlWhole(tabId: string, whole: boolean): void;
+  /** Show DDL on a table (or what the tree lists with the tables): its table tab, opened or brought forward, on the DDL view */
+  openTableDdl(schema: string, table: string, treeKind?: TreeTable["kind"]): void;
+  /** a table tab's DDL, read when the DDL view shows with none (or Read again: force); never with the Info */
+  loadTableDdl(tabId: string, force?: boolean): Promise<void>;
   setActiveTab(id: string): void;
   closeTab(id: string, force?: boolean): void;
   /** a tab menu's Close other tabs / to the right / to the left: closes `ids` (never a pinned one) and picks `focus`.
@@ -264,7 +284,8 @@ export interface State {
   page(tabId: string, offset: number): Promise<void>;
   cancel(tabId: string): void;
   /** order: a column head clicked (null: back to the table's own order); set only once unsaved edits are dropped */
-  readTable(tabId: string, opts?: { offset?: number; approval?: Approval; discard?: boolean; order?: TableOrder | null }): Promise<void>;
+  /** keepView: the read leaves the tab's view as it is (a new tab's first page: Show sizes or Show DDL put it on its view) */
+  readTable(tabId: string, opts?: { offset?: number; approval?: Approval; discard?: boolean; order?: TableOrder | null; keepView?: boolean }): Promise<void>;
   /**
    * MongoDB, a collection tab: one write built from the JSON view (updateOne, deleteOne or insertOne on a document),
    * run as the console runs mongosh, so the write guard asks first. On success the page is read again. Resolves to
@@ -298,7 +319,7 @@ export interface State {
  *  (everything again) */
 export type TreeRead = "open" | "back" | "refresh";
 
-/** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, families.ts) share with store.ts:
+/** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, sizes.ts, families.ts) share with store.ts:
  *  reads, and the helpers that change a session or a tab. */
 export interface Ctx {
   get: () => State;

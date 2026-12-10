@@ -1,0 +1,23 @@
+/* SizesPane.tsx (T27): a schema's sizes tab, every table by what it takes on disk. The bar, the legend, the grid's
+   numbers and the note are SizeBar.css's */
+.sz-body .req-title { align-items: center; }
+.sz-body .req-title .btn-refresh { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; margin-left: auto; }
+.sz-db { margin: 0 0 var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+.sz-grid td.sz-sum { font-weight: 600; }
+/* sortable heads: the whole head is the button; the arrow shows on the sorted column only */
+.sz-tables th.sz-th { padding: 0; }
+.sz-sort { display: inline-flex; align-items: center; gap: var(--space-3xs); width: 100%; height: 100%; padding: 0 var(--space-md); border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sz-tables th.num .sz-sort { justify-content: flex-end; }
+.sz-sort:hover { color: var(--color-ink); }
+.sz-sort:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.sz-sort .sz-dir { width: 12px; height: 12px; visibility: hidden; }
+.sz-tables th[aria-sort] .sz-sort { color: var(--color-ink); }
+.sz-tables th[aria-sort] .sz-dir { visibility: visible; }
+.sz-tables th[aria-sort="ascending"] .sz-dir { transform: rotate(180deg); }
+.sz-open { padding: 0; border: none; background: none; color: var(--color-link); font: inherit; cursor: pointer; }
+.sz-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sz-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+/* each table's share, against the biggest table: a quiet bar, the numbers carry the meaning */
+.sz-tables .sz-share-h, .sz-tables .sz-share { width: 140px; }
+.sz-share-bar { display: block; width: var(--w); min-width: 2px; height: 6px; border-radius: var(--radius-pill); background: var(--tag-river); opacity: 0.45; }
+.sz-tables tr:hover .sz-share-bar { opacity: 1; }

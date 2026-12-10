@@ -226,3 +226,41 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
         .collect();
     Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys))
 }
+
+/// Sizes on disk (T27): sys.dm_db_partition_stats' used pages × 8 KB, the heap or clustered index (index_id 0, 1) as
+/// the data, every other index as indexes; LOB and row-overflow pages count with what they belong to. Catalog only;
+/// without VIEW DATABASE STATE, SQL Server's error is the answer. A table: its indexes by name. A schema: its tables
+/// and the database's files (sys.database_files, data and log, in 8 KB pages).
+pub(super) async fn sizes(state: &DbState, conn: &Conn, database: &str, s: &str, table: Option<&str>) -> Result<Sizes, String> {
+    let open = state.open::<SOpen>(conn, database).await?;
+    let n = |r: &[Option<String>], i| col(r, i).parse::<i64>().unwrap_or(0);
+    let Some(t) = table else {
+        // a table without pages still has its row: the left join gives it one with nulls, which sum to 0
+        let rows = catalog(
+            &open,
+            "select t.name, sum(case when ps.index_id in (0, 1) then ps.used_page_count else 0 end) * 8192, \
+             sum(case when ps.index_id > 1 then ps.used_page_count else 0 end) * 8192 \
+             from sys.tables t left join sys.dm_db_partition_stats ps on ps.object_id = t.object_id \
+             where t.schema_id = schema_id(@P1) group by t.name",
+            &[s],
+        )
+        .await?;
+        let db = catalog(&open, "select sum(cast(size as bigint)) * 8192 from sys.database_files", &[]).await?;
+        let tables = rows.iter().map(|r| TableSize::new(col(r, 0), n(r, 1), Some(n(r, 2)), None)).collect();
+        return Ok(Sizes { tables, database: db.first().map(|r| n(r, 0)), ..Default::default() }.biggest_first());
+    };
+    let rows = catalog(
+        &open,
+        &format!(
+            "select i.index_id, i.name, sum(ps.used_page_count) * 8192 from sys.dm_db_partition_stats ps \
+             join sys.indexes i on i.object_id = ps.object_id and i.index_id = ps.index_id \
+             where ps.object_id = {OBJ} group by i.index_id, i.name"
+        ),
+        &[s, t],
+    )
+    .await?;
+    let (data, idx): (Vec<_>, Vec<_>) = rows.iter().partition(|r| n(r, 0) <= 1);
+    let indexes: Vec<IndexSize> = idx.iter().map(|r| IndexSize { name: col(r, 1), bytes: n(r, 2) }).collect();
+    let table = TableSize::new(t, data.iter().map(|r| n(r, 2)).sum(), Some(indexes.iter().map(|i| i.bytes).sum()), None);
+    Ok(Sizes { tables: vec![table], indexes, ..Default::default() }.biggest_first())
+}

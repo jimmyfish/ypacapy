@@ -207,7 +207,7 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
         return;
       }
       const prev = now.run;
-      patchTab(tabId, "table", { offset: page.offset, ...(page.toRows ? { view: "rows" as const } : {}), run: { status: "running", runId, startedAt: Date.now(), text: page.text } });
+      patchTab(tabId, "table", { offset: page.offset, ...(page.toRows && !opts.keepView ? { view: "rows" as const } : {}), run: { status: "running", runId, startedAt: Date.now(), text: page.text } });
       const { outcome, update } = await page.read(runId, opts.approval);
       const landed = landRun(ctx, {
         tabId,
@@ -242,6 +242,8 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       const [connId, s, tab] = hit;
       const info = readsOf(connId).table?.info;
       if (!isKind(tab, "table") || !info) return Promise.resolve();
+      // the table's sizes beside its Info, never holding it up (loadTableSize asks whether the engine reads them)
+      void get().loadTableSize(tabId);
       // let: the finally asks whether it's still this tab's read, so one forgotten with its tab (forgetInfoReads) never
       // lets go of a newer one under the same id
       let read: Promise<void> | undefined;

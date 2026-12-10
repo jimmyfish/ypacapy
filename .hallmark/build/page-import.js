@@ -16,7 +16,7 @@
     const save = $(".imp-save", blk); if (!save) return;
     const n = $$(".imp-check:checked", blk).length;
     save.disabled = !n;
-    $(".imp-save-l", blk).textContent = n ? `Save ${n}` : "Save";
+    $(".imp-save-l", blk).textContent = n ? `Save ${n} connection${n > 1 ? "s" : ""}` : "Save";
   };
   blocks.forEach((blk) => {
     $$("[data-imp-eye]", blk).forEach((b) => b.addEventListener("click", () => eyeSet(b, b.getAttribute("aria-pressed") !== "true")));

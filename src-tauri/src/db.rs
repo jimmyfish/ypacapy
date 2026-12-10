@@ -61,6 +61,10 @@ mod pg_types;
 mod run_log;
 /// What the commands hand the app and take from it: result sets, the tree, a table's info, a run's request
 mod shapes;
+/// DDL, from the catalog: a table, view or routine, a schema or the whole database, and the script they're laid out in (T28)
+mod ddl;
+/// Sizes on disk, from the catalog: a table and its indexes, or a schema's tables and the database (T27)
+mod sizes;
 mod sql_run;
 /// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
 mod supabase;
@@ -88,6 +92,8 @@ pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunErro
 use outcome::{infos, Stop, Why};
 use run_log::{Collected, End, Outcome};
 pub use shapes::*;
+pub use sizes::{IndexSize, Sizes, TableSize};
+pub use ddl::{Ddl, DdlTarget};
 use sql_run::{Finish, SqlRun};
 use driver::{driver, EngineDriver};
 use edits::{Applied, EditOutcome, EditRequest};
@@ -383,6 +389,23 @@ pub async fn table_info(
     let database = database.unwrap_or_default();
     let d = driver(conn.engine);
     console::scope(&id, Who::App, format!("{table} · {}", d.info_label()), d.table_info(&state, &conn, &database, &schema, &table)).await
+}
+
+/// Sizes on disk from the catalog: one table and its indexes, or every table of a schema and the database's total
+#[tauri::command]
+pub async fn object_sizes(id: String, database: Option<String>, schema: String, table: Option<String>, state: State<'_, DbState>) -> Result<Sizes, String> {
+    let conn = conns::find(&id)?;
+    let database = database.unwrap_or_default();
+    let what = format!("{} · Sizes", table.as_deref().unwrap_or(&schema));
+    console::scope(&id, Who::App, what, driver(conn.engine).sizes(&state, &conn, &database, &schema, table.as_deref())).await
+}
+
+/// DDL from the catalog (T28): a table's, a view's or a routine's, or a whole schema's or database's as one script
+#[tauri::command]
+pub async fn object_ddl(id: String, database: Option<String>, schema: String, target: DdlTarget, state: State<'_, DbState>) -> Result<Ddl, String> {
+    let conn = conns::find(&id)?;
+    let database = database.unwrap_or_default();
+    console::scope(&id, Who::App, ddl::ddl_label(&schema, &target), driver(conn.engine).ddl(&state, &conn, &database, &schema, &target)).await
 }
 
 /// Catalog rows that list one column each, grouped: consecutive rows with the same first `head` cells are one entry,

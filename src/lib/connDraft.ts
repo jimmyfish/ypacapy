@@ -311,3 +311,22 @@ export function buildConn(d: ConnDraft, o: { id: string; tls: TlsMode; cloud: bo
     ...addressOf[spec.addr](d, o, cloudOn),
   };
 }
+
+/** The fields Review's note names on their own, in the form's order, with their label */
+const REVIEW_FIELDS: [keyof ConnDraft, string][] = [["name", "Name"], ["color", "Color"], ["group", "Group"], ["engine", "Engine"], ["file", "File"], ["host", "Host"], ["port", "Port"], ["user", "User"]];
+
+/**
+ * What Review on the import list changed, as the note and the list's row say it: "Name", "Host", "Password", the
+ * database field by its label (dbLabel: "Database", "Service name"), and "other settings" for anything else in the
+ * form (the Options, SSL and Advanced tabs, an engine's own fields). Empty: it's the clipboard's values still.
+ * origin: the form as the clipboard filled it; passwordChanged: the Password field differs from the clipboard's.
+ */
+export function reviewChanges(origin: ConnDraft, d: ConnDraft, passwordChanged: boolean, dbLabel: string): string[] {
+  const out = REVIEW_FIELDS.filter(([k]) => d[k] !== origin[k]).map(([, l]) => l);
+  if (passwordChanged) out.push("Password");
+  if (d.database !== origin.database) out.push(dbLabel);
+  const named = new Set<keyof ConnDraft>([...REVIEW_FIELDS.map(([k]) => k), "database"]);
+  const rest = (x: ConnDraft) => JSON.stringify(Object.keys(x).filter((k) => !named.has(k as keyof ConnDraft)).sort().map((k) => [k, x[k as keyof ConnDraft]]));
+  if (rest(d) !== rest(origin)) out.push("other settings");
+  return out;
+}

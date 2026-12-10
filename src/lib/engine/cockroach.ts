@@ -8,7 +8,7 @@ const PORT = ENGINE_FACTS.cockroach.port;
 export const cockroach: EngineDef = {
   group: "SQL",
   caps: {
-    ...SQL, ...facts("cockroach"), stop: { via: "CANCEL QUERIES", write: ROLLS_BACK },
+    ...SQL, ...facts("cockroach"), ddl: "schemas", stop: { via: "CANCEL QUERIES", write: ROLLS_BACK },
     sql: PG_SQL,
     scope: "schemaPick",
     label: "CR",

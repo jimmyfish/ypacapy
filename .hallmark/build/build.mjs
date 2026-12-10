@@ -16,6 +16,7 @@ import { pages as cassandraPages } from "./cassandra-pages.mjs";
 import { pages as dynamodbPages } from "./dynamodb-pages.mjs";
 import { pages as supabasePages } from "./supabase-pages.mjs";
 import { pages as oraclePages } from "./oracle-pages.mjs";
+import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
 
 fs.writeFileSync(`${OUT}/app.css`, fs.readFileSync(`${SP}app.css.base`, "utf8") + fs.readFileSync(`${SP}ypacapy.css`, "utf8"));
@@ -625,6 +626,42 @@ pages["quickopen.html"] = page({
   script: js("page-index.js") + js("page-index-ac.js") + js("page-quickopen.js"),
 });
 
+// Sizes (T27): what the catalog says a table takes on disk, never a count. Postgres: pg_relation_size (table data),
+// pg_indexes_size, and the rest of pg_total_relation_size (TOAST, where long values go). Bytes, shown 1024-based.
+const KB = 1024, MB = KB * KB;
+const fmtSize = (b) => b >= MB ? `${(b / MB).toFixed(b >= 100 * MB ? 0 : 1)} MB` : `${Math.round(b / KB)} kB`;
+// [table, rows estimate, table data, indexes, TOAST]
+const SIZES = [["orders", "12k", 3.1 * MB, 1.6 * MB, 0.4 * MB], ["order_items", "41k", 3.4 * MB, 2.2 * MB, 8 * KB], ["customers", "3.2k", 1.4 * MB, 0.5 * MB, 104 * KB], ["products", "640", 184 * KB, 96 * KB, 16 * KB],
+  ["refunds", "318", 72 * KB, 64 * KB, 8 * KB], ["shipments", "11k", 1.9 * MB, 1.1 * MB, 8 * KB], ["warehouses", "4", 8 * KB, 16 * KB, 8 * KB], ["schema_migrations", "57", 16 * KB, 16 * KB, 8 * KB]];
+const SZ_PARTS = [["data", "Table data"], ["idx", "Indexes"], ["toast", "TOAST"]];
+// a total, one stacked bar split into table data, indexes and TOAST, and what each part takes
+const szHead = (parts, total, line, id = "") => `
+            <div class="sz-head"${id ? ` id="${id}"` : ""}>
+              <p class="sz-total"><strong>${fmtSize(total)}</strong><span>${line}</span></p>
+              <div class="sz-bar" role="img" aria-label="${parts.map((b, i) => `${SZ_PARTS[i][1]} ${fmtSize(b)}`).join(", ")}">${parts.map((b, i) => `<span class="sz-seg sz-${SZ_PARTS[i][0]}" style="--w: ${((b / total) * 100).toFixed(1)}%"></span>`).join("")}</div>
+              <dl class="sz-legend">${parts.map((b, i) => `<div><dt><span class="sz-key sz-${SZ_PARTS[i][0]}" aria-hidden="true"></span>${SZ_PARTS[i][1]}</dt><dd>${fmtSize(b)}</dd></div>`).join("")}</dl>
+            </div>`;
+const ORD = SIZES[0], ORD_TOTAL = ORD[2] + ORD[3] + ORD[4];
+const ORD_IDX = [["orders_pkey", "id", 0.4 * MB], ["orders_customer_id_idx", "customer_id", 0.5 * MB], ["orders_status_created_at_idx", "status, created_at desc", 0.7 * MB]];
+const tableSize = `
+          <div class="structure sz" data-view-of="size" hidden>${szHead([ORD[2], ORD[3], ORD[4]], ORD_TOTAL, "on disk, with its indexes")}
+            <h3>Indexes</h3>
+            <div class="grid-wrap"><table class="grid sz-grid"><thead><tr><th scope="col">Name</th><th scope="col">Columns</th><th scope="col" class="num">Size</th></tr></thead><tbody>
+${ORD_IDX.map(([n, cols, b]) => `              <tr><td>${n}</td><td>${cols}</td><td class="num">${fmtSize(b)}</td></tr>`).join("\n")}
+            </tbody></table></div>
+            <p class="sz-note">${ic("info")}<span>From the catalog, so no row is read. Deleted rows keep their space until a vacuum reuses it, so this can be more than the rows need.</span></p>
+          </div>`;
+
+// DDL (T28): the table's create statement, with its indexes, constraints and comments, read when the view opens.
+// Postgres rebuilds it from the catalog; MySQL and MariaDB send SHOW CREATE TABLE's text as is (AUTO_INCREMENT=n left
+// out: it's the next id, not structure). Copy, or Open in a console: a new query tab with the text, nothing run.
+const ddlBtns = (id) => `<button type="button" class="btn" id="${id}-console" title="A new query tab with this text. Nothing runs until you hit Run">${ic("square-code")}Open in a console</button><button type="button" class="btn" id="${id}-copy" data-ddl-copy>${ic("copy")}<span data-cp-w>Copy</span></button>`;
+const tableDdl = `
+          <div class="structure ddl" data-view-of="ddl" hidden>
+            <div class="ddl-tools"><p class="ddl-src" id="ddl-src">Rebuilt from the catalog: columns, keys, checks, indexes and comments.</p>${ddlBtns("ddl")}</div>
+            <div class="ddl-card">${listing(["-- shop_prod / shop / public.orders", ...createTable(SCHEMA.find((t) => t.name === "orders"))], { id: "ddl-pg", label: "DDL of orders" })}${listing(["-- legacy_cms / cms.orders", ...MY_ORDERS], { id: "ddl-my", label: "DDL of orders" }).replace(">", " hidden>")}</div>
+          </div>`;
+
 // Table
 const structure = `
           <div class="structure col-ed" data-view-of="columns" hidden>
@@ -694,8 +731,8 @@ ${ENUM_VALUES.map((v) => `    <button type="button" class="ac-item enum-item" ro
 
 pages["table.html"] = page({
   title: "ypacapy preview, table",
-  desc: "Design preview of a table in ypacapy: its rows under a where filter, its columns (edited in place, applied after a SQL review), and its indexes and keys.",
-  barHtml: bar("table", [["rows", "Rows"], ["columns", "Columns"], ["col-edit", "Columns: editing"], ["col-review", "Review SQL"], ["col-strict", "Review: Strict"], ["col-fail", "Apply failed"], ["col-mysql", "MySQL: review"], ["col-sqlite", "SQLite"], ["col-sqlite-bad", "SQLite: NOT NULL, no default"], ["indexes", "Indexes"], ["no-match", "Filter matches nothing"], ["loading", "Loading"], ["enum-pick", "Editing an enum"], ["save-error", "Save failed"], ["save-error-open", "Save failed, details"], ["save-error-away", "Save failed, other row"]]),
+  desc: "Design preview of a table in ypacapy: its rows under a where filter, its columns (edited in place, applied after a SQL review), its indexes and keys, its size on disk and its DDL.",
+  barHtml: bar("table", [["rows", "Rows"], ["columns", "Columns"], ["col-edit", "Columns: editing"], ["col-review", "Review SQL"], ["col-strict", "Review: Strict"], ["col-fail", "Apply failed"], ["col-mysql", "MySQL: review"], ["col-sqlite", "SQLite"], ["col-sqlite-bad", "SQLite: NOT NULL, no default"], ["indexes", "Indexes"], ["size", "Size"], ["ddl", "DDL (new)"], ["ddl-copied", "DDL: copied (new)"], ["ddl-console", "DDL: opened in a console (new)"], ["ddl-mysql", "DDL: MySQL (new)"], ["row-menu", "Table menu: Show DDL (new)"], ["no-match", "Filter matches nothing"], ["loading", "Loading"], ["enum-pick", "Editing an enum"], ["save-error", "Save failed"], ["save-error-open", "Save failed, details"], ["save-error-away", "Save failed, other row"]]),
   body: app({ current: "shop_prod", side: schemaSide("orders") + historySide + savedSide, work: `${tabsbar("orders", ["orders"])}
       <div class="work-body">
         <div class="request-line">
@@ -707,6 +744,8 @@ pages["table.html"] = page({
             <button type="button" class="subtab" data-view="rows" aria-pressed="true">Rows<span class="n" id="t-n" title="Estimate from table statistics">~12k</span></button>
             <button type="button" class="subtab" data-view="columns" aria-pressed="false">Columns<span class="n" id="col-count">8</span></button>
             <button type="button" class="subtab" data-view="indexes" aria-pressed="false">Indexes<span class="n">3</span></button>
+            <button type="button" class="subtab" data-view="size" aria-pressed="false" title="On disk, with its indexes">Size<span class="n">${fmtSize(ORD_TOTAL)}</span></button>
+            <button type="button" class="subtab" data-view="ddl" aria-pressed="false" title="The statements that make this table">DDL</button>
             <span class="push meta"><span class="dim" id="t-ms">6&nbsp;ms</span></span>
             <div class="res-tools sub-tools" id="t-tools">${failBar}${tPager(20)}${resActions("t")}</div>
           </nav>
@@ -718,10 +757,73 @@ ${ORDERS}
             </div>${inspector("id", "int8", 1, "10463").replace(/<\/div>\s*$/, `${insFail}\n            </div>`)}
           </div>
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>shop_prod, public.orders</span></div></div>
-          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No row of ${ob("orders")} matches this filter`, line: "The where clause is sent as you typed it.", actions: qcLive("t-empty-q", "t-clear", "Clear the filter", "status = 'lost'") })}</div>${structure}
+          <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No row of ${ob("orders")} matches this filter`, line: "The where clause is sent as you typed it.", actions: qcLive("t-empty-q", "t-clear", "Clear the filter", "status = 'lost'") })}</div>${structure}${tableSize}${tableDdl}
         </section>
-      </div>`, overlay: colReview + enumMenu }),
+      </div>`, overlay: colReview + enumMenu + '<div class="toast" role="status" id="ddl-toast" hidden></div>' }),
   script: js("page-table.js"),
+});
+
+// Sizes (T27): the schema menu's Show sizes opens a tab listing every table of the schema by what it takes on disk.
+// One catalog read when the tab opens (and on Read again); views hold no data, so they're left out.
+const SZ_TABS = [TABS[0], TABS[1], ["sizes", "hard-drive", "public sizes", ""]];
+const SZ_SUM = [2, 3, 4].map((i) => SIZES.reduce((a, r) => a + r[i], 0));
+const SZ_TOTAL = SZ_SUM.reduce((a, b) => a + b, 0);
+const szSort = (k, label, num = true) => `<th scope="col"${num ? ' class="num"' : ""} data-sz-k="${k}"><button type="button" class="sz-sort">${label}${ic("arrow-down", "sz-dir")}</button></th>`;
+pages["sizes.html"] = page({
+  title: "ypacapy preview, sizes",
+  desc: "Design preview of ypacapy's schema sizes: every table of a schema by what it takes on disk, its indexes and TOAST, read from the catalog only.",
+  barHtml: bar("sizes", [["sizes", "By total"], ["by-idx", "Sorted by indexes"], ["menu", "Schema menu: Show sizes"], ["loading", "Loading"], ["error", "Couldn't read sizes"]]),
+  body: app({ current: "shop_prod", side: schemaSide("", { sizesHref: "./sizes.html" }) + historySide + savedSide, work: `${tabsbar("sizes", ["sizes"], { tabs: SZ_TABS })}
+      <div class="work-body sz-body">
+        <div class="req-title"><span class="name name--static">public</span><span class="path">shop_prod / shop / public</span>${refreshBtn("sz-refresh", "Read the sizes again")}</div>
+        <div class="state" data-when="full">
+          <div class="structure sz">${szHead(SZ_SUM, SZ_TOTAL, `in ${SIZES.length} tables, with their indexes`)}
+            <p class="sz-db">The whole shop database takes 27 MB, catalogs and the audit schema included.</p>
+            <div class="grid-wrap"><table class="grid sz-grid sz-tables"><thead><tr>${szSort("name", "Table", false)}${szSort("rows", "Rows")}${szSort("data", "Table data")}${szSort("idx", "Indexes")}${szSort("toast", "TOAST")}${szSort("total", "Total")}<th scope="col" class="sz-share-h"><span class="sr-only">Share of the schema</span></th></tr></thead><tbody id="sz-body"></tbody></table></div>
+            <p class="sz-note">${ic("info")}<span>From the catalog, so no row is read. Views hold no data, so they're not listed. Rows are estimates.</span></p>
+          </div>
+        </div>
+        <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading sizes</strong><span>shop_prod, public</span></div></div>
+        <div class="state" data-when="error" hidden>${es({ tone: "error", icon: "triangle-alert", title: `Couldn't read the sizes of ${ob("public")}`, line: "The server stopped the catalog read. Try again when it's quieter.", extra: `<pre class="db-says es-says">canceling statement due to statement timeout</pre>`, actions: '<button type="button" class="btn" id="sz-retry">Try again</button>' })}</div>
+      </div>
+      <script type="application/json" id="sz-data">${JSON.stringify(SIZES.map(([n, r, d, i, t]) => ({ n, r, d, i, t })))}</script>`, overlay: "" }),
+  script: js("page-sizes.js"),
+});
+
+// DDL (T28): the schema menu's Show DDL opens the schema's script in a tab: types, tables with their indexes, foreign
+// keys (last, so it runs top to bottom), views, functions. Whole database adds the other schemas. Catalog reads only,
+// once when the tab opens (and on Read again). The chips jump to a part; Save as .sql goes through the Mac's save sheet.
+const DDL_PUB = schemaDdl(false), DDL_ALL = schemaDdl(true);
+const DDL_TABS = [TABS[0], TABS[1], ["ddl", "file-code", "public DDL", ""]];
+const DDL_PARTS = [["type", "Types"], ["table", "Tables"], ["fk", "Foreign keys"], ["view", "Views"], ["fn", "Functions"]];
+const ddlJump = (d, whole) => DDL_PARTS.map(([k, l, n]) => `<button type="button" class="ddl-chip" data-jump="${k}">${l}<span class="n">${n ?? d.n(k)}</span></button>`).join("");
+// a view's or a function's DDL: no tab of their own, so Show DDL in the tree opens it in the code dialog (the diagram's
+// Mermaid dialog shape): Copy, Open in a console, Close
+const ddlObjDlg = sShell("ec-dlg ddl-dlg", "ddl-dlg-t", `${sHead(`<span class="auth-badge" id="ddl-dlg-ico">${ic("eye")}</span>`, "ddl-dlg-t", "daily_revenue", '<span id="ddl-dlg-sub"></span>')}
+    <form>
+      <div class="ask-what ec-card"><pre class="ec-code ddl-dlg-code" id="ddl-obj" tabindex="0" aria-label="DDL"></pre></div>
+      <footer class="ec-actions"><button type="button" class="btn auth-btn ask-alt" id="do-console">${ic("square-code")}Open in a console</button><span class="grow"></span><button type="button" class="btn auth-btn" data-ddl-close>Close</button><button type="submit" class="btn auth-btn auth-btn--primary" id="do-copy">${ic("copy")}<span data-cp-w>Copy</span></button></footer>
+    </form>`, ' id="ddl-obj-dlg" hidden');
+pages["ddl.html"] = page({
+  title: "ypacapy preview, DDL",
+  desc: "Design preview of ypacapy's schema DDL: the statements that make a schema (or the whole database) again, read from the catalog, to copy, save or open in a console.",
+  barHtml: bar("ddl", [["ddl", "public"], ["whole", "Whole database"], ["jump", "Jumped to Foreign keys"], ["copied", "Copied"], ["saved", "Saved as .sql"], ["console", "Opened in a console"], ["menu", "Schema menu: Show DDL"], ["view-menu", "View menu: Show DDL"], ["view-ddl", "A view's DDL"], ["fn-menu", "Function menu: Show DDL"], ["fn-ddl", "A function's DDL"], ["loading", "Loading"], ["error", "Couldn't read the DDL"]]),
+  body: app({ current: "shop_prod", side: schemaSide("") + historySide + savedSide, work: `${tabsbar("ddl", ["ddl"], { tabs: DDL_TABS })}
+      <div class="work-body ddl-body">
+        <div class="req-title"><span class="name name--static" id="ddl-name">public</span><span class="path" id="ddl-path">shop_prod / shop / public</span>
+          <div class="seg ddl-scope" role="group" aria-label="What to write out"><button type="button" data-scope="schema" aria-pressed="true">This schema</button><button type="button" data-scope="db" aria-pressed="false">Whole database</button></div>${refreshBtn("ddl-refresh", "Read the DDL again")}</div>
+        <div class="state" data-when="full">
+          <div class="structure ddl">
+            <div class="ddl-tools"><nav class="ddl-jump" id="ddl-jump-s" aria-label="Go to">${ddlJump(DDL_PUB, false)}</nav><nav class="ddl-jump" id="ddl-jump-d" aria-label="Go to" hidden>${ddlJump(DDL_ALL, true)}</nav>${ddlBtns("sd").replace("</button><button", `</button><button type="button" class="btn" id="sd-save">${ic("download")}Save as .sql…</button><button`)}</div>
+            <div class="ddl-card ddl-card--tall">${listing(DDL_PUB.lines, { id: "ddl-s", label: "DDL of public", marks: DDL_PUB.marks })}${listing(DDL_ALL.lines, { id: "ddl-d", label: "DDL of the shop database", marks: DDL_ALL.marks }).replace(">", " hidden>")}</div>
+            <p class="sz-note ddl-note">${ic("info")}<span>From the catalog, so no row is read. Grants, owners and the data itself are left out.</span></p>
+          </div>
+        </div>
+        <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading the DDL</strong><span id="ddl-loading-what">shop_prod, public: 8 tables, 2 views, 3 functions</span></div></div>
+        <div class="state" data-when="error" hidden>${es({ tone: "error", icon: "triangle-alert", title: `Couldn't read the DDL of ${ob("public")}`, line: "The server stopped the catalog read. Try again when it's quieter.", extra: `<pre class="db-says es-says">canceling statement due to statement timeout</pre>`, actions: '<button type="button" class="btn" id="ddl-retry">Try again</button>' })}</div>
+      </div>
+      <script type="application/json" id="ddl-objs">${JSON.stringify(Object.fromEntries(["daily_revenue", "open_orders", "order_total", "touch_updated_at", "refund_window"].map((n) => [n, objDdl(n).map(hlSql)])))}</script>`, overlay: ddlObjDlg + '<div class="toast" role="status" id="ddl-toast" hidden></div>' }),
+  script: js("page-ddl.js"),
 });
 
 // Diagram: the ER diagram tab, ported from opengrip's DiagramView. Layout and exports are ypacapy's own
@@ -1221,19 +1323,20 @@ const COLORS = [["5", "Turquoise"], ["2", "Emerald"], ["7", "Sunflower"], ["3", 
 pages["connect.html"] = page({
   title: "ypacapy preview, new connection",
   desc: "Design preview of adding a PostgreSQL, MySQL, SQLite, SQL Server, Oracle, CockroachDB, Supabase, ClickHouse, Cassandra, DynamoDB, MongoDB, Redis, Elasticsearch, OpenSearch or Qdrant connection in ypacapy, with its password kept in the macOS login keychain.",
-  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["or", "Oracle, service name"], ["or-sid", "Oracle, SID"], ["or-url", "Oracle Easy Connect pasted"], ["or-tns", "Oracle TNS descriptor pasted"], ["or-local", "Oracle Free on this Mac"], ["or-tls", "Oracle TLS (TCPS)"], ["or-options", "Oracle Options"], ["or-advanced", "Oracle Advanced: SYSDBA"], ["or-test-ok", "Oracle test passed"], ["or-test-failed", "Oracle test failed"], ["or-12514", "Oracle: no such service, maybe a SID"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["sb", "Supabase, Session pooler"], ["sb-url", "Supabase URL pasted from Connect"], ["sb-6543", "Supabase, Transaction pooler"], ["sb-direct", "Supabase, direct host"], ["sb-ssl", "Supabase SSL"], ["sb-test-ok", "Supabase test passed"], ["sb-direct-failed", "Supabase direct host, no IPv6 here"], ["sb-test-failed", "Supabase test failed"], ["sb-mismatch", "Picked PostgreSQL, found Supabase"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["dy", "DynamoDB, AWS profile"], ["dy-keys", "DynamoDB, access key"], ["dy-local", "DynamoDB Local"], ["dy-options", "DynamoDB Options"], ["dy-tls", "DynamoDB TLS"], ["dy-test-ok", "DynamoDB test passed"], ["dy-local-ok", "DynamoDB Local test passed"], ["dy-sso", "DynamoDB, SSO sign-in expired"], ["dy-keys-failed", "DynamoDB, access key refused"], ["dy-denied", "DynamoDB, can't list tables"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"]]),
+  barHtml: bar("connect", [["postgres", "PostgreSQL"], ["mysql", "MySQL"], ["md", "MariaDB"], ["md-url", "MariaDB URL pasted"], ["md-test-ok", "MariaDB test passed"], ["md-mismatch", "Picked MySQL, found MariaDB"], ["sqlite", "SQLite"], ["dk", "DuckDB"], ["dk-ro", "DuckDB read only"], ["dk-new", "DuckDB, no file yet"], ["dk-test-ok", "DuckDB test passed"], ["dk-locked", "DuckDB file locked by another program"], ["dk-sqlite", "Picked DuckDB, found SQLite"], ["dk-advanced", "DuckDB Advanced"], ["mongo", "MongoDB (SRV)"], ["mongo-host", "MongoDB host and port"], ["mongo-url", "MongoDB URL only"], ["mongo-options", "MongoDB Options"], ["mongo-tls", "MongoDB TLS"], ["mongo-advanced", "MongoDB Advanced"], ["mongo-test-ok", "MongoDB test passed"], ["mongo-test-failed", "MongoDB test failed"], ["redis", "Redis"], ["redis-url", "Redis URL only"], ["redis-options", "Redis Options"], ["redis-tls", "Redis TLS"], ["redis-advanced", "Redis Advanced"], ["redis-test-ok", "Redis test passed"], ["redis-test-failed", "Redis test failed"], ["es", "Elasticsearch"], ["es-cloud", "Elasticsearch Cloud ID"], ["es-apikey", "Elasticsearch API key"], ["es-url", "Elasticsearch URL only"], ["es-options", "Elasticsearch Options"], ["es-tls", "Elasticsearch TLS"], ["es-advanced", "Elasticsearch Advanced"], ["es-test-ok", "Elasticsearch test passed"], ["es-test-failed", "Elasticsearch test failed"], ["es-mismatch", "Picked Elasticsearch, found OpenSearch"], ["os", "OpenSearch"], ["os-test-ok", "OpenSearch test passed"], ["qd", "Qdrant"], ["qd-url", "Qdrant URL only"], ["qd-local", "Qdrant on this Mac, no key"], ["qd-options", "Qdrant Options"], ["qd-tls", "Qdrant TLS"], ["qd-test-ok", "Qdrant test passed"], ["qd-test-failed", "Qdrant test failed"], ["ms", "SQL Server"], ["ms-instance", "SQL Server named instance"], ["ms-url", "SQL Server connection string only"], ["ms-options", "SQL Server Options"], ["ms-tls", "SQL Server TLS"], ["ms-advanced", "SQL Server Advanced"], ["ms-test-ok", "SQL Server test passed"], ["ms-test-failed", "SQL Server test failed"], ["or", "Oracle, service name"], ["or-sid", "Oracle, SID"], ["or-url", "Oracle Easy Connect pasted"], ["or-tns", "Oracle TNS descriptor pasted"], ["or-local", "Oracle Free on this Mac"], ["or-tls", "Oracle TLS (TCPS)"], ["or-options", "Oracle Options"], ["or-advanced", "Oracle Advanced: SYSDBA"], ["or-test-ok", "Oracle test passed"], ["or-test-failed", "Oracle test failed"], ["or-12514", "Oracle: no such service, maybe a SID"], ["cr", "CockroachDB Cloud"], ["cr-local", "CockroachDB on this Mac, insecure"], ["cr-url", "CockroachDB URL pasted"], ["cr-tls", "CockroachDB SSL, client certificate"], ["cr-test-ok", "CockroachDB test passed"], ["cr-test-failed", "CockroachDB test failed"], ["sb", "Supabase, Session pooler"], ["sb-url", "Supabase URL pasted from Connect"], ["sb-6543", "Supabase, Transaction pooler"], ["sb-direct", "Supabase, direct host"], ["sb-ssl", "Supabase SSL"], ["sb-test-ok", "Supabase test passed"], ["sb-direct-failed", "Supabase direct host, no IPv6 here"], ["sb-test-failed", "Supabase test failed"], ["sb-mismatch", "Picked PostgreSQL, found Supabase"], ["ch", "ClickHouse Cloud"], ["ch-local", "ClickHouse on this Mac"], ["ch-url", "ClickHouse URL pasted"], ["ch-tls", "ClickHouse TLS"], ["ch-test-ok", "ClickHouse test passed"], ["ch-test-failed", "ClickHouse test failed"], ["ch-native", "ClickHouse on the native port"], ["ca", "Cassandra"], ["ca-local", "Cassandra on this Mac, no auth"], ["ca-options", "Cassandra Options"], ["ca-tls", "Cassandra TLS"], ["ca-test-ok", "Cassandra test passed"], ["ca-test-failed", "Cassandra test failed"], ["ca-dc", "Cassandra, wrong datacenter"], ["dy", "DynamoDB, AWS profile"], ["dy-keys", "DynamoDB, access key"], ["dy-local", "DynamoDB Local"], ["dy-options", "DynamoDB Options"], ["dy-tls", "DynamoDB TLS"], ["dy-test-ok", "DynamoDB test passed"], ["dy-local-ok", "DynamoDB Local test passed"], ["dy-sso", "DynamoDB, SSO sign-in expired"], ["dy-keys-failed", "DynamoDB, access key refused"], ["dy-denied", "DynamoDB, can't list tables"], ["url-only", "URL only"], ["options", "Options tab"], ["options-low", "Low"], ["options-strict", "Strict"], ["options-nopass", "No passphrase set"], ["level-menu", "Security level menu"], ["group-menu", "Group menu"], ["group-new", "New group"], ["ssl", "SSL tab"], ["advanced", "Advanced tab"], ["name-missing", "Name missing"], ["pass-shown", "Password shown"], ["edit-pass", "Editing, password unchanged"], ["testing", "Testing"], ["test-stopped", "Test stopped"], ["test-ok", "Test passed"], ["test-failed", "Test failed"], ["engine-menu", "Engine picker"], ["engine-filter", "Engine picker, filtered"], ["engines-20", "Engine picker with 20 engines (13 made up)"], ["clip-env", "From clipboard, one in a .env"], ["clip-keys", "From clipboard, keys shown"], ["clip-pass", "From clipboard, password shown"], ["clip-missing", "From clipboard, host and engine missing"], ["rv-shop", "Review from the import list, 1 of 2"], ["rv-shop-edited", "Review from the import list, renamed"], ["rv-redis", "Review from the import list, last of 2"]]),
   body: `
 <div class="app">${strip("home")}
   <div class="home"><div class="home-inner"><div class="home-head"><div><h1>Connections</h1><p class="muted">Everything stays on this Mac, in ~/.config/ypacapy.</p></div></div></div></div>
 </div>
 <div class="backdrop" data-close="./home.html">
   <div class="dialog cx cxn" role="dialog" aria-modal="true" aria-labelledby="cx-title">
-    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip">${engIco("postgres", 22)}</span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p>Everything stays on this Mac, in ~/.config/ypacapy.</p></div><button type="button" class="btn btn--quiet cxn-paste" id="c-paste" data-href="./connect.html?show=clip-env" title="Fill this form from the clipboard">${ic("clipboard-paste")}Import from clipboard</button></div>
+    <div class="auth-head cxn-head"><span class="proj-tile cxn-badge" id="c-badge" style="--fg: var(--proj-1-fg); --bg: var(--proj-1-bg)" title="How it shows on Home and in the tab strip">${engIco("postgres", 22)}</span><div class="auth-head-text"><h2 id="cx-title">New connection</h2><p id="cx-sub">Everything stays on this Mac, in ~/.config/ypacapy.</p></div><button type="button" class="btn btn--quiet cxn-paste" id="c-paste" data-href="./connect.html?show=clip-env" title="Fill this form from the clipboard">${ic("clipboard-paste")}Import from clipboard</button></div>
     <!-- Import from the clipboard: what was filled, from which keys, and what wasn't there. Filled fields carry data-imp until edited. -->
     <div class="cxn-imp" id="c-imp" role="status" hidden>
       <div class="cxn-imp-top">${ic("clipboard-check", "cxn-imp-ico")}<p><strong>Filled from the clipboard.</strong> <span id="c-imp-sum"></span></p><button type="button" class="btn btn--quiet cxn-imp-more" id="c-imp-more" aria-expanded="false" aria-controls="c-imp-map">Show keys</button><button type="button" class="icon-btn cxn-imp-x" id="c-imp-x" aria-label="Hide this note" title="Hide this note">${ic("x")}</button></div>
       <p class="cxn-imp-miss" id="c-imp-miss" hidden>${ic("triangle-alert")}<span></span></p>
       <dl class="cxn-imp-map" id="c-imp-map" hidden></dl>
+      <p class="cxn-imp-chg" id="c-imp-chg" hidden>${ic("pencil")}<span></span><button type="button" class="btn btn--quiet" id="c-imp-undo">Put back the clipboard's values</button></p>
     </div>
     <form id="connect-form" data-endpoint="" novalidate>
       <div class="cxn-id">
@@ -1427,9 +1530,12 @@ pages["connect.html"] = page({
       <p class="test-line" role="status" id="test-line" hidden></p>
       <footer class="cx-foot">
         <button type="submit" class="btn" value="test" id="c-test">Test connection</button>
-        <button type="button" class="btn" data-href="./home.html">Cancel</button>
-        <button type="submit" class="btn" value="save">Save</button>
-        <button type="submit" class="btn btn--primary" value="connect">${ic("plug-zap")}Save &amp; Connect</button>
+        <button type="button" class="btn" data-href="./home.html" data-std>Cancel</button>
+        <button type="submit" class="btn" value="save" data-std>Save</button>
+        <button type="submit" class="btn btn--primary" value="connect" data-std>${ic("plug-zap")}Save &amp; Connect</button>
+        <!-- Review from the import list: nothing saves here, so neither button says Save -->
+        <button type="button" class="btn" id="c-rv-next" data-rv hidden></button>
+        <button type="button" class="btn btn--primary" id="c-rv-back" data-rv hidden>${ic("arrow-left")}<span></span></button>
       </footer>
     </form>
   </div>
@@ -1465,6 +1571,7 @@ const IMP_SRC = {
 };
 // [name, engine, colour, user@host:port/db, why the engine, keys used, password, flag]
 // flag: "dupe:<name>" is already on Home (left unticked), "noeng" can't be saved before Review picks an engine
+// "edit:<what>" was changed in Review and comes back here unsaved; Save N connections saves it with the rest
 const IMP_FOUND = {
   env: [["shop", "mysql", 3, "shop_app@mysql-prod.internal.shop.id:3306/shop", "DB_CONNECTION is mysql", 6, "Tq9!vmR2#kw"],
     ["redis", "redis", 6, "cache-prod.internal.shop.id:6379", "REDIS_ in the keys. REDIS_PASSWORD=null means none", 3, ""]],
@@ -1479,10 +1586,10 @@ const impKey = (t) => esc(t).replace(/^(\s*(?:export\s+)?)([A-Za-z_][\w.]*)(\s*(
 const impLine = ([t, c, sec = ""], found) => `<span class="imp-l"${c < 0 ? ' data-unused=""' : ""}><span class="imp-t">${impKey(t).replace("{s}", `<span class="imp-sec" data-secret="${esc(sec)}">${IMP_SEC}</span>`) || " "}</span>${c >= 0 && t.trim() ? `<span class="imp-to">${found[c][0]}</span>` : ""}</span>`;
 const impEye = (label) => `<button type="button" class="imp-eye" aria-label="${label}" aria-pressed="false" data-imp-eye>${ic("eye")}</button>`;
 const impRow = ([name, engine, n, where, why, keys, pass, flag = ""], i, st) => {
-  const dupe = flag.startsWith("dupe:"), noeng = flag === "noeng", on = !dupe && !noeng;
-  const tag = dupe ? `<span class="imp-flag">${ic("copy")}Already on Home as ${flag.slice(5)}</span>` : noeng ? `<span class="imp-flag imp-flag--warn">${ic("circle-alert")}Couldn't tell the engine. Review it to pick one.</span>` : "";
+  const dupe = flag.startsWith("dupe:"), noeng = flag === "noeng", edit = flag.startsWith("edit:"), on = !dupe && !noeng;
+  const tag = edit ? `<span class="imp-flag imp-flag--edit">${ic("pencil")}Changed in Review: ${flag.slice(5)}. Not saved yet.</span>` : dupe ? `<span class="imp-flag">${ic("copy")}Already on Home as ${flag.slice(5)}</span>` : noeng ? `<span class="imp-flag imp-flag--warn">${ic("circle-alert")}Couldn't tell the engine. Review it to pick one.</span>` : "";
   return `
-        <li class="imp-row"${flag ? ` data-flag="${noeng ? "noeng" : "dupe"}"` : ""}>
+        <li class="imp-row"${flag ? ` data-flag="${noeng ? "noeng" : edit ? "edit" : "dupe"}"` : ""}>
           <input type="checkbox" class="imp-check" id="imp-${st}-${i}"${on ? " checked" : ""}${noeng ? " disabled" : ""} aria-describedby="imp-${st}-${i}-w">
           <span class="proj-tile imp-tile" style="--fg: var(--proj-${n}-fg); --bg: var(--proj-${n}-bg)">${engine ? engIco(engine, 18) : ic("database")}</span>
           <div class="imp-main">
@@ -1491,12 +1598,12 @@ const impRow = ([name, engine, n, where, why, keys, pass, flag = ""], i, st) => 
             <p class="imp-meta">${pass ? `<span class="imp-pass">Password <span class="imp-sec" data-secret="${esc(pass)}">${IMP_SEC}</span>${impEye(`Show the password for ${name}`)}</span>` : '<span class="imp-pass imp-pass--none">No password</span>'}<span class="imp-why">${keys} key${keys > 1 ? "s" : ""}${why ? `, ${why}` : ""}</span></p>${tag ? `
             ${tag}` : ""}
           </div>
-          <button type="button" class="btn btn--quiet imp-review" data-href="./connect.html?show=clip-env">Review</button>
+          <button type="button" class="icon-btn imp-review" data-href="./connect.html?show=${i ? "rv-redis" : edit ? "rv-shop-edited" : "rv-shop"}" aria-label="Review and edit ${name}" title="Review and edit">${ic("pencil")}</button>
         </li>`;
 };
 // the states: which clipboard, which found list, a duplicate flag, the text open
 const IMP_ST = [
-  ["env", "env", "Laravel .env: database and Redis"], ["dupe", "env", "One already on Home"], ["pass", "env", "Password shown"], ["raw", "env", "Clipboard text open"],
+  ["env", "env", "Laravel .env: database and Redis"], ["dupe", "env", "One already on Home"], ["pass", "env", "Password shown"], ["raw", "env", "Clipboard text open"], ["edited", "env", "Back from Review, shop renamed"],
   ["yaml", "yaml", "YAML"], ["tsv", "tsv", "Key and value rows (Infisical)"], ["noeng", "noeng", "Engine unknown"], ["nothing", "", "Nothing found"],
 ];
 const impBlock = ([st, src]) => {
@@ -1506,7 +1613,7 @@ const impBlock = ([st, src]) => {
       ${es({ size: "sm", icon: "clipboard-x", title: "Nothing in the clipboard looks like a connection", line: "Copy the lines that hold it, then hit Read again. ypacapy picks up:", keys: [["<code>DB_HOST=…</code>", "a .env, or <code>export</code> lines"], ["<code>host: …</code>", "YAML, nested or flat"], ["<code>DB_HOST&#9;…</code>", "key and value rows, as Infisical copies them"], ["<code>postgres://…</code>", "a URL, alone or inside any of these"]] })}
       <footer class="imp-foot"><button type="button" class="btn btn--quiet imp-again">${ic("refresh-cw")}Read again</button><span class="imp-gap"></span><button type="button" class="btn" data-href="./home.html">Cancel</button></footer>
     </div>`;
-  const s = IMP_SRC[src], found = IMP_FOUND[src].map((r, i) => (st === "dupe" && i === 1 ? [...r.slice(0, 7), "dupe:cache_prod"] : r));
+  const s = IMP_SRC[src], found = IMP_FOUND[src].map((r, i) => (st === "dupe" && i === 1 ? [...r.slice(0, 7), "dupe:cache_prod"] : st === "edited" && i === 0 ? ["shop_prod", ...r.slice(1, 7), "edit:Name, was shop"] : r));
   const used = s.lines.filter(([t, c]) => c >= 0 && t.trim()).length, total = s.lines.filter(([t]) => t.trim()).length;
   const on = found.filter(([, , , , , , , f]) => !f).length;
   return `
@@ -1520,7 +1627,7 @@ const impBlock = ([st, src]) => {
         ${impEye("Show the secrets in the text")}
       </div>
       <p class="imp-note">${ic("key-round")}Read just now and not kept. Passwords go to the macOS login keychain when you save.</p>
-      <footer class="imp-foot"><button type="button" class="btn btn--quiet imp-again">${ic("refresh-cw")}Read again</button><span class="imp-gap"></span><button type="button" class="btn" data-href="./home.html">Cancel</button><button type="button" class="btn btn--primary imp-save" data-href="./home.html"${on ? "" : " disabled"}>${ic("plus")}<span class="imp-save-l">Save ${on}</span></button></footer>
+      <footer class="imp-foot"><button type="button" class="btn btn--quiet imp-again">${ic("refresh-cw")}Read again</button><span class="imp-gap"></span><button type="button" class="btn" data-href="./home.html">Cancel</button><button type="button" class="btn btn--primary imp-save" data-href="./home.html"${on ? "" : " disabled"}>${ic("plus")}<span class="imp-save-l">Save ${on} connection${on > 1 ? "s" : ""}</span></button></footer>
     </div>`;
 };
 pages["import.html"] = page({

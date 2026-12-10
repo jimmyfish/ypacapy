@@ -26,6 +26,12 @@ impl EngineDriver for Pools {
     async fn table_info(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         sqlx_table_info(state, conn, database, schema, table).await
     }
+    async fn sizes(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sqlx_sizes(state, conn, database, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::sqlx_ddl(state, conn, database, schema, target).await
+    }
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         edits::sqlx_apply_edits(req, conn, cx).await
     }

@@ -250,3 +250,118 @@ pub(in crate::db) async fn lite_info(pool: &Pool, s: &str, t: &str) -> Result<Ta
         .collect();
     Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), col(r, 2) == "0", r.get(3).cloned().flatten(), None)).collect(), idx, fks))
 }
+
+/// Sizes on disk on a sqlx pool (T27), from the catalog only. CockroachDB's go by ranges, not relations: none here.
+pub(in crate::db) async fn sqlx_sizes(state: &DbState, conn: &Conn, database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+    if conn.engine == Engine::Cockroach {
+        return Err("CockroachDB doesn't report sizes here.".into());
+    }
+    check_schema(conn, schema)?;
+    let open = state.open::<Open>(conn, database).await?;
+    let sizes = match &open.pool {
+        Pool::Pg(p) => pg_sizes(p, schema, table).await,
+        Pool::My(_) => my_sizes(&open.pool, schema, table).await,
+        Pool::Lite(_) if table.is_some() => return Err("SQLite sizes cover the whole file only.".into()),
+        Pool::Lite(_) => lite_sizes(&open.pool, schema).await,
+    };
+    Ok(sizes.map_err(|e| err_text(&e))?.biggest_first())
+}
+
+/// Bytes the catalog gave as text; 0 when it gave none
+fn bytes(r: &[Option<String>], i: usize) -> i64 {
+    col(r, i).parse().unwrap_or(0)
+}
+
+/// A catalog read on one connection (a transaction's), in the console history like `catalog`
+pub(in crate::db) async fn pg_read(c: &mut sqlx::PgConnection, sql: &str, binds: &[&str]) -> Result<TextRows, sqlx::Error> {
+    let fetch = async {
+        let mut q = sqlx::query(sql);
+        for b in binds {
+            q = q.bind(b.to_string());
+        }
+        Ok::<_, sqlx::Error>(q.fetch_all(&mut *c).await?.iter().map(|r| r.cells()).collect::<Vec<_>>())
+    };
+    console::sent(console::with_binds(sql, binds, Marks::Dollar)).run(fetch, rows_text, err_text).await
+}
+
+/// PostgreSQL and Supabase: pg_relation_size and friends, in one transaction. They take an AccessShareLock, which
+/// can wait behind an ALTER or a VACUUM FULL: the lock timeout gives up after 2s, the statement timeout after 15s.
+/// SET LOCAL, so it lasts only for the transaction (Supabase's Transaction pooler hands the session on after it).
+async fn pg_sizes(p: &PgPool, s: &str, t: Option<&str>) -> Result<Sizes, sqlx::Error> {
+    const SET: &str = "set local lock_timeout = '2s'; set local statement_timeout = '15s'";
+    let mut tx = console::sent("begin").run(p.begin(), console::ok, err_text).await?;
+    console::sent(SET).run(tx.run(SET), console::ok, err_text).await?;
+    let one = if t.is_some() { " and c.relname = $2" } else { "" };
+    let rows = pg_read(
+        &mut tx,
+        &format!(
+            "select c.relname::text, pg_relation_size(c.oid)::text, pg_indexes_size(c.oid)::text, pg_total_relation_size(c.oid)::text \
+             from pg_class c join pg_namespace n on n.oid = c.relnamespace \
+             where n.nspname = $1 and c.relkind in ('r', 'm', 'p'){one}"
+        ),
+        &[Some(s), t].into_iter().flatten().collect::<Vec<_>>(),
+    )
+    .await?;
+    let tables = rows
+        .iter()
+        .map(|r| {
+            let (data, indexes) = (bytes(r, 1), bytes(r, 2));
+            // what's left of the total is the TOAST table and its index
+            TableSize::new(col(r, 0), data, Some(indexes), Some((bytes(r, 3) - data - indexes).max(0)))
+        })
+        .collect();
+    let (indexes, database) = match t {
+        Some(t) => {
+            let rows = pg_read(
+                &mut tx,
+                "select ic.relname::text, pg_relation_size(i.indexrelid)::text \
+                 from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_class c on c.oid = i.indrelid \
+                 join pg_namespace n on n.oid = c.relnamespace where n.nspname = $1 and c.relname = $2",
+                &[s, t],
+            )
+            .await?;
+            (rows.iter().map(|r| IndexSize { name: col(r, 0), bytes: bytes(r, 1) }).collect(), None)
+        }
+        None => (vec![], Some(bytes(&pg_read(&mut tx, "select pg_database_size(current_database())::text", &[]).await?.concat(), 0))),
+    };
+    console::sent("commit").run(tx.commit(), console::ok, err_text).await?;
+    Ok(Sizes { tables, indexes, database, other_label: Some("TOAST".into()) })
+}
+
+/// MySQL and MariaDB: information_schema.TABLES's lengths (the server's own estimates, kept a while). A table's
+/// indexes come from mysql.innodb_index_stats, which needs a grant: without it the list stays empty.
+async fn my_sizes(pool: &Pool, s: &str, t: Option<&str>) -> Result<Sizes, sqlx::Error> {
+    let one = if t.is_some() { " and TABLE_NAME = ?" } else { "" };
+    let rows = catalog(
+        pool,
+        &format!(
+            "select cast(TABLE_NAME as char), cast(coalesce(DATA_LENGTH, 0) as char), cast(coalesce(INDEX_LENGTH, 0) as char) \
+             from information_schema.TABLES where TABLE_SCHEMA = ? and TABLE_TYPE in ('BASE TABLE', 'SYSTEM VERSIONED'){one}"
+        ),
+        &[Some(s), t].into_iter().flatten().collect::<Vec<_>>(),
+    )
+    .await?;
+    let tables: Vec<TableSize> = rows.iter().map(|r| TableSize::new(col(r, 0), bytes(r, 1), Some(bytes(r, 2)), None)).collect();
+    let (indexes, database) = match t {
+        Some(t) => {
+            let rows = catalog(
+                pool,
+                "select cast(index_name as char), cast(sum(stat_value) * @@innodb_page_size as char) from mysql.innodb_index_stats \
+                 where database_name = ? and table_name = ? and stat_name = 'size' group by index_name",
+                &[s, t],
+            )
+            .await
+            .unwrap_or_default();
+            (rows.iter().map(|r| IndexSize { name: col(r, 0), bytes: bytes(r, 1) }).collect(), None)
+        }
+        // a MySQL database is the schema
+        None => (vec![], Some(tables.iter().map(|t| t.total).sum())),
+    };
+    Ok(Sizes { tables, indexes, database, other_label: None })
+}
+
+/// SQLite: the whole file (the attached database `s`), pages × page size; no split per table
+async fn lite_sizes(pool: &Pool, s: &str) -> Result<Sizes, sqlx::Error> {
+    let rows = catalog(pool, "select cast(c.page_count * z.page_size as text) from pragma_page_count(?1) c, pragma_page_size(?1) z", &[s]).await?;
+    Ok(Sizes { database: Some(bytes(&rows.concat(), 0)), ..Default::default() })
+}

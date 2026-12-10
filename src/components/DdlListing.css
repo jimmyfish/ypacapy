@@ -1,0 +1,13 @@
+/* DdlListing.tsx (T28): DDL as one numbered, coloured listing in a card, the diagram's code look at full width. Copy,
+   Save and Open in a console sit on the line above (.ddl-tools); the table's DDL view and the schema's DDL tab share
+   this frame. */
+.structure.ddl { display: flex; flex-direction: column; gap: var(--space-sm); padding-top: var(--space-sm); }
+.ddl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+.ddl-card { display: flex; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); overflow: hidden; }
+.ddl-code { flex: 1; min-width: 0; margin: 0; padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-xs); overflow: auto; background: var(--color-paper); color: var(--color-ink); font: var(--text-code)/1.65 var(--font-mono); white-space: pre; counter-reset: ln; -webkit-user-select: text; user-select: text; }
+.ddl-code:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ddl-code .l { display: block; }
+/* the numbers' width comes from the component (--ddl-w), so a long script's numbers stay in their column */
+.ddl-code .l::before { counter-increment: ln; content: counter(ln); display: inline-block; box-sizing: content-box; width: var(--ddl-w, 3ch); margin-right: var(--space-sm); padding-right: var(--space-xs); border-right: 1px solid var(--color-rule); color: var(--color-placeholder); text-align: right; -webkit-user-select: none; user-select: none; }
+/* the line a chip jumped to */
+.ddl-code .l.ddl-at { background: var(--color-accent-soft); }

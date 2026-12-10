@@ -22,6 +22,8 @@ use super::rest::{cell, num, Http, RestClient, Sign};
 use super::sql_run::{self, Failed, Fault, Ran, RunErr, ServerErr};
 use super::*;
 
+mod ddl;
+
 /// The format every request asks for, unless the text names its own
 const FORMAT: &str = "JSONCompactEachRowWithProgress";
 
@@ -476,6 +478,25 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &s
     Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
 }
 
+/// Sizes (T27): bytes_on_disk of the active parts in system.parts, per table (metadata, nothing read). Skipping
+/// indexes live inside the parts, so there's no split: indexes and other stay None. A table with no parts takes 0.
+pub(super) async fn sizes(state: &DbState, conn: &Conn, db: &str, table: Option<&str>) -> Result<Sizes, String> {
+    let o = state.open::<CHOpen>(conn, "").await?;
+    let bytes = |r: &[Option<String>], i: usize| col(r, i).parse::<i64>().unwrap_or(0);
+    if let Some(t) = table {
+        let rows = o.rows("select toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} and table = {t:String}", &[("db", db), ("t", t)]).await?;
+        let data = rows.first().map_or(0, |r| bytes(r, 0));
+        return Ok(Sizes { tables: vec![TableSize::new(t, data, None, None)], ..Default::default() }.biggest_first());
+    }
+    let rows = o
+        .rows("select table, toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} group by table", &[("db", db)])
+        .await?;
+    let tables: Vec<TableSize> = rows.iter().map(|r| TableSize::new(col(r, 0), bytes(r, 1), None, None)).collect();
+    // the database is its tables: every part belongs to one
+    let database = Some(tables.iter().map(|t| t.total).sum());
+    Ok(Sizes { tables, database, ..Default::default() }.biggest_first())
+}
+
 // ---------- the console's run ----------
 
 /// "Read 182,340,112 rows, 2.2 GB": how much a statement read, for Messages
@@ -561,6 +582,12 @@ impl EngineDriver for Clickhouse {
     }
     async fn table_info(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: &str) -> Result<TableInfo, String> {
         table_info(state, conn, schema, table).await
+    }
+    async fn sizes(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::ddl(state, conn, schema, target).await
     }
     /// ClickHouse rewrites whole data parts to change a row, so the grid stays read only: src/lib/caps.ts
     /// `readOnly` words it for the app, which never sends one.

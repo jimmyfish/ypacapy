@@ -7,7 +7,7 @@ const net = sqlNet("my");
 
 export const mariadb: EngineDef = {
   group: "SQL",
-  caps: { ...SQL, ...facts("mariadb"), stop: { via: "KILL QUERY", write: ROLLS_BACK }, label: "MARIA", words: "mariadb maria mysql", aliases: ["mariadb"], drivers: /mariadb/, schemes: ["mariadb"], dialect: "mariadb", sql: MY_SQL, columnTypes: MY_TYPES, scope: "dbSchema" },
+  caps: { ...SQL, ...facts("mariadb"), ddl: "schema", sizes: "tables", stop: { via: "KILL QUERY", write: ROLLS_BACK }, label: "MARIA", words: "mariadb maria mysql", aliases: ["mariadb"], drivers: /mariadb/, schemes: ["mariadb"], dialect: "mariadb", sql: MY_SQL, columnTypes: MY_TYPES, scope: "dbSchema" },
   // MariaDB takes mysql:// URLs too: while it's picked one doesn't switch it, nor does an import's MARIADB_URL
   conn: { ...net, read: { picks: "last", hinted: true } },
   alter: "my",

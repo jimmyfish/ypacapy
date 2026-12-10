@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ypacapy preview, table</title>
-<meta name="description" content="Design preview of a table in ypacapy: its rows under a where filter, its columns (edited in place, applied after a SQL review), and its indexes and keys.">
+<meta name="description" content="Design preview of a table in ypacapy: its rows under a where filter, its columns (edited in place, applied after a SQL review), its indexes and keys, its size on disk and its DDL.">
 <link rel="stylesheet" href="./app.css">
 <link rel="stylesheet" href="./preview.css">
 <script src="./themes.js"></script>
@@ -102,6 +102,7 @@
   <symbol id="i-file-code" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 12.5 8 15l2 2.5"/><path d="m14 12.5 2 2.5-2 2.5"/></symbol>
   <symbol id="i-file-down" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></symbol>
   <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></symbol>
   <symbol id="i-chevrons-up-down" viewBox="0 0 24 24"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></symbol>
   <symbol id="i-chevrons-down-up" viewBox="0 0 24 24"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></symbol>
   <symbol id="i-circle-plus" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 12h8"/><path d="M12 8v8"/></symbol>
@@ -147,6 +148,8 @@
     <option value="./quickopen.html">Quick open</option>
     <option value="./table.html" selected>Table</option>
     <option value="./diagram.html">Diagram</option>
+    <option value="./sizes.html">Schema sizes</option>
+    <option value="./ddl.html">Schema DDL</option>
     <option value="./mssql.html">SQL Server</option>
     <option value="./oracle.html">Oracle</option>
     <option value="./cockroach.html">CockroachDB</option>
@@ -189,6 +192,12 @@
       <option value="col-sqlite">SQLite</option>
       <option value="col-sqlite-bad">SQLite: NOT NULL, no default</option>
       <option value="indexes">Indexes</option>
+      <option value="size">Size</option>
+      <option value="ddl">DDL (new)</option>
+      <option value="ddl-copied">DDL: copied (new)</option>
+      <option value="ddl-console">DDL: opened in a console (new)</option>
+      <option value="ddl-mysql">DDL: MySQL (new)</option>
+      <option value="row-menu">Table menu: Show DDL (new)</option>
       <option value="no-match">Filter matches nothing</option>
       <option value="loading">Loading</option>
       <option value="enum-pick">Editing an enum</option>
@@ -255,7 +264,7 @@
       </div>
       <div class="tree" id="tree">
         <div class="row collection" data-row-menu="schema-menu" data-path="public"><button type="button" class="row-main" data-group="public" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><span class="name">public</span><span class="count">(13)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for public" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:16px" data-path="public/tables"><button type="button" class="row-main" data-group="public/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(8)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Tables" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="public/tables"><button type="button" class="row-main" data-group="public/tables" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Tables</span><span class="count">(8)</span></button></div>
         <div class="row" style="--indent:40px" data-path="public/tables/orders" aria-current="page"><button type="button" class="row-main" data-href="./table.html"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">orders</span><span class="count est" title="Estimate from table statistics">~12k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for orders" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="public/tables/order_items"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">order_items</span><span class="count est" title="Estimate from table statistics">~41k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for order_items" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="public/tables/customers"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">customers</span><span class="count est" title="Estimate from table statistics">~3.2k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for customers" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
@@ -264,28 +273,44 @@
         <div class="row" style="--indent:40px" data-path="public/tables/shipments"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">shipments</span><span class="count est" title="Estimate from table statistics">~11k</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for shipments" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="public/tables/warehouses"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">warehouses</span><span class="count est" title="Estimate from table statistics">~4</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for warehouses" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row" style="--indent:40px" data-path="public/tables/schema_migrations"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-table-2"/></svg><span class="name">schema_migrations</span><span class="count est" title="Estimate from table statistics">~57</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for schema_migrations" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:16px" data-path="public/views"><button type="button" class="row-main" data-group="public/views" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Views</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Views" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:40px" data-path="public/views/daily_revenue"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">daily_revenue</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for daily_revenue" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:40px" data-path="public/views/open_orders"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">open_orders</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for open_orders" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" style="--indent:16px" data-path="public/functions"><button type="button" class="row-main" data-group="public/functions" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Functions</span><span class="count">(3)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for Functions" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" hidden style="--indent:40px" data-path="public/functions/order_total"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">order_total</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for order_total" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" hidden style="--indent:40px" data-path="public/functions/touch_updated_at"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">touch_updated_at</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for touch_updated_at" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
-        <div class="row" hidden style="--indent:40px" data-path="public/functions/refund_window"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">refund_window</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for refund_window" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="public/views"><button type="button" class="row-main" data-group="public/views" aria-expanded="true"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Views</span><span class="count">(2)</span></button></div>
+        <div class="row" data-row-menu="view-menu" style="--indent:40px" data-path="public/views/daily_revenue"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">daily_revenue</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for daily_revenue" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" data-row-menu="view-menu" style="--indent:40px" data-path="public/views/open_orders"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-eye"/></svg><span class="name">open_orders</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for open_orders" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" style="--indent:16px" data-path="public/functions"><button type="button" class="row-main" data-group="public/functions" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><svg aria-hidden="true" class="ico folder"><use href="#i-folder"/></svg><span class="name">Functions</span><span class="count">(3)</span></button></div>
+        <div class="row" data-row-menu="fn-menu" hidden style="--indent:40px" data-path="public/functions/order_total"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">order_total</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for order_total" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" data-row-menu="fn-menu" hidden style="--indent:40px" data-path="public/functions/touch_updated_at"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">touch_updated_at</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for touch_updated_at" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
+        <div class="row" data-row-menu="fn-menu" hidden style="--indent:40px" data-path="public/functions/refund_window"><button type="button" class="row-main"><svg aria-hidden="true" class="ico kind"><use href="#i-square-function"/></svg><span class="name">refund_window</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for refund_window" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div class="row collection" data-row-menu="schema-menu" data-path="audit"><button type="button" class="row-main" data-group="audit" aria-expanded="false"><svg aria-hidden="true" class="ico caret"><use href="#i-chevron-right"/></svg><span class="name">audit</span><span class="count">(2)</span></button><button type="button" class="icon-btn row-more" aria-label="More actions for audit" aria-haspopup="menu" title="More actions"><svg aria-hidden="true" class="ico"><use href="#i-ellipsis"/></svg></button></div>
         <div id="tree-empty" hidden><div class="es es--sm" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">Nothing matches <span class="es-q"><code id="tree-empty-q"></code><button type="button" class="es-q-x" id="tree-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></strong><p class="es-line">Searches table, view and function names in the schemas loaded so far.</p></div></div>
         <div class="menu row-menu" id="row-menu" role="menu" aria-label="Table actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this table</button>
           <button type="button" role="menuitem" data-erd-open="table" data-href="./diagram.html?show=table"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram</button>
+
+          <button type="button" role="menuitem" data-href="./table.html?show=ddl"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg>Show DDL</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
           <hr>
           <button type="button" role="menuitem" class="danger">Truncate</button>
           <button type="button" role="menuitem" class="danger">Drop</button>
         </div>
+        <div class="menu row-menu" id="view-menu" role="menu" aria-label="View actions" hidden>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-table-2"/></svg>Open rows</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>New query on this view</button>
+          <button type="button" role="menuitem" data-ddl-obj data-href="./ddl.html?show=view-ddl"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg>Show DDL</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+          <hr>
+          <button type="button" role="menuitem" class="danger">Drop</button>
+        </div>
+        <div class="menu row-menu" id="fn-menu" role="menu" aria-label="Function actions" hidden>
+          <button type="button" role="menuitem" data-ddl-obj data-href="./ddl.html?show=fn-ddl"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg>Show DDL</button>
+          <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
+        </div>
         <div class="menu row-menu" id="schema-menu" role="menu" aria-label="Schema actions" hidden>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-refresh-cw"/></svg>Refresh schema</button>
           <button type="button" role="menuitem"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg>Copy name</button>
           <button type="button" role="menuitem" data-erd-open="schema" data-href="./diagram.html"><svg aria-hidden="true" class="ico"><use href="#i-network"/></svg>Show diagram</button>
+          <button type="button" role="menuitem" data-href="./sizes.html"><svg aria-hidden="true" class="ico"><use href="#i-hard-drive"/></svg>Show sizes</button>
+          <button type="button" role="menuitem" data-href="./ddl.html"><svg aria-hidden="true" class="ico"><use href="#i-file-code"/></svg>Show DDL</button>
         </div>
       </div>
       <div class="conn-status" data-cs="connected" role="status" title="Heartbeat: select 1 answered 8 s ago"><span class="cs-mark" aria-hidden="true"><svg aria-hidden="true" class="ico cs-spin"><use href="#i-refresh-cw"/></svg></span><span class="cs-label">Connected</span></div>
@@ -355,6 +380,8 @@
             <button type="button" class="subtab" data-view="rows" aria-pressed="true">Rows<span class="n" id="t-n" title="Estimate from table statistics">~12k</span></button>
             <button type="button" class="subtab" data-view="columns" aria-pressed="false">Columns<span class="n" id="col-count">8</span></button>
             <button type="button" class="subtab" data-view="indexes" aria-pressed="false">Indexes<span class="n">3</span></button>
+            <button type="button" class="subtab" data-view="size" aria-pressed="false" title="On disk, with its indexes">Size<span class="n">5.1 MB</span></button>
+            <button type="button" class="subtab" data-view="ddl" aria-pressed="false" title="The statements that make this table">DDL</button>
             <span class="push meta"><span class="dim" id="t-ms">6&nbsp;ms</span></span>
             <div class="res-tools sub-tools" id="t-tools"><div class="edit-bar edit-bar--fail" role="group" aria-label="Unsaved changes" id="t-fail-bar" hidden><button type="button" class="edit-fail" id="t-fail-go" title="Go to the row that wasn't saved"><svg aria-hidden="true" class="ico edit-fail-ico"><use href="#i-circle-alert"/></svg>Save failed</button><button type="button" class="btn btn--primary" title="Write the changes in one transaction  ⌘S">Save</button><button type="button" class="btn" title="Discard the changes">Revert</button></div><div class="pager q-pager" role="group" aria-label="Pages"><span class="row-pick"><span class="row-pick-face" aria-hidden="true"><span data-row-face>20</span><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg></span><select data-row-pick aria-label="Rows per page for this tab" title="Rows per page"><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option><option value="500">500</option><option value="1000">1,000</option></select></span><span class="pager-n">1 – 20</span><button type="button" class="icon-btn" aria-label="Previous page" title="Previous page" disabled><svg aria-hidden="true" class="ico"><use href="#i-chevron-left"/></svg></button><button type="button" class="icon-btn" aria-label="Next page" title="Next page"><svg aria-hidden="true" class="ico"><use href="#i-chevron-right"/></svg></button></div><div class="res-actions"><div class="menu-anchor"><button type="button" class="icon-btn" title="Columns" aria-label="Go to a column" aria-haspopup="menu" aria-expanded="false" data-menu="t-cols"><svg aria-hidden="true" class="ico"><use href="#i-columns-3"/></svg></button><div class="menu cols-menu" id="t-cols" role="menu" aria-label="Go to a column" data-cols hidden></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Copy" aria-label="Copy rows" aria-haspopup="menu" aria-expanded="false" data-menu="t-copy"><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg></button><div class="menu" id="t-copy" role="menu" aria-label="Copy as" hidden><p class="menu-note">Copy as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div><div class="menu-anchor"><button type="button" class="icon-btn" title="Export" aria-label="Export rows" aria-haspopup="menu" aria-expanded="false" data-menu="t-export"><svg aria-hidden="true" class="ico"><use href="#i-download"/></svg></button><div class="menu" id="t-export" role="menu" aria-label="Export as" hidden><p class="menu-note">Export as</p><button type="button" role="menuitem">Plain text</button><button type="button" role="menuitem">JSON</button><button type="button" role="menuitem">Markdown table</button><button type="button" role="menuitem">CSV</button></div></div></div></div>
           </nav>
@@ -417,6 +444,24 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
               <tr><td>orders_customer_id_fkey</td><td>customer_id</td><td>customers.id</td><td>restrict</td></tr>
             </tbody></table></div>
           </div>
+          <div class="structure sz" data-view-of="size" hidden>
+            <div class="sz-head">
+              <p class="sz-total"><strong>5.1 MB</strong><span>on disk, with its indexes</span></p>
+              <div class="sz-bar" role="img" aria-label="Table data 3.1 MB, Indexes 1.6 MB, TOAST 410 kB"><span class="sz-seg sz-data" style="--w: 60.8%"></span><span class="sz-seg sz-idx" style="--w: 31.4%"></span><span class="sz-seg sz-toast" style="--w: 7.8%"></span></div>
+              <dl class="sz-legend"><div><dt><span class="sz-key sz-data" aria-hidden="true"></span>Table data</dt><dd>3.1 MB</dd></div><div><dt><span class="sz-key sz-idx" aria-hidden="true"></span>Indexes</dt><dd>1.6 MB</dd></div><div><dt><span class="sz-key sz-toast" aria-hidden="true"></span>TOAST</dt><dd>410 kB</dd></div></dl>
+            </div>
+            <h3>Indexes</h3>
+            <div class="grid-wrap"><table class="grid sz-grid"><thead><tr><th scope="col">Name</th><th scope="col">Columns</th><th scope="col" class="num">Size</th></tr></thead><tbody>
+              <tr><td>orders_pkey</td><td>id</td><td class="num">410 kB</td></tr>
+              <tr><td>orders_customer_id_idx</td><td>customer_id</td><td class="num">512 kB</td></tr>
+              <tr><td>orders_status_created_at_idx</td><td>status, created_at desc</td><td class="num">717 kB</td></tr>
+            </tbody></table></div>
+            <p class="sz-note"><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>From the catalog, so no row is read. Deleted rows keep their space until a vacuum reuses it, so this can be more than the rows need.</span></p>
+          </div>
+          <div class="structure ddl" data-view-of="ddl" hidden>
+            <div class="ddl-tools"><p class="ddl-src" id="ddl-src">Rebuilt from the catalog: columns, keys, checks, indexes and comments.</p><button type="button" class="btn" id="ddl-console" title="A new query tab with this text. Nothing runs until you hit Run"><svg aria-hidden="true" class="ico"><use href="#i-square-code"/></svg>Open in a console</button><button type="button" class="btn" id="ddl-copy" data-ddl-copy><svg aria-hidden="true" class="ico"><use href="#i-copy"/></svg><span data-cp-w>Copy</span></button></div>
+            <div class="ddl-card"><pre class="ddl-code" id="ddl-pg" tabindex="0" aria-label="DDL of orders"><span class="l"><span class="q-c">-- shop_prod / shop / public.orders</span></span><span class="l"><span class="q-k">create</span> <span class="q-k">table</span> <span class="q-tb">public.orders</span> (</span><span class="l"><span class="ind">    </span>id          <span class="q-t">bigserial</span> <span class="q-k">primary</span> <span class="q-k">key</span>,</span><span class="l"><span class="ind">    </span>customer_id <span class="q-t">bigint</span> <span class="q-k">not</span> <span class="q-k">null</span>,</span><span class="l"><span class="ind">    </span>status      <span class="q-tb">public.order_status</span> <span class="q-k">not</span> <span class="q-k">null</span> <span class="q-k">default</span> <span class="q-s">'pending'</span>,</span><span class="l"><span class="ind">    </span>total       <span class="q-t">numeric</span>(<span class="q-n">12</span>,<span class="q-n">2</span>) <span class="q-k">not</span> <span class="q-k">null</span>,</span><span class="l"><span class="ind">    </span>currency    <span class="q-t">char</span>(<span class="q-n">3</span>) <span class="q-k">not</span> <span class="q-k">null</span> <span class="q-k">default</span> <span class="q-s">'USD'</span>,</span><span class="l"><span class="ind">    </span>created_at  <span class="q-t">timestamptz</span> <span class="q-k">not</span> <span class="q-k">null</span> <span class="q-k">default</span> <span class="q-f">now</span>(),</span><span class="l"><span class="ind">    </span>shipped_at  <span class="q-t">timestamptz</span>,</span><span class="l"><span class="ind">    </span>meta        <span class="q-t">jsonb</span>,</span><span class="l"><span class="ind">    </span><span class="q-k">constraint</span> orders_total_check <span class="q-k">check</span> (total >= <span class="q-n">0</span>),</span><span class="l"><span class="ind">    </span><span class="q-k">constraint</span> orders_customer_id_fkey <span class="q-k">foreign</span> <span class="q-k">key</span> (customer_id)</span><span class="l"><span class="ind">        </span><span class="q-k">references</span> <span class="q-tb">public.customers</span> (id) <span class="q-k">on</span> <span class="q-k">delete</span> <span class="q-k">restrict</span></span><span class="l">);</span><span class="l"><span class="q-k">create</span> <span class="q-k">index</span> orders_customer_id_idx <span class="q-k">on</span> <span class="q-tb">public.orders</span> <span class="q-k">using</span> btree (customer_id);</span><span class="l"><span class="q-k">create</span> <span class="q-k">index</span> orders_status_created_at_idx <span class="q-k">on</span> <span class="q-tb">public.orders</span> <span class="q-k">using</span> btree (status, created_at <span class="q-k">desc</span>);</span><span class="l"><span class="q-k">comment</span> <span class="q-k">on</span> <span class="q-k">table</span> <span class="q-tb">public.orders</span> <span class="q-k">is</span> <span class="q-s">'One row per checkout. Totals are in the order''s own currency.'</span>;</span><span class="l"><span class="q-k">comment</span> <span class="q-k">on</span> <span class="q-k">column</span> <span class="q-tb">public.orders</span>.meta <span class="q-k">is</span> <span class="q-s">'Whatever the storefront sent along, as is.'</span>;</span></pre><pre class="ddl-code" id="ddl-my" tabindex="0" aria-label="DDL of orders" hidden><span class="l"><span class="q-c">-- legacy_cms / cms.orders</span></span><span class="l"><span class="q-k">CREATE</span> <span class="q-k">TABLE</span> <span class="q-tb">`orders`</span> (</span><span class="l"><span class="ind">  </span><span class="q-tb">`id`</span> <span class="q-t">bigint</span> <span class="q-k">NOT</span> <span class="q-k">NULL</span> <span class="q-k">AUTO_INCREMENT</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`customer_id`</span> <span class="q-t">bigint</span> <span class="q-k">NOT</span> <span class="q-k">NULL</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`status`</span> <span class="q-t">varchar</span>(<span class="q-n">16</span>) <span class="q-k">NOT</span> <span class="q-k">NULL</span> <span class="q-k">DEFAULT</span> <span class="q-s">'pending'</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`total`</span> <span class="q-t">decimal</span>(<span class="q-n">12</span>,<span class="q-n">2</span>) <span class="q-k">NOT</span> <span class="q-k">NULL</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`currency`</span> <span class="q-t">char</span>(<span class="q-n">3</span>) <span class="q-k">NOT</span> <span class="q-k">NULL</span> <span class="q-k">DEFAULT</span> <span class="q-s">'USD'</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`created_at`</span> <span class="q-t">datetime</span> <span class="q-k">NOT</span> <span class="q-k">NULL</span> <span class="q-k">DEFAULT</span> <span class="q-k">CURRENT_TIMESTAMP</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`shipped_at`</span> <span class="q-t">datetime</span> <span class="q-k">DEFAULT</span> <span class="q-k">NULL</span>,</span><span class="l"><span class="ind">  </span><span class="q-tb">`meta`</span> <span class="q-t">json</span> <span class="q-k">DEFAULT</span> <span class="q-k">NULL</span>,</span><span class="l"><span class="ind">  </span><span class="q-k">PRIMARY</span> <span class="q-k">KEY</span> (<span class="q-tb">`id`</span>),</span><span class="l"><span class="ind">  </span><span class="q-k">KEY</span> <span class="q-tb">`orders_customer_id_idx`</span> (<span class="q-tb">`customer_id`</span>),</span><span class="l"><span class="ind">  </span><span class="q-k">KEY</span> <span class="q-tb">`orders_status_created_at_idx`</span> (<span class="q-tb">`status`</span>,<span class="q-tb">`created_at`</span> <span class="q-k">DESC</span>),</span><span class="l"><span class="ind">  </span><span class="q-k">CONSTRAINT</span> <span class="q-tb">`orders_customer_id_fkey`</span> <span class="q-k">FOREIGN</span> <span class="q-k">KEY</span> (<span class="q-tb">`customer_id`</span>) <span class="q-k">REFERENCES</span> <span class="q-tb">`customers`</span> (<span class="q-tb">`id`</span>)</span><span class="l">) <span class="q-k">ENGINE</span>=InnoDB <span class="q-k">DEFAULT</span> <span class="q-k">CHARSET</span>=utf8mb4 <span class="q-k">COLLATE</span>=utf8mb4_0900_ai_ci;</span></pre></div>
+          </div>
         </section>
       </div>
     </main>
@@ -452,7 +497,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     <button type="button" class="ac-item enum-item" role="option" data-v="cancelled" tabindex="-1"><svg aria-hidden="true" class="ico enum-cur"><use href="#i-check"/></svg><span class="ac-name">cancelled</span></button>
   </div>
   <p class="enum-none muted" id="enum-none" hidden>No value of order_status starts with that</p>
-</div>
+</div><div class="toast" role="status" id="ddl-toast" hidden></div>
 </div>
 <script>
   const $ = (s, el = document) => el.querySelector(s);
@@ -1534,10 +1579,14 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     close(); strict = false; failNext = false;
     for (const e of Object.keys(ENGINES)) ENGINES[e].cols = structuredClone(BASE[e].cols);
     const col = k.startsWith("col-") || k === "columns";
-    view = col ? "columns" : ["indexes"].includes(k) ? k : "rows";
+    view = col ? "columns" : ["indexes", "size"].includes(k) ? k : k.startsWith("ddl") ? "ddl" : "rows";
+    $$(".menu:not([hidden])").forEach((m) => { m.hidden = true; });
+    $$(".row.menu-open").forEach((r) => r.classList.remove("menu-open"));
+    if (k === "row-menu") setTimeout(() => $$(".row").find((r) => r.dataset.path === "public/tables/orders")?.querySelector(".row-more")?.click(), 0);
     where.value = k === "no-match" ? "status = 'lost'" : DEFAULT_WHERE;
     state = { "no-match": "empty", loading: "loading" }[k] || "full";
-    load(k === "col-mysql" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
+    load(k === "col-mysql" || k === "ddl-mysql" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
+    ddlShow(k);
     const by = (n) => rows.find((r) => r.orig?.name === n);
     if (["col-edit", "col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) {
       by("status").cur.name = "state";
@@ -1571,6 +1620,31 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     if (["col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) review();
     if (k === "col-fail") $("#col-form").requestSubmit();
   };
+
+  // DDL (T28): Postgres's text is rebuilt from the catalog, MySQL's is SHOW CREATE TABLE's. Copy answers with the check
+  // for 1.2 s (T01); Open in a console opens a new query tab holding the text, nothing run.
+  const ddlToast = $("#ddl-toast");
+  let ddlT;
+  const ddlSay = (t) => { ddlToast.textContent = t; ddlToast.hidden = false; clearTimeout(ddlT); ddlT = setTimeout(() => { ddlToast.hidden = true; }, 2400); };
+  const ddlCopy = $("#ddl-copy"), ddlCopyRest = ddlCopy.innerHTML;
+  let copyT;
+  function copied(on) {
+    clearTimeout(copyT);
+    ddlCopy.innerHTML = ddlCopyRest; ddlCopy.removeAttribute("data-copied"); ddlCopy.title = "Copy the DDL";
+    if (!on) return;
+    $("use", ddlCopy).setAttribute("href", "#i-check"); $("[data-cp-w]", ddlCopy).textContent = "Copied";
+    ddlCopy.title = "Copied"; ddlCopy.setAttribute("data-copied", "");
+  }
+  ddlCopy.addEventListener("click", () => { copied(true); copyT = setTimeout(() => copied(false), 1200); });
+  $("#ddl-console").addEventListener("click", () => ddlSay("Opened in Query 6. Nothing runs until you hit Run."));
+  function ddlShow(k) {
+    const my = engine === "mysql";
+    $("#ddl-pg").hidden = my; $("#ddl-my").hidden = !my;
+    $("#ddl-src").textContent = my ? "As MySQL's SHOW CREATE TABLE gives it, without the next AUTO_INCREMENT value." : "Rebuilt from the catalog: columns, keys, checks, indexes and comments.";
+    copied(k === "ddl-copied");
+    ddlToast.hidden = true;
+    if (k === "ddl-console") ddlSay("Opened in Query 6. Nothing runs until you hit Run.");
+  }
 pvStart();
 </script>
 </body>

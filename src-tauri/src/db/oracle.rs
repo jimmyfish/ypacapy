@@ -31,6 +31,7 @@ use super::sql_run::{self, Failed, Fault, RunErr};
 use super::*;
 
 mod connect;
+mod ddl;
 mod edits;
 mod errors;
 mod output;
@@ -50,7 +51,7 @@ use sessions::{call_wait, stop_blocking, Leased, Sessions, Stopping};
 
 pub use edits::apply_edits;
 pub use run::run;
-pub use schema::{schema_objects, table_columns, table_info};
+pub use schema::{schema_objects, sizes, table_columns, table_info};
 pub(in crate::db) use schema::{is_pk, OWN_TABLES, TYPE_OF};
 
 /// Sessions one connection has signed in at a time (runs, saves and catalog reads); one more waits for one to come back
@@ -106,6 +107,8 @@ pub struct OrOpen {
     /// the schema a session starts in, as signing in found it (the user's when Oracle said none): the query line's
     /// default, and where a run that moved its session puts it back
     pub schema: String,
+    /// the user signed in: OPS. Its own schema reads the USER_ views; another's needs the DBA_ ones (sizes).
+    user: String,
     /// the service or SID the query line names: ERPPDB1
     pub service: String,
 }
@@ -176,12 +179,13 @@ impl Kept for OrOpen {
             idle::drop_off(c);
             return Err(open_err(&OrErr::of(&e), conn));
         }
-        let schema = if about.schema.is_empty() { about.user } else { about.schema };
+        let schema = if about.schema.is_empty() { about.user.clone() } else { about.schema };
         Ok(OrOpen {
             sessions: Arc::new(Sessions::new(cfg, conn.connect_wait(), c)),
             server: run::short_server(&about.server),
             product: about.server,
             schema,
+            user: about.user,
             service: service_label(conn),
         })
     }
@@ -276,6 +280,12 @@ impl EngineDriver for Oracle {
     }
     async fn links(&self, open: &OrOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
         erd::oracle::links(open, schema).await
+    }
+    async fn sizes(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, table: Option<&str>) -> Result<Sizes, String> {
+        sizes(state, conn, schema, table).await
+    }
+    async fn ddl(&self, state: &DbState, conn: &Conn, _database: &str, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
+        ddl::ddl(state, conn, schema, target).await
     }
     /// The server closed the session: Oracle rolls a statement back when its session dies
     fn lost_hint(&self, conn: &Conn) -> String {

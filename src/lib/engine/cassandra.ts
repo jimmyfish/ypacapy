@@ -11,7 +11,7 @@ const GEN = genUrl(SCHEMES);
 export const cassandra: EngineDef = {
   group: "Wide-column",
   caps: {
-    ...SQL, ...facts("cassandra"), stop: { write: "Cassandra can't stop a request it started, so this write may still land after you stop it." },
+    ...SQL, ...facts("cassandra"), ddl: "schema", stop: { write: "Cassandra can't stop a request it started, so this write may still land after you stop it." },
     fullName: "Cassandra / ScyllaDB",
     label: "CA",
     words: "cassandra cql scylla scylladb wide column",

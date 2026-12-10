@@ -2,14 +2,14 @@ import "./QuickOpen.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { topModal, useCurrent, useStore } from "../store";
 import { tabName, tabUnsaved } from "../store/kit";
-import type { Tab, TreeTable } from "../types";
-import { caps, treeOfDbs } from "../lib/caps";
+import type { Tab } from "../types";
+import { caps, isViewKind, refreshTreeLabel } from "../lib/caps";
 import { estimate } from "../lib/cells";
 import { family, type Family } from "../lib/engines";
 import { isMod, keyLabel } from "../lib/platform";
 import { marks, score, words } from "../lib/quickOpen";
 import { listAnd } from "../lib/words";
-import { checkUpdates, openSettings } from "../App";
+import { checkUpdates } from "../updates";
 import { ConnTile } from "./ConnTile";
 import { Dialog } from "./Dialog";
 import {
@@ -22,7 +22,9 @@ import {
   CirclePlus,
   ClipboardPaste,
   Eye,
+  FileCode,
   Folder,
+  HardDrive,
   HistoryIcon,
   House,
   Info,
@@ -81,10 +83,12 @@ function Marked({ text, hits }: { text: string; hits?: Set<number> }) {
   );
 }
 
-/** a saved query's folder, "Not saved", or the schema a table or diagram is in */
+/** a saved query's folder, "Not saved", or the schema a table, diagram, sizes or DDL tab is in (a whole database's
+ *  DDL: the database) */
 function whereOf(t: Tab): string {
   if (t.kind === "query") return t.savedId ? `Saved queries${t.savedFolder ? ` / ${t.savedFolder}` : ""}` : "Not saved";
-  if (t.kind === "table" || t.kind === "diagram") return t.schema;
+  if (t.kind === "table" || t.kind === "diagram" || t.kind === "sizes") return t.schema;
+  if (t.kind === "ddl") return t.whole ? t.database || t.schema : t.schema;
   return "";
 }
 
@@ -164,7 +168,6 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
       const open = inConn && session?.status === "open";
       const id = connId ?? "";
       const leaf = can.schemaTree;
-      const refreshLabel = treeOfDbs(conn?.engine) ? `Refresh ${can.db.toLowerCase()}s` : can.scope === "region" ? "Refresh tables" : "Refresh schema";
       const list: { group: string; icon: ReactNode; name: string; where?: string; keys?: string; run: () => void; when?: boolean }[] = [
         // ⌘↵ (the statement at the cursor) and Format live in the editor; everything in the tab is the store's
         { group: "Query", icon: <Play {...ico} />, name: "Run all", keys: "⇧⌘↵", run: () => active && void st.run(active.id), when: open && active?.kind === "query" && active.run.status !== "running" },
@@ -177,9 +180,9 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
           icon: active?.pinned ? <PinOff {...ico} /> : <Pin {...ico} />,
           name: active?.pinned ? "Unpin tab" : "Pin tab",
           run: () => active && st.pinTab(active.id, !active.pinned),
-          when: inConn && !!active && active.kind !== "diagram",
+          when: inConn && !!active && active.kind !== "diagram" && active.kind !== "sizes" && active.kind !== "ddl",
         },
-        { group: "Connection", icon: <RefreshCw {...ico} />, name: refreshLabel, run: () => st.refreshTree(), when: open && !!leaf },
+        { group: "Connection", icon: <RefreshCw {...ico} />, name: refreshTreeLabel(conn?.engine), run: () => st.refreshTree(), when: open && !!leaf },
         { group: "Connection", icon: <Network {...ico} />, name: "Show diagram", where: session?.schema, run: () => session && st.openDiagram(session.schema, null), when: open && can.diagram && !!session?.schema },
         { group: "Connection", icon: <PlugZap {...ico} />, name: "Reconnect", run: () => void st.reconnect(id), when: inConn },
         { group: "Connection", icon: <Unplug {...ico} />, name: "Close connection", run: () => void st.closeConn(id), when: inConn },
@@ -193,7 +196,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
         },
         { group: "View", icon: <HistoryIcon {...ico} />, name: "History", run: () => st.setSide("history"), when: view === "conn" },
         { group: "View", icon: <Bookmark {...ico} />, name: "Saved queries", run: () => st.setSide("saved"), when: view === "conn" },
-        { group: "App", icon: <Settings2 {...ico} />, name: "Settings", keys: "⌘,", run: openSettings },
+        { group: "App", icon: <Settings2 {...ico} />, name: "Settings", keys: "⌘,", run: () => st.openModal({ kind: "settings" }) },
         { group: "App", icon: <CirclePlus {...ico} />, name: "New connection", run: () => st.openModal({ kind: "connect" }) },
         { group: "App", icon: <ClipboardPaste {...ico} />, name: "Import from clipboard", run: () => void st.importClipboard() },
         { group: "App", icon: <Activity {...ico} />, name: "Task manager", keys: "⌥⌘A", run: () => st.openModal({ kind: "tasks" }) },
@@ -223,7 +226,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
         {
           id: `t${t.id}`,
           group: "Open tabs",
-          icon: t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : <TabKindIcon {...ico} />,
+          icon: t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : <TabKindIcon {...ico} />,
           name,
           nameHits: m.name,
           where,
@@ -241,7 +244,6 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
 
     // tables already open as a tab are listed with the tabs
     const openTables = new Set(session.tabs.flatMap((t) => (t.kind === "table" ? [`${t.schema}\u0000${t.table}`] : [])));
-    const isView = (k: TreeTable["kind"]) => k === "view" || (k === "matview" && can.relational?.matviewsIn === "views");
     const leafIcon = tree.leaf === "collection" ? Braces : Table2;
     const things = can.scope === "region" ? "Tables" : `${tree.leaf === "collection" ? "Collections" : "Tables"} and views`;
     const objs: Item[] = [];
@@ -252,7 +254,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
         if (openTables.has(`${schema}\u0000${t.name}`)) continue;
         const m = ws.length ? score(t.name, schema, ws) : { score: 0, name: undefined, where: undefined };
         if (!m) continue;
-        const Kind = t.kind === "view" ? Eye : isView(t.kind) ? Layers : leafIcon;
+        const Kind = t.kind === "view" ? Eye : isViewKind(conn.engine, t.kind) ? Layers : leafIcon;
         const est = estimate(t.estimate);
         objs.push({
           id: `o${schema}\u0000${t.name}`,

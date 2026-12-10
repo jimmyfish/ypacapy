@@ -5,7 +5,7 @@ import type { EngineDef } from "./types";
 
 export const mysql: EngineDef = {
   group: "SQL",
-  caps: { ...SQL, ...facts("mysql"), stop: { via: "KILL QUERY", write: ROLLS_BACK }, label: "MYSQL", words: "mysql", aliases: ["mysql"], drivers: /mysql/, schemes: ["mysql"], dialect: "mysql", sql: MY_SQL, columnTypes: MY_TYPES, scope: "dbSchema" },
+  caps: { ...SQL, ...facts("mysql"), ddl: "schema", sizes: "tables", stop: { via: "KILL QUERY", write: ROLLS_BACK }, label: "MYSQL", words: "mysql", aliases: ["mysql"], drivers: /mysql/, schemes: ["mysql"], dialect: "mysql", sql: MY_SQL, columnTypes: MY_TYPES, scope: "dbSchema" },
   conn: sqlNet("my"),
   alter: "my",
   color: "var(--m-post)",

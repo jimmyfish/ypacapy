@@ -55,7 +55,9 @@
 .structure { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-md) var(--space-md); }
 .structure h4 { margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
 .structure .grid-wrap { margin: 0; overflow: visible; }
-.structure .grid thead th { position: static; }
+.structure .grid thead th { position: static; height: 34px; padding-block: 0; vertical-align: middle; font-size: var(--text-md); }
+.structure .grid thead th:first-child { border-top-left-radius: calc(var(--radius-control) - 1px); }
+.structure .grid thead th:last-child { border-top-right-radius: calc(var(--radius-control) - 1px); }
 
 /* states: loading, empty and error take voidHTTP's .empty and .error-box */
 .state { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -2161,7 +2163,9 @@ body.cards-dragging .group-drop-new { display: flex; }
 .imp-flag { display: inline-flex; align-items: center; gap: var(--space-2xs); margin-top: var(--space-3xs); color: var(--color-muted); font-size: var(--text-sm); }
 .imp-flag .ico { flex-shrink: 0; width: 14px; height: 14px; }
 .imp-flag--warn { color: var(--color-warn); }
-.imp-review { align-self: center; }
+.imp-flag--edit .ico { color: var(--color-link); }
+.imp-review { align-self: center; min-width: 32px; min-height: 32px; border-radius: 8px; }
+.imp-review .ico { width: 16px; height: 16px; }
 /* the clipboard text, folded: used lines in ink with their key lit, the rest quiet; a used line names where it went */
 .imp-raw-btn { display: flex; align-items: center; gap: var(--space-2xs); width: 100%; margin: var(--space-sm) 0 0; padding: var(--space-2xs) 0; border: none; background: none; color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); text-align: left; cursor: pointer; }
 .imp-raw-btn:hover { color: var(--color-ink); }
@@ -2205,6 +2209,13 @@ body.cards-dragging .group-drop-new { display: flex; }
 .cxn-imp-miss { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; color: var(--color-warn); }
 .cxn-imp-miss[hidden] { display: none; }
 .cxn-imp-miss .ico { flex-shrink: 0; width: 14px; height: 14px; }
+/* Review from the import list: what was changed here, unsaved, and the way back to the clipboard's values */
+.cxn-imp-chg { display: flex; align-items: center; gap: var(--space-2xs); margin: var(--space-2xs) 0 0; color: var(--color-ink-2); }
+.cxn-imp-chg[hidden] { display: none; }
+.cxn-imp-chg .ico { flex-shrink: 0; width: 14px; height: 14px; color: var(--color-link); }
+.cxn-imp-chg span { flex: 1; min-width: 0; }
+.cxn-imp-chg .btn { min-height: 28px; padding: 0 var(--space-xs); font-size: var(--text-sm); }
+.cxn .cx-foot .btn[hidden], .cxn-paste[hidden] { display: none; }
 .cxn-imp-map { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--space-md); margin: var(--space-xs) 0 0; padding: var(--space-xs) 0 0 24px; border-top: 1px solid color-mix(in srgb, var(--color-ok) 25%, transparent); }
 .cxn-imp-map[hidden] { display: none; }
 .cxn-imp-map > div { display: contents; }
@@ -2312,3 +2323,80 @@ body.cards-dragging .group-drop-new { display: flex; }
 .dialog.auth .auth-btn--primary[data-copied] .ico { color: inherit; }
 .link[data-copied] { display: inline-flex; align-items: center; gap: 4px; }
 .link[data-copied] .ico { width: 13px; height: 13px; }
+
+/* ---------- sizes (T27): a table's Size view and the schema's sizes tab. Catalog numbers, never a count ---------- */
+.sz-head { display: grid; gap: var(--space-xs); max-width: 640px; padding: var(--space-md) 0 var(--space-xs); }
+.sz-total { display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.sz-total strong { color: var(--color-ink); font: 600 var(--text-2xl)/1.1 var(--font-ui); font-variant-numeric: tabular-nums; }
+/* one stacked bar: table data, indexes, TOAST; each part's width is its share (set inline as --w) */
+.sz-bar { display: flex; gap: 2px; height: 10px; border-radius: var(--radius-pill); overflow: hidden; background: var(--color-paper-3); }
+.sz-seg { flex: 0 0 var(--w); min-width: 3px; }
+.sz-data { background: var(--tag-river); }
+.sz-idx { background: var(--tag-amethyst); }
+.sz-toast { background: var(--tag-sunflower); }
+.sz-legend { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-lg); margin: 0; font-size: var(--text-sm); }
+.sz-legend > div { display: flex; align-items: baseline; gap: var(--space-2xs); }
+.sz-legend dt { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-muted); }
+.sz-legend dd { margin: 0; color: var(--color-ink); font-family: var(--font-table); font-variant-numeric: tabular-nums; }
+.sz-key { width: 8px; height: 8px; border-radius: 2px; }
+.sz-db { margin: 0 0 var(--space-sm); color: var(--color-muted); font-size: var(--text-sm); }
+.sz-grid td.num { font-family: var(--font-table); font-variant-numeric: tabular-nums; }
+.sz-grid td.sz-sum { font-weight: 600; }
+.sz-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.sz-body > .state { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.sz-body > .state[hidden] { display: none; }
+.sz-body .req-title { align-items: center; }
+.sz-body .req-title .btn-refresh { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; margin-left: auto; }
+/* sortable heads: the whole head is the button; the arrow shows on the sorted column only */
+.sz-tables th[data-sz-k] { padding: 0; }
+.sz-sort { display: inline-flex; align-items: center; gap: var(--space-3xs); width: 100%; height: 100%; padding: 0 var(--space-md); border: none; background: none; color: inherit; font: inherit; cursor: pointer; }
+.sz-tables th.num .sz-sort { justify-content: flex-end; }
+.sz-sort:hover { color: var(--color-ink); }
+.sz-sort:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.sz-sort .sz-dir { width: 12px; height: 12px; visibility: hidden; }
+th[aria-sort] .sz-sort { color: var(--color-ink); }
+th[aria-sort] .sz-dir { visibility: visible; }
+th[aria-sort="ascending"] .sz-dir { transform: rotate(180deg); }
+.sz-open { padding: 0; border: none; background: none; color: var(--color-link); font: inherit; cursor: pointer; }
+.sz-open:hover { text-decoration: underline; text-underline-offset: 3px; }
+.sz-open:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 2px; }
+/* each table's share, against the biggest table: a quiet bar, the numbers carry the meaning */
+.sz-tables .sz-share-h, .sz-tables .sz-share { width: 140px; }
+.sz-share-bar { display: block; width: var(--w); min-width: 2px; height: 6px; border-radius: var(--radius-pill); background: var(--tag-river); opacity: 0.45; }
+.sz-tables tr:hover .sz-share-bar { opacity: 1; }
+.sz-note { display: flex; align-items: flex-start; gap: var(--space-2xs); max-width: 640px; margin: var(--space-md) 0 0; color: var(--color-muted); font-size: var(--text-sm); line-height: 1.45; }
+/* the icon box is one line tall (1.45em, the note's line-height): the 14px glyph centres on the first line at any font size */
+.sz-note .ico { width: 14px; height: 1.45em; flex-shrink: 0; }
+
+/* ---------- T28: DDL, a table's (its DDL view) and a schema's or database's (a tab of its own) ----------
+   One numbered, coloured listing in a card, the diagram's code look at full width. Copy, Save and Open in a console sit
+   on the line above; on the schema tab the chips there jump to a part of the script. */
+.structure.ddl { display: flex; flex-direction: column; gap: var(--space-sm); padding-top: var(--space-sm); }
+.structure.ddl[hidden] { display: none; }
+.ddl-tools { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-xs); }
+.ddl-src { flex: 1; min-width: 0; margin: 0; color: var(--color-muted); font-size: var(--text-sm); }
+.ddl-jump { display: flex; flex: 1; flex-wrap: wrap; gap: var(--space-2xs); min-width: 0; }
+.ddl-jump[hidden] { display: none; }
+.ddl-chip { display: inline-flex; align-items: center; gap: var(--space-2xs); height: 28px; padding: 0 var(--space-xs); border: 1px solid var(--color-rule); border-radius: var(--radius-pill); background: var(--color-paper); color: var(--color-ink-2); font: inherit; font-size: var(--text-sm); cursor: pointer; }
+.ddl-chip .n { color: var(--color-muted); font-family: var(--font-table); font-variant-numeric: tabular-nums; }
+.ddl-chip:hover { border-color: var(--color-field-edge); color: var(--color-ink); }
+.ddl-chip:active { background: var(--color-paper-2); }
+.ddl-chip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.ddl-card { display: flex; border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); overflow: hidden; }
+.ddl-card--tall { flex: 1; min-height: 0; }
+.ddl-code { flex: 1; min-width: 0; margin: 0; padding: var(--space-xs) var(--space-sm) var(--space-xs) var(--space-xs); overflow: auto; color: var(--color-ink); font: var(--text-code)/1.65 var(--font-mono); white-space: pre; counter-reset: ln; -webkit-user-select: text; user-select: text; }
+.ddl-code[hidden] { display: none; }
+.ddl-code:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.ddl-code .l { display: block; }
+.ddl-code .l::before { counter-increment: ln; content: counter(ln); display: inline-block; box-sizing: content-box; width: 3ch; margin-right: var(--space-sm); padding-right: var(--space-xs); border-right: 1px solid var(--color-rule); color: var(--color-placeholder); text-align: right; -webkit-user-select: none; user-select: none; }
+.ddl-code .l.ddl-at { background: var(--color-accent-soft); }
+.ddl-note { margin-top: 0; }
+.ddl-body { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.ddl-body > .state { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.ddl-body > .state[hidden] { display: none; }
+.ddl-body .structure.ddl { overflow: hidden; }
+.ddl-body .req-title { align-items: center; }
+.ddl-body .ddl-scope { margin-left: auto; }
+.ddl-body .req-title .btn-refresh { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; }
+.ddl-body .structure.ddl { padding-top: 0; }
+.ddl-dlg .ddl-dlg-code { height: auto; max-height: 360px; }

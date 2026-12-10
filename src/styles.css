@@ -165,6 +165,12 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 /* an empty tree centres its message in the whole sidebar height */
 .tree > .empty { height: 100%; }
 .link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 3px; }
+/* a copy button that just copied (useCopied, data-copied for 1.2 s): its check in the ok green (preview copy.html).
+   On a filled button (.auth-btn--primary) the check keeps the button's text colour: green on the accent would hardly show */
+.icon-btn[data-copied] .ico, .btn[data-copied] .ico, .link[data-copied] .ico { color: var(--color-ok); }
+.dialog.auth .auth-btn--primary[data-copied] .ico { color: inherit; }
+.link[data-copied] { display: inline-flex; align-items: center; gap: 4px; }
+.link[data-copied] .ico { width: 13px; height: 13px; }
 /* response */
 .response { display: flex; flex-direction: column; min-height: 0; flex: 1.1; }
 .response .subtabs { border-bottom: none; }

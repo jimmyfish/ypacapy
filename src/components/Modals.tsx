@@ -7,6 +7,7 @@ import { ConfirmAsk, GuardAsk, PromptAsk, SaveQueryAsk } from "./Ask";
 import { TaskManagerModal } from "./TaskManager";
 import { ConnectModal } from "./ConnectModal";
 import { ImportModal } from "./ImportModal";
+import { QuickOpen } from "./QuickOpen";
 
 /**
  * The store's open dialogs, the last on top (an ask over Settings or the connection dialog). Each is keyed by its seq,
@@ -63,5 +64,7 @@ function One({ m, onClose }: { m: Modal; onClose: () => void }) {
       return <TaskManagerModal onClose={onClose} />;
     case "import":
       return <ImportModal result={m.result} onClose={onClose} />;
+    case "quickopen":
+      return <QuickOpen actions={m.actions} onClose={onClose} />;
   }
 }

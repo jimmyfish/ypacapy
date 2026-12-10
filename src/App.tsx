@@ -43,8 +43,17 @@ function closeTabOrModal() {
     if (ses?.activeTabId) s.closeTab(ses.activeTabId);
   }
 }
-/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
-const openSettings = () => useStore.getState().openModal({ kind: "settings" });
+/** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux; ⇧⌘P's Settings). */
+export const openSettings = () => useStore.getState().openModal({ kind: "settings" });
+/** "Check for Updates…" (the app menu, ⇧⌘P): the chip's popover when there is something to act on, otherwise
+ *  Settings > Updates */
+export async function checkUpdates() {
+  const u = useUpdates.getState();
+  const busy = ["downloading", "installing", "ready"].includes(u.state.kind);
+  const s = busy ? u.state : await u.check();
+  if (s.kind === "available" || busy) u.setPopover(true);
+  else useStore.getState().openModal({ kind: "settings", section: "updates" });
+}
 
 
 /**
@@ -240,7 +249,7 @@ export default function App() {
     void useUpdates.getState().check({ quiet: true });
   }, [loaded]);
 
-  // app-wide keys: ⌘T new query, ⌘\ sidebar, ⌘S save; ⌘W and ⌘, come from the native menu
+  // app-wide keys: ⌘T new query, ⌘\ sidebar, ⌘S save, ⌘P quick open, ⇧⌘P actions; ⌘W and ⌘, come from the native menu
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
@@ -255,8 +264,14 @@ export default function App() {
           return;
         }
       }
+      // quick open over another dialog never opens; while it's open, its own keys swap or close it (QuickOpen.tsx)
       if (topModal(s)) return;
-      if (e.key === "t" && s.view === "conn") {
+      if (e.key.toLowerCase() === "p" && !e.altKey) {
+        e.preventDefault();
+        // ⌘P finds the tables of the connection in front, so only there; ⇧⌘P's actions open anywhere
+        const ses = s.currentId ? s.sessions[s.currentId] : undefined;
+        if (e.shiftKey || (s.view === "conn" && ses)) s.openModal({ kind: "quickopen", actions: e.shiftKey });
+      } else if (e.key === "t" && s.view === "conn") {
         e.preventDefault();
         s.newQueryTab();
       } else if (e.key === "\\") {
@@ -280,14 +295,7 @@ export default function App() {
       listen<{ id: string; state: Link }>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),
       // "About ypacapy" opens our own dialog instead of the native panel
       listen("menu:about", () => useStore.getState().openModal({ kind: "about" })),
-      // "Check for Updates…": the chip's popover when there is something to act on, otherwise Settings > Updates
-      listen("menu:check-updates", async () => {
-        const u = useUpdates.getState();
-        const busy = ["downloading", "installing", "ready"].includes(u.state.kind);
-        const s = busy ? u.state : await u.check();
-        if (s.kind === "available" || busy) u.setPopover(true);
-        else useStore.getState().openModal({ kind: "settings", section: "updates" });
-      }),
+      listen("menu:check-updates", checkUpdates),
     ];
     return () => {
       for (const p of offs) p.then((off) => off());

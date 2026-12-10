@@ -112,3 +112,15 @@ body { display: flex; flex-direction: column; }
 .ic-uses { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); margin-top: var(--space-xs); }
 .ic-uses .ic-cur { background: var(--fg); }
 .ic-pick { display: inline-flex; align-items: center; gap: var(--space-2xs); padding: 4px var(--space-xs); border-radius: var(--radius-control); background: var(--color-paper-2); color: var(--color-ink); font-size: var(--text-sm); }
+
+/* Copy buttons (copy.html, T01): each copy button in a strip of what it copies, with what it does today */
+.cp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: var(--space-md); max-width: 1180px; }
+.cp-item { display: flex; flex-direction: column; min-width: 0; padding: var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
+.cp-stage { display: flex; align-items: center; gap: var(--space-xs); min-height: 44px; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); background: var(--color-paper-2); }
+.cp-sample { flex: 1; min-width: 0; overflow: hidden; color: var(--color-ink-2); font: var(--text-sm) var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.cp-sample--ui { font-family: var(--font-ui); white-space: normal; }
+.cp-stage .auth-btn { width: auto; min-width: 0; }
+.cp-today { margin: var(--space-xs) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
+.cp-today::before { content: "Today: "; font-weight: 600; }
+/* the code dialog's Copy keeps its dialog look (.dialog.auth) without the dialog's box */
+.cp-stage .cp-in-dlg { display: contents; }

@@ -13,11 +13,11 @@ import { Select } from "./Select";
 import { useDismiss } from "../lib/usePopover";
 import { CodeEditor } from "./CodeEditor";
 import { esc } from "../lib/dialect";
-import { ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
+import { Check, ChevronsLeft, Copy, Inbox, Info, KeyRound, Pencil, RefreshCw, SearchX, SquareCode, Timer, ico, icoC } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { RunBody } from "./RunBody";
 import { isMod, keyLabel } from "../lib/platform";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { outcomeOf } from "../lib/runState";
 import { useModKey } from "../lib/useRunKey";
 import { isJson, jsonLinesHtml, jsonTokens, minifyJson, prettyJson } from "../lib/jsonTokens";
@@ -197,6 +197,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   // ⌘R reads the page again
   useModKey("r", () => void st.readKey(tab.id, { page: tab.page }));
 
+  // the key name's and the value's Copy: the check for a moment after it copies
+  const { copied, copy: copyNow } = useCopied();
   if (!conn || !session) return null;
   const open = session.status === "open";
   // a hash's values are edited in the grid: HSET for the changed ones, HDEL for the deleted fields
@@ -241,7 +243,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const console_ = () => {
     st.newQueryTab(`${readWhole(type, redisArg(tab.key))}\n`, tab.key);
   };
-  const copy = () => void copyText(tab.key, tab.key);
+  const copy = () => void copyNow(tab.key, tab.key, "key");
 
   const n = d?.rows.length ?? 0;
   // where this page sits: an index for lists and sorted sets; HSCAN, SSCAN and streams have no position
@@ -374,8 +376,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             </button>
           )}
           <span className="res-actions">
-            <button type="button" className="icon-btn" title="Copy the value" aria-label="Copy the value" onClick={() => void copyText(d.value ?? "", "the value")}>
-              <Copy {...ico} />
+            <button type="button" className="icon-btn" title={copied("value") ? "Copied" : "Copy the value"} aria-label="Copy the value" data-copied={copied("value") || undefined} onClick={() => void copyNow(d.value ?? "", "the value", "value")}>
+              {copied("value") ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
           </span>
         </div>
@@ -472,8 +474,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
               <span className="rk-head">{tab.key}</span>
             )}
           </h2>
-          <button type="button" className="icon-btn" title="Copy the key name" aria-label="Copy the key name" onClick={copy}>
-            <Copy {...ico} />
+          <button type="button" className="icon-btn" title={copied("key") ? "Copied" : "Copy the key name"} aria-label="Copy the key name" data-copied={copied("key") || undefined} onClick={copy}>
+            {copied("key") ? <Check {...ico} /> : <Copy {...ico} />}
           </button>
         </div>
         <div className="mq-actions">

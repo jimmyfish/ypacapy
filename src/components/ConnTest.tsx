@@ -4,12 +4,12 @@ import { uid } from "../store";
 import { api, errText } from "../lib/api";
 import { ENGINES, ENGINE_FULL_NAME, ENGINE_NAME, caps } from "../lib/caps";
 import { connSpec } from "../lib/connSpec";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { family } from "../lib/engines";
 import type { TestLine } from "../lib/testLine";
 import type { ConnDraft } from "../lib/connDraft";
 import type { Conn, Engine } from "../types";
-import { CircleAlert, CircleCheck, TriangleAlert, ico } from "./Icon";
+import { Check, CircleAlert, CircleCheck, TriangleAlert, ico } from "./Icon";
 
 /** The Connect dialog's Test connection: the line under the tabs, and the test it runs. The engines' own words in
  *  the line are reached through connSpec's test (testing, ok and fail). */
@@ -69,12 +69,13 @@ export function useConnTest() {
   return { line, setLine, testing: line?.kind === "testing", stop, run };
 }
 
-/** Copy the command: copies it, then says Copied */
+/** Copy the command: copies it, then says Copied with the check for a moment */
 function CopyCommand({ command }: { command: string }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   return (
-    <button type="button" className="link" onClick={() => void copyText(command, "the command").then((ok) => setCopied(ok))}>
-      {copied ? "Copied" : "Copy the command"}
+    <button type="button" className="link" data-copied={copied() || undefined} onClick={() => void copy(command, "the command")}>
+      {copied() && <Check {...ico} />}
+      {copied() ? "Copied" : "Copy the command"}
     </button>
   );
 }

@@ -6,12 +6,12 @@ import { duration, stamp } from "../lib/time";
 import { family } from "../lib/engines";
 import { caps } from "../lib/caps";
 import { EmptyState } from "./EmptyState";
-import { ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
+import { Check, ChevronUp, ChevronsDownUp, CircleAlert, CircleCheck, CircleStop, CircleX, Copy, Info, Pencil, Radio, Search, Shredder, SquareCode, SquareTerminal, ico, icoC } from "./Icon";
 import type { Engine } from "../types";
 import { keyLabel } from "../lib/platform";
 import { lineSegs, markErr, type Hist } from "../lib/consoleSegs";
 import { Segs } from "./Segs";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { dragResize } from "../lib/dragResize";
 import { useModKey } from "../lib/useRunKey";
 
@@ -44,7 +44,8 @@ function Stmt({ text, history, engine }: { text: string; history: Hist; engine?:
 }
 
 /** an opened row: the outcome on the left, the statement as the editor shows it on the right */
-function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; history: Hist; engine: Engine; onCopy: () => void; onOpen: () => void }) {
+function EntryCard({ e, history, engine, onOpen }: { e: ConsoleEntry; history: Hist; engine: Engine; onOpen: () => void }) {
+  const { copied, copy } = useCopied();
   const lines = useMemo(() => markErr(lineSegs(e.text, history, engine), e.error), [e.text, e.error, history, engine]);
   const { lang, says, name } = caps(engine);
   const [tone, Ico, head, sub] =
@@ -87,8 +88,8 @@ function EntryCard({ e, history, engine, onCopy, onOpen }: { e: ConsoleEntry; hi
           <span className="ch-lang">{lang}</span>
           <span className="ch-count">{lines.length === 1 ? "1 line" : `${lines.length} lines`}</span>
           <span className="ch-x-acts">
-            <button type="button" className="icon-btn" aria-label="Copy the statement" title="Copy the statement" onClick={onCopy}>
-              <Copy {...ico} />
+            <button type="button" className="icon-btn" aria-label="Copy the statement" title={copied() ? "Copied" : "Copy the statement"} data-copied={copied() || undefined} onClick={() => void copy(e.text, "the statement")}>
+              {copied() ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
             <button type="button" className="btn btn--quiet" onClick={onOpen}>
               <SquareCode {...ico} />
@@ -217,7 +218,6 @@ export function ConsoleHistory() {
 
   if (!conn) return null;
   const st = useStore.getState();
-  const copy = (text: string) => void copyText(text, "the statement");
   // one at a time: opening a row closes whichever was open
   const flip = (k: number) =>
     setOpened((s) => {
@@ -358,7 +358,7 @@ export function ConsoleHistory() {
                       <span className="ch-ms">{duration(Math.round(e.ms))}</span>
                     </button>
                     <Fold open={isOpen}>
-                      <EntryCard e={e} history={history} engine={conn.engine} onCopy={() => void copy(e.text)} onOpen={() => st.newQueryTab(`${e.text.trimEnd()}\n`)} />
+                      <EntryCard e={e} history={history} engine={conn.engine} onOpen={() => st.newQueryTab(`${e.text.trimEnd()}\n`)} />
                     </Fold>
                   </li>
                 );

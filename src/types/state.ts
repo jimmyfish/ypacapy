@@ -247,9 +247,9 @@ export interface Session {
   info?: OpenInfo;
   database: string;
   schema: string;
-  /** the schema tree, per schema, cached for the session (Refresh, DDL and Reconnect clear it) */
+  /** the schema tree, per schema, cached for the session (Refresh, DDL and Reconnect read it again and merge; a database switch clears it) */
   tree: Record<string, SchemaNode>;
-  /** columns autocomplete has read, per "schema.table"; cleared with the tree */
+  /** columns autocomplete has read, per "schema.table"; cleared by Refresh, a database switch and a lost run (read again as needed) */
   columns: Record<string, ColumnsEntry>;
   expanded: Record<string, boolean>;
   /** Redis: the keys the tree read with SCAN */

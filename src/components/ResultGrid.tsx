@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { isDyType, kindOf } from "../lib/cells";
 import { TYPE_ICON } from "../lib/typeIcons";
 import { api, errText } from "../lib/api";
-import { copyText } from "../lib/copyText";
+import { copyText, useCopied } from "../lib/copyText";
 import { useModKey } from "../lib/useRunKey";
 import { NO_EDITS, addItem, applied, editCell, editCount, editPlan, editWay, isMissing, isRemoved, keyCols, removable, revertCell, toggleDelete, toggleRemove, type CellDone, type Edits, type GridEdit } from "../lib/edit";
 import { editsAt, useStore } from "../store";
@@ -15,7 +15,7 @@ import { PointerMenu, SEP, type MenuItem } from "./PointerMenu";
 import { EnumEditor } from "./EnumEditor";
 import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
-import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
+import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, Check, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
 
 export interface ColKey {
@@ -109,6 +109,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   const editingRef = useRef(editing);
   editingRef.current = editing;
   const [saving, setSaving] = useState(false);
+  // the inspector's Copy value: the check for a moment after it copies
+  const insCopy = useCopied();
   /** the last save's error; row: the row (index into set.rows) whose statement failed, when the error names one.
    *  Once every change is dropped there's nothing left to fail, so it shows only while changes are pending */
   const [errAt, setErrAt] = useState<{ set: ResultSet; err: SaveError; row: number | null } | null>(null);
@@ -650,13 +652,13 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
               >
                 {removedAt(order[sel.r], sel.c) ? <Undo2 {...ico} /> : <Shredder {...ico} />}
               </button>
-              <button type="button" className="icon-btn ins-copy" title="Copy value" aria-label="Copy value" disabled={value == null || selMissing} onClick={() => value != null && void copyText(value, "the value")}>
-                <Copy {...ico} />
+              <button type="button" className="icon-btn ins-copy" title={insCopy.copied() ? "Copied" : "Copy value"} aria-label="Copy value" data-copied={insCopy.copied() || undefined} disabled={value == null || selMissing} onClick={() => value != null && void insCopy.copy(value, "the value")}>
+                {insCopy.copied() ? <Check {...ico} /> : <Copy {...ico} />}
               </button>
             </div>
           ) : (
-            <button type="button" className="icon-btn ins-copy" title="Copy value" aria-label="Copy value" disabled={value == null || selMissing} onClick={() => value != null && void copyText(value, "the value")}>
-              <Copy {...ico} />
+            <button type="button" className="icon-btn ins-copy" title={insCopy.copied() ? "Copied" : "Copy value"} aria-label="Copy value" data-copied={insCopy.copied() || undefined} disabled={value == null || selMissing} onClick={() => value != null && void insCopy.copy(value, "the value")}>
+              {insCopy.copied() ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
           )}
           {keyNote && (

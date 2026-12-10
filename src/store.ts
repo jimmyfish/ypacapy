@@ -8,7 +8,8 @@ import { parseImport } from "./lib/connImport";
 import { forgetPages, type RestSpec } from "./lib/tabPages";
 import { family } from "./lib/engines";
 import type { Ctx, Modal, State } from "./store/types";
-import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, uid, withoutTabs } from "./store/kit";
+import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, rereadSchemas, uid, withoutTabs } from "./store/kit";
+import { droppedTables, mergeSchemaObjects } from "./lib/treeMerge";
 import { flushSoon, flushWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
 import { writeActions } from "./store/writes";
@@ -84,8 +85,8 @@ export const useStore = create<State>()((set, get) => {
   };
   /**
    * The tree, read as the connection's family reads it (families.ts): Elasticsearch and Qdrant read their own, Redis
-   * SCANs its keys from the start with the pattern it had, SQL and MongoDB read `schemas`. back: only what isn't
-   * loaded (or what the run that lost the connection cleared) reads again.
+   * SCANs its keys from the start with the pattern it had, SQL and MongoDB read `schemas` (a loaded one merges). back:
+   * SQL and MongoDB read their kept tree again; the others only what isn't loaded.
    */
   const loadTree: Ctx["loadTree"] = (id, how, schemas) => {
     const s = get().sessions[id];
@@ -269,8 +270,8 @@ export const useStore = create<State>()((set, get) => {
       // an opening tab says Connecting until it opens; a failed open shows its own error
       if (s?.status !== "open" || s.link === link) return;
       patchSession(id, (x) => ({ link, downAt: link === "connected" ? undefined : x.downAt ?? Date.now() }));
-      // back after a run lost it: the tree that run cleared reads again
-      if (link === "connected") loadTree(id, "back", s.schema ? [s.schema] : []);
+      // back after a drop: the kept tree reads again and merges, so what changed meanwhile shows up
+      if (link === "connected") loadTree(id, "back", rereadSchemas(s.tree, s.schema));
     },
 
     async setDatabase(db) {
@@ -331,19 +332,38 @@ export const useStore = create<State>()((set, get) => {
 
     async loadSchema(schema, connId) {
       const id = connId ?? get().currentId;
-      if (!id) return;
+      if (!id) return false;
       const s = get().sessions[id];
-      if (!s) return;
+      if (!s) return false;
       const { database } = s;
-      patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "loading" } } }));
-      // an answer for a database the session has left since (setDatabase) is dropped
-      const land = (entry: Session["tree"][string]) => patchSession(id, (x) => (x.database === database ? { tree: { ...x.tree, [schema]: entry } } : {}));
+      // a schema already loaded stays on screen while it reads again
+      if (s.tree[schema]?.state !== "loaded") patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "loading" } } }));
+      // the session as the answer lands; one for a database the session has left since (setDatabase) is dropped
+      const landing = () => {
+        const x = get().sessions[id];
+        return x?.database === database ? x : undefined;
+      };
       try {
-        const data = await api.loadSchema(id, database, schema);
-        land({ state: "loaded", data });
+        const fresh = await api.loadSchema(id, database, schema);
+        const x = landing();
+        if (!x) return true;
+        const old = x.tree[schema]?.data;
+        // merged into what's loaded: unchanged rows keep their objects, and nothing changed changes nothing
+        const data = old ? mergeSchemaObjects(old, fresh) : fresh;
+        if (data === old) return true;
+        const gone = old ? droppedTables(old, fresh).map((t) => `${schema}.${t}`) : [];
+        patchSession(id, (y) => {
+          const columns = gone.some((k) => k in y.columns) ? { ...y.columns } : y.columns;
+          if (columns !== y.columns) for (const k of gone) delete columns[k];
+          return { tree: { ...y.tree, [schema]: { state: "loaded", data } }, columns };
+        });
+        return true;
       } catch (e) {
         markLost(id, e);
-        land({ state: "error", error: errText(e) });
+        // a loaded schema keeps what it had
+        const x = landing();
+        if (x && x.tree[schema]?.state !== "loaded") patchSession(id, (y) => ({ tree: { ...y.tree, [schema]: { state: "error", error: errText(e) } } }));
+        return false;
       }
     },
 
@@ -366,15 +386,27 @@ export const useStore = create<State>()((set, get) => {
       );
     },
 
-    /** Refresh button, DDL that ypacapy ran, Reconnect: the cached tree goes and the open schemas reload. */
+    /** Refresh button, DDL that ypacapy ran, the column editor: the tree stays on screen while every schema in it reads
+     *  again and merges. Autocomplete's columns go (read again as they're asked for), so an outside ALTER shows up. */
     refreshTree(connId) {
       const id = connId ?? get().currentId;
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
-      const open = Object.keys(s.tree);
-      patchSession(id, () => ({ tree: {}, columns: {} }));
-      loadTree(id, "refresh", open);
+      patchSession(id, () => ({ columns: {} }));
+      loadTree(id, "refresh", Object.keys(s.tree));
+    },
+
+    async quickOpenFetch(connId) {
+      const id = connId ?? get().currentId;
+      const s = id ? get().sessions[id] : undefined;
+      if (!id || s?.status !== "open") return true;
+      // only SQL and MongoDB keep a schema tree to read again
+      const fam = family(engineOf(id)).family;
+      if (fam !== "sql" && fam !== "mongo") return true;
+      const loaded = Object.keys(s.tree).filter((k) => s.tree[k].state === "loaded");
+      const ok = await Promise.all(loaded.map((schema) => get().loadSchema(schema, id)));
+      return ok.every(Boolean);
     },
 
     async readTreeRow(connId, name) {

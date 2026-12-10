@@ -21,7 +21,7 @@ import {
   updateOf,
   type Field,
 } from "../lib/docEdit";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { ShellText } from "./ResultCells";
 import { Check, ChevronRight, ChevronsDownUp, ChevronsUpDown, CirclePlus, Copy, CopyPlus, Lock, Pencil, Shredder, Undo2, WandSparkles, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
@@ -97,7 +97,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     if (mode?.kind === "new" && mode.at === -1) onAdding?.(false);
     setMode(null);
   };
-  const [copied, setCopied] = useState<number | null>(null);
+  const { copied, copy } = useCopied();
 
   // Opening slides (styles: .jv-kids). Nested fields mount on first open and stay; one never opened is not drawn,
   // so a long array costs nothing until it is. A first open mounts closed, then opens on the next frame, so it
@@ -431,17 +431,12 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
             <button
               type="button"
               className="icon-btn"
-              title={copied === at ? "Copied" : `Copy ${noun}`}
+              title={copied(at) ? "Copied" : `Copy ${noun}`}
               aria-label={`Copy ${noun}`}
-              onClick={() =>
-                void copyText(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at]), `the ${noun}`).then((ok) => {
-                  if (!ok) return;
-                  setCopied(at);
-                  setTimeout(() => setCopied((c) => (c === at ? null : c)), 1200);
-                })
-              }
+              data-copied={copied(at) || undefined}
+              onClick={() => void copy(json ? JSON.stringify(docs[at], null, 2) : shellPretty(docs[at]), `the ${noun}`, at)}
             >
-              {copied === at ? <Check {...ico} /> : <Copy {...ico} />}
+              {copied(at) ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
             {extra?.last?.(at)}
             {edit && (

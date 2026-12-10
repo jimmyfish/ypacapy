@@ -17,7 +17,7 @@ import type { Ctx, State, TreeRead } from "./types";
  * asking which engine it is; Elasticsearch and Qdrant fill theirs from their RestSpec (lib/tabPages.ts).
  */
 
-/** A family's tree: whether what a `back` read needs is there already, and the read */
+/** A family's tree: whether what a `back` read needs is there already (SQL and MongoDB: never), and the read */
 export interface TreeReads {
   loaded: (s: Session) => boolean;
   load: (id: string, how: TreeRead, schemas: string[]) => void;
@@ -48,10 +48,12 @@ const COLUMNS_INFO: InfoSource = {
   failed: (infoError) => () => ({ infoError }),
 };
 
-/** SQL and MongoDB read `schemas` (MongoDB's are its databases). refresh: the databases and schemas too (one catalog
- *  read), so one made or dropped elsewhere shows up */
+/** SQL and MongoDB read `schemas` (MongoDB's are its databases); one already loaded reads again and merges, so the
+ *  tree stays on screen. Their tree is kept through a drop, so a `back` read always reads it again. refresh: the
+ *  databases and schemas too (one catalog read), so one made or dropped elsewhere shows up; a loaded schema that
+ *  fails to read again keeps what it had, and one toast says so */
 const schemaTree = ({ get, patchSession }: Ctx): TreeReads => ({
-  loaded: (s) => Object.keys(s.tree).length > 0,
+  loaded: () => false,
   load(id, how, schemas) {
     const s = get().sessions[id];
     if (how === "refresh" && s?.status === "open")
@@ -59,7 +61,12 @@ const schemaTree = ({ get, patchSession }: Ctx): TreeReads => ({
         (info) => patchSession(id, () => ({ info })),
         () => {},
       );
-    for (const schema of schemas) void get().loadSchema(schema, id);
+    const reads = schemas.map((schema) => get().loadSchema(schema, id).then((ok) => (ok || s?.tree[schema]?.state !== "loaded" ? null : schema)));
+    if (how !== "refresh") return;
+    void Promise.all(reads).then((all) => {
+      const kept = all.filter((x) => x !== null);
+      if (kept.length) get().showToast(`Couldn't refresh ${kept[0]}${kept.length > 1 ? ` and ${kept.length - 1} more` : ""}. The tree keeps what it had.`);
+    });
   },
 });
 

@@ -2,7 +2,7 @@ import "./QCollectionPane.css";
 import { useMemo, useState } from "react";
 import { useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { QD_TAB } from "../lib/docTab";
 import { deletePointReq, pointDoc, pointsOf, qdOf, rangeIndexReq, searchVector, tabVectors, treeCollection, vectorKind, vectorPeek, vectorsOf } from "../lib/qdreq";
 import { runIdOf } from "../lib/runState";
@@ -12,7 +12,7 @@ import type { QdFind, QdInfo, QdPoint, QdVector, TableTab } from "../types";
 import { DocCards, type CardExtra } from "./DocCards";
 import { Box, KvTable } from "./DocPaneKit";
 import { DocTabPane, useDocTab } from "./DocTabPane";
-import { ChevronDown, ListTree, MoveUpRight, ScanSearch, Shredder, ico, icoC } from "./Icon";
+import { Check, ChevronDown, ListTree, MoveUpRight, ScanSearch, Shredder, ico, icoC } from "./Icon";
 import { EmptyRow, InfoState } from "./EmptyState";
 import { InfoTable } from "./InfoTable";
 
@@ -219,6 +219,8 @@ function PointCards({ tab, connId, points, docs, vectors, using, onSimilar, onDe
 /** A card's vector rows: each of the collection's vectors, as its kind until read, then its first values */
 function VectorRows({ id, vectors, state, onRead, onSimilar }: { id: unknown; vectors: QdVector[]; state: VecState; onRead: () => void; onSimilar: (name?: string) => void }) {
   const read = state.vec !== undefined && state.vec !== null;
+  // a vector's Copy: the check for a moment after it copies, keyed by the vector's name
+  const { copied, copy } = useCopied();
   return vectors.map((v, i) => {
     const val = state.vec?.[v.name];
     return (
@@ -264,8 +266,9 @@ function VectorRows({ id, vectors, state, onRead, onSimilar }: { id: unknown; ve
             )}
             {read && val !== undefined && (
               <>
-                <button type="button" className="btn btn--quiet qd-vbtn" title="Copy the whole vector as JSON" onClick={() => void copyText(JSON.stringify(val), v.name || "the vector")}>
-                  Copy
+                <button type="button" className="btn btn--quiet qd-vbtn" title="Copy the whole vector as JSON" data-copied={copied(v.name) || undefined} onClick={() => void copy(JSON.stringify(val), v.name || "the vector", v.name)}>
+                  {copied(v.name) && <Check {...ico} />}
+                  {copied(v.name) ? "Copied" : "Copy"}
                 </button>
                 <button type="button" className="btn btn--quiet qd-vbtn" title={`Find points near this one by ${v.name || "its vector"}`} onClick={() => onSimilar(v.name || undefined)}>
                   Find similar

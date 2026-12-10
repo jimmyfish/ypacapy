@@ -601,6 +601,30 @@ pages["index.html"] = page({
   script: js("page-index.js") + js("page-index-ac.js"),
 });
 
+// Quick open (proposed): ⌘P finds a table, view or open tab of the current connection; ⇧⌘P (or ">" typed first)
+// runs an app action. Drawn over the Query screen. It shows the tree's cached list at once, re-reads the schemas the
+// tree has loaded and merges the answer in (new tables added, dropped ones gone, the rest untouched; Refresh, reconnect
+// and Capy's own DDL merge the same way); a schema not loaded yet is one row that loads it, as opening it in the tree.
+const qoBox = `
+<div class="qo-backdrop" id="qo" hidden>
+  <div class="qo" role="dialog" aria-modal="true" aria-label="Quick open" id="qo-box">
+    <div class="qo-in">
+      <span id="qo-glyph">${ic("search")}</span>
+      <input id="qo-q" role="combobox" aria-expanded="true" aria-controls="qo-list" aria-label="Search tables, views and open tabs" placeholder="Find a table, view or open tab" spellcheck="false" autocomplete="off">
+      <span class="qo-scope" id="qo-scope" title="Searching shop_prod, database shop"><span class="proj-tile proj-tile--sm" style="--fg: var(--proj-6-fg); --bg: var(--proj-6-bg)">${ic("server")}</span><strong>shop_prod</strong>shop</span>
+    </div>
+    <div class="qo-list" id="qo-list" role="listbox" aria-label="Results"></div>
+    <div class="qo-foot" id="qo-foot"></div>
+  </div>
+</div>`;
+pages["quickopen.html"] = page({
+  title: "ypacapy preview, quick open",
+  desc: "Design preview of ypacapy's quick open: ⌘P finds a table, view or open tab of the current connection, and ⇧⌘P runs an app action.",
+  barHtml: bar("quickopen", [["empty", "⌘P, nothing typed"], ["checking", "⌘P: checking for changes (inv)"], ["new-table", "⌘P: new table found (inv)"], ["check-fail", "⌘P: couldn't check"], ["typed", "⌘P: ord"], ["words", "⌘P: two words (pub rev)"], ["unread", "⌘P: audit not loaded"], ["reading", "⌘P: loading audit"], ["read", "⌘P: audit loaded"], ["none", "⌘P: nothing matches"], ["actions", "⇧⌘P actions"], ["actions-typed", "⇧⌘P: diag"], ["closed", "Closed: press ⌘P"]]),
+  body: app({ current: "shop_prod", conns: CONNS, side: schemaSide("") + historySide + savedSide, work: queryWork, overlay: guardDialogs + histClearDlg + acOverlay + qoBox }),
+  script: js("page-index.js") + js("page-index-ac.js") + js("page-quickopen.js"),
+});
+
 // Table
 const structure = `
           <div class="structure col-ed" data-view-of="columns" hidden>
@@ -3663,6 +3687,53 @@ pages["icons.html"] = page({
   </main>
 </div>`,
   script: js("page-icons.js"),
+});
+
+// ---------- Copy buttons: one way to say "Copied" (T01) ----------
+// Every button that copies on click answers the same way: its Copy icon turns into a green check and any word on it
+// says Copied, for 1.2 s, then it's back. The toast (Copied the value) stays as it is. A failed copy shows no check,
+// only the toast with why. Menu items (Copy name, Copy value, Copy row as, Copy rows as) are left out: the menu closes
+// on the click, so the toast is what answers. Today swaps the page back to what each button does now.
+// kind: icon (icon only), both (icon and words), words (words only: gets the check in front while it says Copied)
+const CP_ITEMS = [
+  ["doc", "icon", "Document card", "MongoDB, Elasticsearch: a document's actions (DocCards.tsx)", `<code class="cp-sample">{ _id: ObjectId("6571c2…"), sku: "CAPY-01" }</code>`, `<button type="button" class="icon-btn" title="Copy document" aria-label="Copy document" data-cp="doc" data-what="the document">${ic("copy")}</button>`, "Turns into a check for 1.2 s, in the icon's grey."],
+  ["ins", "icon", "Value inspector", "Table and query results: the value pane beside the grid (ResultGrid.tsx)", `<code class="cp-sample">jimmy@capy.dev</code>`, `<button type="button" class="icon-btn ins-copy" title="Copy value" aria-label="Copy value" data-cp="toast" data-what="the value">${ic("copy")}</button>`, "Toast only."],
+  ["hist", "icon", "Console history entry", "Console history: each statement's card (ConsoleHistory.tsx)", `<code class="cp-sample">SELECT * FROM orders WHERE …</code>`, `<button type="button" class="icon-btn" title="Copy the statement" aria-label="Copy the statement" data-cp="toast" data-what="the statement">${ic("copy")}</button>`, "Toast only."],
+  ["keyval", "icon", "Redis value", "Redis key: the value's tools (KeyPane.tsx)", `<code class="cp-sample">"{\\"cart\\":[3,7]}"</code>`, `<button type="button" class="icon-btn" title="Copy the value" aria-label="Copy the value" data-cp="toast" data-what="the value">${ic("copy")}</button>`, "Toast only."],
+  ["keyname", "icon", "Redis key name", "Redis key: beside the key's name (KeyPane.tsx)", `<code class="cp-sample">session:9f2c:cart</code>`, `<button type="button" class="icon-btn" title="Copy the key name" aria-label="Copy the key name" data-cp="toast" data-what="session:9f2c:cart">${ic("copy")}</button>`, "Toast only."],
+  ["code", "both", "Mermaid / DBML code", "Diagram: Mermaid code and DBML dialogs, the Copy button (DiagramDialogs.tsx)", `<code class="cp-sample">erDiagram orders }o--|| users</code>`, `<span class="dialog auth cp-in-dlg"><button type="button" class="btn auth-btn auth-btn--primary" data-cp="toast" data-what="the Mermaid code">${ic("copy")}<span data-cp-w>Copy</span></button></span>`, "Toast only."],
+  ["runkit", "both", "Copy the command (run result)", "DynamoDB: SSO sign-in expired, under the failed run (RunKit.tsx)", `<span class="cp-sample cp-sample--ui">The SSO sign-in for shop-prod has expired.</span>`, `<button type="button" class="btn" data-cp="stick" data-what="the command">${ic("copy")}<span data-cp-w>Copy the command</span></button>`, "Says Copied and stays that way; the icon doesn't change."],
+  ["about", "both", "Version", "About: the version under the name (AboutModal.tsx)", `<span class="cp-sample cp-sample--ui">ypacapy</span>`, `<button type="button" class="about-ver" title="Copy version" data-cp="about" data-what="the version"><span data-cp-w>v0.1.6</span>${ic("copy")}</button>`, "Says Copied in green for 1.4 s; the icon stays Copy."],
+  ["conntest", "words", "Copy the command (test line)", "New connection: DynamoDB SSO test failed, in the test line (ConnTest.tsx)", `<span class="cp-sample cp-sample--ui">Run aws sso login --profile shop-prod in a terminal, then test again.</span>`, `<button type="button" class="link" data-cp="stick" data-what="the command"><span data-cp-w>Copy the command</span></button>`, "Says Copied and stays that way."],
+  ["qdvec", "words", "Vector", "Qdrant points: a point's vector, once read (QCollectionPane.tsx)", `<code class="cp-sample">[0.0213, -0.4471, 0.1180, …]</code>`, `<button type="button" class="btn btn--quiet qd-vbtn" title="Copy the whole vector as JSON" data-cp="toast" data-what="the vector"><span data-cp-w>Copy</span></button>`, "Toast only."],
+];
+const CP_GROUPS = [["icon", "Icon only", "The Copy icon turns into a green check for 1.2 s. The title says Copied meanwhile."], ["both", "Icon and words", "The icon turns into the green check and the words say Copied, both for 1.2 s, then back. On a filled button (Copy in the code dialogs) the check takes the button's own text colour."], ["words", "Words only", "No icon at rest. While it says Copied, a green check sits in front, then both go back."]];
+const cpItem = ([id, kind, name, where, sample, btn, today]) => `
+        <article class="cp-item" data-kind="${kind}">
+          <div class="mg-cap"><h3>${name}</h3><p class="mg-where">${where}</p></div>
+          <div class="cp-stage">${sample}${btn}</div>
+          <p class="cp-today">${today}</p>
+        </article>`;
+pages["copy.html"] = page({
+  title: "ypacapy preview, copy buttons",
+  desc: "Design preview of one copy feedback for every copy button in ypacapy: the Copy icon turns into a green check and the words say Copied, then go back.",
+  barHtml: bar("copy"),
+  body: `
+<div class="mg ic-page">
+  <main class="mg-main">
+    <div class="eg-ver"><div class="seg" role="group" aria-label="Behaviour"><button type="button" data-cpv="new" aria-pressed="true">Proposed</button><button type="button" data-cpv="cur" aria-pressed="false">Today</button></div><p>Click any button. Proposed: every one answers with a green check for 1.2 s, beside the toast it already shows.</p></div>
+${CP_GROUPS.map(([k, h, p]) => `    <section class="mg-group" aria-labelledby="cp-${k}-h">
+      <header class="mg-group-head"><h2 id="cp-${k}-h">${h}</h2><span class="mg-n">${CP_ITEMS.filter((i) => i[1] === k).length}</span><p>${p}</p></header>
+      <div class="cp-grid">${CP_ITEMS.filter((i) => i[1] === k).map(cpItem).join("")}
+      </div>
+    </section>`).join("\n")}
+    <section class="mg-group" aria-labelledby="cp-menu-h">
+      <header class="mg-group-head"><h2 id="cp-menu-h">Menus stay as they are</h2><p>Copy name (sidebars), Copy value and Copy row as (grid), Copy rows as and Copy documents as (results toolbar): the menu closes on the click, so the toast answers, as today.</p></header>
+    </section>
+  </main>
+</div>
+<div class="toast" role="status" aria-live="polite" data-cp-toast hidden></div>`,
+  script: js("page-copy.js"),
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });

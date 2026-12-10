@@ -111,7 +111,9 @@ export type Modal =
   /** Redis: a key's type, encoding, length, TTL and memory, read when it opens */
   | { kind: "keyInfo"; connId: string; key: string }
   /** every run on every open connection, with Stop (TaskManager.tsx) */
-  | { kind: "tasks" };
+  | { kind: "tasks" }
+  /** ⌘P quick open (QuickOpen.tsx); actions: opened with ⇧⌘P, on its actions */
+  | { kind: "quickopen"; actions?: boolean };
 
 /** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
 export type WriteWhat = { help: string; label: string; safe?: boolean };
@@ -205,10 +207,17 @@ export interface State {
   setLevel(level: SecurityLevel, approval?: Approval): Promise<void>;
 
   toggle(path: string): void;
-  /** reads a schema's tree into `connId`'s session (the current one when omitted) */
-  loadSchema(schema: string, connId?: string): Promise<void>;
+  /** reads a schema's tree into `connId`'s session (the current one when omitted). One already loaded stays on screen
+   *  and the new read merges into it (lib/treeMerge.ts); a failed read keeps it. false: the read failed */
+  loadSchema(schema: string, connId?: string): Promise<boolean>;
+  /** Refresh, DDL ypacapy ran, the column editor: autocomplete's columns go and every schema in the tree reads again
+   *  and merges */
   refreshTree(id?: string): void;
-  /** autocomplete: reads a table's columns once; later calls reuse them until the tree is cleared */
+  /** ⌘P: SQL and MongoDB read their loaded schemas again and merge, so the list is fresh; no toast, columns kept.
+   *  false: a read failed. Any other family, or no open session: true at once, nothing read */
+  quickOpenFetch(connId?: string): Promise<boolean>;
+  /** autocomplete: reads a table's columns once; later calls reuse them until Refresh, a lost connection or a
+   *  database switch clears them */
   loadColumns(schema: string, table: string): void;
   /** Redis: the tree's keys. Without more it starts over (SCAN 0); pattern is SCAN's MATCH ("" every key) */
   scanKeys(opts?: { more?: boolean; pattern?: string; connId?: string }): Promise<void>;
@@ -284,8 +293,9 @@ export interface State {
   loadSaved(): Promise<void>;
 }
 
-/** How much of the tree a read covers: open (a session just opened), back (the connection is back after a run lost
- *  it: only what isn't loaded reads again), refresh (everything again) */
+/** How much of the tree a read covers: open (a session just opened or reconnected), back (the connection is back
+ *  after a drop: SQL and MongoDB read their kept tree again and merge, the others only what isn't loaded), refresh
+ *  (everything again) */
 export type TreeRead = "open" | "back" | "refresh";
 
 /** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, families.ts) share with store.ts:

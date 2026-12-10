@@ -4,11 +4,11 @@ import { shortCount } from "../lib/cells";
 import { duration } from "../lib/time";
 import { capacityText, outcomeOf, runMs } from "../lib/runState";
 import { limitCountsReads } from "../lib/caps";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { lostRun, type Engine, type RunOutcome, type RunState } from "../types";
 import { useDismiss } from "../lib/usePopover";
 import { MenuList, type MenuAction } from "./MenuList";
-import { ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
+import { Check, ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
 import { LinkNote } from "./ConnStatus";
 
 /** The run kit the panes share: Refresh, Run, the elapsed timer, the results bar's chip and the error state. */
@@ -97,7 +97,7 @@ export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNo
 /** Error states: the database's own words, or a lost connection with Reconnect. */
 /** actions: more buttons under the error (Qdrant: create the index an order needs) */
 export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Extract<RunOutcome, { kind: "error" }>; onReconnect: () => void; onFix?: (command: string) => void; onRetry?: () => void; actions?: ReactNode }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
   if (lostRun(o))
     return (
       <div className="state">
@@ -132,9 +132,9 @@ export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Ext
       // DynamoDB's expired SSO sign-in: the command that signs in again, for a terminal (ypacapy never runs it), then
       // Run again once it's done; the profile is read from ~/.aws each time, so nothing changes here
       <>
-        <button type="button" className="btn" onClick={() => void copyText(r.command, "the command").then((ok) => ok && setCopied(true))}>
-          <Copy {...ico} />
-          {copied ? "Copied" : "Copy the command"}
+        <button type="button" className="btn" data-copied={copied() || undefined} onClick={() => void copy(r.command, "the command")}>
+          {copied() ? <Check {...ico} /> : <Copy {...ico} />}
+          {copied() ? "Copied" : "Copy the command"}
         </button>
         {onRetry && (
           <button type="button" className="btn" onClick={onRetry}>

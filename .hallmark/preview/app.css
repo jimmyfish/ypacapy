@@ -2892,3 +2892,83 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* Oracle (proposed): its badge in Oracle red, the service named on the query line, and the folded Oracle group in the
    tree (the schemas Oracle maintains: SYS, SYSTEM, XDB and the rest), drawn the same way as Supabase's (.ctx-chip, .tree-owngroup above) */
 .e-oracle { color: var(--e-oracle, var(--tag-alizarin)); }
+
+/* ---------- Quick open (⌘P) and Actions (⇧⌘P), proposed: one box, two modes. Searches the current connection's
+   open tabs and the tables and views of the schemas the tree has read; a schema not read yet is one row that reads it.
+   Sits high, over a lighter wash than a dialog. ---------- */
+.qo-backdrop {
+  position: fixed; inset: 0; z-index: var(--z-modal);
+  display: flex; justify-content: center; align-items: flex-start; padding: 12vh var(--space-md) 0;
+  background: color-mix(in srgb, var(--color-overlay) 45%, transparent);
+  -webkit-backdrop-filter: blur(3px) saturate(1.05); backdrop-filter: blur(3px) saturate(1.05);
+  animation: backdrop-in var(--dur-short) var(--ease-out) backwards;
+}
+.qo-backdrop[hidden] { display: none; }
+.qo {
+  display: flex; flex-direction: column; width: 620px; max-width: 100%; max-height: min(520px, 72vh); overflow: hidden;
+  border-radius: var(--radius-card); background: var(--color-paper);
+  box-shadow: 0 0 0 1px var(--color-rule), 0 16px 40px var(--color-shadow);
+  animation: dialog-in var(--dur-short) var(--ease-out) backwards;
+}
+.qo-in { display: flex; align-items: center; gap: var(--space-xs); min-height: 48px; padding: 0 var(--space-sm) 0 var(--space-md); border-bottom: 1px solid var(--color-rule); }
+.qo-in > .ico { color: var(--color-muted); flex-shrink: 0; }
+.qo-in input { flex: 1; min-width: 0; height: 46px; border: none; outline: none; background: none; color: var(--color-ink); font: inherit; font-size: var(--text-md); }
+.qo-in input::placeholder { color: var(--color-muted); }
+/* what is searched: the connection (its colour tile), then its database */
+.qo-scope {
+  display: inline-flex; align-items: center; gap: var(--space-2xs); flex-shrink: 0; height: 24px; padding: 0 var(--space-xs) 0 3px;
+  border-radius: var(--radius-pill); background: var(--color-paper-3); color: var(--color-muted); font-size: var(--text-xs); white-space: nowrap;
+}
+.qo-scope .proj-tile { width: 18px; height: 18px; border-radius: 50%; }
+.qo-scope .proj-tile .ico { width: 11px; height: 11px; }
+.qo-scope strong { color: var(--color-ink); font-weight: 600; }
+.qo-list { flex: 1; min-height: 0; overflow: auto; padding: var(--space-2xs); }
+.qo-grp { padding: var(--space-xs) var(--space-sm) var(--space-3xs); color: var(--color-muted); font-size: var(--text-xs); font-weight: 600; }
+.qo-grp:first-child { padding-top: var(--space-2xs); }
+/* one result: kind icon | name and where it lives | estimate or key */
+.qo-row {
+  display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; align-items: center; gap: var(--space-xs);
+  width: 100%; min-height: 36px; padding: 0 var(--space-sm); border: none; border-radius: 6px;
+  background: none; color: var(--color-ink); font: inherit; text-align: left; cursor: pointer;
+}
+.qo-row:hover { background: var(--color-paper-3); }
+.qo-row[aria-selected="true"] { background: var(--color-accent-soft); }
+.qo-row:focus-visible { outline: 2px solid var(--color-accent); outline-offset: -2px; }
+.qo-row > .ico { color: var(--color-muted); }
+.qo-txt { display: flex; align-items: baseline; gap: var(--space-xs); min-width: 0; white-space: nowrap; }
+.qo-txt .name { overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; max-width: 60%; }
+.qo-txt .where { overflow: hidden; text-overflow: ellipsis; color: var(--color-muted); font-size: var(--text-sm); }
+/* the letters the query matched: coloured and bold, no fill */
+.qo-row mark { background: none; color: var(--color-link); font-weight: 700; }
+.qo-row .tag { padding: 1px 6px; border-radius: 4px; background: var(--color-paper-3); color: var(--color-muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.qo-row[aria-selected="true"] .tag { background: var(--color-paper); }
+.qo-row .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); flex-shrink: 0; align-self: center; }
+.qo-row .pin-ico { width: 13px; height: 13px; color: var(--color-muted); }
+.qo-row kbd { justify-self: end; }
+/* a schema the tree hasn't read: its row reads it (one catalog lookup, the same as opening it in the tree) */
+.qo-row--load .name { color: var(--color-link); }
+.qo-row--load .spinner { width: 14px; height: 14px; }
+.qo-empty { display: grid; justify-items: center; gap: var(--space-2xs); padding: var(--space-xl) var(--space-md); color: var(--color-muted); text-align: center; }
+.qo-empty .ico { width: 22px; height: 22px; }
+.qo-empty strong { color: var(--color-ink); font-weight: 600; }
+.qo-empty .btn { margin-top: var(--space-2xs); }
+.qo-foot {
+  display: flex; align-items: center; gap: var(--space-md); min-height: 34px; padding: 0 var(--space-md);
+  border-top: 1px solid var(--color-rule); color: var(--color-muted); font-size: var(--text-xs);
+}
+.qo-foot span { display: inline-flex; align-items: center; gap: var(--space-3xs); }
+.qo-foot .push { margin-left: auto; }
+.qo-foot kbd { padding: 0 5px; }
+@media (prefers-reduced-motion: reduce) { .qo-backdrop, .qo { animation-duration: 1ms; } }
+/* ⌘P's re-read of the loaded schemas: a quiet line in the foot while it runs, or why it couldn't */
+.qo-foot .qo-check { gap: var(--space-2xs); }
+.qo-check .spinner { width: 12px; height: 12px; }
+.qo-check .ico { width: 13px; height: 13px; }
+.qo-check--fail { color: var(--color-warn); }
+/* T01: a copy button that just copied (data-copied, 1.2 s): its icon is the check, in the ok green; any word on it
+   says Copied. About's version (.about-ver[data-copied]) already did this; now every copy button does */
+.icon-btn[data-copied] .ico, .btn[data-copied] .ico, .link[data-copied] .ico { color: var(--color-ok); }
+/* on a filled button the check keeps the button's text colour: green on the accent fill would hardly show */
+.dialog.auth .auth-btn--primary[data-copied] .ico { color: inherit; }
+.link[data-copied] { display: inline-flex; align-items: center; gap: 4px; }
+.link[data-copied] .ico { width: 13px; height: 13px; }

@@ -12,11 +12,11 @@ import { dbmlSegs, diagramSvg, mermaidSegs, svgToImage, toDbml, toMermaid, type 
 import type { Seg } from "../lib/esreq";
 import { useStore } from "../store";
 import type { DiagramTab, Load } from "../types";
-import { Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
+import { Check, Copy, Download, FileCode, ImageIcon, Link, LoaderCircle, Network, Search, SearchX, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { basename } from "../lib/platform";
 import { saveText } from "../lib/saveText";
-import { copyText } from "../lib/copyText";
+import { useCopied } from "../lib/copyText";
 import { Dialog } from "./Dialog";
 import { Segs } from "./Segs";
 
@@ -286,6 +286,7 @@ const CODE: Record<"mermaid" | "dbml", { title: string; ext: string; help: strin
 export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "mermaid" | "dbml"; model: DiagramModel; schema: string; name: string; onClose: () => void }) {
   const c = CODE[kind];
   const text = useMemo(() => c.build(model, schema), [c, model, schema]);
+  const { copied, copy } = useCopied();
   const saveFile = async () => {
     const path = await saveText(name, c.ext, `Save ${c.title}`, text, c.title);
     if (path) useStore.getState().showToast(`Saved ${basename(path)}`);
@@ -295,7 +296,7 @@ export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "merm
       <form
         onSubmit={(e) => {
           e.preventDefault();
-          void copyText(text, `the ${c.word}`);
+          void copy(text, `the ${c.word}`);
         }}
       >
         <div className="ask-what ec-card">
@@ -316,9 +317,9 @@ export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "merm
           <button type="button" className="btn auth-btn" onClick={onClose}>
             Close
           </button>
-          <button type="submit" className="btn auth-btn auth-btn--primary" autoFocus>
-            <Copy {...ico} />
-            Copy
+          <button type="submit" className="btn auth-btn auth-btn--primary" data-copied={copied() || undefined} autoFocus>
+            {copied() ? <Check {...ico} /> : <Copy {...ico} />}
+            {copied() ? "Copied" : "Copy"}
           </button>
         </footer>
       </form>

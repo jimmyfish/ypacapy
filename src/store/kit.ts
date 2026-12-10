@@ -21,8 +21,16 @@ export const isKind = <K extends TabKind>(t: Tab, kind: K): t is TabOf<K> => t.k
 /** a run that lost the connection: Disconnected, from now unless it already was */
 export const lostLink = (s: Session): Partial<Session> => ({ link: "disconnected", downAt: s.downAt ?? Date.now() });
 
-/** a console run or write that lost the connection: Disconnected, and the tree cleared so it reads again on the way back */
-export const lostRunLink = (s: Session): Partial<Session> => ({ tree: {}, columns: {}, ...lostLink(s) });
+/** a console run or write that lost the connection: Disconnected, and autocomplete's columns cleared. The tree stays on
+ *  screen; on the way back it reads again and merges (store.ts setLink) */
+export const lostRunLink = (s: Session): Partial<Session> => ({ columns: {}, ...lostLink(s) });
+
+/** The schemas a kept tree reads again after a drop or a reconnect: every one in it but those still reading (a loaded
+ *  one merges, a failed one tries again), and `schema` (the open one) when it isn't in it */
+export const rereadSchemas = (tree: Session["tree"], schema: string): string[] => {
+  const again = Object.keys(tree).filter((k) => tree[k].state !== "loading");
+  return schema && !tree[schema] ? [...again, schema] : again;
+};
 
 /** The guard asked before a run or write: its ask opens, and approving it runs `again` with the approval. more: the
  *  ask's other parts (a REST engine's words, a second way on, the write ypacapy built, what Cancel does) */

@@ -3,7 +3,7 @@ import { toConn } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { newConnLevel } from "../lib/connDefaults";
 import type { Link, Tab } from "../types";
-import { emptySession, newQuery, tabLoss, tabSubject } from "./kit";
+import { emptySession, newQuery, rereadSchemas, tabLoss, tabSubject } from "./kit";
 import { flushWorkspace, forgetWritten, readWorkspace, restored } from "./workspace";
 import { forgetScan } from "./redis";
 import type { AskEffect, Ctx, State } from "./types";
@@ -109,7 +109,9 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       if (existing && existing.status !== "error" && !opts.force) return;
       // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
       const link: Link = existing?.info ? "reconnecting" : "connecting";
-      set((st) => ({ sessions: { ...st.sessions, [id]: { ...emptySession(), tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt } } }));
+      // reconnecting, the tree stays on screen meanwhile: back on the same database it's kept and merged below
+      const kept = existing?.info ? { database: existing.database, tree: existing.tree, expanded: existing.expanded } : {};
+      set((st) => ({ sessions: { ...st.sessions, [id]: { ...emptySession(), ...kept, tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt } } }));
       if (!restored.has(id)) {
         const ws = await readWorkspace(id);
         patchSession(id, (s) => ({ tabs: [...ws.tabs, ...s.tabs], activeTabId: s.activeTabId ?? ws.active, diagrams: { ...ws.diagrams, ...s.diagrams } }));
@@ -120,6 +122,9 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       try {
         const info = await api.openConnection(id);
         const schema = info.defaultSchema;
+        // a reconnect back on the database it had keeps its tree and what's unfolded; a first open or another
+        // database starts over
+        const same = !!existing?.info && info.database === existing.database;
         patchSession(id, (s) => ({
           status: "open",
           error: undefined,
@@ -128,9 +133,9 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
           info,
           database: info.database,
           schema,
-          tree: {},
+          tree: same ? s.tree : {},
           columns: {},
-          expanded: schema ? { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } : {},
+          expanded: same ? s.expanded : schema ? { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } : {},
           // MongoDB opens on the empty state: nothing is read until a collection is picked. Redis on its console
           ...(s.tabs.length || !opensConsole
             ? {}
@@ -139,8 +144,10 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
                 return { tabs: [t], activeTabId: t.id };
               })()),
         }));
-        // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own
-        loadTree(id, "open", schema ? [schema] : []);
+        // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own. A kept tree reads its
+        // schemas again, a loaded one merging
+        const s = get().sessions[id];
+        loadTree(id, "open", same && s ? rereadSchemas(s.tree, schema) : schema ? [schema] : []);
         // pinned table tabs kept from last time read their rows and columns now that the pool is open
         for (const t of get().sessions[id]?.tabs ?? []) {
           if (t.kind === "key") {

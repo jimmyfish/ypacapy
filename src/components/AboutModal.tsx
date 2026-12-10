@@ -5,9 +5,10 @@ import { useUpdates } from "../updates";
 import { RELEASES_URL, REPO_URL, mb, noteLines, releaseDate } from "../lib/updater";
 import { ago } from "../lib/time";
 import { DEV_BUILD, type DevBuild } from "../build";
+import { useCopied } from "../lib/copyText";
 import { Dialog } from "./Dialog";
 import { Onsen } from "./Onsen";
-import { ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, HandHeart, LoaderCircle, RefreshCw, X, ico } from "./Icon";
+import { Check, ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Github, HandHeart, LoaderCircle, RefreshCw, X, ico } from "./Icon";
 
 /** Notes longer than this fold behind "Show all n changes". */
 const NOTES_SHOWN = 3;
@@ -21,7 +22,7 @@ const NOTES_SHOWN = 3;
 export function AboutModal({ onClose }: { onClose: () => void }) {
   const version = useUpdates((u) => u.version);
   const kind = useUpdates((u) => u.state.kind);
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied();
 
   // opening About is a good moment to look: check once if nothing has been checked yet
   useEffect(() => {
@@ -29,19 +30,13 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    if (!copied) return;
-    const t = setTimeout(() => setCopied(false), 1400);
-    return () => clearTimeout(t);
-  }, [copied]);
-
   // a dev build shows the commit it runs from (v0.0.1-4-g1a19d06+), not the tauri.conf.json version
   const shown = DEV_BUILD?.describe || (version && `v${version}`);
   const copyVersion = () => {
     const text = DEV_BUILD
       ? `ypacapy ${version} dev (${[DEV_BUILD.describe, DEV_BUILD.branch && `branch ${DEV_BUILD.branch}`].filter(Boolean).join(", ")})`
       : `ypacapy ${version}`;
-    void navigator.clipboard.writeText(text).then(() => setCopied(true));
+    void copy(text, "the version");
   };
 
   return (
@@ -59,9 +54,9 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
         {shown && (
           <div className="about-verline">
             {DEV_BUILD && <span className="build-tag">dev</span>}
-            <button type="button" className="about-ver" title="Copy version" data-copied={copied || undefined} onClick={copyVersion}>
-              {copied ? "Copied" : shown}
-              <Copy {...ico} />
+            <button type="button" className="about-ver" title={copied() ? "Copied" : "Copy version"} data-copied={copied() || undefined} onClick={copyVersion}>
+              {copied() ? "Copied" : shown}
+              {copied() ? <Check {...ico} /> : <Copy {...ico} />}
             </button>
           </div>
         )}

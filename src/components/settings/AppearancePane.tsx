@@ -65,7 +65,7 @@ const SCHEME_LOOK = (tone: "light" | "dark"): SearchLook => ({
 });
 
 /*
- * One colour scheme slot, voidHTTP's picker: a trigger and a searchable menu. The light slot lists light schemes, the
+ * One colour scheme slot: a trigger and a searchable menu. The light slot lists light schemes, the
  * dark slot dark ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move,
  * Enter or a click picks, Esc puts the saved one back. The highlighted scheme shows on the whole app until then
  * (themePeek); opening puts the highlight on the saved scheme and nothing previews until the highlight moves.
@@ -109,7 +109,7 @@ function SchemeRow(p: { id: string; slot: "light" | "dark"; label: string; desc:
 }
 
 /*
- * One font row, voidHTTP's: a font picker (a glyph, the family in its own face; search, the default first, the families
+ * One font row: a font picker (a glyph, the family in its own face; search, the default first, the families
  * in their own faces, Use "…" for one the scan missed) and a size picker that marks the default. Both peek on the sample.
  */
 function FontRow(p: {

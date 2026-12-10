@@ -24,7 +24,7 @@ export interface EngineDef {
    *  column editor (caps' alter is false) */
   alter: AlterKey | null;
   /** its short tag's colour (EngineTag, the query line's PG or MYSQL): a token, or a light-dark() pair of them, so it
-   *  follows the theme. Coloured text like voidHTTP's method labels, never a chip */
+   *  follows the theme. Coloured text like HTTP method labels, never a chip */
   color: string;
   /** its glyph for EngineIcon: fixed SVG markup, 16x16 (see components/EngineIcon.tsx) */
   glyph: string;

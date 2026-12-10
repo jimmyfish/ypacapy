@@ -1,6 +1,6 @@
 const DAY = 86_400_000;
 
-/** "just now", "5 min ago", "3 h ago", "yesterday" (as voidHTTP; Settings > Updates and About) */
+/** "just now", "5 min ago", "3 h ago", "yesterday" (Settings > Updates and About) */
 export function ago(ts: number, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - ts) / 1000));
   if (s < 60) return "just now";

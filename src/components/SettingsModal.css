@@ -7,7 +7,7 @@
 .vars.settings li.group:first-child { padding-top: 0; }
 .vars.settings li.group .cx-h-note { font-weight: 400; }
 .set-pane h4 { margin-top: 0; line-height: var(--control); margin-bottom: var(--space-sm); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); }
-/* Settings head: voidHTTP's Shell head (approved 2026-12-08, preview .hallmark/preview/settings.html). A tinted 40px
+/* Settings head (approved 2026-12-08, preview .hallmark/preview/settings.html). A tinted 40px
  * tile and the title, centred on it, close at the right; no sub line (the nav's Connection group names the connection).
  * The dialog's own padding frames it, so the close pulls out to sit where Shell puts it. */
 .set-dlg .sh-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-md); }

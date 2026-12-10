@@ -547,7 +547,7 @@ Line 2, column 6</pre>
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
   const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
-  // Fonts: the values Settings writes (voidHTTP's four, plus the table face and size)
+  // Fonts: the values Settings writes (UI, mono and console faces and size, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
   const fonts = {};
 
@@ -566,7 +566,7 @@ Line 2, column 6</pre>
     });
   }
 
-  // Colour scheme picker, voidHTTP's: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
+  // Colour scheme picker: a searchable menu per slot. The light slot lists light schemes, the dark slot dark
   // ones (a saved pick of the other tone stays listed). Type to filter by name or family, arrows move, Enter or a click
   // picks, Esc puts the saved one back. The highlighted scheme shows on the whole page until then.
   const esc = (v) => String(v).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -615,7 +615,7 @@ Line 2, column 6</pre>
     $$("[data-ths-open]").forEach((b) => b.setAttribute("aria-expanded", String(b.dataset.thsOpen === pk.open)));
     if (!pk.open) return;
     $(`[data-ths="${pk.open}"]`).insertAdjacentHTML("beforeend", menuHtml());
-    // fixed to the window, as voidHTTP's SettingsModal: below the trigger, right edges lined up; above it when only that
+    // fixed to the window, as SettingsModal: below the trigger, right edges lined up; above it when only that
     // side has room, pinned by its bottom edge so the menu shrinking as the search narrows keeps it against the trigger
     const menu = $(".ths-menu"), a = $(`[data-ths-open="${pk.open}"]`).getBoundingClientRect(), m = menu.getBoundingClientRect();
     const room = innerHeight - a.bottom - 12;

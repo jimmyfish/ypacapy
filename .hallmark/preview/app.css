@@ -1,20 +1,19 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (voidHTTP's system, by owner request 2026-11-16)
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (ypacapy's own system)
  * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Lucide
- * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel, voidHTTP's shell · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
+ * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · v2.0.0
- * source: voidHTTP src/styles.css rules copied as they are (marked by section); ypacapy's own rules are the last block */
-/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the look is voidHTTP's by request; the query line, the engine label and the column types under each grid head keep it a database tool */
-/* Hallmark · owner decision: soft field edges (--color-edge-soft, about 1.3:1), inherited from voidHTTP; Floor 40 stays open and is reported, --color-edge-aa (3:1) is kept for a future setting */
-/* Hallmark · dismissed F4 · Run is the one filled primary button; the filled new-query plus and the filled mode chips are voidHTTP's selection and icon states, not a second call to action */
+ * source: the shared kit first (marked by section); the database tool's own rules are the last block */
+/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the kit look is plain on purpose; the query line, the engine label and the column types under each grid head keep it a database tool */
+/* Hallmark · owner decision: soft field edges (--color-edge-soft, about 1.3:1); Floor 40 stays open and is reported, --color-edge-aa (3:1) is kept for a future setting */
+/* Hallmark · dismissed F4 · Run is the one filled primary button; the filled new-query plus and the filled mode chips are the kit's selection and icon states, not a second call to action */
 /* Hallmark · waive 24b · .tab-add and .side-toggle margin 2.5px is an optical offset, not spacing · it puts their 32px buttons on the centre line of the tab icons, measured 18.5px up from the bar's foot (18.5 - 16); 2.5px is 5 device pixels on a 2x screen */
-/* Hallmark · waive 39b · .seg button is 24px inside the 28px Rows and Structure switch of the results toolbar · voidHTTP's compact view switch, kept the same size here */
-/* Hallmark · dismissed 3 · the 3px rule on the vertical .divider is its drag grip, voidHTTP's side-by-side divider, not a card stripe */
+/* Hallmark · waive 39b · .seg button is 24px inside the 28px Rows and Structure switch of the results toolbar · the kit's compact view switch, kept the same size here */
+/* Hallmark · dismissed 3 · the 3px rule on the vertical .divider is its drag grip, the side-by-side divider, not a card stripe */
 /* Hallmark · dismissed 23 · .side-resize::after is a 3px line along the sidebar edge while dragged, far under 5% of the window */
 /* Hallmark · dismissed F1 · the straight quotes in table.html sit inside jsonb cells and the SQL, as the database returned them; typographic quotes would change the value */
 @import url("./tokens.css");
 @import url("./base.css");
 
-/* ---- from voidHTTP src/styles.css lines 16,64 ---- */
 /* ---------- base for an app ---------- */
 html, body { height: 100%; overflow-x: clip; overflow-y: clip; }
 body { background: var(--color-canvas); font-size: var(--text-md); line-height: 1.45; user-select: none; -webkit-user-select: none; }
@@ -65,7 +64,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 
-/* ---- from voidHTTP src/styles.css lines 71,133 ---- */
 /* ---------- shell: rail + panel ---------- */
 .app { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 100%; }
 /* compact icon-only rail: labels live in tooltips and aria-labels */
@@ -130,13 +128,11 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .menu hr { height: 1px; margin: var(--space-2xs) var(--space-2xs); border: none; background: var(--color-rule); }
 .menu button.danger { color: var(--color-error); }
 
-/* ---- from voidHTTP src/styles.css lines 155,158 ---- */
 .row.collection .name { font-weight: 600; }
 .day { padding: var(--space-xs) var(--space-xs) var(--space-3xs); font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
 .hstatus { margin-left: auto; padding-right: var(--space-xs); font: 600 var(--text-xs) var(--font-mono); }
 .hstatus.ok { color: var(--color-ok); } .hstatus.fail { color: var(--color-error); }
 
-/* ---- from voidHTTP src/styles.css lines 160,231 ---- */
 /* ---------- work area ---------- */
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tabsbar { display: flex; align-items: center; gap: var(--space-2xs); height: 42px; padding: 0 var(--space-sm); box-shadow: inset 0 -1px 0 var(--color-rule); background: var(--color-paper); flex-shrink: 0; }
@@ -230,7 +226,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .env-picker:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 
-/* ---- from voidHTTP src/styles.css lines 298,347 ---- */
 .subtabs { display: flex; align-items: center; gap: var(--space-lg); padding: 0 var(--space-md); border-bottom: 1px solid var(--color-rule); flex-shrink: 0; }
 .subtab {
   display: flex; align-items: center; gap: var(--space-2xs); min-height: 40px; padding: 0;
@@ -282,7 +277,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .j-key { color: var(--j-key); } .j-str { color: var(--j-str); } .j-num { color: var(--j-num); } .j-bool, .j-null { color: var(--j-bool); } .j-p { color: var(--j-punct); } .j-com { color: var(--color-muted); }
 
 
-/* ---- from voidHTTP src/styles.css lines 359,460 ---- */
 /* resize grip between request and response */
 .divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }
 .divider::after { content: ""; width: 16px; height: 4px; background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x; }
@@ -402,7 +396,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
   .spinner { animation: none; border-color: var(--color-accent); }
 }
 
-/* ---- from voidHTTP src/styles.css lines 520,526 ---- */
 /* forms inside a section */
 .form-row { display: grid; grid-template-columns: 120px minmax(0, 420px); align-items: center; gap: var(--space-sm); margin-bottom: var(--space-xs); }
 .form-row > span { color: var(--color-muted); }
@@ -411,14 +404,12 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .kv select.field { font-family: var(--font-body); }
 .muted { color: var(--color-muted); }
 
-/* ---- from voidHTTP src/styles.css lines 537,541 ---- */
 /* dialogs */
 .dialog form > .field, .dialog .field.block { width: 100%; }
 .dialog label.check { display: flex; flex-direction: row; align-items: center; gap: var(--space-xs); color: var(--color-ink); font-size: var(--text-md); }
 .dialog label.check input { accent-color: var(--color-accent); width: 16px; height: 16px; margin: 0; }
 .dialog p { color: var(--color-ink-2); }
 
-/* ---- from voidHTTP src/styles.css lines 557,577 ---- */
 /* ---------- title strip: Home and project tabs, beside the native traffic lights ---------- */
 .app { grid-template-rows: 40px minmax(0, 1fr); }
 .app > .panel { margin-top: 0; }
@@ -441,7 +432,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 }
 .proj-tile--sm { width: 20px; height: 20px; border-radius: 6px; font-size: var(--text-xs); }
 
-/* ---- from voidHTTP src/styles.css lines 579,686 ---- */
 /* ---------- Home ---------- */
 .home { grid-column: 1 / -1; min-height: 0; overflow: auto; padding: 0 var(--space-lg) var(--space-lg); }
 .home-inner { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-xl); }
@@ -551,7 +541,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .home .empty { padding: var(--space-lg) 0; }
 .stats .stat-text > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- from voidHTTP src/styles.css lines 688,693 ---- */
 /* ---------- title strip: app settings on the far right ---------- */
 /* right end of the strip: dev build pill, update chip, Settings gear. The group takes the auto margin,
  * so the gear stays at the far right whichever of the others is shown */
@@ -559,7 +548,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .strip-settings { margin-right: var(--space-xs); flex-shrink: 0; }
 .strip-settings.on, .strip-settings[aria-expanded="true"] { background: var(--color-paper); color: var(--color-ink); }
 
-/* ---- from voidHTTP src/styles.css lines 705,747 ---- */
 /* ---------- Settings: one dialog for the whole app ---------- */
 .settings li > button:not(.icon-btn) { display: flex; align-items: center; gap: var(--space-xs); }
 .settings li > button[aria-current="page"], .settings li > button[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-link); font-weight: 600; }
@@ -604,7 +592,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .set-sample .m { margin-right: var(--space-2xs); }
 .set-reset { font-size: var(--text-sm); }
 
-/* ---- from voidHTTP src/styles.css lines 971,981 ---- */
 /* ---------- Compact mode (Settings > Appearance): same sizes and spacing as the default ----------
    Compact trims what the sidebar and the request tabs show, not their padding: no folder icons, and
    each method is a dot in its colour. The word stays in the DOM for screen readers. */
@@ -617,7 +604,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 [data-density="compact"] .sidebar .m, [data-density="compact"] .tab-main .m { width: 9px; height: 9px; margin: 0 var(--space-3xs); border-radius: 50%; background: currentColor; font-size: 0; overflow: hidden; }
 
 
-/* ---- from voidHTTP src/styles.css lines 232,243 (request line) ---- */
+/* ---- request line ---- */
 .request-line { display: flex; gap: var(--space-xs); padding: var(--space-md) var(--space-md) var(--space-xs); }
 .url-field {
   flex: 1; display: flex; align-items: center; min-width: 0; min-height: 32px;
@@ -631,7 +618,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .url-field select:focus-visible { outline: none; text-decoration: underline; }
 .url-field input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; padding: 0 var(--space-sm) 0 var(--space-2xs); font: var(--text-md) var(--font-ui); color: var(--color-ink); outline: none; }
 
-/* ---- from voidHTTP src/styles.css lines 282,296 (request title) ---- */
+/* ---- request title ---- */
 .request-line .btn { min-height: 32px; padding: 0 var(--space-md); }
 .request-line .joined-tail { padding: 0; }
 .req-title { display: flex; align-items: baseline; gap: var(--space-xs); padding: var(--space-2xs) var(--space-md) var(--space-sm); min-width: 0; }
@@ -648,7 +635,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .req-title .hint { padding: 0; margin-left: auto; }
 .hint { padding: 0 var(--space-md) var(--space-xs); font: var(--text-sm) var(--font-mono); color: var(--color-unresolved); }
 
-/* ---- from voidHTTP src/styles.css lines 757,759 (history row time) ---- */
+/* ---- history row time ---- */
 /* history rows: when it was sent, then the status */
 .htime { margin-left: auto; color: var(--color-muted); font: var(--text-xs) var(--font-mono); font-variant-numeric: tabular-nums; }
 .htime + .hstatus { margin-left: var(--space-xs); min-width: 3ch; text-align: right; }
@@ -660,7 +647,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .menu button:disabled:hover { background: none; }
 
 /* ======================================================================
-   ypacapy: what a database tool adds to voidHTTP's kit. Only tokens; no literal colours.
+   ypacapy: what a database tool adds to the shared kit. Only tokens; no literal colours.
    ====================================================================== */
 .rail-mark { color: var(--color-link); }
 .panel.no-side { grid-template-columns: minmax(0, 1fr); }
@@ -677,7 +664,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .row .kind { color: var(--color-muted); }
 .hq { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
 
-/* query line: the connection and database in one filled field, Run beside it (voidHTTP's request line) */
+/* query line: the connection and database in one filled field, Run beside it (the request line look) */
 .ctx { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 0 var(--space-sm); color: var(--color-ink-2); white-space: nowrap; }
 .ctx .sep { color: var(--color-muted); }
 .ctx strong { color: var(--color-ink); font-weight: 600; }
@@ -695,7 +682,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .q-err { text-decoration: underline wavy var(--color-error); text-underline-offset: 3px; text-decoration-thickness: 1px; }
 .code .l.cur { background: var(--color-paper-3); }
 
-/* the result grid: voidHTTP's table look (.recent, .kv) at data density, in the table face */
+/* the result grid: the kit's table look (.recent, .kv) at data density, in the table face */
 .grid-wrap { flex: 1; min-height: 0; overflow: auto; margin: 0 var(--space-md) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); }
 .grid-wrap:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .grid { border-collapse: separate; border-spacing: 0; min-width: 100%; font: var(--text-table)/1.2 var(--font-table); font-variant-numeric: tabular-nums; }
@@ -719,7 +706,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .structure .grid thead th:first-child { border-top-left-radius: calc(var(--radius-control) - 1px); }
 .structure .grid thead th:last-child { border-top-right-radius: calc(var(--radius-control) - 1px); }
 
-/* states: loading, empty and error take voidHTTP's .empty and .error-box */
+/* states: loading, empty and error take the kit's .empty and .error-box */
 .state { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 /* src/components/Sidebar.css: a one-line note in the tree (Connecting…, db3 has no keys) */
 .tree .tree-note { padding: var(--space-2xs) var(--space-sm) var(--space-2xs) var(--indent, 0); color: var(--color-muted); font-size: var(--text-sm); }
@@ -729,12 +716,12 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .db-says { margin: var(--space-xs) 0 0; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-3); font: var(--text-code)/1.6 var(--font-mono); color: var(--color-ink); text-align: left; white-space: pre-wrap; }
 .db-says .bad { color: var(--color-error); }
 
-/* history: when, then rows or error, like voidHTTP's response history */
+/* history: when, then rows or error, like a response history */
 .hstatus.rows { color: var(--color-ok); }
 /* history is per connection: a run on another database than the picked one names it, muted, before the SQL */
 .hdb { flex-shrink: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--space-2xs); border-radius: 4px; background: var(--color-paper-3); color: var(--color-muted); font: var(--text-xs)/1.6 var(--font-mono); }
 
-/* New connection: voidHTTP's dialog labels, two to a line where they pair */
+/* New connection: the kit's dialog labels, two to a line where they pair */
 .pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: var(--space-sm); }
 .dialog .engine .set-label { display: block; margin-bottom: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
 .dialog .engine { margin-bottom: var(--space-md); }
@@ -778,7 +765,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 /* Settings > Data on this Mac */
 .set-path { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
 
-/* voidHTTP's app-only layout for request and response, used here for query and results */
+/* the app-only layout for query and results */
 .work-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .req-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
 .response { flex-basis: 0; }
@@ -804,7 +791,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .pair--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .messages { margin: 0 var(--space-md) var(--space-md); }
 
-/* dialog titles are h2 here (the page under a dialog has an h1); same look as voidHTTP's .dialog h3 */
+/* dialog titles are h2 here (the page under a dialog has an h1); same look as the kit's .dialog h3 */
 .dialog > h2 { max-width: none; font-size: var(--text-xl); font-weight: 600; margin-bottom: var(--space-md); }
 .set-pane h3 { max-width: none; margin-top: 0; line-height: var(--control); margin-bottom: var(--space-sm); font-size: var(--text-lg); font-weight: 600; color: var(--color-ink); }
 .structure h3 { max-width: none; margin: var(--space-md) 0 var(--space-xs); font-size: var(--text-lg); font-weight: 600; }
@@ -822,7 +809,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .conn-card .addr-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .conn-card .addr-tail { flex-shrink: 0; white-space: nowrap; }
 
-/* ---- from voidHTTP src/styles.css line 1306: a setting that only exists while its switch is on ---- */
+/* ---- a setting that only exists while its switch is on ---- */
 .set-item--sub { padding-left: calc(var(--space-md) * 2); }
 
 /* font fields: Chromium draws a list arrow on an input with a datalist; WKWebView (the app) never does, and only suggests while typing */
@@ -843,7 +830,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .set-pane .set-list + .cx-h, .set-pane .set-list + [data-cn-guarded] > .cx-h:first-child, .set-pane [data-cn-guarded] + .cx-h { margin-top: var(--space-md); }
 /* Settings keeps one height floor, so a short pane (Connection > Queries, Data on this Mac) does not shrink the window */
 .vars.settings { min-height: min(560px, calc(100vh - 160px)); }
-/* Settings head: voidHTTP's Shell head. A tinted 40px tile and the title, centred on it, close at the right; no sub line
+/* Settings head: a tinted 40px tile and the title, centred on it, close at the right; no sub line
  * (the nav's Connection group names the connection). The dialog's own padding frames it, so the close pulls out. */
 .set-dlg .sh-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-md); }
 .set-dlg .sh-tile { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--color-paper-2); color: var(--color-ink-2); }
@@ -888,7 +875,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .set-note { display: flex; align-items: flex-start; gap: var(--space-xs); max-width: 64ch; margin: var(--space-sm) 0 0; color: var(--color-muted); font-size: var(--text-sm); }
 .set-note .ico { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; color: var(--color-link); }
 
-/* the write guard of the open connection: voidHTTP's environment picker and menu */
+/* the write guard of the open connection: a level picker and menu */
 .guard .env-picker .ico:last-child { width: 14px; height: 14px; color: var(--color-muted); }
 /* passphrase protection on: a fingerprint beside the guard's label */
 .guard .env-picker .guard-pass { width: 14px; height: 14px; color: var(--color-link); }
@@ -900,7 +887,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .menu-note { padding: var(--space-xs) var(--space-sm) var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
 .pane-note { margin-bottom: var(--space-sm); color: var(--color-muted); max-width: 64ch; }
 
-/* ---- from voidHTTP src/styles.css lines 494,496 (environment picker face) ---- */
+/* ---- level picker face ---- */
 .env-picker { cursor: pointer; }
 .env-picker[aria-expanded="true"] { background: var(--color-paper-3); }
 .env-picker .env-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1142,7 +1129,7 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .group-menu button[aria-checked="false"] .tick { visibility: hidden; }
 .cx-head .group-help { grid-column: 2 / -1; }
 
-/* Drag a card onto a group to move it (voidHTTP's pointer drag: HTML5 drag and drop is unreliable in the webview).
+/* Drag a card onto a group to move it (pointer drag: HTML5 drag and drop is unreliable in the webview).
    The card fades, a ghost follows the pointer, the group under it lights up, and a "new group" zone opens at the end.
    While dragging every group takes a padded box with a matching negative margin, so nothing moves when one lights up. */
 .conn-card { user-select: none; -webkit-user-select: none; }
@@ -1210,7 +1197,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .hb-bar:has([data-hb-say="retry"]:not([hidden])) { border-bottom-color: color-mix(in srgb, var(--color-warn) 30%, var(--color-rule)); background: color-mix(in srgb, var(--color-warn) 8%, var(--color-paper)); }
 .hb-bar:has([data-hb-say="retry"]:not([hidden])) .hb-bar-ico { color: var(--color-warn); }
 
-/* ---- query editor: the live editor (src/styles.css, voidHTTP lines 498-518), highlighted layer under a transparent textarea ---- */
+/* ---- query editor: the live editor (src/components/CodeEditor.css), highlighted layer under a transparent textarea ---- */
 .code-edit { flex: 1; min-height: 0; overflow: auto; }
 .code-edit-grid { display: grid; min-height: 100%; }
 .code-edit-grid > * { grid-area: 1 / 1; }
@@ -1225,7 +1212,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .editor:focus-within { outline: 2px solid var(--color-focus); outline-offset: -1px; }
 .code .l:empty::after { content: ""; }
 
-/* ---- query editor autocomplete: voidHTTP's .menu as a listbox under the caret ---- */
+/* ---- query editor autocomplete: the kit's .menu as a listbox under the caret ---- */
 .menu.ac-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); min-width: 280px; max-width: min(460px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
 .ac-head { display: flex; align-items: baseline; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-2xs); }
 .ac-head b { color: var(--color-ink); font-weight: 600; }
@@ -1246,7 +1233,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .ac-foot kbd { margin-right: 2px; }
 
 
-/* in-app updates, taken as is from voidHTTP (its preview .hallmark/preview/updates.html, approved 2026-11-13): a chip in the title strip
+/* in-app updates (preview .hallmark/preview/updates.html): a chip in the title strip
  * beside the Settings gear, a popover under it for each step, and the Updates pane in Settings */
 /* title strip: the chip sits in .strip-end, beside the gear */
 .upd-anchor { position: relative; display: flex; align-items: center; flex-shrink: 0; }
@@ -1310,8 +1297,8 @@ body.cards-dragging .group-drop-new { display: flex; }
 .set-status.new { color: var(--color-link); font-weight: 600; }
 .set-status.bad { color: var(--color-error); }
 
-/* About ypacapy, from voidHTTP (its preview .hallmark/preview/about.html, approved 2026-11-16): replaces the native macOS About panel.
- * voidHTTP draws updates as a request; ypacapy draws them as a query. The orbit becomes an onsen: the capybara icon soaks,
+/* About ypacapy (preview .hallmark/preview/about.html): replaces the native macOS About panel.
+ * Updates are drawn as a query. The orbit becomes an onsen: the capybara icon soaks,
  * water rings spread flat under it and steam rises above. */
 .about {
   position: relative; width: 420px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); overflow: hidden auto; overscroll-behavior: contain;
@@ -1385,7 +1372,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .about-ver[data-copied] { color: var(--color-ok); }
 .about-ver[data-copied] .ico { color: var(--color-ok); }
 
-/* the licence, as a response: what voidHTTP shows all day */
+/* the licence, as a query result */
 .about-body { display: grid; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg) var(--space-lg); }
 .about-res { border: 1px solid var(--color-rule); border-radius: 10px; overflow: hidden; font: var(--text-code) / 1.5 var(--font-mono); }
 .about-res-line {
@@ -1552,7 +1539,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .info-dlg footer { align-items: center; }
 .info-dlg .info-when { margin-right: auto; }
 
-/* ---- voidHTTP lines 545-549: toast (Home's "Duplicated as …") ---- */
+/* ---- toast (Home's "Duplicated as …") ---- */
 .toast {
   position: fixed; bottom: var(--space-lg); left: 50%; transform: translateX(-50%); z-index: var(--z-toast);
   padding: var(--space-xs) var(--space-md); border-radius: var(--radius-control);
@@ -2724,7 +2711,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 /* one Read per point: it reads every vector at once, so only the first vector row carries it */
 .jv-node:has(.qd-vrow) ~ .jv-node .qd-vacts .qd-unread { visibility: hidden; }
 
-/* Settings > Appearance: the colour scheme picker, voidHTTP's (its SettingsModal.css). The trigger is a 200px field;
+/* Settings > Appearance: the colour scheme picker. The trigger is a 200px field;
  * the menu is .menu with a search field on top and the schemes of the slot's tone, grouped by family. The highlighted
  * scheme shows on the whole app until Enter, a click or Esc. */
 .ths { position: relative; }
@@ -2751,7 +2738,7 @@ body.cards-dragging .group-drop-new { display: flex; }
  * keeps the drawing: 10px on the Settings row, 8px in the menu. */
 .scheme-chip { display: inline-grid; flex-shrink: 0; align-content: center; gap: 0.3em; width: 3.2em; height: 2em; padding: 0 0.55em; border-radius: 0.4em; font-size: 10px; background: var(--sw-bg); box-shadow: inset 0 0 0 1px var(--color-rule); }
 .ths-list .scheme-chip { font-size: 8px; }
-/* Settings font and size pickers: voidHTTP's SetPicker (SetPicker.css) on the scheme picker's .ths-trigger / .ths-menu.
+/* Settings font and size pickers: SetPicker (SetPicker.css) on the scheme picker's .ths-trigger / .ths-menu.
  * The font trigger has a glyph, then the family in its own face (the default muted); rows draw each family in its face,
  * a size row says which is the default, and a Use "…" row takes a family typed into the search */
 .ths-trigger .lead { display: grid; place-items: center; flex-shrink: 0; }

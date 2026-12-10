@@ -33,7 +33,7 @@ export function Hl({ name, q }: { name: string; q: string }) {
 }
 
 /**
- * A Settings dropdown with the scheme picker's look and keys (voidHTTP's SetPicker): a 40px trigger with an optional
+ * A Settings dropdown with the scheme picker's look and keys: a 40px trigger with an optional
  * glyph, a .menu fixed to the window beside it, an optional search field, grouped rows with a check on the current
  * one. Arrows move, Enter picks, Escape and Tab close the menu (not Settings). `onPeek` hears the highlighted value
  * while the menu is open and null when it closes. Preview: .hallmark/preview/settings.html (Appearance: font menu).

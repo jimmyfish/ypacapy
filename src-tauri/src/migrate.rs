@@ -25,8 +25,8 @@ pub fn run() {
     }
 }
 
-/// One time: renames `<root>/dev.ypacapy.app` to `<root>/io.github.jimmyfish.ypacapy` (as voidHTTP
-/// moves its old app data folder). Does nothing when the new folder already exists or the old one
+/// One time: renames `<root>/dev.ypacapy.app` to `<root>/io.github.jimmyfish.ypacapy`.
+/// Does nothing when the new folder already exists or the old one
 /// doesn't, so after the first launch it's a no-op.
 #[cfg(target_os = "macos")]
 fn webkit_data(root: &std::path::Path) -> std::io::Result<()> {

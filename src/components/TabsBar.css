@@ -80,11 +80,11 @@
 /* centred with the environment picker beside it */
 .side-toggle { margin-right: calc(var(--space-sm) * -1 + var(--space-2xs)); }
 .layout-toggle + .env-group { margin-left: var(--space-2xs); }
-/* the write guard of the open connection: voidHTTP's environment picker and menu */
+/* the write guard of the open connection: a level picker and menu */
 .guard .env-picker .ico:last-child { width: 14px; height: 14px; color: var(--color-muted); }
 /* passphrase protection on: a fingerprint beside the guard's label */
 .guard .env-picker[data-level="none"] .guard-ico { color: var(--color-warn); }
-/* ---- from voidHTTP src/styles.css lines 494,496 (environment picker face) ---- */
+/* ---- level picker face ---- */
 .env-picker { cursor: pointer; }
 .env-picker[aria-expanded="true"] { background: var(--color-paper-3); }
 .env-picker .env-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

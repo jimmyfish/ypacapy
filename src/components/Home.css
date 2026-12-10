@@ -104,7 +104,7 @@
 .conn-pinned .pin-mark { color: var(--color-muted); }
 .conn-pinned.drop-target .pin-mark { color: var(--color-link); }
 @media (max-width: 720px) { .home-actions { width: 100%; } .home-search { flex: 1; width: auto; } }
-/* Drag a card onto a group to move it (voidHTTP's pointer drag: HTML5 drag and drop is unreliable in the webview).
+/* Drag a card onto a group to move it (pointer drag: HTML5 drag and drop is unreliable in the webview).
    The card fades, a ghost follows the pointer, the group under it lights up, and a "new group" zone opens at the end.
    While dragging every group takes a padded box with a matching negative margin, so nothing moves when one lights up. */
 .conn-card { user-select: none; -webkit-user-select: none; }

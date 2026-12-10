@@ -3,7 +3,7 @@
 .editor-bar .icon-btn { background: var(--color-paper); }
 .editor-bar .btn { background: var(--color-paper); }
 .editor-bar .btn { font-size: var(--text-sm); }
-/* ---- voidHTTP lines 498-518: editable code, the highlighted layer under a transparent textarea, one scroll for both ---- */
+/* ---- editable code, the highlighted layer under a transparent textarea, one scroll for both ---- */
 .code-edit { flex: 1; min-height: 0; overflow: auto; }
 .code-edit-grid { position: relative; display: grid; min-height: 100%; }
 .code-edit-grid > * { grid-area: 1 / 1; }
@@ -21,7 +21,7 @@
    same whole-pixel line height; the indent guides match it so they never make a line taller. */
 .code-edit .code, .code-edit .code-input { line-height: round(calc(var(--text-code) * 1.65), 1px); }
 .code-edit .code .ind { height: round(calc(var(--text-code) * 1.65), 1px); }
-/* ---- query editor autocomplete: voidHTTP's .menu as a listbox under the caret ---- */
+/* ---- query editor autocomplete: the kit's .menu as a listbox under the caret ---- */
 .menu.ac-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); min-width: 280px; max-width: min(460px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
 .ac-head { display: flex; align-items: baseline; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-2xs); }
 .ac-head b { color: var(--color-ink); font-weight: 600; }
@@ -40,7 +40,7 @@
 .ac-note { max-width: 320px; white-space: normal; }
 .ac-foot { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); padding: var(--space-2xs) var(--space-sm); border-top: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-xs); }
 .ac-foot kbd { margin-right: 2px; }
-/* ---- voidHTTP lines 1722-1726: what an empty editor is for, over it; clicks go through to the text ---- */
+/* ---- what an empty editor is for, over it; clicks go through to the text ---- */
 .editor-empty {
   position: absolute; inset: 0; z-index: var(--z-raised); display: grid; place-content: center; justify-items: center; gap: var(--space-xs);
   padding: var(--space-lg); color: var(--color-muted); text-align: center; pointer-events: none;

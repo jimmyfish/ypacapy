@@ -18,7 +18,7 @@ const releaseLink = (label: string) => (
 );
 
 /**
- * Settings > Updates (voidHTTP's UpdatesPane), drawn as an onsen (preview .hallmark/preview/settings.html, Updates):
+ * Settings > Updates, drawn as an onsen (preview .hallmark/preview/settings.html, Updates):
  * the capy soaking in the middle as in About, the version under it, the updater's state as a pill, one line of detail,
  * the action below. Then the launch check and release notes. A dev build never checks, so an update never replaces it.
  */

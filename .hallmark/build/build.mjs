@@ -1,6 +1,6 @@
-// Builds the Hallmark preview in ../preview: app.css (voidHTTP rules in app.css.base + ypacapy.css) and five pages.
+// Builds the Hallmark preview in ../preview: app.css (the shared kit in app.css.base + ypacapy.css) and five pages.
 // Run: node .hallmark/build/build.mjs
-// ypacapy Hallmark preview, on voidHTTP's components and tokens. Writes .hallmark/preview/*.html and app.css.
+// ypacapy Hallmark preview, on its own components and tokens. Writes .hallmark/preview/*.html and app.css.
 import fs from "node:fs";
 // esbuild (Vite's own) bundles src/lib/diagram.ts and diagramExport.ts, types stripped, for the diagram page
 import { buildSync } from "esbuild";
@@ -992,8 +992,8 @@ pages["diagram.html"] = page({
   script: `${ERD_LIB}\nwindow.ERD_DATA = ${JSON.stringify(ERD)};\nwindow.ERD_LINKS = ${JSON.stringify(ERD_LINKS)};\nconst TYPE_ICON = ${TYPE_ICON.toString()};\n` + js("page-diagram.js"),
 });
 
-// Settings: voidHTTP's one dialog, its .vars.settings layout
-// one font row, voidHTTP's SetPicker: a font trigger (glyph, the family in its own face) and a size trigger;
+// Settings: one dialog, the .vars.settings layout
+// one font row, a SetPicker: a font trigger (glyph, the family in its own face) and a size trigger;
 // page-settings.js opens the searchable menus. list: "all" families or "mono" only
 const fontRow = (id, label, desc, ph, prop, sizeProp, sizes, def, lead, list) => `
               <div class="set-item">
@@ -1182,7 +1182,7 @@ const securityPane = () => `
         ${warnRows("sec")}
       </div>`;
 const sw = (id, on) => `<input id="${id}" class="switch" type="checkbox" role="switch"${on ? " checked" : ""}>`;
-// one colour scheme slot: the scheme's chip and a trigger; common.js opens the searchable menu (voidHTTP's theme picker)
+// one colour scheme slot: the scheme's chip and a trigger; common.js opens the searchable menu (the theme picker)
 const schemeRow = (slot) => `
               <div class="set-item" data-scheme-row="${slot}">
                 <div class="set-text"><span class="set-label" id="set-scheme-${slot}-label" data-scheme-label></span><span class="desc" data-scheme-desc></span></div>
@@ -1190,7 +1190,7 @@ const schemeRow = (slot) => `
                   <button type="button" class="field ths-trigger" data-ths-open="${slot}" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="set-scheme-${slot}-label"><span class="name"></span>${ic("chevron-down")}</button>
                 </div></div>
               </div>`;
-// Settings > Updates (voidHTTP's UpdatesPane), drawn as an onsen: the capy soaking in the middle as in About, the version
+// Settings > Updates (UpdatesPane), drawn as an onsen: the capy soaking in the middle as in About, the version
 // under it, the updater's state as a pill, one line of detail, the action below. Then the launch check and release notes.
 // Each hero is one updater state; the preview bar picks which one shows.
 const REL = "https://github.com/jimmyfish/ypacapy/releases";
@@ -1655,7 +1655,7 @@ pages["import.html"] = page({
   script: js("page-import.js"),
 });
 
-// In-app updates, ported from voidHTTP's UpdateChip: a chip in the title strip beside the gear, shown only while there is
+// In-app updates (UpdateChip): a chip in the title strip beside the gear, shown only while there is
 // an update to act on (available, downloading, ready, failed install), with a popover under it for each step.
 // The preview renders one anchor per step; the bar picks which one shows, and the chip toggles its popover.
 const UPD_NOTES = ["Connection groups on Home", "Coloured connection tabs", "Fix: History no longer jumps after a run"];
@@ -1686,14 +1686,14 @@ const UPD_CHIP = [
 ].join("");
 pages["updates.html"] = page({
   title: "ypacapy preview, updates",
-  desc: "Design preview of ypacapy's in-app updates: the title-strip chip and its popover for each step, from voidHTTP.",
+  desc: "Design preview of ypacapy's in-app updates: the title-strip chip and its popover for each step.",
   barHtml: bar("updates", [["available-open", "Available"], ["available", "Available, closed"], ["downloading", "Downloading"], ["installing", "Installing"], ["ready", "Ready to restart"], ["failed", "Install failed"], ["none", "Up to date (no chip)"]]),
   body: app({ current: "shop_prod", side: schemaSide("") + historySide + savedSide, work: queryWork, chip: UPD_CHIP }),
   script: js("page-updates.js"),
 });
 
-// About ypacapy, ported from voidHTTP's AboutModal (replaces the native macOS About panel, opened from the app menu).
-// voidHTTP draws its update card as a request; ypacapy draws it as a query, since that is what ypacapy shows all day.
+// About ypacapy (AboutModal; replaces the native macOS About panel, opened from the app menu).
+// The update card is drawn as a query, since that is what ypacapy shows all day.
 // Brand touches: the icon soaks in an onsen (water rings under it, steam above), "capy" picked out in the name, the palindrome in the foot.
 // Support us: no donation link. The owner asks people to give to a charity near them in ypacapy's or the OSS community's name, any amount.
 const SQL_CHECK = `${K("select")} * ${K("from")} ${TB("releases")} ${K("where")} version &gt; ${S("0.0.1")}`;

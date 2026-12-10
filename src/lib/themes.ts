@@ -1,7 +1,7 @@
 /**
  * Colour schemes imported from Ghostty's theme files, turned into the colour tokens of tokens.css.
  * Any scheme can sit in either the light or the dark slot; nothing checks that a "light" pick is light.
- * Mirror: .hallmark/preview/themes.js. Keep the two in step. Taken from voidHTTP; ypacapy ships all of voidHTTP's schemes plus the Xcode family.
+ * Mirror: .hallmark/preview/themes.js. Keep the two in step.
  */
 
 import { CONN_HEX_BY_ID } from "./connColors";

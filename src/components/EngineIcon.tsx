@@ -26,7 +26,7 @@ export function EngineIcon({ engine, size = 16, className }: { engine: Engine; s
   );
 }
 
-/** An engine's short tag (caps' label: PG, MYSQL) in its colour (its module's `color`): coloured text like voidHTTP's
+/** An engine's short tag (caps' label: PG, MYSQL) in its colour (its module's `color`): coloured text like HTTP
  *  method labels, never a chip. Its size is the shared .e rule's (src/styles.css) */
 export function EngineTag({ engine }: { engine: Engine }) {
   return (

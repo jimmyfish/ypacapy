@@ -5,7 +5,7 @@
 .set-sample code { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
 .set-sample .m { margin-right: var(--space-2xs); }
 .set-reset { display: inline-flex; align-items: center; gap: var(--space-2xs); }
-/* Settings > Appearance: the colour scheme picker, voidHTTP's (its SettingsModal.css). The trigger is a 200px field;
+/* Settings > Appearance: the colour scheme picker. The trigger is a 200px field;
  * the menu is .menu with a search field on top and the schemes of the slot's tone, grouped by family. The highlighted
  * scheme shows on the whole app until Enter, a click or Esc. */
 .ths { position: relative; }

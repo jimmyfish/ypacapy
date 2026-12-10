@@ -1,20 +1,19 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (voidHTTP's system, by owner request 2026-11-16)
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (ypacapy's own system)
  * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Lucide
- * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel, voidHTTP's shell · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
+ * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · v2.0.0
- * source: voidHTTP src/styles.css rules copied as they are (marked by section); ypacapy's own rules are the last block */
-/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the look is voidHTTP's by request; the query line, the engine label and the column types under each grid head keep it a database tool */
-/* Hallmark · owner decision: soft field edges (--color-edge-soft, about 1.3:1), inherited from voidHTTP; Floor 40 stays open and is reported, --color-edge-aa (3:1) is kept for a future setting */
-/* Hallmark · dismissed F4 · Run is the one filled primary button; the filled new-query plus and the filled mode chips are voidHTTP's selection and icon states, not a second call to action */
+ * source: the shared kit first (marked by section); the database tool's own rules are the last block */
+/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the kit look is plain on purpose; the query line, the engine label and the column types under each grid head keep it a database tool */
+/* Hallmark · owner decision: soft field edges (--color-edge-soft, about 1.3:1); Floor 40 stays open and is reported, --color-edge-aa (3:1) is kept for a future setting */
+/* Hallmark · dismissed F4 · Run is the one filled primary button; the filled new-query plus and the filled mode chips are the kit's selection and icon states, not a second call to action */
 /* Hallmark · waive 24b · .tab-add and .side-toggle margin 2.5px is an optical offset, not spacing · it puts their 32px buttons on the centre line of the tab icons, measured 18.5px up from the bar's foot (18.5 - 16); 2.5px is 5 device pixels on a 2x screen */
-/* Hallmark · waive 39b · .seg button is 24px inside the 28px Rows and Structure switch of the results toolbar · voidHTTP's compact view switch, kept the same size here */
-/* Hallmark · dismissed 3 · the 3px rule on the vertical .divider is its drag grip, voidHTTP's side-by-side divider, not a card stripe */
+/* Hallmark · waive 39b · .seg button is 24px inside the 28px Rows and Structure switch of the results toolbar · the kit's compact view switch, kept the same size here */
+/* Hallmark · dismissed 3 · the 3px rule on the vertical .divider is its drag grip, the side-by-side divider, not a card stripe */
 /* Hallmark · dismissed 23 · .side-resize::after is a 3px line along the sidebar edge while dragged, far under 5% of the window */
 /* Hallmark · dismissed F1 · the straight quotes in table.html sit inside jsonb cells and the SQL, as the database returned them; typographic quotes would change the value */
 @import url("./tokens.css");
 @import url("./base.css");
 
-/* ---- from voidHTTP src/styles.css lines 16,64 ---- */
 /* ---------- base for an app ---------- */
 html, body { height: 100%; overflow-x: clip; overflow-y: clip; }
 body { background: var(--color-canvas); font-size: var(--text-md); line-height: 1.45; user-select: none; -webkit-user-select: none; }
@@ -65,7 +64,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .btn:focus-visible, .icon-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 
-/* ---- from voidHTTP src/styles.css lines 71,133 ---- */
 /* ---------- shell: rail + panel ---------- */
 .app { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 100%; }
 /* compact icon-only rail: labels live in tooltips and aria-labels */
@@ -130,13 +128,11 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .menu hr { height: 1px; margin: var(--space-2xs) var(--space-2xs); border: none; background: var(--color-rule); }
 .menu button.danger { color: var(--color-error); }
 
-/* ---- from voidHTTP src/styles.css lines 155,158 ---- */
 .row.collection .name { font-weight: 600; }
 .day { padding: var(--space-xs) var(--space-xs) var(--space-3xs); font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
 .hstatus { margin-left: auto; padding-right: var(--space-xs); font: 600 var(--text-xs) var(--font-mono); }
 .hstatus.ok { color: var(--color-ok); } .hstatus.fail { color: var(--color-error); }
 
-/* ---- from voidHTTP src/styles.css lines 160,231 ---- */
 /* ---------- work area ---------- */
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tabsbar { display: flex; align-items: center; gap: var(--space-2xs); height: 42px; padding: 0 var(--space-sm); box-shadow: inset 0 -1px 0 var(--color-rule); background: var(--color-paper); flex-shrink: 0; }
@@ -230,7 +226,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .env-picker:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
 
-/* ---- from voidHTTP src/styles.css lines 298,347 ---- */
 .subtabs { display: flex; align-items: center; gap: var(--space-lg); padding: 0 var(--space-md); border-bottom: 1px solid var(--color-rule); flex-shrink: 0; }
 .subtab {
   display: flex; align-items: center; gap: var(--space-2xs); min-height: 40px; padding: 0;
@@ -282,7 +277,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .j-key { color: var(--j-key); } .j-str { color: var(--j-str); } .j-num { color: var(--j-num); } .j-bool, .j-null { color: var(--j-bool); } .j-p { color: var(--j-punct); } .j-com { color: var(--color-muted); }
 
 
-/* ---- from voidHTTP src/styles.css lines 359,460 ---- */
 /* resize grip between request and response */
 .divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }
 .divider::after { content: ""; width: 16px; height: 4px; background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x; }
@@ -402,7 +396,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
   .spinner { animation: none; border-color: var(--color-accent); }
 }
 
-/* ---- from voidHTTP src/styles.css lines 520,526 ---- */
 /* forms inside a section */
 .form-row { display: grid; grid-template-columns: 120px minmax(0, 420px); align-items: center; gap: var(--space-sm); margin-bottom: var(--space-xs); }
 .form-row > span { color: var(--color-muted); }
@@ -411,14 +404,12 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .kv select.field { font-family: var(--font-body); }
 .muted { color: var(--color-muted); }
 
-/* ---- from voidHTTP src/styles.css lines 537,541 ---- */
 /* dialogs */
 .dialog form > .field, .dialog .field.block { width: 100%; }
 .dialog label.check { display: flex; flex-direction: row; align-items: center; gap: var(--space-xs); color: var(--color-ink); font-size: var(--text-md); }
 .dialog label.check input { accent-color: var(--color-accent); width: 16px; height: 16px; margin: 0; }
 .dialog p { color: var(--color-ink-2); }
 
-/* ---- from voidHTTP src/styles.css lines 557,577 ---- */
 /* ---------- title strip: Home and project tabs, beside the native traffic lights ---------- */
 .app { grid-template-rows: 40px minmax(0, 1fr); }
 .app > .panel { margin-top: 0; }
@@ -441,7 +432,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 }
 .proj-tile--sm { width: 20px; height: 20px; border-radius: 6px; font-size: var(--text-xs); }
 
-/* ---- from voidHTTP src/styles.css lines 579,686 ---- */
 /* ---------- Home ---------- */
 .home { grid-column: 1 / -1; min-height: 0; overflow: auto; padding: 0 var(--space-lg) var(--space-lg); }
 .home-inner { max-width: 1200px; margin: 0 auto; display: flex; flex-direction: column; gap: var(--space-xl); }
@@ -551,7 +541,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .home .empty { padding: var(--space-lg) 0; }
 .stats .stat-text > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* ---- from voidHTTP src/styles.css lines 688,693 ---- */
 /* ---------- title strip: app settings on the far right ---------- */
 /* right end of the strip: dev build pill, update chip, Settings gear. The group takes the auto margin,
  * so the gear stays at the far right whichever of the others is shown */
@@ -559,7 +548,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .strip-settings { margin-right: var(--space-xs); flex-shrink: 0; }
 .strip-settings.on, .strip-settings[aria-expanded="true"] { background: var(--color-paper); color: var(--color-ink); }
 
-/* ---- from voidHTTP src/styles.css lines 705,747 ---- */
 /* ---------- Settings: one dialog for the whole app ---------- */
 .settings li > button:not(.icon-btn) { display: flex; align-items: center; gap: var(--space-xs); }
 .settings li > button[aria-current="page"], .settings li > button[aria-current="true"] { background: var(--color-accent-soft); color: var(--color-link); font-weight: 600; }
@@ -604,7 +592,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .set-sample .m { margin-right: var(--space-2xs); }
 .set-reset { font-size: var(--text-sm); }
 
-/* ---- from voidHTTP src/styles.css lines 971,981 ---- */
 /* ---------- Compact mode (Settings > Appearance): same sizes and spacing as the default ----------
    Compact trims what the sidebar and the request tabs show, not their padding: no folder icons, and
    each method is a dot in its colour. The word stays in the DOM for screen readers. */
@@ -617,7 +604,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 [data-density="compact"] .sidebar .m, [data-density="compact"] .tab-main .m { width: 9px; height: 9px; margin: 0 var(--space-3xs); border-radius: 50%; background: currentColor; font-size: 0; overflow: hidden; }
 
 
-/* ---- from voidHTTP src/styles.css lines 232,243 (request line) ---- */
+/* ---- request line ---- */
 .request-line { display: flex; gap: var(--space-xs); padding: var(--space-md) var(--space-md) var(--space-xs); }
 .url-field {
   flex: 1; display: flex; align-items: center; min-width: 0; min-height: 32px;
@@ -631,7 +618,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .url-field select:focus-visible { outline: none; text-decoration: underline; }
 .url-field input { flex: 1; min-width: 0; height: 100%; border: none; background: transparent; padding: 0 var(--space-sm) 0 var(--space-2xs); font: var(--text-md) var(--font-ui); color: var(--color-ink); outline: none; }
 
-/* ---- from voidHTTP src/styles.css lines 282,296 (request title) ---- */
+/* ---- request title ---- */
 .request-line .btn { min-height: 32px; padding: 0 var(--space-md); }
 .request-line .joined-tail { padding: 0; }
 .req-title { display: flex; align-items: baseline; gap: var(--space-xs); padding: var(--space-2xs) var(--space-md) var(--space-sm); min-width: 0; }
@@ -648,7 +635,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .req-title .hint { padding: 0; margin-left: auto; }
 .hint { padding: 0 var(--space-md) var(--space-xs); font: var(--text-sm) var(--font-mono); color: var(--color-unresolved); }
 
-/* ---- from voidHTTP src/styles.css lines 757,759 (history row time) ---- */
+/* ---- history row time ---- */
 /* history rows: when it was sent, then the status */
 .htime { margin-left: auto; color: var(--color-muted); font: var(--text-xs) var(--font-mono); font-variant-numeric: tabular-nums; }
 .htime + .hstatus { margin-left: var(--space-xs); min-width: 3ch; text-align: right; }

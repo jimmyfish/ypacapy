@@ -1,4 +1,4 @@
-/* Tokens · voidHTTP src/tokens.css, taken as is by owner request (2026-11-16): ypacapy shares voidHTTP's components and colours.
+/* Tokens · ypacapy's colour, type, space and motion tokens.
  * ypacapy additions sit in the last :root block: the table font, and SQL syntax colours mapped onto the scheme-derived roles. */
 :root {
   --space-3xs: 2px; --space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px; --space-4xl: 144px;
@@ -124,6 +124,6 @@
   --font-size-table: 13px;
   --text-table: var(--font-size-table);
   --sql-keyword: var(--j-bool); --sql-string: var(--m-get); --sql-number: var(--j-num); --sql-fn: var(--m-put); --sql-type: var(--color-redir); --sql-comment: var(--color-muted); --sql-table: var(--m-head);
-  /* engine labels, coloured text like voidHTTP's method labels, never a chip */
+  /* engine labels, coloured text like HTTP method labels, never a chip */
   --e-postgres: var(--m-put); --e-mysql: var(--m-post); --e-sqlite: var(--m-get);
 }

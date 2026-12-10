@@ -6,7 +6,7 @@ import { ChevronDown, ChevronRight, Ellipsis, ico, icoC } from "./Icon";
 
 export { SEP, type MenuItem } from "./MenuList";
 
-/** A tree row's "…" menu, inside the row (voidHTTP's row menu). */
+/** A tree row's "…" menu, inside the row. */
 function RowMore({ name, items, open, setOpen }: { name: string; items: MenuItem[]; open: boolean; setOpen: (open: boolean) => void }) {
   const ref = useDismiss<HTMLSpanElement>(open, () => setOpen(false));
   return (

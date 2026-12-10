@@ -6,12 +6,12 @@
 .side-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 3px; width: 1px; background: transparent; transition: background-color var(--dur-micro) var(--ease-out); }
 .side-resize:hover::after, body.col-resizing .side-resize::after { left: 2px; width: 3px; background: var(--color-accent); }
 .hstatus { margin-left: auto; padding-right: var(--space-xs); font: 600 var(--text-xs) var(--font-mono); }
-/* ---- from voidHTTP src/styles.css lines 757,759 (history row time) ---- */
+/* ---- history row time ---- */
 /* history rows: when it was sent, then the status */
 .htime { margin-left: auto; color: var(--color-muted); font: var(--text-xs) var(--font-mono); font-variant-numeric: tabular-nums; }
 .htime + .hstatus { margin-left: var(--space-xs); min-width: 3ch; text-align: right; }
 .hq { font: var(--text-code) var(--font-mono); color: var(--color-ink-2); }
-/* history: when, then rows or error, like voidHTTP's response history */
+/* history: when, then rows or error, like a response history */
 .hstatus.rows { color: var(--color-ok); }
 /* history is per connection: a run on another database than the picked one names it, muted, before the SQL */
 .hdb { flex-shrink: 0; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 var(--space-2xs); border-radius: 4px; background: var(--color-paper-3); color: var(--color-muted); font: var(--text-xs)/1.6 var(--font-mono); }

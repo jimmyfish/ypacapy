@@ -1,7 +1,7 @@
-/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (voidHTTP's system, by owner request)
- * preview chrome only: the screen switcher above the app; never ported into src/ · taken from voidHTTP's .hallmark/preview/preview.css · v2.0.0
+/* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (ypacapy's own system)
+ * preview chrome only: the screen switcher above the app; never ported into src/ · v2.0.0
  * source: .hallmark/build/preview.css, copied to ../preview by build.mjs */
-/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the look is voidHTTP's by request; the query line, the engine label and the column types under each grid head keep it a database tool */
+/* Hallmark · pre-emit critique: P4 H4 E4 S3 R5 V3 · weakest: S, the kit look is plain on purpose; the query line, the engine label and the column types under each grid head keep it a database tool */
 /* Hallmark · dismissed F4 · the pressed buttons in .pv-bar are preview chrome, never ported; Run is the one filled primary of the app */
 body { display: flex; flex-direction: column; }
 /* one row, 36px: the app keeps the window. Pickers, not walls of tabs; the row scrolls sideways before it wraps. */

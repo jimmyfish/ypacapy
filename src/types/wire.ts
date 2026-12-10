@@ -108,7 +108,7 @@ export interface Settings {
   sidebarHidden?: boolean;
   /** Home: the connection groups shown folded */
   closedGroups?: string[];
-  /** Updates: check GitHub for a new version on launch; missing = on (as voidHTTP) */
+  /** Updates: check GitHub for a new version on launch; missing = on */
   autoUpdateCheck?: boolean;
 }
 

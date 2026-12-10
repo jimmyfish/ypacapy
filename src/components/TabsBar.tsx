@@ -19,7 +19,7 @@ function TabIcon({ family }: { family: Family }) {
   return <I {...ico} />;
 }
 
-/** The security level of the open connection: voidHTTP's environment picker and menu. Lowering from Strict asks for the passphrase first (useLowerLevel). */
+/** The security level of the open connection: a level picker and menu. Lowering from Strict asks for the passphrase first (useLowerLevel). */
 function GuardPicker() {
   const { conn } = useCurrent();
   const passSet = useStore((s) => s.pass.set);
@@ -71,7 +71,7 @@ function GuardPicker() {
 type BulkClose = { others: string[]; right: string[]; left: string[] };
 
 /**
- * A tab's right-click menu: Pin tab / Unpin tab, Close tab (off while pinned), and voidHTTP's Close other tabs, Close
+ * A tab's right-click menu: Pin tab / Unpin tab, Close tab (off while pinned), Close other tabs, Close
  * tabs to the right and Close tabs to the left, each greyed out when there's nothing to close. Opens at the pointer.
  * A diagram, sizes or DDL tab can't be pinned (unpinnable: the note saying why, and how it comes back).
  */

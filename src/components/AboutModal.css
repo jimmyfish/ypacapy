@@ -25,7 +25,7 @@
 .about-ver:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .about-ver[data-copied] { color: var(--color-ok); }
 .about-ver[data-copied] .ico { color: var(--color-ok); }
-/* the licence, as a response: what voidHTTP shows all day */
+/* the licence, as a query result */
 .about-body { display: grid; gap: var(--space-sm); padding: var(--space-xs) var(--space-lg) var(--space-lg); }
 .about-res { border: 1px solid var(--color-rule); border-radius: 10px; overflow: hidden; font: var(--text-code) / 1.5 var(--font-mono); }
 .about-res-line {

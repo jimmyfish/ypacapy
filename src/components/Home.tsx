@@ -204,7 +204,7 @@ export function Home() {
     if (closed.has(group)) setFold(group, false);
   };
 
-  /** Pointer-driven drag, as voidHTTP's tree (HTML5 drag and drop is unreliable inside the Tauri webview). */
+  /** Pointer-driven drag (HTML5 drag and drop is unreliable inside the Tauri webview). */
   const startDrag = (e: React.MouseEvent, c: Conn) => {
     if (e.button !== 0 || (e.target as HTMLElement).closest(".card-actions")) return;
     const x0 = e.clientX;

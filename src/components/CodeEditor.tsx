@@ -58,7 +58,7 @@ function Marked({ name, word }: { name: string; word: string }) {
 }
 
 /**
- * voidHTTP's CodeArea: a coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
+ * A coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
  * so caret, selection, typing and undo stay native. The caret's line is marked.
  */
 export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight, comment }, ref) {

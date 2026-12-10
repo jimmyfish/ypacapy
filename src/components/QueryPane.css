@@ -3,7 +3,6 @@
 .ctx { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 0 var(--space-sm); color: var(--color-ink-2); white-space: nowrap; }
 .ctx .sep { color: var(--color-muted); }
 .ctx strong { color: var(--color-ink); font-weight: 600; }
-/* ---- from voidHTTP src/styles.css lines 359,460 ---- */
 /* resize grip between request and response */
 .divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }
 .divider::after { content: ""; width: 16px; height: 4px; background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x; }

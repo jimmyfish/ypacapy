@@ -25,7 +25,7 @@ mod menu {
     pub const ABOUT: &str = "about";
     pub const CHECK_UPDATES: &str = "check_updates";
 
-    /// As voidHTTP: ⌘W closes the tab (handled by the frontend), "Close Window" moves to ⇧⌘W.
+    /// ⌘W closes the tab (handled by the frontend), "Close Window" moves to ⇧⌘W.
     pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let pkg = app.package_info();
 
@@ -34,7 +34,7 @@ mod menu {
             pkg.name.clone(),
             true,
             &[
-                // As voidHTTP: our own About dialog (the native panel takes plain text only), and the update check
+                // Our own About dialog (the native panel takes plain text only), and the update check
                 &MenuItem::with_id(app, ABOUT, format!("About {}", pkg.name), true, None::<&str>)?,
                 &MenuItem::with_id(app, CHECK_UPDATES, "Check for Updates…", true, None::<&str>)?,
                 &PredefinedMenuItem::separator(app)?,

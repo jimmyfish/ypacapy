@@ -1,5 +1,5 @@
 /* UpdateChip.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
-/* in-app updates, taken as is from voidHTTP (its preview .hallmark/preview/updates.html, approved 2026-11-13): a chip in the title strip
+/* in-app updates (preview .hallmark/preview/updates.html): a chip in the title strip
  * beside the Settings gear, a popover under it for each step, and the Updates pane in Settings */
 /* title strip: the chip sits in .strip-end, beside the gear */
 .upd-anchor { position: relative; display: flex; align-items: center; flex-shrink: 0; }

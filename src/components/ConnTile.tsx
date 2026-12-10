@@ -6,7 +6,7 @@ import { HardDrive, Server, ico } from "./Icon";
 import { EngineIcon } from "./EngineIcon";
 
 /**
- * voidHTTP's project tile in the connection's colour: a server for PostgreSQL and MySQL, a drive for an SQLite or DuckDB file.
+ * A tile in the connection's colour: a server for PostgreSQL and MySQL, a drive for an SQLite or DuckDB file.
  * `typed` (Home cards) shows the engine's own glyph instead: the PostgreSQL elephant, MySQL dolphin or SQLite feather.
  */
 export function ConnTile({ conn, small, typed }: { conn: Pick<Conn, "engine" | "color">; small?: boolean; typed?: boolean }) {

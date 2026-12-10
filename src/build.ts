@@ -1,6 +1,6 @@
 // Dev or release: `bun tauri dev` and `bun tauri build --debug` are dev builds, every other build is a release.
 // Dev builds never check for updates, so they are not replaced by the release downloaded from GitHub.
-// (Ported from voidHTTP, which also shows these details in its title strip, About and Settings > Updates.)
+// (Shown in the title strip, About and Settings > Updates.)
 
 export interface DevBuild {
   /** short commit, e.g. 8b686a8 */

@@ -1,5 +1,5 @@
-/* Preview copy of src/lib/themes.ts, itself taken from voidHTTP's src/lib/themes.ts: Ghostty colour schemes turned into the
- * colour tokens of tokens.css. ypacapy ships all of voidHTTP's schemes, plus Xcode, beside its own two. Keep the copies in step. */
+/* Preview copy of src/lib/themes.ts, the Ghostty colour schemes turned into the
+ * colour tokens of tokens.css. ypacapy ships them beside its own two. Keep the copies in step. */
 (() => {
   const G = (bg, fg, p) => ({ bg, fg, p: p.split(" ") });
   const SCHEMES = [
@@ -38,7 +38,7 @@
   { id: "solarized-dark-patched", name: "Solarized Dark Patched", family: "Solarized", g: G("#001e27", "#708284", "#002831 #d11c24 #738a05 #a57706 #2176c7 #c61c6f #259286 #eae3cb #475b62 #bd3613 #475b62 #536870 #708284 #5956ba #819090 #fcf4dc") },
   { id: "solarized-osaka-night", name: "Solarized Osaka Night", family: "Solarized", g: G("#1a1b26", "#c0caf5", "#15161e #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #a9b1d6 #414868 #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #c0caf5") },
   ];
-  /** The two built-in schemes: tokens.css itself, light and dark (voidHTTP's, renamed). */
+  /** The two built-in schemes: tokens.css itself, light and dark. */
   const BUILTIN = {
     "ypacapy-light": { name: "ypacapy Light", dark: false, swatch: ["#ffffff", "#01804a", "#c74200", "#2e67e5", "#d00000"] },
     "ypacapy-dark": { name: "ypacapy Dark", dark: true, swatch: ["#161b25", "#01bf71", "#ff7a33", "#4f85fc", "#ff5c5c"] },

@@ -45,7 +45,7 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
   );
   // a connection's section with no connection open (Settings opened from Home) falls back to Appearance
   const pane = PANES.find((p) => p.key === section && (!p.conn || conn)) ?? PANES.find((p) => p.key === "appearance")!;
-  // voidHTTP's Shell head: a tinted tile and the title, close at the right. No sub line: the nav's Connection group
+  // The head: a tinted tile and the title, close at the right. No sub line: the nav's Connection group
   // names the connection
   const head = (
     <div className="sh-head">

@@ -74,7 +74,7 @@
   $("#home-q-clear").addEventListener("click", clearSearch);
   document.addEventListener("keydown", (e) => { if (e.metaKey && e.key.toLowerCase() === "f") { e.preventDefault(); qIn.focus(); qIn.select(); } });
 
-  // Drag a card onto a group (or Ungrouped, or the "new group" zone) to move it. Pointer-driven, as voidHTTP's tree:
+  // Drag a card onto a group (or Ungrouped, or the "new group" zone) to move it. Pointer-driven, as the tree:
   // it starts after 5px, so a click still opens the card, and the click that ends a drag is swallowed.
   let ghost = null;
   const recount = () => {

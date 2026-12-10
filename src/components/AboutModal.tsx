@@ -14,8 +14,8 @@ import { Check, ChevronDown, CircleArrowDown, CircleDot, Copy, ExternalLink, Git
 const NOTES_SHOWN = 3;
 
 /**
- * About ypacapy (ported from voidHTTP's AboutModal, preview .hallmark/preview/about.html), opened from the app menu
- * in place of the native macOS panel. voidHTTP draws its update card as a request; ypacapy draws it as a query,
+ * About ypacapy (preview .hallmark/preview/about.html), opened from the app menu
+ * in place of the native macOS panel. The update card is drawn as a query,
  * since that is what ypacapy shows all day. The capybara icon soaks in an onsen: water rings under it, steam above.
  * The update card reads the same store as the title-strip chip and Settings > Updates.
  */

@@ -32,7 +32,6 @@
   .app-strip { padding-left: var(--space-md); }
 }
 .app > .rail { padding-top: 0; }
-/* ---- from voidHTTP src/styles.css lines 688,693 ---- */
 /* ---------- title strip: app settings on the far right ---------- */
 /* right end of the strip: dev build pill, update chip, Settings gear. The group takes the auto margin,
  * so the gear stays at the far right whichever of the others is shown */
@@ -41,7 +40,7 @@
 .strip-settings.on, .strip-settings[aria-expanded="true"] { background: var(--color-paper); color: var(--color-ink); }
 [data-density="compact"] .ptab-main { padding-left: var(--space-sm); }
 /* ======================================================================
-   ypacapy: what a database tool adds to voidHTTP's kit. Only tokens; no literal colours.
+   ypacapy: what a database tool adds to the shared kit. Only tokens; no literal colours.
    ====================================================================== */
 .rail-mark { color: var(--color-link); }
 .boot { height: 100%; background: var(--color-canvas); }

@@ -1,4 +1,4 @@
-// Update flow state (ported from voidHTTP), for the title-strip chip, its popover and Settings > Updates.
+// Update flow state, for the title-strip chip, its popover and Settings > Updates.
 import { create } from "zustand";
 import { getVersion } from "@tauri-apps/api/app";
 import { checkForUpdate, hasPendingUpdate, installUpdate, restartToUpdate, type UpdateState } from "./lib/updater";

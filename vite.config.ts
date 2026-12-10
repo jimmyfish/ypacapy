@@ -13,7 +13,7 @@ const git = (args: string) => {
 };
 
 /**
- * Where a dev build comes from (as voidHTTP). A dev build is `bun tauri dev` (read once when the dev
+ * Where a dev build comes from. A dev build is `bun tauri dev` (read once when the dev
  * server starts) or `bun tauri build --debug` (Tauri sets TAURI_ENV_DEBUG for beforeBuildCommand).
  * Release builds get null. A dev build never checks for updates: see src/build.ts.
  */

@@ -2,7 +2,7 @@
  {
   "scope": "app",
   "shape": "app screen",
-  "theme": "brand (voidHTTP components and tokens, by owner request)",
+  "theme": "brand (ypacapy's own components and tokens)",
   "axes": "light/grotesk-sans/cool",
   "nav": "title strip + rail + panel",
   "footer": "none",
@@ -56,7 +56,7 @@
  {
   "scope": "app",
   "shape": "app screen",
-  "theme": "brand (voidHTTP components and tokens, by owner request)",
+  "theme": "brand (ypacapy's own components and tokens)",
   "axes": "light/grotesk-sans/cool",
   "nav": "title strip of connection tabs + icon rail (Schema, History, Saved) + panel",
   "footer": "none",

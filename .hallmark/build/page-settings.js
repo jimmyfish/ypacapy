@@ -1,4 +1,4 @@
-  // Font and size pickers, voidHTTP's SetPicker on the scheme picker's look: a trigger, a menu fixed under it. A font
+  // Font and size pickers, SetPicker on the scheme picker's look: a trigger, a menu fixed under it. A font
   // menu searches (every word must hit the family), lists the default first, then the families in their own face, and
   // offers Use "…" for a family the scan missed. Arrows move, Enter or a click picks, Esc and Tab close the menu only.
   // The highlighted font or size shows on the sample below until the menu closes.

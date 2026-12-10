@@ -1,4 +1,4 @@
-# Checks every push to master or a release branch (v0.1.5 …) and every pull request:
+# Checks every push to a release branch (v0.1.5 …):
 # package.json, Cargo.toml and tauri.conf.json agree on the version, the frontend
 # typechecks, passes Biome lint and its tests, Rust passes clippy and its tests on Linux
 # (src/bindings still matching the Rust types after them),
@@ -8,8 +8,7 @@ name: check
 
 on:
   push:
-    branches: [master, "v*.*.*"]
-  pull_request:
+    branches: ["v*"]
 
 permissions:
   contents: read

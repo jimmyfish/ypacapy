@@ -71,6 +71,8 @@ It updates itself after that, on every platform.
 
 ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio) on PostgreSQL, CockroachDB, Supabase, MySQL/MariaDB, SQLite, SQL Server, Oracle and DuckDB.
 
+DDL for a table, view, routine, schema or whole database, read from the catalog (Copy, Save as .sql, Open in a console) on PostgreSQL, Supabase, CockroachDB, MySQL/MariaDB, SQLite, SQL Server, Oracle, DuckDB, ClickHouse and Cassandra. Table and schema sizes from the catalog, only when you ask, on PostgreSQL, Supabase, MySQL/MariaDB, SQL Server, Oracle, ClickHouse, DynamoDB and MongoDB; SQLite and DuckDB show the file's size.
+
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> Write guard
 
 | Level | Before a protected statement |
@@ -90,6 +92,7 @@ ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio)
 | --- | --- |
 | `⌘↵` / `⇧⌘↵` | Run statement at cursor / whole editor |
 | `⌘T` / `⌘W` | New / close tab |
+| `⌘P` / `⇧⌘P` | Quick open a table, view or tab / run an action |
 | `⌘S` | Save query, grid edits or diagram layout |
 | `⌘/` | Toggle comment |
 | `⌘J` | Console history |

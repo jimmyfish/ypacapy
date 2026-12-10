@@ -4,6 +4,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-10
+
 ### Added
 
 - **Oracle.** Connect with a host and port (1521, or 2484 with TLS), by service name or by SID, or paste an Easy Connect string (`[tcps://]host[:port]/service`) or a whole TNS descriptor, which is kept and connects as written while its host, port, service and protocol fill the fields. A `jdbc:oracle:thin:@…` or `oracle://` URL reads too. TLS is TCPS, with an optional CA file; the driver always checks the server's certificate; Advanced signs in as SYSDBA or SYSOPER. When the listener doesn't know a service (ORA-12514), Test offers Connect by SID and tries again. It runs on Oracle's own pure-Rust driver, Oracle 12c to 26ai, with no Instant Client. The tree opens on the user's own schema, with tables, views, packages, procedures and functions, and folds the schemas Oracle maintains (SYS, SYSTEM, XDB and the rest) into one Oracle group. A select without a limit of its own gets the row limit as `fetch first n rows only`; table tabs page with `offset`. Scripts split at `/`, PL/SQL blocks run whole, and `DBMS_OUTPUT` shows in Messages. Cancel and the statement timeout send `alter system cancel sql` from a second session, or close the query's connection when the user can't run it. The write guard asks about PL/SQL blocks, `MERGE`, `PURGE` and `FLASHBACK` as kinds of their own. Its icon is a crystal ball.
@@ -14,6 +16,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **Brackets and quotes pair up in the query boxes.** In a document tab's Filter, Project and Sort boxes and a table tab's where box, typing `(`, `[`, `{` or a quote adds the closing mark. Typing the closing mark steps over it, and `Backspace` in an empty pair removes both. A mark typed over a selection wraps it. One `⌘Z` undoes it.
 - **Copy part of a document card.** The cards' text can be selected now, on MongoDB, Elasticsearch and Qdrant. `⌘C` inside one value copies the text you selected. Over whole lines, it copies those fields as Copy writes them, with folded values written out in full.
 - **Quick open and actions.** `⌘P` finds a table, view or open tab of the connection you're on. Type part of a name, or a schema and a name (`pub rev`, `audit.log`); the letters that matched are marked. With nothing typed, it lists the open tabs and the tables and views of the query line's schema. A schema the tree hasn't loaded is one row, and `Enter` loads it, as opening it in the tree does. Each time it opens, it reads the loaded schemas again, so a table made elsewhere shows up, in the sidebar too. `⇧⌘P` (or `>` typed first) runs an action: Run all, Save, New query tab, Close tab, Pin tab, Refresh schema, Show diagram, Reconnect, Settings, Import from clipboard, Task manager, Check for updates and more. On Redis, Elasticsearch, OpenSearch and Qdrant, `⌘P` lists the open tabs.
+- **DDL for tables, views, routines and schemas.** A table tab has a DDL view, and Show DDL in the tree opens it. Show DDL on a view, procedure or function opens the statement in a code dialog. On a schema it opens a DDL tab with the whole schema's script, foreign keys last, and chips that jump to each part; where a database holds several schemas (PostgreSQL, Supabase, CockroachDB, SQL Server, DuckDB), a switch shows the whole database. Every listing has Copy, Save as .sql and Open in a console, which writes the text into a new query tab and runs nothing. The DDL is read from the catalog, only when you ask: PostgreSQL and Supabase rebuild it (PostgreSQL 13 and later), CockroachDB, MySQL and MariaDB take the server's own `CREATE` (with no `AUTO_INCREMENT=n` or `DEFINER`), SQL Server splits at `GO`, Oracle uses `DBMS_METADATA`. Grants and owners are left out. MongoDB, Redis, Elasticsearch, OpenSearch, Qdrant and DynamoDB have no DDL.
+- **Table and schema sizes.** A table tab has a Size view with the table's total, its data, indexes and TOAST or LOBs, and each index's size. Show sizes on a schema opens a tab that lists its tables by size, with the database's total. Sizes come from the catalog, read only when you ask; ypacapy never reads them for a whole schema on its own, and the tree doesn't show them. On SQLite and DuckDB it's the whole file's size. On MongoDB, Show sizes on a database lists its collections; a collection's own sizes stay in its Info. CockroachDB and Cassandra don't report sizes.
+- **Review a connection from the clipboard import.** On the list of copied connections, Review opens the connection dialog over the list with that row filled in. Back to the list, `Esc` or Review next brings what you changed back to the row, which says what changed. Nothing is saved until the list's Save.
+- **The column editor's Type cell has a list.** A chevron, a click or `↓` opens it, and typing narrows it; any other type still goes in as typed. PostgreSQL lists the usual names with their other spellings (`bigint`, `int8`), and MySQL and MariaDB add the unsigned integers.
 - **`MERGE` asks as itself.** The write guard names `MERGE` with only the `INSERT`, `UPDATE` and `DELETE` its `WHEN` clauses do, where every `MERGE` used to count as all three. What to protect lists it only where the engine has `MERGE`: PostgreSQL, Supabase, SQL Server, Oracle and DuckDB.
 
 ### Changed
@@ -28,6 +34,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **A SQL Server Cancel the server doesn't acknowledge says so.** When there's no answer to the attention signal within 5 seconds, the result reads Stopped by closing the connection.
 - **Comments alone are nothing to run on more engines.** DuckDB, Cassandra and ClickHouse now say Nothing to run, as the others do.
 - **The big-read warning reaches selects the parser can't read.** On PostgreSQL, MySQL and SQLite, such a select's own `LIMIT` is read from its words, so `limit 5000` or no limit warns as it does on parsed text.
+- **The edit bar keeps its room.** The Review SQL bar over the grid is always there, so a first edit no longer pushes the rows down. The change summary under the grid is gone.
+- **Dialogs and menus don't show scrollbars.** They still scroll with the wheel, the trackpad and the keys.
 
 ### Fixed
 
@@ -243,7 +251,8 @@ First release.
 - **About dialog.** Shows the version, the update state and, in dev builds, the git commit, branch and tag.
 - **Release pipeline.** GitHub Actions builds Apple silicon and Intel bundles from a version tag into a draft release, with `latest.json` for the updater. The notes are taken from this file.
 
-[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.5...HEAD
+[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.6...HEAD
+[0.1.6]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6
 [0.1.5]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.5
 [0.1.4]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.4
 [0.1.3]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.3

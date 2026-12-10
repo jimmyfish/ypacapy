@@ -134,8 +134,8 @@ src-tauri/src/db/             per-engine drivers (crdb, supabase, mssql, oracle,
 src-tauri/src/db/mongo/shell.rs   mongosh text parsed into driver calls
 src-tauri/src/db/redis/cli.rs     redis-cli parsing and command kinds
 src-tauri/src/db/rest/req.rs      Dev Tools / Qdrant request parsing (kinds in elastic/guard.rs, qdrant/guard.rs)
-src-tauri/vendor/tiberius     tiberius 0.13 with ypacapy's patches; see YPACAPY-PATCH.md
-src-tauri/vendor/oracledb     oracledb with ypacapy's Breaker patch (Cancel); see YPACAPY-PATCH.md
+vendor/tiberius               tiberius 0.13 with ypacapy's patches; see YPACAPY-PATCH.md
+vendor/oracledb               oracledb with ypacapy's Breaker patch (Cancel); see YPACAPY-PATCH.md
 src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, Oracle, ClickHouse, Cassandra, DuckDB and DynamoDB parts
 src-tauri/src/auth.rs         passphrase and Touch ID
 src-tauri/src/console.rs      console history

@@ -46,8 +46,8 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 base64 = "0.22"
 # SQL Server: tiberius (sqlx dropped MSSQL), on tokio with rustls; chrono for the date and time types, SQL Browser for
 # named instances (SQLEXPRESS). A vendored copy with one patch: QueryStream keeps PRINT output and row counts
-# (vendor/tiberius/YPACAPY-PATCH.md).
-tiberius = { path = "vendor/tiberius", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio"] }
+# (../vendor/tiberius/YPACAPY-PATCH.md).
+tiberius = { path = "../vendor/tiberius", default-features = false, features = ["tds80", "rustls", "chrono", "sql-browser-tokio"] }
 # chrono's formatting (alloc) for SQL Server's date and time values; tiberius builds chrono without it
 chrono = { version = "0.4", default-features = false, features = ["alloc"] }
 # Cassandra: ScyllaDB's driver, which speaks CQL's native protocol to Apache Cassandra 4 and 5 (and ScyllaDB), on
@@ -63,8 +63,8 @@ duckdb = { version = "=1.20001.0", default-features = false, features = ["bundle
 # Oracle: Oracle's own pure-Rust thin driver (github.com/oracle/rust-oracledb), so no Instant Client to install or
 # bundle. Still a beta (26.0.0-beta.6), re-check its API on any upgrade. Blocking calls, run on
 # spawn_blocking like DuckDB's. It has no break call, so Cancel tries ALTER SYSTEM CANCEL SQL from a second session
-# first, then the breaker. A vendored copy with one patch: a socket breaker for Cancel (vendor/oracledb/YPACAPY-PATCH.md).
-oracledb = { path = "vendor/oracledb" }
+# first, then the breaker. A vendored copy with one patch: a socket breaker for Cancel (../vendor/oracledb/YPACAPY-PATCH.md).
+oracledb = { path = "../vendor/oracledb" }
 # DynamoDB: the AWS SDK for Rust. aws-config reads ~/.aws as the AWS CLI does (profiles, SSO, assume-role,
 # credential_process); STS answers Test's "who am I". No default features: their HTTPS client is rustls on aws-lc,
 # and ypacapy builds rustls on ring everywhere, so the client comes from aws-smithy-http-client with ring instead.

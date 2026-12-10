@@ -2,8 +2,8 @@
 #
 # GitHub only lets a run restore caches saved on its own ref or on the default branch,
 # so a cache saved by one release tag is invisible to the next. This builds the same
-# release targets on master whenever the Rust dependencies change, on the same runners
-# and under the same shared-keys that release.yml reads. Keep the two matrices in step.
+# release targets on master whenever the Rust dependencies or vendor/ change, on the
+# same runners and under the same keys that release.yml reads. Keep the two in step.
 
 name: cache
 
@@ -13,6 +13,7 @@ on:
     paths:
       - src-tauri/Cargo.lock
       - src-tauri/Cargo.toml
+      - vendor/**
       - .github/workflows/cache.yml
   # GitHub evicts a cache nobody has read for 7 days; a weekly run keeps it alive
   # between releases (a cache hit counts as a read).
@@ -37,17 +38,32 @@ jobs:
           - os: macos
             runner: macos-latest
             target: x86_64-apple-darwin
-          - os: windows
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
-          - os: windows
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
-          - os: linux
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
+          # Windows and Linux are paused while nobody downloads them, to keep the run short.
+          # Uncomment the entries below to build them again (keep release.yml in step).
+          # - os: windows
+          #   runner: windows-latest
+          #   target: x86_64-pc-windows-msvc
+          # - os: windows
+          #   runner: windows-11-arm
+          #   target: aarch64-pc-windows-msvc
+          # - os: linux
+          #   runner: ubuntu-22.04
+          #   target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v5
+
+      # The vendored crates in vendor/ are path dependencies, and cargo decides whether a
+      # path dependency is fresh from its files' mtimes. A checkout stamps every file with
+      # the run's time, newer than any cached build, so tiberius and oracledb rebuilt on
+      # every run. Pinning their mtimes lets the cached build count as fresh; the vendor
+      # tree's hash goes into the cache key below, so a change to them misses the cache
+      # instead of reusing a stale build. (They sit outside src-tauri/ because rust-cache
+      # drops the build of every crate inside the workspace directory before saving.)
+      - id: vendor
+        shell: bash
+        run: |
+          find vendor -type f -exec touch -t 200001010000 {} +
+          echo "tree=$(git rev-parse HEAD:vendor)" >> "$GITHUB_OUTPUT"
 
       # The same packages release.yml installs: webkit2gtk-sys and friends link against
       # them, so the build stops without them.
@@ -66,6 +82,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: ${{ matrix.os }}-${{ matrix.target }}
+          key: vendor-${{ steps.vendor.outputs.tree }}
 
       - run: bun install --frozen-lockfile
 

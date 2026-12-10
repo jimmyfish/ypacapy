@@ -89,22 +89,37 @@ jobs:
           - os: macos
             runner: macos-latest
             target: x86_64-apple-darwin
-          - os: windows
-            runner: windows-latest
-            target: x86_64-pc-windows-msvc
+          # Windows and Linux are paused while nobody downloads them, to keep the run short.
+          # Uncomment the entries below to build them again (keep cache.yml in step).
+          # - os: windows
+          #   runner: windows-latest
+          #   target: x86_64-pc-windows-msvc
           # Built natively on an Arm runner, not cross-compiled from x64: DuckDB's C++ and
           # ring's assembly would need the ARM64 MSVC tools and clang set up by hand,
           # and the Arm image already has both.
-          - os: windows
-            runner: windows-11-arm
-            target: aarch64-pc-windows-msvc
+          # - os: windows
+          #   runner: windows-11-arm
+          #   target: aarch64-pc-windows-msvc
           # 22.04, not the newest Ubuntu: the .deb, .rpm and AppImage link against the
           # build machine's glibc, so an older one runs on more distros.
-          - os: linux
-            runner: ubuntu-22.04
-            target: x86_64-unknown-linux-gnu
+          # - os: linux
+          #   runner: ubuntu-22.04
+          #   target: x86_64-unknown-linux-gnu
     steps:
       - uses: actions/checkout@v5
+
+      # The vendored crates in vendor/ are path dependencies, and cargo decides whether a
+      # path dependency is fresh from its files' mtimes. A checkout stamps every file with
+      # the run's time, newer than any cached build, so tiberius and oracledb rebuilt on
+      # every run. Pinning their mtimes lets the cached build count as fresh; the vendor
+      # tree's hash goes into the cache key below, so a change to them misses the cache
+      # instead of reusing a stale build. (They sit outside src-tauri/ because rust-cache
+      # drops the build of every crate inside the workspace directory before saving.)
+      - id: vendor
+        shell: bash
+        run: |
+          find vendor -type f -exec touch -t 200001010000 {} +
+          echo "tree=$(git rev-parse HEAD:vendor)" >> "$GITHUB_OUTPUT"
 
       # WebKitGTK and the rest of what Tauri needs to build and bundle on Linux
       # (xdg-utils goes into the AppImage). Passwords reach the Secret Service over
@@ -127,6 +142,7 @@ jobs:
         with:
           workspaces: src-tauri
           shared-key: ${{ matrix.os }}-${{ matrix.target }}
+          key: vendor-${{ steps.vendor.outputs.tree }}
           save-if: false
 
       - run: bun install --frozen-lockfile

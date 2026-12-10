@@ -52,13 +52,14 @@ fn an_error_after_the_rows_of_a_format_of_ones_own() {
 
 #[test]
 fn the_row_limit_is_a_setting() {
+    use crate::db::sql_run::plan_limit;
     let c = guard::classify("select * from events", Engine::Clickhouse);
-    assert_eq!(plan_limit(&c, true, 0, 100).0, Some((100, 0)));
-    assert_eq!(plan_limit(&c, true, 200, 100).0, Some((100, 200)));
-    assert_eq!(plan_limit(&c, false, 0, 100).0, None);
+    assert!(plan_limit(&c, true, 0, 100, "limit", None).0);
+    assert!(plan_limit(&c, true, 200, 100, "limit", None).0);
+    assert!(!plan_limit(&c, false, 0, 100, "limit", None).0);
     let own = guard::classify("select * from events limit 5", Engine::Clickhouse);
-    let (l, notes) = plan_limit(&own, true, 0, 100);
-    assert_eq!(l, None);
+    let (adds, notes) = plan_limit(&own, true, 0, 100, "limit", None);
+    assert!(!adds);
     assert!(notes[0].text.contains("limit of its own"));
     assert_eq!(size(2_310_000_000), "2.2 GB");
     assert_eq!(size(512), "512 B");

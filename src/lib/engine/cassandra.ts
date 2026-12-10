@@ -69,8 +69,8 @@ export const cassandra: EngineDef = {
       cert: "A file with the certificate and its key. Needed only when the cluster asks for one.",
     },
   },
-  // read only here (caps' readOnly says so first): its column editor reads as the plainest, SQLite's without its note
-  alter: "plain",
+  // no column editor: its tables are read only here (caps' readOnly says why)
+  alter: null,
   color: "var(--tag-river)",
   /** the eye with three rays */
   glyph: "<g transform=\"translate(8 8) scale(1.45) translate(-8.3 -4.6)\"><path d=\"M3.6 6.4C4.8 4.6 6.3 3.8 8 3.8C9.7 3.8 11.2 4.6 12.4 6.4C11.2 8.2 9.7 9 8 9C6.3 9 4.8 8.2 3.6 6.4Z\" style=\"fill:light-dark(#ffffff, #10222b);stroke:light-dark(#1287b1, #5bb8dc)\" stroke-width=\"1\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"6.4\" r=\"1.5\" style=\"fill:light-dark(#1287b1, #5bb8dc)\"/><path d=\"M8 0.8V2.4M5 1.4L5.7 2.8M11 1.4L10.3 2.8\" style=\"stroke:light-dark(#1287b1, #5bb8dc)\" stroke-width=\"1.1\" stroke-linecap=\"round\"/></g>",

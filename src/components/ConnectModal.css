@@ -84,8 +84,8 @@
 .cxn .cx-panel { min-height: 420px; padding-bottom: var(--space-md); scrollbar-width: none; }
 .cxn .cx-panel::-webkit-scrollbar { display: none; }
 .cxn .cx-panel .cx-grid { grid-template-columns: 120px minmax(0, 1fr) max-content 96px; gap: var(--space-xs) var(--space-sm); }
-.cxn .cx-grid > label, .cxn .cx-sub > label, .cxn .cx-label { text-align: left; font-size: var(--text-sm); }
-.cxn .cx-grid > label.check, .cxn .cx-sub > label.check { font-size: var(--text-md); }
+.cxn .cx-grid > label, .cxn .cx-label { text-align: left; font-size: var(--text-sm); }
+.cxn .cx-grid > label.check { font-size: var(--text-md); }
 /* the keychain line, and the URL card, its label column lined up with the grid above */
 .cxn .cxn-keychain { color: var(--color-muted); }
 .cxn .cxn-keychain .ico { color: var(--color-ok); }

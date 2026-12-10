@@ -73,8 +73,8 @@ export const clickhouse: EngineDef = {
     dbField: () => ({ placeholder: "default" }),
     tlsPanel: { kind: "tls", help: "On uses https, on port 8443. ClickHouse Cloud needs it.", ca: "~/certs/clickhouse-ca.pem", caOff: TLS_OFF, ports: [String(PORT), String(TLS_PORT)] },
   },
-  // read only here (caps' readOnly says so first): its column editor reads as the plainest, SQLite's without its note
-  alter: "plain",
+  // no column editor: its tables are read only here (caps' readOnly says why)
+  alter: null,
   color: "light-dark(var(--tag-carrot), var(--tag-sunflower))",
   // REPLACE TABLE; OPTIMIZE merges parts; SYSTEM runs the server's own commands
   /** its bar tile */

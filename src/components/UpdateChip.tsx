@@ -70,10 +70,10 @@ export function UpdateChip() {
       </button>
 
       {open && state.kind === "available" && (
-        <div className="upd-pop" role="dialog" aria-label="Update available">
+        <div className="pop-card" role="dialog" aria-label="Update available">
           <div className="upd-head">
-            <p className="upd-title">ypacapy {state.version} is available</p>
-            <span className="upd-sub">
+            <p className="pop-title">ypacapy {state.version} is available</p>
+            <span className="pop-sub">
               You have {state.current}
               {releaseDate(state.date) ? ` · released ${releaseDate(state.date)}` : ""}
             </span>
@@ -91,10 +91,10 @@ export function UpdateChip() {
       )}
 
       {open && (state.kind === "downloading" || state.kind === "installing") && (
-        <div className="upd-pop" role="dialog" aria-label="Downloading update">
+        <div className="pop-card" role="dialog" aria-label="Downloading update">
           <div className="upd-head">
-            <p className="upd-title">{state.kind === "installing" ? `Installing ${state.version}` : `Downloading ${state.version}`}</p>
-            <span className="upd-sub">You can keep working while it {state.kind === "installing" ? "installs" : "downloads"}.</span>
+            <p className="pop-title">{state.kind === "installing" ? `Installing ${state.version}` : `Downloading ${state.version}`}</p>
+            <span className="pop-sub">You can keep working while it {state.kind === "installing" ? "installs" : "downloads"}.</span>
           </div>
           <div
             className="upd-bar"
@@ -116,13 +116,13 @@ export function UpdateChip() {
       )}
 
       {open && state.kind === "ready" && (
-        <div className="upd-pop" role="dialog" aria-label="Update ready">
+        <div className="pop-card" role="dialog" aria-label="Update ready">
           <div className="upd-head">
-            <p className="upd-title">
+            <p className="pop-title">
               <CircleCheck {...ico} className="ico ok" />
               {state.version} is installed
             </p>
-            <span className="upd-sub">Restart ypacapy to start using it.</span>
+            <span className="pop-sub">Restart ypacapy to start using it.</span>
           </div>
           <div className="upd-actions">
             <button type="button" className="btn btn--quiet" onClick={() => setPopover(false)}>
@@ -136,13 +136,13 @@ export function UpdateChip() {
       )}
 
       {open && state.kind === "error" && (
-        <div className="upd-pop" role="dialog" aria-label="Update failed">
+        <div className="pop-card" role="dialog" aria-label="Update failed">
           <div className="upd-head">
-            <p className="upd-title">
+            <p className="pop-title">
               <TriangleAlert {...ico} className="ico bad" />
               Couldn't install {target ?? "the update"}
             </p>
-            {version && <span className="upd-sub">ypacapy {version} is unchanged.</span>}
+            {version && <span className="pop-sub">ypacapy {version} is unchanged.</span>}
           </div>
           <p className="upd-err">{state.message}</p>
           <div className="upd-actions">

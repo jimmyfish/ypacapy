@@ -23,6 +23,9 @@ pub(in crate::db) enum OrErr {
     Tls(String),
     /// anything else on the way, not Oracle's answer (a thread that didn't come back, a missing password)
     Other(String),
+    /// a run's stop that stopped nothing: Oracle refused alter system cancel sql and the query's socket couldn't be
+    /// shut, so the statement may still be running. `armed`: a statement timeout is set. Worded by still_running.
+    Running { stop: Stop, armed: bool },
 }
 
 impl std::fmt::Display for OrErr {
@@ -31,6 +34,7 @@ impl std::fmt::Display for OrErr {
             OrErr::Db { text, .. } | OrErr::Lost(text) | OrErr::Other(text) => f.write_str(text),
             OrErr::Timeout => f.write_str("Oracle didn't answer in time."),
             OrErr::Tls(cause) => write!(f, "TLS: {cause}"),
+            OrErr::Running { stop, armed } => f.write_str(&still_running(*stop, *armed).message),
         }
     }
 }
@@ -105,13 +109,17 @@ impl RunErr for OrErr {
     }
     fn fault(&self) -> Fault<&OrErr> {
         match self {
-            OrErr::Db { .. } => Fault::Server(self),
+            OrErr::Db { .. } | OrErr::Running { .. } => Fault::Server(self),
             OrErr::Lost(_) | OrErr::Timeout => Fault::Lost(self.to_string()),
             OrErr::Tls(_) | OrErr::Other(_) => Fault::Other(self.to_string()),
         }
     }
+    /// Oracle's words, a Messages line each; none for a stop that stopped nothing (ypacapy's words, not Oracle's)
     fn said(&self) -> Vec<String> {
-        self.to_string().lines().map(String::from).collect()
+        match self {
+            OrErr::Running { .. } => vec![],
+            _ => self.to_string().lines().map(String::from).collect(),
+        }
     }
 }
 
@@ -125,16 +133,20 @@ pub(super) fn bare(text: &str) -> String {
     line.trim().to_string()
 }
 
-/// An error Oracle answered with, in its words: the message as the title, the code and the whole text as it said it
+/// An error Oracle answered with, in its words: the message as the title, the code and the whole text as it said it.
+/// A stop that stopped nothing in still_running's.
 pub(super) fn words(e: &OrErr) -> RunError {
+    if let OrErr::Running { stop, armed } = e {
+        return still_running(*stop, *armed);
+    }
     let text = e.to_string();
     RunError::said(bare(&text), text, &['.'])
 }
 
-/// A stop that stopped nothing (Ended::Running: Oracle refused alter system cancel sql and the query's socket couldn't
+/// A stop that stopped nothing (OrErr::Running: Oracle refused alter system cancel sql and the query's socket couldn't
 /// be shut), as the run's error. `armed`: a statement timeout is set, so the driver breaks the call itself, CALL_GRACE
 /// past it.
-pub(super) fn still_running(stop: Stop, armed: bool) -> RunError {
+fn still_running(stop: Stop, armed: bool) -> RunError {
     let what = if stop.timed_out() { "The statement timeout passed" } else { "You cancelled" };
     let until = if armed {
         format!("the driver gives up on the call {} s past the statement timeout", CALL_GRACE.as_secs())

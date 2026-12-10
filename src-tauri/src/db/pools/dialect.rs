@@ -5,41 +5,10 @@
 use super::*;
 use crate::conns::Sqlx;
 
-/// How a driver numbers the binds of a statement
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::db) enum Marks {
-    /// PostgreSQL and DuckDB: $1, $2
-    Dollar,
-    /// SQLite: ?1, ?2 (each list is bound once and may be named many times)
-    Numbered,
-    /// MySQL: ? each, one bind per mark
-    Question,
-    /// SQL Server (tiberius): @P1, @P2
-    AtP,
-    /// Oracle: :1, :2
-    Colon,
-}
+/// How a driver numbers the binds of a statement; the console shows a catalog statement's binds the same way
+pub(in crate::db) use crate::console::Marks;
 
 impl Marks {
-    /// The style the console's copy of a catalog statement shows its binds in
-    pub fn binds(self) -> console::Binds {
-        match self {
-            Marks::Dollar => console::Binds::Dollar,
-            Marks::Numbered | Marks::Question => console::Binds::Question,
-            Marks::AtP => console::Binds::AtP,
-            Marks::Colon => console::Binds::Colon,
-        }
-    }
-    /// The mark for bind `i` (from 1)
-    pub fn mark(self, i: usize) -> String {
-        match self {
-            Marks::Dollar => format!("${i}"),
-            Marks::Numbered => format!("?{i}"),
-            Marks::Question => "?".into(),
-            Marks::AtP => format!("@P{i}"),
-            Marks::Colon => format!(":{i}"),
-        }
-    }
     /// What's always true in a where: T-SQL has no `true`, nor has Oracle before 23ai
     pub fn always(self) -> &'static str {
         match self {

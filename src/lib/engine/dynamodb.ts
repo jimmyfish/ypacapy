@@ -10,10 +10,10 @@ import type { TestLine } from "../testLine";
 import type { EditPlan, EditTarget, EditWay, Edits, Source } from "../edit";
 import { keyCols } from "../editKey";
 import { boolOf, estimate, kindOf } from "../cells";
-import { sqlStr } from "../dialect";
+import { NUMBER_LITERAL, sqlStr } from "../dialect";
 import { listAnd } from "../words";
 import { facts, optStr, relational, SQL, sqlTree } from "./kit";
-import type { EngineDef } from "./types";
+import type { EngineDef, ScanIndexOffer } from "./types";
 
 /** DynamoDB's region as a line says it: the field's, else the profile's own (an access key has none of its own) */
 export const awsRegion = (c: Pick<Conn, "region" | "awsAuth">) => c.region?.trim() || (c.awsAuth === "keys" ? "no region" : "the profile's region");
@@ -156,7 +156,10 @@ function dyJson(v: unknown): string {
   return `{${Object.entries(v as Record<string, unknown>).map(([k, x]) => `${sqlStr(k)}: ${dyJson(x)}`).join(", ")}}`;
 }
 
-const NUM = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+/** why a column can't be written from the grid: its values have more than one type in the page (no one type to write
+ *  in), or it holds bytes (no PartiQL literal) */
+const mixedTypes = (col: string) => `${col} has more than one type in this page. Write the update in a query.`;
+const holdsBytes = (col: string) => `${col} holds bytes, so change it in a query.`;
 
 /** A value in PartiQL, written in the type `ty`; throws what's wrong with it. */
 function dyLit(col: string, ty: string, v: string | null): string {
@@ -171,7 +174,7 @@ function dyLit(col: string, ty: string, v: string | null): string {
   };
   switch (ty) {
     case "N":
-      if (!NUM.test(v.trim())) throw new Error(`${col} takes a number.`);
+      if (!NUMBER_LITERAL.test(v.trim())) throw new Error(`${col} takes a number.`);
       return v.trim();
     case "BOOL": {
       const b = boolOf(v.trim());
@@ -192,14 +195,14 @@ function dyLit(col: string, ty: string, v: string | null): string {
     case "NS": {
       const a = parse("a set");
       const num = ty === "NS";
-      if (!Array.isArray(a) || !a.every((x) => (num ? x instanceof DyNum || (typeof x === "string" && NUM.test(x)) : typeof x === "string")))
+      if (!Array.isArray(a) || !a.every((x) => (num ? x instanceof DyNum || (typeof x === "string" && NUMBER_LITERAL.test(x)) : typeof x === "string")))
         throw new Error(`${col} takes a set of ${num ? "numbers" : "strings"}, written as a JSON array.`);
       if (!a.length) throw new Error(`${col} needs at least one value: DynamoDB has no empty set.`);
       return `<<${a.map((x) => (x instanceof DyNum ? x.text : num ? (x as string) : sqlStr(x as string))).join(", ")}>>`;
     }
     case "B":
     case "BS":
-      throw new Error(`${col} holds bytes, so change it in a query.`);
+      throw new Error(holdsBytes(col));
     default:
       return sqlStr(v);
   }
@@ -209,7 +212,7 @@ function dyLit(col: string, ty: string, v: string | null): string {
 function dyCheck(set: ResultSet, c: number, v: string | null): string | null {
   const col = set.columns[c];
   const ty = dyWriteType(col.type);
-  if (ty === null) return `${col.name} has more than one type in this page. Write the update in a query.`;
+  if (ty === null) return mixedTypes(col.name);
   try {
     dyLit(col.name, ty, v);
     return null;
@@ -240,8 +243,8 @@ function dyLock(t: EditTarget, set: ResultSet, r: number, c: number): string | n
   if (key) return key;
   const col = set.columns[c];
   const ty = dyWriteType(col.type);
-  if (ty === null) return `${col.name} has more than one type in this page. Write the update in a query.`;
-  if (ty === "B" || ty === "BS") return `${col.name} holds bytes, so change it in a query.`;
+  if (ty === null) return mixedTypes(col.name);
+  if (ty === "B" || ty === "BS") return holdsBytes(col.name);
   return null;
 }
 
@@ -263,6 +266,10 @@ function dyTarget(table: string, items: Source["items"], set: ResultSet, pkCols:
   return { engine: "dynamodb", from: dq(table), table, cols, by: { kind: "pk", cols: pk } };
 }
 
+/** the items a save changes attributes of (set or removed), in order: of the page's n, and not deleted */
+const changedItems = (n: number, e: Edits) =>
+  [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
+
 /**
  * The PartiQL of a DynamoDB save, or why it can't be written: one update per changed item (its sets, then its
  * removes), then the deletes, then the inserts; each update and delete conditioned on the values the page read.
@@ -273,7 +280,7 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): EditPlan | string {
   const name = (c: number) => t.cols[c] ?? set.columns[c].name;
   const ty = (c: number) => {
     const w = dyWriteType(set.columns[c].type);
-    if (w === null) throw new Error(`${set.columns[c].name} has more than one type in this page. Write the update in a query.`);
+    if (w === null) throw new Error(mixedTypes(set.columns[c].name));
     return w;
   };
   const lit = (c: number, v: string | null) => dyLit(set.columns[c].name, ty(c), v);
@@ -283,8 +290,7 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): EditPlan | string {
   const key = (r: number) => pk.map((c) => `${dq(name(c))} = ${lit(c, set.rows[r][c])}`).join(" and ");
   const out: EditPlan = [];
   try {
-    const changed = [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
-    for (const r of changed) {
+    for (const r of changedItems(n, e)) {
       const cells = e.cells[r] ?? {};
       const sets = Object.keys(cells).map(Number);
       const removes = Object.keys(e.removed?.[r] ?? {})
@@ -324,8 +330,7 @@ function dyPlan(t: EditTarget, set: ResultSet, e: Edits): EditPlan | string {
 function editSummary(set: ResultSet, e: Edits): string {
   const n = set.rows.length;
   const parts: string[] = [];
-  const rows = [...new Set([...Object.keys(e.cells), ...Object.keys(e.removed ?? {})].map(Number))].filter((r) => r < n && !e.deleted[r]).sort((a, b) => a - b);
-  for (const r of rows) {
+  for (const r of changedItems(n, e)) {
     const cells = e.cells[r] ?? {};
     for (const c of Object.keys(cells).map(Number)) parts.push(`${set.columns[c].name} ${set.missing?.[r]?.[c] ? "added to" : "changed on"} item ${r + 1}`);
     for (const c of Object.keys(e.removed?.[r] ?? {}).map(Number)) if (!(c in cells)) parts.push(`${set.columns[c].name} removed from item ${r + 1}`);
@@ -378,10 +383,13 @@ export const unitWords = (n: number, kind: "read" | "write") => `${units(n)} ${k
 
 type Done = Extract<RunOutcome, { kind: "done" }>;
 
+/** the attributes a where filters on that aren't keys of the table, in words */
+const notKeys = (attrs: string[], table: string) => `${listAnd(attrs)} ${attrs.length === 1 ? "isn't a key" : "aren't keys"} of ${table}`;
+
 /** Why a select is a scan, before it runs (complete.ts's scanHint): the attributes its where filters on that aren't
  *  keys, else that it doesn't give the partition key with = */
 export const scanWhy = (s: { table: string; attrs: string[]; key: string }): string =>
-  s.attrs.length ? `${listAnd(s.attrs)} ${s.attrs.length === 1 ? "isn't a key" : "aren't keys"} of ${s.table}` : `the where doesn't give ${s.key}, the partition key of ${s.table}, with =`;
+  s.attrs.length ? notKeys(s.attrs, s.table) : `the where doesn't give ${s.key}, the partition key of ${s.table}, with =`;
 
 /**
  * The line above a select's rows when it read the table with a scan: why (what the where filters on isn't a key), how
@@ -389,7 +397,7 @@ export const scanWhy = (s: { table: string; attrs: string[]; key: string }): str
  * could use (`index`: the offer, then the button's index and the statement it runs). A later page says where it read
  * on from. null: no scan.
  */
-export function scanNote(o: Done, n: number, offset: number, limit: number): { text: string; index?: { offer: string; name: string; command: string } } | null {
+export function scanNote(o: Done, n: number, offset: number, limit: number): { text: string; index?: ScanIndexOffer } | null {
   const s = o.scan;
   if (!s) return null;
   const page = limit > 0 ? Math.floor(offset / limit) + 1 : 1;
@@ -398,7 +406,7 @@ export function scanNote(o: Done, n: number, offset: number, limit: number): { t
     return {
       text: `Page ${page}: DynamoDB read ${s.readFull && s.limit ? `the next ${s.limit} items` : "on"} from where page ${page - 1} stopped and found ${n === 0 ? "none" : n}.${o.more ? next : ` That was the last of ${s.table}, so there's no Next page.`}`,
     };
-  const why = s.filtered.length ? `${listAnd(s.filtered)} ${s.filtered.length === 1 ? "isn't a key" : "aren't keys"} of ${s.table}` : `the where doesn't give the partition key of ${s.table}`;
+  const why = s.filtered.length ? notKeys(s.filtered, s.table) : `the where doesn't give the partition key of ${s.table}`;
   // a page stops at the row limit, at the end of the table, or at DynamoDB's 1 MB a page, whichever comes first
   const read = s.readFull && s.limit ? `${s.limit} items` : o.more ? `a page (1 MB) of ${s.table}` : `all of ${s.table}`;
   const found = n === 0 ? " and found none" : ` to find ${n === 1 ? "this one" : `these ${n}`}`;
@@ -526,9 +534,7 @@ export const dynamodb: EngineDef = {
     words: "dynamodb dynamo ddb aws amazon partiql key value",
     aliases: ["dynamodb", "dynamo", "ddb"],
     drivers: /dynamo/,
-    dialect: "sql",
     lang: "PartiQL",
-    columnTypes: [],
     queries: ["Row limit", "Sent as DynamoDB's Limit: how many items it reads per page, not how many it returns. Next page sends NextToken back", "Statement timeout", "0 lets a statement run as long as it takes. ypacapy stops waiting then. A write DynamoDB already took still lands", "Keeps idle connections open with ListTables"],
     diagram: false,
     // one region per connection, as the tree's one schema, with only tables in it
@@ -538,10 +544,14 @@ export const dynamodb: EngineDef = {
     relational: relational({ functions: null, defaultSchema: "" }),
     paging: "state",
     tlsTab: "TLS",
-    // its sign-in's help lines are the AWS fields' own (ConnBlocks' AwsFields): it has no Host, Password or database
-    help: {},
+    // no help of its own (BASE's): its sign-in's help lines are the AWS fields' own (ConnBlocks' AwsFields): it has no
+    // Host, Password or database
     cancelled: "DynamoDB answers each page in one request, so ypacapy stopped before asking for the next one. A write that was already sent has landed.",
     timedOut: "DynamoDB answers each page in one request, so ypacapy stopped waiting at the statement timeout. A write that was already sent has landed.",
+    // items have no columns to alter: why there's no column editor
+    noAlter: "DynamoDB has no columns to change: each item carries its own attributes. Only the key and the indexes are fixed.",
+    // PartiQL has no truncate or drop
+    noDdl: true,
     // what's DynamoDB's own beyond its words: above
     estimateTitle: "DynamoDB's own count, updated about every six hours",
     itemReads: {

@@ -173,7 +173,7 @@ fn query_by_words(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
     st.rows = true;
     st.query = Some(QueryLimit {
         own: g.sql.own_limit.unwrap_or(sql_limit)(s),
-        fits: g.sql.words_fit && st.kinds.is_empty() && matches!(first, Keyword::SELECT | Keyword::WITH) && !g.sql.veto.is_some_and(|v| v(s)),
+        fits: g.sql.own_limit.is_some() && st.kinds.is_empty() && matches!(first, Keyword::SELECT | Keyword::WITH) && !g.sql.veto.is_some_and(|v| v(s)),
         ordered: has_words(s, &["ORDER", "BY"]) || has_words(s, &["ORDER", "SIBLINGS", "BY"]),
     });
 }

@@ -95,7 +95,7 @@ export function SchemaSide() {
     { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(name) },
     // never run on the person's behalf: the statement opens in a query tab, behind the write guard. An engine with no
     // DDL (DynamoDB's PartiQL has no truncate or drop) offers neither
-    ...(!can.alter
+    ...(can.noDdl
       ? []
       : [
           SEP,

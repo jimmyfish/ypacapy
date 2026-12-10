@@ -156,7 +156,7 @@ async fn password_for(conn: &Conn) -> Result<Option<String>, String> {
 }
 
 fn host_of(conn: &Conn) -> String {
-    conn.host.clone().filter(|h| !h.trim().is_empty()).unwrap_or_else(|| "localhost".into())
+    trimmed(&conn.host).unwrap_or_else(|| "localhost".into())
 }
 
 fn port_of(conn: &Conn) -> u16 {
@@ -538,3 +538,5 @@ pub fn start_heartbeat(app: AppHandle) {
 mod tests;
 #[cfg(test)]
 mod seed_tests;
+#[cfg(test)]
+mod host_tests;

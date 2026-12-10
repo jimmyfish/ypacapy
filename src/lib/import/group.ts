@@ -114,7 +114,7 @@ export function buildGroup(entries: Entry[], infos: KeyInfo[], bare = false): Bu
     engine = url.parts.engine;
     const k = got.url!.e.key;
     const where = k ? ` in ${k}` : " URL";
-    if (url.http && engine === "clickhouse" && url.explicitPort) why = `port ${url.parts.port}${where}`;
+    if (url.http && connSpec(engine).read?.http && url.explicitPort) why = `port ${url.parts.port}${where}`;
     else if (url.http && (engine === keyEngine || engine === prefixEngine)) why = keyEngine ? `${got.engine!.e.key} is ${got.engine!.e.value}` : prefixWhy(prefix, pw!);
     else if (url.http) why = `${url.parts.host}${where}`;
     else if (!url.scheme) why = `SQL Server connection string${k ? where : ""}`;

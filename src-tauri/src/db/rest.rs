@@ -58,7 +58,7 @@ impl Resp {
 
 /// http(s)://host:port, from the connection's host, port (the engine's own without one) and TLS
 pub fn address(conn: &Conn, default_port: u16) -> String {
-    let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
+    let host = host_of(conn);
     let scheme = if conn.tls_mode() == TlsMode::Off { "http" } else { "https" };
     format!("{scheme}://{host}:{}", conn.port.unwrap_or(default_port))
 }

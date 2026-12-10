@@ -7,7 +7,7 @@ use serde_json::Value;
 use scylla::errors::DbError;
 
 use super::errors::CDb;
-use super::values::{rows_of, Rows};
+use super::values::rows_of;
 use super::*;
 
 /// The text with each `?` written as the value bound to it, for the console history
@@ -27,7 +27,7 @@ fn shown(sql: &str, params: &[&str]) -> String {
 }
 
 /// A catalog read with its values bound, every row (system_schema answers are small)
-pub(super) async fn query_rows(s: &Session, sql: &str, params: &[&str]) -> Result<Rows, CErr> {
+pub(super) async fn query_rows(s: &Session, sql: &str, params: &[&str]) -> Result<TextRows, CErr> {
     console::sent(shown(sql, params))
         .run(
             async {
@@ -38,11 +38,6 @@ pub(super) async fn query_rows(s: &Session, sql: &str, params: &[&str]) -> Resul
             CErr::text,
         )
         .await
-}
-
-/// The first column of each row, rows whose first cell is NULL left out: a catalog read of names
-fn names(rows: Rows) -> Vec<String> {
-    rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()
 }
 
 /// Where a keyspace's tables and columns are listed: Cassandra 4 and up keep the virtual keyspaces' in
@@ -60,10 +55,10 @@ fn schema_of(ks: &str) -> &'static str {
 pub(super) async fn open_info(state: &DbState, conn: &Conn, keyspace: &str) -> Result<OpenInfo, String> {
     let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await?;
-    let mut all = names(query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await?);
+    let mut all = first_col(query_rows(&s, "select keyspace_name from system_schema.keyspaces", &[]).await?);
     // Cassandra 4 and up: system_views and system_virtual_schema live in the virtual schema
     if let Ok(v) = query_rows(&s, "select keyspace_name from system_virtual_schema.keyspaces", &[]).await {
-        all.extend(names(v));
+        all.extend(first_col(v));
     }
     all.sort();
     all.dedup();
@@ -82,17 +77,17 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Re
     let o = state.open::<COpen>(conn, "").await?;
     let s = o.any().await?;
     let schema = schema_of(ks);
-    let mut tables: Vec<TreeTable> = names(query_rows(&s, &format!("select table_name from {schema}.tables where keyspace_name = ?"), &[ks]).await?)
+    let mut tables: Vec<TreeTable> = first_col(query_rows(&s, &format!("select table_name from {schema}.tables where keyspace_name = ?"), &[ks]).await?)
         .into_iter()
         .map(|name| TreeTable { name, kind: "table".into(), estimate: None })
         .collect();
     let mut functions = vec![];
     // the virtual keyspaces have tables only
     if schema == "system_schema" {
-        let views = names(query_rows(&s, "select view_name from system_schema.views where keyspace_name = ?", &[ks]).await.unwrap_or_default());
+        let views = first_col(query_rows(&s, "select view_name from system_schema.views where keyspace_name = ?", &[ks]).await.unwrap_or_default());
         tables.extend(views.into_iter().map(|name| TreeTable { name, kind: "matview".into(), estimate: None }));
-        functions = names(query_rows(&s, "select function_name from system_schema.functions where keyspace_name = ?", &[ks]).await.unwrap_or_default());
-        functions.extend(names(query_rows(&s, "select aggregate_name from system_schema.aggregates where keyspace_name = ?", &[ks]).await.unwrap_or_default()));
+        functions = first_col(query_rows(&s, "select function_name from system_schema.functions where keyspace_name = ?", &[ks]).await.unwrap_or_default());
+        functions.extend(first_col(query_rows(&s, "select aggregate_name from system_schema.aggregates where keyspace_name = ?", &[ks]).await.unwrap_or_default()));
         functions.sort();
         functions.dedup();
     }

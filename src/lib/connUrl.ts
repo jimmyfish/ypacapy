@@ -7,8 +7,7 @@ import type { Conn, Engine, TlsMode, SslMode } from "../types";
 import type { ConnDraft } from "./connDraft";
 import { ENGINES, PORTS, SCHEME_ENGINE, caps } from "./caps";
 import { addrOf, connSpec } from "./connSpec";
-import { AUTHORITY, dec, genUrl, login, schemeAlt } from "./engine/kit";
-import { ADO_SERVER, MSSQL_JDBC } from "./engine/mssql";
+import { AUTHORITY, dec, genUrl, login, portAfterHost, schemeAlt } from "./engine/kit";
 
 export { connUrl } from "./connSpec";
 export { READ_PREFS } from "./engine/mongo";
@@ -64,9 +63,6 @@ const HTTP_URL = new RegExp(String.raw`^(https?):\/\/${AUTHORITY}(?:\/([^?]*))?`
 /** the SQL engines on a shared wire: PostgreSQL's (CockroachDB, Supabase) and MySQL's (MariaDB) */
 const SQL_URL = new RegExp(String.raw`^(${schemeAlt(schemesOf(ENGINES.filter((e) => caps(e).wire)))}):\/\/${AUTHORITY}(?:\/([^?]*))?(?:\?(.*))?$`, "i");
 
-/** SQL Server's connection string with a port after the server (Server=host,1433) */
-const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
-
 /** a URL's scheme and what may sit after it before :// (postgresql+asyncpg, mongodb+srv) */
 const SCHEME = /^([a-z][a-z0-9.-]*)(\+[a-z0-9.-]+)?:\/\//i;
 /** schemes other clients write for an engine, as the one ypacapy reads it under (caps' schemeAliases) */
@@ -92,17 +88,14 @@ export function normUrl(raw: string): { url: string; jdbc: boolean; scheme: stri
 }
 
 /** Whether a URL (as normUrl gives it) wrote its port, which parseUrl fills in when it didn't: after the host (or in a
- *  seed list), after a SQL Server JDBC URL's host or instance, after a connection string's server */
+ *  seed list), or where the engine's own strings write it (read.portWritten: SQL Server's JDBC URL and connection
+ *  string, Oracle's) */
 export function portWritten(url: string, hier: boolean, engine: Engine | undefined): boolean {
-  // an engine that reads its own strings (Oracle: Easy Connect, a descriptor's (PORT=…) or JDBC's host:port:SID)
+  // an engine that reads its own strings (Oracle: Easy Connect, a descriptor's (PORT=…) or JDBC's host:port:SID; SQL
+  // Server: JDBC's URL and the connection string)
   const own = engine && connSpec(engine).read?.portWritten;
-  if (own) return own(url);
-  // SQL Server, JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
-  const ss = MSSQL_JDBC.exec(url);
-  if (ss) return !!ss[3];
-  if (!hier && engine === "mssql") return ADO_PORT.test(url);
-  const authority = (url.split("://")[1] ?? "").split(/[/?;]/)[0];
-  return /:\d+(,|$)/.test(authority.slice(authority.lastIndexOf("@") + 1));
+  if (own) return own(url, hier);
+  return portAfterHost(url);
 }
 
 /**

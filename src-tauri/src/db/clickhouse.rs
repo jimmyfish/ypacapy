@@ -21,7 +21,6 @@ use super::outcome::ProgressEvent;
 use super::rest::{cell, num, Http, RestClient, Sign};
 use super::sql_run::{self, Failed, Fault, Ran, RunErr, ServerErr};
 use super::*;
-use crate::guard::Classified;
 
 /// The format every request asks for, unless the text names its own
 const FORMAT: &str = "JSONCompactEachRowWithProgress";
@@ -90,7 +89,7 @@ impl From<ChErr> for String {
 
 /// A catalog read on a table or column older servers don't have (UNKNOWN_IDENTIFIER, UNKNOWN_TABLE): none. Any other
 /// error is the read's.
-fn unless_missing(r: Result<Rows, ChErr>) -> Result<Rows, String> {
+fn unless_missing(r: Result<TextRows, ChErr>) -> Result<TextRows, String> {
     match r {
         Err(ChErr::Server(ChServer { code: 47 | 60, .. })) => Ok(vec![]),
         r => Ok(r?),
@@ -263,7 +262,7 @@ impl CHOpen {
     }
 
     /// A catalog read: rows as text, no progress, nothing capped
-    pub(super) async fn rows(&self, sql: &str, params: &[(&str, &str)]) -> Result<Rows, ChErr> {
+    pub(super) async fn rows(&self, sql: &str, params: &[(&str, &str)]) -> Result<TextRows, ChErr> {
         let o = Opts { params, timeout_s: 30, ..Default::default() };
         let a = console::sent(console::with_params(sql, params))
             .run(self.send(sql, &o, usize::MAX, |_, _, _| {}), |a| console::count(a.set.as_ref().map_or(0, |s| s.rows.len()), "row"), ChErr::text)
@@ -283,13 +282,6 @@ impl CHOpen {
         let call = async { matches!(tokio::time::timeout(Duration::from_secs(10), self.send(&sql, &o, 100, |_, _, _| {})).await, Ok(Ok(_))) };
         console::again("Cancel", console::sent(&sql).flag(Flag::Cancel).run_with(call, |l, ok| if *ok { l } else { l.err("No answer") })).await
     }
-}
-
-pub(super) type Rows = Vec<Vec<Option<String>>>;
-
-/// The first column of each row, rows whose first cell is NULL left out: a catalog read of names
-fn names(rows: Rows) -> Vec<String> {
-    rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect()
 }
 
 /// The error ClickHouse wrote after the rows it had sent, in a format of the person's own: from the last line that
@@ -378,7 +370,7 @@ pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> R
     let rows = o
         .rows("select name from system.databases order by name in ('system', 'INFORMATION_SCHEMA', 'information_schema'), name", &[])
         .await?;
-    let dbs = names(rows);
+    let dbs = first_col(rows);
     // the database picked in the query line, else the connection's own, else the user's default
     let cur = match Some(database.trim()).filter(|d| !d.is_empty()).map(String::from).or_else(|| trimmed(&conn.database)) {
         Some(d) => d,
@@ -409,7 +401,7 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Re
         })
         .collect();
     // origin came in ClickHouse 22.x: before it, no UDFs to list
-    let functions = names(unless_missing(o.rows("select name from system.functions where origin = 'SQLUserDefined' order by name", &[]).await)?);
+    let functions = first_col(unless_missing(o.rows("select name from system.functions where origin = 'SQLUserDefined' order by name", &[]).await)?);
     Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
@@ -510,13 +502,6 @@ pub(super) fn size(b: u64) -> String {
     }
 }
 
-/// What the row limit does to a run: the `limit` setting on the one query without a limit of its own
-pub(super) fn plan_limit(c: &Classified, add_limit: bool, offset: u64, row_limit: usize) -> (Option<(usize, u64)>, Vec<Note>) {
-    let first = format!("No limit of its own, so ypacapy asked ClickHouse for {row_limit} rows (the limit setting).");
-    let (adds, notes) = sql_run::plan_limit(c, add_limit, offset, row_limit, "limit", Some(first));
-    (adds.then_some((row_limit, offset)), notes)
-}
-
 /// The server's error in ClickHouse's words, with what to try
 fn words(e: &ChServer, timeout_s: u64) -> RunError {
     let ChServer { code, text } = e;
@@ -541,18 +526,16 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 /// The console's run: the guard, each statement in turn in one session, the row limit as settings, progress,
 /// KILL QUERY on Cancel and the timeout, history.
 pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Clickhouse, &conn, cx)?;
+    let run = SqlRun::new(req, Engine::Clickhouse, &conn, cx)?;
     let stmts = guard::split(&run.text, Engine::Clickhouse);
-    let (limit, notes) = plan_limit(&run.c, run.rows.adds(), run.rows.offset(), run.row_limit);
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
+    // the row limit: the `limit` setting on the one query without a limit of its own
+    let first = format!("No limit of its own, so ypacapy asked ClickHouse for {} rows (the limit setting).", run.row_limit);
+    let (limit, notes) = (run.limit(), run.limit_notes("limit", Some(first)));
     let timeout_s = run.timeout_s;
-    let open = async { cx.db.open::<CHOpen>(&conn, "").await };
-    let run_on = async |o: &CHOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, limit, token, g).await;
-    let then = |_: &Ran<Failed<ChErr>>, g: &mut Gathered| Finish { limit: limit.map(|l| l.0), read: g.own.take(), ..Default::default() };
+    let run_on = async |o: &CHOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, token, g).await;
+    let then = |_: &Ran<Failed<ChErr>>, g: &mut Gathered| Finish { limit, read: g.own.take(), ..Default::default() };
     let word = |s: &ChServer, _: &Option<ReadStats>| words(s, timeout_s);
-    Ok(run.execute(None, Gathered::new(notes), open, run_on, then, word).await)
+    run.execute(None, Gathered::new(notes), "", run_on, then, word).await
 }
 
 /// ClickHouse: over its HTTP interface, so connecting, Test and the heartbeat are the REST engines'. The database is
@@ -591,10 +574,12 @@ impl EngineDriver for Clickhouse {
 
 /// The statements in turn, in one session, each with its own query id: progress to the window, what each read to
 /// Messages, KILL QUERY when Cancel or the timeout stops one
-async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], limit: Option<(usize, u64)>, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<ChErr>> {
+async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], token: CancellationToken, g: &mut Gathered) -> Ran<Failed<ChErr>> {
     let session = fresh_id();
     let last = stmts.len().saturating_sub(1);
-    let cap = limit.map(|l| l.0).unwrap_or(HARD_CAP);
+    // the row limit and the offset of its page, when ypacapy adds it
+    let limit = run.limit().map(|l| (l, run.rows.offset()));
+    let cap = run.limit().unwrap_or(HARD_CAP);
     // `run:progress`: rows ClickHouse has read, of the rows it expects to read, and bytes
     let progress = |read, total, bytes| ProgressEvent { run_id: &run.run_id, read, total, bytes, percent: None }.emit();
     // ClickHouse stops at max_execution_time itself; the wait here is the backstop when it doesn't answer

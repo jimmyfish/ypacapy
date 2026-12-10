@@ -106,6 +106,12 @@ export function dec(x?: string): string {
   }
 }
 
+/** Whether a URL wrote a port after its host (or in a seed list): host:port in its authority */
+export function portAfterHost(url: string): boolean {
+  const authority = (url.split("://")[1] ?? "").split(/[/?;]/)[0];
+  return /:\d+(,|$)/.test(authority.slice(authority.lastIndexOf("@") + 1));
+}
+
 /** a URL's user:password@ (both optional), as regex source: two groups */
 export const LOGIN = "(?:([^@/:]*)(?::([^@]*))?@)?";
 /** a URL's user:password@host:port, as regex source: four groups (user, password, host, port) */

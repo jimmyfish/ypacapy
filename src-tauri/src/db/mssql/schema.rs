@@ -103,7 +103,7 @@ pub(in crate::db) async fn catalog(open: &SOpen, sql: &str, binds: &[&str]) -> R
         }
         r.map_err(|e| ms_err(&e))
     };
-    console::sent(console::with_binds(sql, binds, console::Binds::AtP)).run(fetch, rows_text, String::clone).await
+    console::sent(console::with_binds(sql, binds, console::Marks::AtP)).run(fetch, rows_text, String::clone).await
 }
 
 /// A column's type as T-SQL writes it: nvarchar(50), varchar(max), decimal(12,2), datetime2(3)

@@ -7,7 +7,7 @@ import type { Conn, RunOutcome, SslMode, TableInfo, TestResult, TlsMode } from "
 import type { Ctx, Family, FamilySpec } from "../engines";
 import type { EditWay } from "../edit";
 import type { SqlDialect } from "../dialect";
-import type { ConnDraft } from "../connDraft";
+import type { ConnDraft, EngineDraft } from "../connDraft";
 import type { ParsedUrl, UrlParts } from "../connUrl";
 import type { TestLine } from "../testLine";
 
@@ -30,9 +30,8 @@ export interface EngineDef {
   glyph: string;
 }
 
-/** lib/alter.ts' column editor dialects. plain: SQLite's statements without its note, for an engine whose columns
- *  show read only (ClickHouse, Cassandra) */
-export type AlterKey = "pg" | "crdb" | "my" | "mssql" | "sqlite" | "plain" | "duckdb" | "oracle";
+/** lib/alter.ts' column editor dialects */
+export type AlterKey = "pg" | "crdb" | "my" | "mssql" | "sqlite" | "duckdb" | "oracle";
 
 /** where a connection's server is, as the dialog asks for it: a file on this Mac (SQLite, DuckDB), AWS's sign-in and
  *  region (DynamoDB), a REST engine's http(s)://host:port/prefix (Elasticsearch, OpenSearch, Qdrant), or a host and
@@ -174,6 +173,10 @@ export interface EngineCaps {
   write?: RegExp;
   /** why its tables' rows and columns can't be changed in the grid and the column editor; null: they can */
   readOnly: string | null;
+  /** why it has no column editor, where readOnly doesn't say it (DynamoDB: each item carries its own attributes) */
+  noAlter?: string;
+  /** it takes no DDL (DynamoDB's PartiQL has no truncate or drop): the tree's table menu offers neither */
+  noDdl?: true;
   /** ER diagrams: it declares foreign keys */
   diagram: boolean;
   /** the column editor changes its tables' columns (ALTER TABLE); false: there's no column editor */
@@ -301,8 +304,8 @@ export interface UrlRead {
   /** the clipboard import's engine hint (a CLICKHOUSE_URL key) reads its URL as if the engine were picked */
   hinted?: boolean;
   /** whether a string of its own wrote the port, where that isn't a :port after the host (Oracle's descriptor and
-   *  JDBC's host:port:SID) */
-  portWritten?: (url: string) => boolean;
+   *  JDBC's host:port:SID; SQL Server's JDBC URL and connection string). hier: the URL has :// (normUrl) */
+  portWritten?: (url: string, hier: boolean) => boolean;
 }
 
 /** the connection dialog's database field: its label, the help under it and its placeholder */
@@ -321,7 +324,7 @@ export interface ConnSpec {
   form?: RestForm;
   /** where its own fields start in the dialog's draft, from the connection being edited or what an import found
    *  (seed). Every engine's are in every draft, so picking another engine keeps what was typed */
-  draft?: (seed: Partial<Conn>) => Partial<ConnDraft>;
+  draft?: (seed: Partial<Conn>) => Partial<EngineDraft>;
   /** The TLS it gets when none is picked; saved: an existing connection being edited */
   tlsDefault: (f: TlsInputs, saved: boolean) => TlsMode;
   /** the port is left out (a MongoDB SRV record, a SQL Server named instance without a port) */

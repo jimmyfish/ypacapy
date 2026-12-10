@@ -92,23 +92,18 @@ pub(super) type Gathered = sql_run::Gathered;
 /// The console's run: the guard, each statement in turn (USE switching sessions), the row limit as the page size,
 /// paging states, Cancel and the timeout as stopping the wait, history.
 pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let mut run = SqlRun::new(req, Engine::Cassandra, &conn, cx)?;
+    let run = SqlRun::new(req, Engine::Cassandra, &conn, cx)?;
     let stmts = guard::split(&run.text, Engine::Cassandra);
     // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state (whose
     // note read_page words)
-    let paged = run.adds;
+    let (paged, limit) = (run.adds, run.limit());
     let notes = run.limit_notes("limit", None);
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
     let (text, one) = (run.text.clone(), stmts.len() == 1);
-    let row_limit = run.row_limit;
-    let open = cx.db.open::<COpen>(&conn, "");
     let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, paged, token, g).await;
     // a next page only while Cassandra gave back a paging state for one
-    let then = |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit: paged.then_some(row_limit), more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
+    let then = |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit, more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
     let word = |d: &CDb, _: &()| words(d, &text, one);
-    Ok(run.execute(None, Gathered::new(notes), open, run_on, then, word).await)
+    run.execute(None, Gathered::new(notes), "", run_on, then, word).await
 }
 
 /// The statements in turn. The paged one (the run's only statement, a SELECT without a LIMIT) reads the page at the
@@ -159,11 +154,11 @@ async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, toke
 }
 
 /// A lightweight transaction (an IF) answers with [applied] first: whether its write went in
-fn applied_note(columns: &[ColMeta], rows: &values::Rows) -> Option<Note> {
+fn applied_note(columns: &[ColMeta], rows: &TextRows) -> Option<Note> {
     if columns.first()?.name != "[applied]" {
         return None;
     }
-    let applied = rows.first().and_then(|r| r.first().cloned().flatten()).is_some_and(|v| v == "true");
+    let applied = first(rows) == "true";
     Some(Note::new(
         NoteKind::Note,
         if applied {

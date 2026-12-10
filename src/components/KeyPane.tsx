@@ -102,7 +102,7 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
       </button>
       {open && (
         <div
-          className="upd-pop ttl-pop"
+          className="pop-card ttl-pop"
           role="dialog"
           aria-label="Expiry"
           onKeyDown={(e) => {
@@ -112,7 +112,7 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
             }
           }}
         >
-          <p className="upd-title">
+          <p className="pop-title">
             Expiry of&nbsp;<code className="ttl-key">{tab.key}</code>
           </p>
           <label className="check">
@@ -133,7 +133,7 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
               ))}
             </Select>
           </div>
-          <p className="upd-sub mono ttl-cmd">{cmd}</p>
+          <p className="pop-sub mono ttl-cmd">{cmd}</p>
           {err && (
             <p className="ttl-err" role="alert">
               {err}

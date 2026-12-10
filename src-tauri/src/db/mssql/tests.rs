@@ -42,9 +42,15 @@ fn use_keeps_the_client_out_of_the_pool() {
 
 /// plan_page on one text: the first batch as it would be sent, the limit, whether paging stops, the notes
 fn plan(sql: &str, add_limit: bool, offset: u64) -> Result<(String, Option<usize>, bool, Vec<String>), String> {
-    let c = guard::classify(sql, Engine::Mssql);
+    let conn = super::super::tests::conn(Engine::Mssql);
+    let (state, settings, guard, store) = (DbState::default(), crate::settings::SettingsState::default(), crate::guard::GuardState::default(), crate::store::LocalStore::default());
+    let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
+    // a page of 100 rows from `offset`; as written adds none
+    let rows = if add_limit { Rows::Page { offset, size: 100 } } else { Rows::AsWritten };
+    let req = RunRequest { run_id: "ms-plan".into(), conn_id: conn.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None, rowids: false };
+    let run = SqlRun::new(req, Engine::Mssql, &conn, cx)?;
     let mut b = guard::go_batches(sql);
-    match plan_page(&c, &mut b, add_limit, offset, 100) {
+    match plan_page(&run, &mut b) {
         Ok(p) => Ok((b[0].text.clone(), p.limit, p.no_paging.is_some(), p.notes.into_iter().map(|n| n.text).collect())),
         Err(no_page) => match RunOutcome::from(no_page) {
             RunOutcome::Error(e) => Err(e.title),

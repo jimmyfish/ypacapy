@@ -509,14 +509,13 @@ struct SqlGuard {
     read_words: Option<Then>,
     /// a query's own limit by the engine's words, parsed or not, where the dialect misreads it or can't say it all:
     /// ClickHouse's LIMIT n BY caps rows per group and doesn't count, Oracle's ROWNUM in a WHERE does. None: the AST's
-    /// reading for parsed text, `tokens::sql_limit` for the rest.
+    /// reading for parsed text, `tokens::sql_limit` for the rest. Some also means an unparsed plain query can take the
+    /// row limit: the engine doesn't write it into the text (Cassandra's page size, DynamoDB's Limit, ClickHouse's
+    /// setting) or knows where it goes without the AST (Oracle's fetch first).
     own_limit: Option<Limit>,
     /// a query that can't take the row limit whatever its shape: there's no result to limit (INTO OUTFILE), or it
     /// locks the rows it reads (FOR UPDATE)
     veto: Option<fn(&[Token]) -> bool>,
-    /// an unparsed plain query can take the row limit: the engine doesn't write it into the text (Cassandra's page
-    /// size, DynamoDB's Limit, ClickHouse's setting) or knows where it goes without the AST (Oracle's fetch first)
-    words_fit: bool,
     /// a statement nothing reads counts as unreadable: DynamoDB refuses what it doesn't know, but ypacapy can't say
     /// what it would do
     unknown_asks: bool,
@@ -531,7 +530,6 @@ const PLAIN: SqlGuard = SqlGuard {
     read_words: None,
     own_limit: None,
     veto: None,
-    words_fit: false,
     unknown_asks: false,
 };
 
@@ -612,7 +610,7 @@ static MSSQL: EngineGuard = EngineGuard {
 // reads those by their words
 static CLICKHOUSE: EngineGuard = EngineGuard {
     lead: clickhouse::LEAD,
-    sql: SqlGuard { own_limit: Some(clickhouse::limit), veto: Some(clickhouse::veto), words_fit: true, ..PLAIN },
+    sql: SqlGuard { own_limit: Some(clickhouse::limit), veto: Some(clickhouse::veto), ..PLAIN },
     ..plain(&ClickHouseDialect {})
 };
 // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
@@ -625,13 +623,13 @@ static DUCKDB: EngineGuard = EngineGuard {
 static CASSANDRA: EngineGuard = EngineGuard {
     cut: cassandra::cut,
     lead: cassandra::LEAD,
-    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(cassandra::limit), words_fit: true, ..PLAIN },
+    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(cassandra::limit), ..PLAIN },
     ..plain(&GenericDialect)
 };
 // DynamoDB: PartiQL is read by its words (guard/dynamodb.rs); the generic dialect only tokenizes it and cuts the run
 static DYNAMODB: EngineGuard = EngineGuard {
     lead: dynamodb::LEAD,
-    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(dynamodb::limit), words_fit: true, unknown_asks: true, ..PLAIN },
+    sql: SqlGuard { reading: Reading::WordsOnly, own_limit: Some(dynamodb::limit), unknown_asks: true, ..PLAIN },
     ..plain(&GenericDialect)
 };
 // Oracle: a script splits at a / on its own line (and at ; outside PL/SQL blocks), blocks and Oracle's own writes are
@@ -640,7 +638,7 @@ static ORACLE: EngineGuard = EngineGuard {
     cut: oracle::cut_run,
     lead: oracle::LEAD,
     limit_into: LimitInto::OnlyRows,
-    sql: SqlGuard { own_limit: Some(oracle::limit), veto: Some(oracle::veto), words_fit: true, ..PLAIN },
+    sql: SqlGuard { own_limit: Some(oracle::limit), veto: Some(oracle::veto), ..PLAIN },
     ..plain(&OracleDialect {})
 };
 

@@ -160,10 +160,11 @@ impl OffsetLimit {
 
 /// The row limit on SQL Server, written into the first batch (sql_run::plan_offset_page, OffsetLimit::TOP). A query
 /// with a top of its own, or an EXEC, runs as written.
-pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
+pub(super) fn plan_page(run: &SqlRun<'_>, batches: &mut [Batch]) -> Result<Page, NoNextPage> {
+    let (c, add_limit) = (&run.c, run.rows.adds());
     let b = &mut batches[0];
     let end = c.end.saturating_sub(b.start).min(b.text.len());
-    let mut p = sql_run::plan_offset_page(c, &mut b.text, end, add_limit, offset, row_limit, &OffsetLimit::TOP)?;
+    let mut p = sql_run::plan_offset_page(c, &mut b.text, end, add_limit, run.rows.offset(), run.row_limit, &OffsetLimit::TOP)?;
     if !p.adds && p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
         p.notes.push(Note::new(NoteKind::Note, format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
     }
@@ -173,18 +174,14 @@ pub(super) fn plan_page(c: &guard::Classified, batches: &mut [Batch], add_limit:
 /// The console's run: the guard, GO batches, the row limit, attention on Cancel and the timeout, history.
 pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let (mut batches, c) = guard::script::<guard::Batch>(&req.sql);
-    let mut run = SqlRun::classified(req, Engine::Mssql, &conn, cx, c)?;
-    let page = match plan_page(&run.c, &mut batches, run.rows.adds(), run.rows.offset(), run.row_limit) {
+    let run = SqlRun::classified(req, Engine::Mssql, &conn, cx, c)?;
+    let page = match plan_page(&run, &mut batches) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
     let Page { limit, no_paging, notes, limit_says, .. } = page;
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
     let database = run.database.clone();
-    let open = cx.db.open::<SOpen>(&conn, &database);
     let run_on = async |o: &SOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, &batches, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await;
     let then = |ran: &Ran<Failed<TError>>, g: &mut Gathered| {
         if batches.len() > 1 && ran.is_ok() {
@@ -193,7 +190,7 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
         Finish { limit, no_paging, limit_says, ..Default::default() }
     };
     let word = |t: &TokenError, own: &Batches| words(t, batches.get(own.batch).map(|b| (own.batch, b)), batches.len());
-    Ok(run.execute(Some(&sent), Gathered::new(notes), open, run_on, then, word).await)
+    run.execute(Some(&sent), Gathered::new(notes), &database, run_on, then, word).await
 }
 
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(stop)): Cancel or the timeout stopped it, `closed`

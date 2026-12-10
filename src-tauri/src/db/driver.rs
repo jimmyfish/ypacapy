@@ -51,12 +51,6 @@ pub(super) trait EngineDriver: Sync + 'static {
     }
     /// The title of a run's error on the way, not the server's: what didn't run
     const DID_NOT_RUN: &'static str = "The query did not run";
-    /// A stop that left the statement running (Ended::Running: the engine couldn't stop it nor close its connection),
-    /// as the run's error: its title, words and hint. `timeout_s`: the run's statement timeout, 0 for none. Only
-    /// Oracle's runs end so (its own words); the default says it plainly.
-    fn running(&self, _stop: Stop, _timeout_s: u64) -> RunError {
-        RunError { title: "The statement may still be running".into(), message: "ypacapy couldn't stop the statement or close its connection, so it runs until it ends.".into(), ..Default::default() }
-    }
     /// Why the grid doesn't save on this engine, for the default apply_edits
     fn read_only(&self, conn: &Conn) -> String {
         format!("Editing in the grid is not available for {} yet.", conn.engine.label())
@@ -106,7 +100,6 @@ pub(super) trait Driver: Sync {
     fn info_label(&self) -> &'static str;
     fn lost_hint(&self, conn: &Conn) -> String;
     fn did_not_run(&self) -> &'static str;
-    fn running(&self, stop: Stop, timeout_s: u64) -> RunError;
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String>;
     async fn diagram(&self, state: &DbState, conn: &Conn, database: &str, schema: &str, picked: Option<&[String]>) -> Result<erd::SchemaDiagram, String>;
     async fn links(&self, state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<[String; 2]>, String>;
@@ -146,9 +139,6 @@ impl<E: EngineDriver> Driver for E {
     }
     fn did_not_run(&self) -> &'static str {
         E::DID_NOT_RUN
-    }
-    fn running(&self, stop: Stop, timeout_s: u64) -> RunError {
-        EngineDriver::running(self, stop, timeout_s)
     }
     async fn apply_edits(&self, req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
         EngineDriver::apply_edits(self, req, conn, cx).await

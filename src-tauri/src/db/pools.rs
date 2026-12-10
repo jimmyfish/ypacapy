@@ -304,7 +304,7 @@ pub(in crate::db) async fn catalog(pool: &Pool, sql: &str, binds: &[&str]) -> Re
             Ok::<_, sqlx::Error>(rows.iter().map(|r| r.cells()).collect::<Vec<_>>())
         })
     };
-    console::sent(console::with_binds(sql, binds, pool.marks().binds())).run(fetch, rows_text, err_text).await
+    console::sent(console::with_binds(sql, binds, pool.marks())).run(fetch, rows_text, err_text).await
 }
 
 /// Raw SQL (text protocol), rows only. One console history entry per call.

@@ -18,6 +18,23 @@ export type ConnDraft = Required<
 > &
   Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
 
+/** The draft's fields an engine's spec starts (its draft): every field the form shares is set in newDraft itself */
+export type EngineDraft = Omit<ConnDraft, "name" | "engine" | "color" | "group" | "file" | "host" | "port" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "connectTimeout" | "tls" | "tlsCert" | "auth" | "opts">;
+
+/** Every engine's own fields with nothing seeded, as its draft starts them: each engine's draft sets its own over
+ *  these, so a field no engine's draft sets is still in the draft, and a field missing here is a type error */
+const ENGINE_DRAFT_START = {
+  srv: false, authSource: "", replicaSet: "", readPref: "primary", direct: false, serverCheck: "",
+  keySep: ":", scanCount: "",
+  pathPrefix: "", cloudId: "",
+  instance: "", readIntent: false,
+  readOnly: false, extensions: false,
+  tlsKey: "",
+  datacenter: "",
+  awsAuth: "profile", awsProfile: "", region: "", endpoint: "", sessionToken: "",
+  oracleSid: false, descriptor: "", privilege: "",
+} as const satisfies EngineDraft;
+
 /** A per-connection switch that may follow Settings: missing = "app" (Use Settings). */
 export type Tri = "app" | "on" | "off";
 
@@ -120,10 +137,8 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
   // every engine's own fields (its spec's draft), so picking another engine keeps what was typed: MongoDB's, Redis's,
   // SQL Server's, DuckDB's, Cassandra's, DynamoDB's, Oracle's, CockroachDB's key, a REST engine's path prefix and
   // Elastic Cloud's ID. Every field of the draft is in one of them or below
-  const own: Omit<ConnDraft, "name" | "engine" | "color" | "group" | "file" | "host" | "port" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "connectTimeout" | "tls" | "tlsCert" | "auth" | "opts"> = Object.assign(
-    {},
-    ...ENGINES.map((e) => connSpec(e).draft?.(seed)),
-  );
+  const own: EngineDraft = { ...ENGINE_DRAFT_START };
+  for (const e of ENGINES) Object.assign(own, connSpec(e).draft?.(seed));
   return {
     ...own,
     name: seed.name ?? "",

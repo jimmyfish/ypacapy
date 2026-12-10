@@ -33,7 +33,6 @@
 /* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
 .work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
 .work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }
-body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-select: none; -webkit-user-select: none; }
 /* Save: one button, one width. Saved and unchanged, it reads "Saved" with a green check and does nothing;
  * never saved or edited since, it reads "Save". */
 .request-line .btn--save { min-width: 96px; gap: 6px; }

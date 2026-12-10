@@ -65,11 +65,10 @@ function keyOf(info: TableInfo, name: string): string | null {
 }
 
 /**
- * Why a connection's columns don't change here; null: they do. The engine has no column editor (DynamoDB: an item
- * carries whatever attributes it has), or editLock's reason.
+ * Why a connection's columns don't change here; null: they do. editLock's reason, or why the engine has no column
+ * editor (caps' noAlter: DynamoDB's items carry whatever attributes they have).
  */
-export const alterLock = (conn: Conn): string | null =>
-  editLock(conn) ?? (caps(conn.engine).alter ? null : `${caps(conn.engine).name} has no columns to change: each item carries its own attributes. Only the key and the indexes are fixed.`);
+export const alterLock = (conn: Conn): string | null => editLock(conn) ?? (caps(conn.engine).alter ? null : (caps(conn.engine).noAlter ?? null));
 
 /** Why a field of a column can't be changed on this connection; null: it can. */
 export function locked(conn: Conn, d: ColDraft, f: ColField, info: TableInfo): string | null {
@@ -330,8 +329,6 @@ export const ALTER: Record<AlterKey, AlterDialect> = {
   },
   // one ALTER TABLE per change, in one transaction: it can only add, rename and drop columns
   sqlite: { ...SQLITE, note: "SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console." },
-  // the plainest, for an engine whose columns show read only (ClickHouse, Cassandra: caps' readOnly locks them all)
-  plain: SQLITE,
   // renames first, then one ALTER TABLE per change, all in one transaction
   duckdb: {
     ...SQL_DIALECT,

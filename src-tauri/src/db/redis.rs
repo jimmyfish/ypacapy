@@ -67,7 +67,7 @@ pub fn db_of(conn: &Conn) -> Result<i64, String> {
 }
 
 fn client(conn: &Conn, password: Option<String>) -> Result<Client, String> {
-    let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
+    let host = host_of(conn);
     let port = port_of(conn);
     let tls = conn.tls_mode();
     let addr = match tls {

@@ -45,8 +45,6 @@ button { cursor: pointer; color: inherit; }
 .icon-btn:hover { background: var(--color-paper-2); color: var(--color-ink); }
 .icon-btn:active { transform: translateY(1px); }
 .icon-btn:disabled { opacity: 0.55; cursor: not-allowed; }
-.icon-btn--filled { background: var(--color-accent); color: var(--color-accent-ink); }
-.icon-btn--filled:hover { background: var(--color-accent); color: var(--color-accent-ink); filter: brightness(1.08); }
 .icon-btn--outline { border: 1px solid var(--color-field-edge); }
 .btn--quiet { border-color: transparent; background: transparent; color: var(--color-muted); }
 .btn--quiet:hover { color: var(--color-ink); background: var(--color-paper-2); }
@@ -61,7 +59,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 /* ---- from voidHTTP src/styles.css lines 71,133 ---- */
 /* ---------- shell: rail + panel ---------- */
 .app { display: grid; grid-template-columns: 44px minmax(0, 1fr); height: 100%; }
-.rail-spacer { flex: 1; }
 .panel {
   display: grid; grid-template-columns: 296px minmax(0, 1fr); min-height: 0;
   margin: var(--space-xs) var(--space-xs) var(--space-xs) 0; border-radius: var(--radius-card);
@@ -93,12 +90,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 }
 .row-main:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; border-radius: var(--radius-control); }
 .row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* double-click a row (or "Rename" in its menu) to edit the name in place */
-.row-rename {
-  flex: 1; min-width: 0; height: 22px; padding: 0 var(--space-2xs); margin-left: calc(-1 * var(--space-2xs));
-  font: inherit; color: var(--color-ink); background: var(--color-paper); border: 1px solid var(--color-rule);
-  border-radius: 6px; outline: 2px solid var(--color-focus); outline-offset: -1px;
-}
 .row .count { color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .row .caret { color: var(--color-muted); }
 .row .folder { color: var(--color-ink-2); }
@@ -107,65 +98,9 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .menu button.danger { color: var(--color-error); }
 /* ---- from voidHTTP src/styles.css lines 155,158 ---- */
 .row.collection .name { font-weight: 600; }
-.day { padding: var(--space-xs) var(--space-xs) var(--space-3xs); font-size: var(--text-sm); font-weight: 600; color: var(--color-muted); }
-.hstatus.ok { color: var(--color-ok); }
-.hstatus.fail { color: var(--color-error); }
 /* ---- from voidHTTP src/styles.css lines 160,231 ---- */
 /* ---------- work area ---------- */
 .work { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.tabsbar { display: flex; align-items: center; gap: var(--space-2xs); height: 42px; padding: 0 var(--space-sm); box-shadow: inset 0 -1px 0 var(--color-rule); background: var(--color-paper); flex-shrink: 0; }
-.tabs { display: flex; align-items: flex-end; gap: var(--space-2xs); height: 100%; min-width: 0; padding: 0 var(--space-sm); overflow-x: auto; overflow-y: hidden; }
-.tab { position: relative; display: flex; align-items: center; height: 34px; max-width: 240px; flex-shrink: 0; padding-right: var(--space-xs); border: 1px solid transparent; border-bottom: none; border-radius: 10px 10px 0 0; color: var(--color-muted); }
-/* the active tab: a rounded top whose sides flare into the strip's baseline (no 90° corner) */
-.tab[aria-current="page"] {
-  background: var(--color-paper); border-color: var(--color-rule); color: var(--color-ink);
-}
-.tab[aria-current="page"]::before, .tab[aria-current="page"]::after {
-  /* 11px wide: the extra 1px column paints over the bottom of the tab's own side border, so only the curve shows */
-  content: ""; position: absolute; bottom: 0; width: 11px; height: 10px; pointer-events: none;
-}
-.tab[aria-current="page"]::before {
-  left: -11px;
-  background: radial-gradient(circle at 1px 0, transparent 8.7px, var(--color-rule) 9.1px, var(--color-rule) 9.9px, var(--color-paper) 10.3px);
-}
-.tab[aria-current="page"]::after {
-  right: -11px;
-  background: radial-gradient(circle at 10px 0, transparent 8.7px, var(--color-rule) 9.1px, var(--color-rule) 9.9px, var(--color-paper) 10.3px);
-}
-.tab:not([aria-current="page"]):hover { color: var(--color-ink); }
-/* a hairline between two inactive tabs that sit side by side; none next to the active tab */
-.tab:not([aria-current="page"]) + .tab:not([aria-current="page"])::before {
-  content: ""; position: absolute; left: -3px; top: 50%; width: 1px; height: 16px; transform: translateY(-50%); background: var(--color-rule);
-}
-.tab .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); flex-shrink: 0; }
-.tab .dirty { margin-left: var(--space-2xs); }
-/* the close button: a round 22px button with a 14px ×, 8px from the name (or the unsaved dot) and 8px from the
-   tab's edge; its hover is a soft round wash. An inactive tab shows it only while hovered (the space stays, so
-   nothing moves); the active tab always shows it, and the unsaved dot always shows */
-/* no padding: the browser's default button padding would push the × off the circle's centre */
-.tab .close, .tab .pin { width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; border-radius: 50%; color: var(--color-muted); place-items: center; }
-.tab .close { display: inline-grid; }
-.tab .close .ico { width: 14px; height: 14px; }
-.tab .close:hover { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 10%, transparent); }
-.tab:not([aria-current="page"]):not(:hover) .close:not(:focus-visible) { visibility: hidden; }
-/* on the tab icons' centre line, 18.5px up from the foot: 16px + 2.5px */
-/* many tabs: they shrink to 140px (names ellipsized; the active one keeps its width), then the row scrolls
- * sideways with no scrollbar. The picked tab scrolls into view, and a mouse wheel scrolls the row (TabsBar). */
-.tabs { scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tab { flex-shrink: 1; min-width: 140px; }
-.tab[aria-current="page"] { flex-shrink: 0; }
-/* tabs past an edge fade out there, so the row never stops hard against the security pill (data-fade-* from TabsBar) */
-.tabs[data-fade-end="true"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-.tabs[data-fade-start="true"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
-.tabs[data-fade-start="true"][data-fade-end="true"] {
-  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-  mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
-}
-.joined { position: relative; display: inline-flex; flex-shrink: 0; }
-.joined > :first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.joined > .joined-tail { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0; min-width: 34px; }
 .menu {
   position: absolute; top: calc(100% + var(--space-2xs)); right: 0; z-index: var(--z-dropdown); min-width: 220px;
   display: flex; flex-direction: column; padding: var(--space-2xs); border-radius: 10px;
@@ -198,7 +133,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .section { flex: 1; min-height: 0; overflow: auto; padding: var(--space-sm) var(--space-md); display: flex; flex-direction: column; gap: var(--space-sm); }
 /* editor: a toolbar and the code in one box */
 .editor { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; border: 1px solid var(--color-rule); border-radius: var(--radius-control); overflow: hidden; }
-.editor-bar .icon-btn { background: var(--color-paper); }
 /* toggles (Wrap lines): tinted while on */
 .icon-btn[aria-pressed="true"], .editor-bar .icon-btn[aria-pressed="true"] { background: var(--color-accent-soft); color: var(--color-link); }
 .editor .code { border: none; border-radius: 0; }
@@ -220,8 +154,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 }
 .j-str { color: var(--j-str); }
 .j-num { color: var(--j-num); }
-.j-bool, .j-null { color: var(--j-bool); }
-.j-com { color: var(--color-muted); }
 /* a text button that reads as a link: tinted underline that firms up and lifts on hover */
 .link {
   display: inline; padding: 0; border: none; background: none; font: inherit; color: var(--color-link); cursor: pointer;
@@ -230,12 +162,8 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
   transition: text-decoration-color var(--dur-short) var(--ease-out), text-underline-offset var(--dur-short) var(--ease-out);
 }
 .link:hover { text-decoration-color: currentColor; text-underline-offset: 2px; }
-/* the Postman import link wears Postman's orange (the POST method colour, AA in both themes) */
-.link--postman { color: var(--m-post); }
 /* an empty tree centres its message in the whole sidebar height */
 .tree > .empty { height: 100%; }
-/* one choice per line: Create one / or / Import from Postman */
-.empty-actions { display: grid; justify-items: center; gap: var(--space-2xs); }
 .link:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 3px; }
 /* response */
 .response { display: flex; flex-direction: column; min-height: 0; flex: 1.1; }
@@ -250,12 +178,6 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .seg button[aria-pressed="true"] { background: var(--color-thumb); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px var(--color-shadow); }
 .seg button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .response .code { margin: 0 var(--space-md) var(--space-md); }
-/* response body + filter bar (Insomnia-style): $.path filters with JSONPath, any other text searches */
-.res-body {
-  flex: 1; min-height: 0; display: flex; flex-direction: column; margin: 0 var(--space-md) var(--space-md);
-  border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper);
-}
-.response .res-body .code { margin: 0; border: none; border-radius: var(--radius-control) var(--radius-control) 0 0; }
 .code mark.hit { background: var(--color-hit); color: inherit; border-radius: 2px; }
 .code mark.hit.cur { background: var(--color-hit-cur); box-shadow: 0 0 0 1px var(--color-hit-edge); }
 .empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: var(--space-xs); color: var(--color-muted); text-align: center; padding: var(--space-lg); }
@@ -334,7 +256,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
   background: var(--color-knob); box-shadow: 0 1px 2px var(--color-knob-shadow); transition: transform var(--dur-short) var(--ease-out);
 }
 .switch:checked { background: var(--color-accent); }
-.switch--warn:checked { background: var(--color-warn); }
 .switch:checked::before { transform: translateX(16px); }
 .switch:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 /* ---- from voidHTTP src/styles.css lines 971,981 ---- */
@@ -366,17 +287,9 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .req-title .name { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--color-link); font-weight: 600; white-space: nowrap; border: none; background: none; padding: 0; font-size: inherit; cursor: pointer; }
 .req-title .name:hover { text-decoration: underline; text-underline-offset: 3px; }
 .req-title .name:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 4px; }
-/* clicking the title's name edits it in place */
-.title-rename {
-  min-width: 120px; width: 28ch; max-width: 50%; height: 24px; padding: 0 var(--space-2xs); margin: -3px 0 -3px calc(-1 * var(--space-2xs));
-  font: inherit; font-weight: 600; color: var(--color-link); background: var(--color-paper); border: 1px solid var(--color-rule);
-  border-radius: 6px; outline: 2px solid var(--color-focus); outline-offset: -1px; align-self: center;
-}
 .req-title .path { color: var(--color-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .req-title .hint { padding: 0; margin-left: auto; }
 .hint { padding: 0 var(--space-md) var(--space-xs); font: var(--text-sm) var(--font-mono); color: var(--color-unresolved); }
-.panel.no-side { grid-template-columns: minmax(0, 1fr); }
-.panel.no-side > .sidebar { display: none; }
 /* engine labels: coloured text like the method labels, never a chip */
 .e { font: 700 var(--text-xs)/1 var(--font-body); flex-shrink: 0; }
 .row .e { width: 44px; }
@@ -408,16 +321,11 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .grid-wrap { flex: 1; min-height: 0; overflow: auto; margin: 0 var(--space-md) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper); }
 .grid-wrap:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .grid { border-collapse: separate; border-spacing: 0; min-width: 100%; font: var(--text-table)/1.2 var(--font-table); font-variant-numeric: tabular-nums; }
-.grid th, .grid td { height: var(--control); padding: 0 var(--space-sm); border-bottom: 1px solid var(--color-rule); text-align: left; white-space: nowrap; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; }
 /* lines between columns, the same rule as the row lines; the last column has none (the grid's edge). A frozen
    column's own edge is this line too, so it moves with the column as the rest scrolls under it. */
 .grid th:not(:last-child), .grid td:not(:last-child) { border-right: 1px solid var(--color-rule); }
-.grid thead th { position: sticky; top: 0; z-index: var(--z-sticky); height: auto; padding-block: var(--space-xs); background: var(--color-paper-3); vertical-align: bottom; font: 400 var(--text-sm)/1.2 var(--font-ui); color: var(--color-muted); }
 .grid td { color: var(--color-ink); }
 .grid td.num, .grid th.num { text-align: right; }
-.grid td.null { color: var(--color-placeholder); font-style: italic; }
-.grid tbody tr:hover td { background: var(--color-paper-3); }
-.grid tbody tr[aria-selected="true"] td { background: var(--color-accent-soft); }
 .grid .key { display: inline-flex; align-items: center; gap: var(--space-2xs); color: var(--color-link); font-family: var(--font-ui); }
 .grid .key .ico { width: 13px; height: 13px; }
 .grid-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2xs); margin: calc(var(--space-sm) * -1) var(--space-md) var(--space-sm); color: var(--color-muted); font: var(--text-sm) var(--font-mono); }
@@ -433,7 +341,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 .db-says { margin: var(--space-xs) 0 0; padding: var(--space-sm) var(--space-md); border: 1px solid var(--color-rule); border-radius: var(--radius-control); background: var(--color-paper-3); font: var(--text-code)/1.6 var(--font-mono); color: var(--color-ink); text-align: left; white-space: pre-wrap; }
 .db-says .bad { color: var(--color-error); }
 /* New connection: voidHTTP's dialog labels, two to a line where they pair */
-.pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: var(--space-sm); }
 .dialog .engine { margin-bottom: var(--space-md); }
 .field.mono { font-family: var(--font-mono); font-size: var(--text-code); }
 /* hidden password text: WebKit masks with the field font's bullet, and some user fonts (Avenir Next, mono faces) draw
@@ -447,8 +354,6 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
 /* voidHTTP's app-only layout for request and response, used here for query and results */
 .work-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .response { flex-basis: 0; }
-.pair { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 1fr); gap: var(--space-sm); }
-.pair--even { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
 .messages { margin: 0 var(--space-md) var(--space-md); }
 /* dialog titles are h2 here (the page under a dialog has an h1); same look as voidHTTP's .dialog h3 */
 .dialog > h2 { max-width: none; font-size: var(--text-xl); font-weight: 600; margin-bottom: var(--space-md); }
@@ -480,8 +385,8 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
    The result grid, second pass: values read by their type; a cell is the unit; the inspector holds the full value.
    ====================================================================== */
 .state > .grid-wrap { margin: 0; border: 0; border-top: 1px solid var(--color-rule); border-radius: 0; }
-.grid th, .grid td { height: 34px; padding: 0 var(--space-md); }
-.grid thead th { padding-block: var(--space-xs) var(--space-2xs); background: var(--color-paper); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--color-rule); }
+.grid th, .grid td { height: 34px; padding: 0 var(--space-md); border-bottom: 1px solid var(--color-rule); text-align: left; white-space: nowrap; max-width: 36ch; overflow: hidden; text-overflow: ellipsis; }
+.grid thead th { position: sticky; top: 0; z-index: var(--z-sticky); height: auto; padding-block: var(--space-xs) var(--space-2xs); background: var(--color-paper); vertical-align: bottom; font: 400 var(--text-sm)/1.2 var(--font-ui); color: var(--color-muted); border-bottom: 0; box-shadow: inset 0 -1px 0 var(--color-rule); }
 .grid thead th.num { text-align: right; }
 th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { color: var(--color-link); }
 .grid tbody tr:hover td { background: var(--color-paper-3); }
@@ -489,7 +394,7 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .grid td.ts .d { color: var(--color-ink); }
 .grid td.ts .t { color: var(--color-ink-2); }
 .grid td.ts .tz { color: var(--color-placeholder); }
-.grid td.null { font-style: normal; }
+.grid td.null { color: var(--color-placeholder); font-style: normal; }
 /* booleans as words, bold: True green, False Alizarin */
 .grid td.bool :is(.yes, .no) { font-weight: 700; }
 .grid td.bool .yes { color: var(--color-ok); }
@@ -526,9 +431,8 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
   background: var(--color-ink); color: var(--color-paper); box-shadow: 0 8px 24px var(--color-shadow);
 }
 .tree .row .spinner { width: 14px; height: 14px; margin-left: var(--space-xs); }
-.cx-grid > label, .cx-sub > label, .cx-label { display: block; margin: 0; text-align: right; color: var(--color-muted); font-size: var(--text-md); }
-.cx-grid > label.check, .cx-sub > label.check { display: flex; text-align: left; color: var(--color-ink); }
-.cx-sub { display: contents; }
+.cx-grid > label, .cx-label { display: block; margin: 0; text-align: right; color: var(--color-muted); font-size: var(--text-md); }
+.cx-grid > label.check { display: flex; text-align: left; color: var(--color-ink); }
 /* Picker (components/Picker.tsx): a field-styled button over a listbox whose options carry an icon */
 .picker { position: relative; display: inline-grid; }
 .subtab[aria-selected="true"] { color: var(--color-link); border-bottom-color: var(--color-accent); font-weight: 600; }
@@ -545,7 +449,20 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .upd-spin { animation: upd-spin 0.9s linear infinite; }
 @keyframes upd-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .upd-spin { animation: none; } }
-.upd-title .ico { width: 16px; height: 16px; flex-shrink: 0; }
+/* a popover card: the .menu surface, wider and padded like a small card (the update chip, the running queries, a
+   Redis key's expiry); its title line and the muted line under it */
+.pop-card {
+  position: absolute; top: calc(100% + 8px); right: 0; z-index: var(--z-sticky-nav); width: 320px;
+  display: grid; gap: var(--space-sm); padding: var(--space-md); border-radius: 10px;
+  background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 8px 24px var(--color-shadow);
+  color: var(--color-ink); font-size: var(--text-md); -webkit-user-select: text; user-select: text;
+}
+.pop-card[hidden] { display: none; }
+.pop-title { display: flex; align-items: center; gap: var(--space-xs); margin: 0; font-size: var(--text-md); font-weight: 600; }
+.pop-title .ico { width: 16px; height: 16px; flex-shrink: 0; }
+.pop-sub { color: var(--color-muted); font-size: var(--text-sm); font-variant-numeric: tabular-nums; }
+/* dragging a divider between rows (lib/dragResize.ts: the query pane's and the console history's) */
+body.row-resizing, body.row-resizing * { cursor: row-resize !important; user-select: none; -webkit-user-select: none; }
 .upd-notes {
   max-height: 156px; overflow: auto; margin: 0; padding: var(--space-xs) var(--space-sm) var(--space-xs) 26px;
   border-radius: var(--radius-control); background: var(--color-paper-2); font-size: var(--text-sm); line-height: 1.5;
@@ -610,21 +527,12 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
   .about-onsen:hover img, .about-onsen:active img { transform: none; }
   .about-onsen.ping i, .about-onsen .steam b { animation: none; }
 }
-/* a pinned tab: kept with the connection, first in the row, never shrunk; a pin stands where its close button was */
-.tab[data-pinned] { flex-shrink: 0; }
-.tab .pin { display: inline-grid; min-width: 20px; min-height: 20px; border-radius: 6px; color: var(--color-muted); }
-.tab .pin .ico { width: 14px; height: 14px; }
-.tab .pin:hover { color: var(--color-ink); background: var(--color-paper-2); }
 /* MongoDB: engine colour, BSON cells (objectId, arrays, a missing field), the JSON view, the collection's filter and sort */
 /* a missing field is not null: no pill, a faint hatch, and the inspector names it */
 .grid td.missing { background-image: repeating-linear-gradient(135deg, transparent 0 5px, var(--color-rule) 5px 6px); background-clip: padding-box; }
 .grid td.oid { color: var(--color-ink-2); letter-spacing: -0.01em; }
-.grid td.json.arr .arr-n { display: inline-block; min-width: 1.6em; margin-right: var(--space-2xs); padding: 0 var(--space-3xs); border-radius: 4px; background: var(--color-paper-2); color: var(--color-muted); font: var(--text-xs)/1.5 var(--font-ui); text-align: center; }
 .docs { flex: 1; min-height: 0; overflow: auto; margin: 0; border: 0; border-top: 1px solid var(--color-rule); border-radius: 0; }
 .response .docs { margin: 0; }
-.docs .l.doc-start { margin-top: var(--space-xs); padding-top: var(--space-xs); border-top: 1px dashed var(--color-rule); }
-.as-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.as-pane > .grid-wrap { margin: 0; border: 0; border-top: 1px solid var(--color-rule); border-radius: 0; }
 .res-tools .seg + .res-actions, .res-tools .muted + .seg { margin-left: auto; }
 .res-tools .seg + .res-actions { margin-left: var(--space-xs); }
 .mq-row { grid-column: 1; display: flex; align-items: stretch; gap: var(--space-xs); min-width: 0; }
@@ -712,19 +620,8 @@ th[aria-sort="ascending"] .sort-ico, th[aria-sort="descending"] .sort-ico { colo
 .pager .icon-btn { min-width: 28px; min-height: 28px; border-radius: 6px; }
 /* paging | actions: a pager before Columns, Copy and Export gets a rule after it */
 .res-tools .pager + .res-actions { margin-left: var(--space-sm); padding-left: var(--space-sm); border-left: 1px solid var(--color-rule); }
-.pager-n { margin-right: var(--space-2xs); color: var(--color-muted); font: var(--text-sm) var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pager-hint { min-width: 0; margin-right: var(--space-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font: var(--text-xs) var(--font-ui); }
-/* A query's and a table's toolbar ride on the Results / Rows line, after the time: one line, not two. At any width
-   the line stays one: the pager's hint and a note give way first (ellipsis); the tabs, the time and the buttons keep theirs. */
-.subtabs .sub-tools { flex: 0 1 auto; min-width: 0; padding: 0; margin-left: calc(var(--space-md) - var(--space-lg)); }
-.subtabs .sub-tools:empty { display: none; }
+/* the Results / Rows line keeps its tabs and the time whole; the toolbar on it (ResultTools.css) gives way first */
 .subtabs .subtab, .subtabs .meta { flex-shrink: 0; white-space: nowrap; }
-.sub-tools > *:not(.pager, .muted), .sub-tools .pager > *:not(.pager-hint) { flex-shrink: 0; }
-.sub-tools .pager { min-width: 0; }
-.sub-tools > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Refresh, just left of Run: a square the height of Run. It reads the page on screen again; Run starts over */
-.btn-refresh { width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; flex-shrink: 0; align-self: center; }
-.btn-refresh .ico { width: 15px; height: 15px; }
 /* narrow: Add document keeps its plus, the view switch its icons */
 .response { container: res / inline-size; }
 @container res (max-width: 640px) { .seg--lead button { font-size: 0; gap: 0; } .seg--lead button .ico { width: 15px; height: 15px; } }

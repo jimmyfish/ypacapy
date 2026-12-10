@@ -173,7 +173,7 @@ impl DkOpen {
         let call = async move {
             tokio::task::spawn_blocking(move || read(&db, &text, &owned.iter().map(String::as_str).collect::<Vec<_>>())).await.map_err(|e| e.to_string())?
         };
-        console::sent(console::with_binds(sql, params, Marks::Dollar.binds())).run(call, rows_text, String::clone).await
+        console::sent(console::with_binds(sql, params, Marks::Dollar)).run(call, rows_text, String::clone).await
     }
 }
 

@@ -328,30 +328,46 @@ pub fn thousands(n: impl Into<i128>) -> String {
     if n < 0 { format!("-{out}") } else { out }
 }
 
-/// How a driver numbers its binds, for the console's copy of a catalog statement
-#[derive(Clone, Copy)]
-pub enum Binds {
-    /// PostgreSQL: $1, $2
+/// How a driver numbers the binds of a statement
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marks {
+    /// PostgreSQL and DuckDB: $1, $2
     Dollar,
-    /// MySQL and SQLite: ?1, ?2
+    /// SQLite: ?1, ?2 (each list is bound once and may be named many times)
+    Numbered,
+    /// MySQL: ? each, one bind per mark
     Question,
-    /// SQL Server (tiberius): @P1, @P2, values as N'…'
+    /// SQL Server (tiberius): @P1, @P2
     AtP,
     /// Oracle: :1, :2
     Colon,
 }
 
+impl Marks {
+    /// The mark for bind `i` (from 1)
+    pub fn mark(self, i: usize) -> String {
+        match self {
+            Marks::Dollar => format!("${i}"),
+            Marks::Numbered => format!("?{i}"),
+            Marks::Question => "?".into(),
+            Marks::AtP => format!("@P{i}"),
+            Marks::Colon => format!(":{i}"),
+        }
+    }
+}
+
 /// A catalog statement with its binds as a trailing comment, the way the console shows it:
-/// `select … where n.nspname = $1  -- $1 = 'public'`.
-pub fn with_binds(sql: &str, binds: &[&str], style: Binds) -> String {
+/// `select … where n.nspname = $1  -- $1 = 'public'`. MySQL's and SQLite's both show as ?1, ?2;
+/// SQL Server's values as N'…'.
+pub fn with_binds(sql: &str, binds: &[&str], style: Marks) -> String {
     if binds.is_empty() {
         return sql.to_string();
     }
     let (mark, n) = match style {
-        Binds::Dollar => ("$", ""),
-        Binds::Question => ("?", ""),
-        Binds::AtP => ("@P", "N"),
-        Binds::Colon => (":", ""),
+        Marks::Dollar => ("$", ""),
+        Marks::Numbered | Marks::Question => ("?", ""),
+        Marks::AtP => ("@P", "N"),
+        Marks::Colon => (":", ""),
     };
     let list: Vec<String> = binds.iter().enumerate().map(|(i, b)| format!("{mark}{} = {n}'{}'", i + 1, quoted(b))).collect();
     format!("{sql}  -- {}", list.join(", "))
@@ -373,6 +389,9 @@ fn quoted(v: &str) -> String {
 }
 
 #[cfg(test)]
+mod marks_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -382,11 +401,11 @@ mod tests {
 
     #[test]
     fn binds_trail_as_a_comment() {
-        assert_eq!(with_binds("select 1", &[], Binds::Dollar), "select 1");
-        assert_eq!(with_binds("select $1, $2", &["a", "it's"], Binds::Dollar), "select $1, $2  -- $1 = 'a', $2 = 'it''s'");
-        assert_eq!(with_binds("select ?", &["x"], Binds::Question), "select ?  -- ?1 = 'x'");
-        assert_eq!(with_binds("select @P1", &["it's"], Binds::AtP), "select @P1  -- @P1 = N'it''s'");
-        assert_eq!(with_binds("select :1, :2", &["a", "it's"], Binds::Colon), "select :1, :2  -- :1 = 'a', :2 = 'it''s'");
+        assert_eq!(with_binds("select 1", &[], Marks::Dollar), "select 1");
+        assert_eq!(with_binds("select $1, $2", &["a", "it's"], Marks::Dollar), "select $1, $2  -- $1 = 'a', $2 = 'it''s'");
+        assert_eq!(with_binds("select ?", &["x"], Marks::Question), "select ?  -- ?1 = 'x'");
+        assert_eq!(with_binds("select @P1", &["it's"], Marks::AtP), "select @P1  -- @P1 = N'it''s'");
+        assert_eq!(with_binds("select :1, :2", &["a", "it's"], Marks::Colon), "select :1, :2  -- :1 = 'a', :2 = 'it''s'");
         assert_eq!(thousands(1204331u32), "1,204,331");
         assert_eq!(thousands(-1000i64), "-1,000");
     }

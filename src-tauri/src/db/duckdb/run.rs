@@ -85,23 +85,18 @@ pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> Run
 /// The console's run: the guard, the statements in turn on a connection of the run's own, the row limit written
 /// into the one query without a limit, progress, the interrupt on Cancel and the timeout, history
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let mut run = SqlRun::new(req, Engine::Duckdb, &conn, cx)?;
+    let run = SqlRun::new(req, Engine::Duckdb, &conn, cx)?;
     let mut stmts = guard::split(&run.text, Engine::Duckdb);
     let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
-    let (adds, notes) = (run.adds, run.limit_notes("limit", Some(first)));
-    if adds {
+    let (limit, notes) = (run.limit(), run.limit_notes("limit", Some(first)));
+    if run.adds {
         stmts = vec![sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset())];
     }
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let (cap, row_limit) = (if adds { run.row_limit } else { HARD_CAP }, run.row_limit);
-    let sent = adds.then(|| stmts.join(";\n"));
-    let open = cx.db.open::<DkOpen>(&conn, "");
-    let run_on = async |o: &DkOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, schema.as_deref(), stmts.clone(), cap, token, g).await;
-    let then = |_: &Ran<Failed<DkErr>>, _: &mut Gathered| Finish { limit: adds.then_some(row_limit), ..Default::default() };
-    Ok(run.execute(sent.as_deref(), Gathered::new(notes), open, run_on, then, |e, _| words(e, &conn)).await)
+    let cap = limit.unwrap_or(HARD_CAP);
+    let sent = run.adds.then(|| stmts.join(";\n"));
+    let run_on = async |o: &DkOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, stmts.clone(), cap, token, g).await;
+    let then = |_: &Ran<Failed<DkErr>>, _: &mut Gathered| Finish { limit, ..Default::default() };
+    run.execute(sent.as_deref(), Gathered::new(notes), "", run_on, then, |e, _| words(e, &conn)).await
 }
 
 /// A connection of the run's own, in the schema picked in the query line, with progress tracking on
@@ -116,8 +111,8 @@ fn session(o: &DkOpen, schema: Option<&str>) -> Result<Connection, DkErr> {
 
 /// The statements in turn, off the async threads; progress to the window meanwhile, the interrupt when Cancel or the
 /// timeout stops one
-async fn run_on(o: &DkOpen, run: &SqlRun<'_>, schema: Option<&str>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
-    let c = session(o, schema)?;
+async fn run_on(o: &DkOpen, run: &SqlRun<'_>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
+    let c = session(o, run.schema.as_deref())?;
     let (progress, interrupt) = (c.progress_handle(), c.interrupt_handle());
     let stop = Arc::new(AtomicBool::new(false));
     let job = g.off_thread({
@@ -210,7 +205,7 @@ fn one(c: &Connection, sql: &str, cap: usize, query: bool) -> Result<Answer, DkE
         match (names.as_slice(), types.as_slice()) {
             // a write: DuckDB answers with the rows it changed; DDL with the same column and no row
             ([n], [t]) if n == "Count" && t == "bigint" => {
-                return Ok(match set.rows.first().and_then(|r| r.first().cloned().flatten()).and_then(|v| v.parse().ok()) {
+                return Ok(match first(&set.rows).parse().ok() {
                     Some(n) => Answer::Count(n),
                     None => Answer::Done(None),
                 })

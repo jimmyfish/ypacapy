@@ -59,7 +59,7 @@ fn secs(n: Option<u32>, default: u64) -> Duration {
 
 /// The driver's options from a connection's fields. The password never goes into a URI.
 async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientOptions, String> {
-    let host = trimmed(&conn.host).unwrap_or_else(|| "localhost".into());
+    let host = host_of(conn);
     let uri = if conn.srv {
         format!("mongodb+srv://{host}/")
     } else {

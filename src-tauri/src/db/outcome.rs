@@ -20,15 +20,10 @@ pub(in crate::db) enum Ended {
     Stopped,
     /// the engine couldn't stop it on its connection, so ypacapy closed the connection to stop it
     Closed,
-    /// the engine couldn't stop it and ypacapy couldn't close its connection either (Oracle refusing the cancel, the
-    /// socket not shut): it may still be running. Not a cancel: the run ends as the engine's error for it
-    /// (EngineDriver::running).
-    Running,
 }
 
 /// What stopped a run before it ended, and how that left its statement (`ended`). The race hands it over Stopped
-/// (`Stop::new`); an engine that closed the connection says so with `closing()`, one that couldn't stop it at all with
-/// `running()`.
+/// (`Stop::new`); an engine that closed the connection says so with `closing()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(in crate::db) struct Stop {
     pub why: Why,
@@ -44,11 +39,6 @@ impl Stop {
     /// The same stop, the engine having closed the connection to get it
     pub fn closing(self) -> Stop {
         Stop { ended: Ended::Closed, ..self }
-    }
-
-    /// The same stop, the statement still running: the engine couldn't stop it nor close its connection
-    pub fn running(self) -> Stop {
-        Stop { ended: Ended::Running, ..self }
     }
 
     /// ypacapy closed the connection to stop it
@@ -244,8 +234,8 @@ pub enum RunOutcome {
 }
 
 impl RunOutcome {
-    /// Cancel or the timeout stopped the run after `ms`. A stop that left the statement running isn't one:
-    /// SqlRun::finish words it as the engine's error.
+    /// Cancel or the timeout stopped the run after `ms`. A stop that left the statement running isn't one: Oracle's
+    /// run ends it as its error (OrErr::Running).
     pub(in crate::db) fn cancelled(ms: u64, stop: Stop) -> RunOutcome {
         RunOutcome::Cancelled { ms, timeout: stop.timed_out(), closed: stop.closed() }
     }

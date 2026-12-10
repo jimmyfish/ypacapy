@@ -35,9 +35,6 @@ fn a_stop_says_why_and_whether_it_closed() {
     let s = s.closing();
     assert!(s.closed() && s.timed_out() && s.why == Why::Timeout);
     assert!(!Stop::new(Why::Cancel).timed_out());
-    // a stop that left the statement running keeps why, and isn't a closed one
-    let s = Stop::new(Why::Cancel).running();
-    assert!(s.ended == super::outcome::Ended::Running && !s.closed() && !s.timed_out());
 }
 
 /// Where it ran and how the limit reads go to the app in camelCase, and only when the engine says

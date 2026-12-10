@@ -90,8 +90,6 @@ pub async fn schema_links(id: String, database: Option<String>, schema: String, 
     .await
 }
 
-type Rows = Vec<Vec<Option<String>>>;
-
 fn kind_of(raw: &str) -> &'static str {
     match raw {
         "f" => "foreign",
@@ -116,7 +114,7 @@ fn with_names<'a>(s: &'a str, picked: Option<&'a [String]>) -> Vec<&'a str> {
 }
 
 /// Column rows (schema, table, kind, column, type, nullable, primary), ordered by table, as tables.
-fn tables_of(rows: &Rows) -> Vec<ErdTable> {
+fn tables_of(rows: &TextRows) -> Vec<ErdTable> {
     let mut out: Vec<ErdTable> = vec![];
     for r in rows {
         let (s, t) = (col(r, 0), col(r, 1));
@@ -131,7 +129,7 @@ fn tables_of(rows: &Rows) -> Vec<ErdTable> {
 }
 
 /// Key rows (name, schema, table, ref schema, ref table, column, ref column), one per column pair in key order.
-fn keys_of(rows: &Rows) -> Vec<ErdKey> {
+fn keys_of(rows: &TextRows) -> Vec<ErdKey> {
     let mut out: Vec<ErdKey> = vec![];
     for r in rows {
         let (name, s, t) = (col(r, 0), col(r, 1), col(r, 2));
@@ -149,14 +147,14 @@ fn keys_of(rows: &Rows) -> Vec<ErdKey> {
 
 /// The diagram from an engine's three catalog reads; the engine supplies only the rows. `cols`: column rows
 /// (tables_of), `keys`: key rows (keys_of), `uniques`: unique-key rows of the referencing tables (add_uniques).
-fn assemble(cols: &Rows, keys: &Rows, uniques: &Rows) -> SchemaDiagram {
+fn assemble(cols: &TextRows, keys: &TextRows, uniques: &TextRows) -> SchemaDiagram {
     let mut tables = tables_of(cols);
     add_uniques(&mut tables, uniques);
     SchemaDiagram { tables, keys: keys_of(keys) }
 }
 
 /// Unique-key rows (schema, table, index, column), ordered by index and key position, onto their tables.
-fn add_uniques(tables: &mut [ErdTable], rows: &Rows) {
+fn add_uniques(tables: &mut [ErdTable], rows: &TextRows) {
     let mut keys: Vec<((String, String, String), Vec<String>)> = vec![];
     for r in rows {
         let id = (col(r, 0), col(r, 1), col(r, 2));
@@ -184,7 +182,7 @@ pub(super) async fn links(open: &Open, s: &str) -> Result<Vec<[String; 2]>, sqlx
 }
 
 /// Link rows (referencing, referenced)
-fn pairs(rows: &Rows) -> Vec<[String; 2]> {
+fn pairs(rows: &TextRows) -> Vec<[String; 2]> {
     rows.iter().map(|r| [col(r, 0), col(r, 1)]).collect()
 }
 

@@ -54,7 +54,7 @@ pub(in crate::db) async fn diagram(open: &OrOpen, s: &str, picked: Option<&[Stri
          order by 1, 2, 3, ic.column_position"
     );
     // the three on one session, in one trip
-    let [keys, cols, uniques]: [Rows; 3] =
+    let [keys, cols, uniques]: [TextRows; 3] =
         open.rows_many(&[(keys.as_str(), binds.as_slice()), (cols.as_str(), binds.as_slice()), (uniques.as_str(), binds.as_slice())]).await?.try_into().map_err(|_| "Oracle's catalog didn't answer all three reads.".to_string())?;
     Ok(assemble(&cols, &keys, &uniques))
 }

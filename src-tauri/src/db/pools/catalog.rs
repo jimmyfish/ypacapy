@@ -36,7 +36,7 @@ pub(in crate::db) async fn schema_objects(open: &Open, s: &str) -> Result<Schema
             }
         })
         .collect();
-    let functions = functions.map_err(|e| err_text(&e))?.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect();
+    let functions = first_col(functions.map_err(|e| err_text(&e))?);
     Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
@@ -59,10 +59,10 @@ pub(in crate::db) async fn pg_places(open: &Open, conn: &Conn) -> Result<OpenInf
         server: open.server.clone(),
         databases: match pinned(conn) {
             Some(db) => vec![db.to_string()],
-            None => databases.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
+            None => first_col(databases),
         },
         database: cur,
-        schemas: schemas.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
+        schemas: first_col(schemas),
         default_schema: def,
     })
 }
@@ -74,11 +74,7 @@ pub(in crate::db) async fn my_places(open: &Open, conn: &Conn) -> Result<OpenInf
         return Ok(OpenInfo { server: open.server.clone(), databases: vec![db.clone()], database: db.clone(), schemas: vec![db.clone()], default_schema: db });
     }
     let pool = &open.pool;
-    let dbs: Vec<String> = catalog(pool, "select cast(SCHEMA_NAME as char) from information_schema.SCHEMATA order by SCHEMA_NAME", &[])
-        .await?
-        .into_iter()
-        .filter_map(|r| r.into_iter().next().flatten())
-        .collect();
+    let dbs = first_col(catalog(pool, "select cast(SCHEMA_NAME as char) from information_schema.SCHEMATA order by SCHEMA_NAME", &[]).await?);
     let cur = first(&raw_rows(pool, "select cast(coalesce(database(), '') as char)").await?);
     Ok(OpenInfo { server: open.server.clone(), databases: dbs.clone(), database: cur.clone(), schemas: dbs, default_schema: cur })
 }

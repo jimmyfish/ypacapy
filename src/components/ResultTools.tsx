@@ -1,3 +1,4 @@
+import "./ResultTools.css";
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, ico } from "./Icon";

@@ -158,8 +158,8 @@ export function RunsChip() {
       {open && (
         <div className="tm-pop" role="dialog" aria-label="Running queries">
           <div className="tm-pop-head">
-            <p className="upd-title">{runs.length === 1 ? "1 query running" : `${runs.length} queries running`}</p>
-            {busy && <span className="upd-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from {COPY.here}</span>}
+            <p className="pop-title">{runs.length === 1 ? "1 query running" : `${runs.length} queries running`}</p>
+            {busy && <span className="pop-sub">On {conns === 1 ? "1 connection" : `${conns} connections`}, from {COPY.here}</span>}
           </div>
           {busy ? (
             <ol className="tm-runs">

@@ -14,7 +14,7 @@ use super::output::{self, read_output};
 use super::quoted::{drop_quotes_fix, quoted_at};
 use super::*;
 use crate::db::sql_run::{self, Answer, Failed, NoNextPage, OffsetLimit, Page, Ran};
-use crate::guard::{Classified, OraFlavor, OraUnit};
+use crate::guard::{OraFlavor, OraUnit};
 use crate::text_pos;
 
 /// Oracle's own line after an anonymous block, as SQL*Plus prints it
@@ -126,10 +126,10 @@ impl OffsetLimit {
 /// The row limit on Oracle, written into the unit the guard says takes it (`taker`, its `end` in its own text), as
 /// sql_run::plan_offset_page writes it (OffsetLimit::FETCH_FIRST). A query with a limit of its own (fetch first,
 /// offset, rownum) goes as written; so does a run of several queries.
-fn plan_page(c: &Classified, taker: Option<usize>, units: &[OraUnit], stmts: &mut [Stmt], add_limit: bool, offset: u64, row_limit: usize) -> Result<Page, NoNextPage> {
+fn plan_page(run: &SqlRun<'_>, taker: Option<usize>, units: &[OraUnit], stmts: &mut [Stmt]) -> Result<Page, NoNextPage> {
     match taker {
-        Some(i) => sql_run::plan_offset_page(c, &mut stmts[i].text, units[i].end, add_limit, offset, row_limit, &OffsetLimit::FETCH_FIRST),
-        None => Ok(Page { notes: sql_run::plan_limit(c, add_limit, offset, row_limit, OffsetLimit::FETCH_FIRST.word, None).1, ..Default::default() }),
+        Some(i) => sql_run::plan_offset_page(&run.c, &mut stmts[i].text, units[i].end, run.rows.adds(), run.rows.offset(), run.row_limit, &OffsetLimit::FETCH_FIRST),
+        None => Ok(Page { notes: run.limit_notes(OffsetLimit::FETCH_FIRST.word, None), ..Default::default() }),
     }
 }
 
@@ -201,21 +201,17 @@ struct Work {
 /// The console's run: the guard, the statements in turn on a session of the run's own, the row limit, DBMS_OUTPUT,
 /// Cancel and the timeout, history
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
-    let schema = req.schema.clone().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let rowids = req.rowids;
     // the script cut once: the guard's reading and the run's statements come from the same units
     let (units, c) = crate::guard::script::<OraUnit>(&req.sql);
     let taker = c.limit_at;
-    let mut run = SqlRun::classified(req, Engine::Oracle, &conn, cx, c)?;
+    let run = SqlRun::classified(req, Engine::Oracle, &conn, cx, c)?;
     let text = run.text.clone();
     let mut stmts = statements_of(&text, &units);
-    let page = match plan_page(&run.c, taker, &units, &mut stmts, run.rows.adds(), run.rows.offset(), run.row_limit) {
+    let page = match plan_page(&run, taker, &units, &mut stmts) {
         Ok(p) => p,
         Err(no_page) => return Ok(no_page.into()),
     };
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
     let Page { limit, no_paging, notes: page_notes, limit_says, .. } = page;
     // the console history shows what was sent when ypacapy changed it (the row limit, an EXEC as its block)
     // (SQL*Plus's own commands aren't sent at all)
@@ -224,15 +220,14 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     let mut notes: Vec<Note> = split_note(&units).map(|n| Note::new(NoteKind::Note, n)).into_iter().collect();
     notes.extend(page_notes);
     let (cap, state, sending) = (limit.unwrap_or(HARD_CAP), units.iter().any(|u| u.state), stmts.clone());
-    let open = cx.db.open::<OrOpen>(&conn, "");
     let run_on = async move |o: &OrOpen, r: &SqlRun<'_>, token: CancellationToken, g: &mut Gathered| {
-        let schema = schema.filter(|s| *s != o.schema).map(|to| Move { to, back: o.schema.clone() });
+        let schema = r.schema.clone().filter(|s| *s != o.schema).map(|to| Move { to, back: o.schema.clone() });
         let w = Work { stmts: sending, cap, schema, timeout_s: r.timeout_s, rowids, state };
         run_on(o, r.conn, w, token, g).await
     };
     let then = |_: &Ran<Failed<OrErr>>, g: &mut Gathered| Finish { limit, no_paging, at: g.own.at.take(), limit_says, ..Default::default() };
     let word = |e: &OrErr, own: &Own| words(e, own, &stmts, &text);
-    Ok(run.execute(sent.as_deref(), Gathered::new(notes), open, run_on, then, word).await)
+    run.execute(sent.as_deref(), Gathered::new(notes), "", run_on, then, word).await
 }
 
 /// "service ERPPDB1, schema FINANCE": where the run ran, beside the server
@@ -262,7 +257,7 @@ impl From<oracledb::Error> for Halt {
 
 /// The statements on a session of the run's own, off the async threads. Ok(None): done (also when they finished
 /// before Cancel reached them); Ok(Some(stop)): Cancel or the timeout stopped them, Closed when ypacapy shut the
-/// session's socket to do it, Running when Oracle refused the cancel and the socket couldn't be shut.
+/// session's socket to do it; OrErr::Running when Oracle refused the cancel and the socket couldn't be shut.
 async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<OrErr>> {
     g.own.at = at_line(o, w.schema.as_ref().map_or(&o.schema, |m| &m.to));
     // Cancel while it waits for a session: nothing ran
@@ -298,7 +293,7 @@ async fn run_on(o: &OrOpen, conn: &Conn, w: Work, token: CancellationToken, g: &
         Err((stop, how, _)) => match how {
             Stopping::Shut => Ok(Some(stop.closing())),
             Stopping::Cancelled => Ok(Some(stop)),
-            Stopping::Stuck => Ok(Some(stop.running())),
+            Stopping::Stuck => Err(Failed::Run(OrErr::Running { stop, armed: timeout_s > 0 })),
         },
     }
 }

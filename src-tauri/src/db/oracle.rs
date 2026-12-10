@@ -44,7 +44,7 @@ mod values;
 mod tests;
 
 use connect::{about, config, dial, dial_async, privilege_word, service_label};
-use errors::{connect_err, joined, open_err, still_running, words};
+use errors::{connect_err, joined, open_err, words};
 pub(in crate::db) use errors::{run_error, OrErr};
 use sessions::{call_wait, stop_blocking, Leased, Sessions, Stopping};
 
@@ -119,7 +119,7 @@ impl OrOpen {
     /// Catalog reads in turn on one session, in one trip to a blocking thread: each read's rows, or the first error.
     /// Each is a line of its own in the console history. Binds are :1, :2 …
     pub(in crate::db) async fn rows_many(&self, reads: &[(&str, &[&str])]) -> Result<Vec<TextRows>, String> {
-        let shown: Vec<String> = reads.iter().map(|(sql, p)| console::with_binds(sql, p, console::Binds::Colon)).collect();
+        let shown: Vec<String> = reads.iter().map(|(sql, p)| console::with_binds(sql, p, console::Marks::Colon)).collect();
         let owned: Vec<(String, Vec<String>)> = reads.iter().map(|(sql, p)| (sql.to_string(), p.iter().map(|v| v.to_string()).collect())).collect();
         let started = console::start();
         let s = match self.sessions.session().await {
@@ -276,10 +276,6 @@ impl EngineDriver for Oracle {
     }
     async fn links(&self, open: &OrOpen, _conn: &Conn, schema: &str) -> Result<Vec<[String; 2]>, String> {
         erd::oracle::links(open, schema).await
-    }
-    /// Oracle refused the cancel and the query's socket couldn't be shut: why, and what ends it
-    fn running(&self, stop: Stop, timeout_s: u64) -> RunError {
-        still_running(stop, timeout_s > 0)
     }
     /// The server closed the session: Oracle rolls a statement back when its session dies
     fn lost_hint(&self, conn: &Conn) -> String {

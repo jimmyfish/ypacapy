@@ -174,10 +174,8 @@ pub(super) fn cell(v: &CqlValue) -> String {
     }
 }
 
-pub(super) type Rows = Vec<Vec<Option<String>>>;
-
 /// A result's rows as text, and its columns (name, CQL type)
-pub(super) fn rows_of(r: QueryResult) -> Result<Option<(Vec<ColMeta>, Rows)>, CErr> {
+pub(super) fn rows_of(r: QueryResult) -> Result<Option<(Vec<ColMeta>, TextRows)>, CErr> {
     let r = match r.into_rows_result() {
         Ok(r) => r,
         Err(scylla::errors::IntoRowsResultError::ResultNotRows(_)) => return Ok(None),

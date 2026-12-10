@@ -151,25 +151,20 @@ pub(in crate::db) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Resu
     let strong = req.strong.or(conn.strong_reads).unwrap_or(false);
     // the statements the guard reads are the ones sent: one cut
     let (units, c) = guard::script::<PartiqlUnit>(&req.sql);
-    let mut run = SqlRun::classified(req, Engine::Dynamodb, &conn, cx, c)?;
+    let run = SqlRun::classified(req, Engine::Dynamodb, &conn, cx, c)?;
     // the console's row limit, or a table tab's page: one select reads one page by NextToken
-    let paged = run.adds;
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let row_limit = run.row_limit;
-    let open = cx.db.open::<DyOpen>(&conn, "");
+    let (paged, limit) = (run.adds, run.limit());
     let run_on = async |o: &DyOpen, r: &SqlRun<'_>, token, g: &mut Gathered<Own>| run_on(o, r, &units, paged, strong, token, g).await;
     // a next page only while DynamoDB gave back a NextToken for one
     let then = |_: &Ran<Failed<DErr>>, g: &mut Gathered<Own>| Finish {
-        limit: paged.then_some(row_limit),
+        limit,
         more: paged.then_some(g.own.more),
         capacity: g.own.used.then_some(Capacity { read: g.own.read, write: g.own.write }),
         scan: g.own.scan.take(),
         ..Default::default()
     };
     let word = |d: &DyDb, own: &Own| words(d, &Said { conn: &conn, region: own.region.as_deref(), table: own.table.as_deref(), verb: own.verb, shape: own.shape.as_deref() });
-    Ok(run.execute(None, Gathered::new(vec![]), open, run_on, then, word).await)
+    run.execute(None, Gathered::new(vec![]), "", run_on, then, word).await
 }
 
 /// The statements in turn. The paged one (the run's only statement, a select) reads the page at the run's offset;

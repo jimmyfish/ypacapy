@@ -236,20 +236,12 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
     let d = Dialect::of_conn(&conn)?;
     let schema = req.schema.clone();
     let mut run = SqlRun::new(req, conn.engine, &conn, cx)?;
-    let adds = run.adds;
-    if let Some(ask) = run.ask().await? {
-        return Ok(RunOutcome::Ask(ask));
-    }
-    let (sql, limit) = if adds {
-        (sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset()), Some(run.row_limit))
-    } else {
-        (run.text.clone(), None)
-    };
+    let limit = run.limit();
+    let sql = if run.adds { sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset()) } else { run.text.clone() };
     // whether the last statement is a query: the guard's reading alone, not the sets it gave
     run.last_is_query = Some(run.c.last_is_query);
     let database = run.database.clone();
     let typed = run.text.clone();
-    let open = cx.db.open::<Open>(&conn, &database);
     // Gathered's own: the run on Supabase's Transaction pooler (its lead SET, an earlier run's), made as it starts
     let run_on = async |o: &Open, r: &SqlRun<'_>, token, g: &mut Gathered<Option<TxSent>>| {
         execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await.map_err(Failed::Run)
@@ -265,5 +257,5 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
         let pooled = tx.as_ref().map(|sent| PooledRun { sent, schema: schema.as_deref(), typed: &typed });
         words(e, &sql, d, pooled.as_ref())
     };
-    Ok(run.execute(Some(sql.as_str()), Gathered::new(vec![]), open, run_on, then, word).await)
+    run.execute(Some(sql.as_str()), Gathered::new(vec![]), &database, run_on, then, word).await
 }

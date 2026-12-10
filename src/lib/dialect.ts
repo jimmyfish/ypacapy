@@ -165,6 +165,9 @@ export interface SqlDialect {
 /** a string literal, quotes doubled: everyone's but MySQL's and SQL Server's */
 export const sqlStr = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
+/** a number as a literal writes it: digits with an optional point, sign and exponent (DynamoDB's N, Oracle's NUMBER) */
+export const NUMBER_LITERAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
 /** limit n offset o, after the order by */
 const limitOffset = (select: string, { limit, offset, order }: PageAt) => `${select}${order ? `\norder by ${order}` : ""}\nlimit ${limit}${offset ? ` offset ${offset}` : ""}`;
 

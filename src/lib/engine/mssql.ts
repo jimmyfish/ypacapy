@@ -2,7 +2,7 @@
 import type { TlsMode } from "../../types";
 import type { ParsedUrl, UrlParts } from "../connUrl";
 import { TSQL } from "../dialect";
-import { dec, ENGINE_FACTS, facts, genUrl, login, optStr, portDb, relational, schemeAlt, SQL, sqlTree } from "./kit";
+import { dec, ENGINE_FACTS, facts, genUrl, login, optStr, portAfterHost, portDb, relational, schemeAlt, SQL, sqlTree } from "./kit";
 import type { EngineDef } from "./types";
 
 const SCHEMES = ["sqlserver", "mssql"];
@@ -27,6 +27,17 @@ export const ADO_SERVER = /(^|;)\s*(server|data source|address|addr)\s*=/i;
 export const MSSQL_JDBC = new RegExp(String.raw`^(?:${schemeAlt(SCHEMES)}):\/\/([^;/:\\@]*)(?:\\([^;:/]*))?(?::(\d+))?\/?(?:;(.*))?$`, "i");
 /** sqlserver://user:password@host:port/database */
 const GEN = genUrl(SCHEMES);
+/** SQL Server's connection string with a port after the server (Server=host,1433) */
+const ADO_PORT = new RegExp(ADO_SERVER.source + String.raw`[^;]*,\s*\d+`, ADO_SERVER.flags);
+
+/** Whether its string wrote the port: after a JDBC URL's host or instance, after a connection string's server, else
+ *  after a URL's host */
+function mssqlPortWritten(url: string, hier: boolean): boolean {
+  // JDBC's way (sqlserver://host[\instance][:port];…): the port is the one after the host or instance
+  const ss = MSSQL_JDBC.exec(url);
+  if (ss) return !!ss[3];
+  return hier ? portAfterHost(url) : ADO_PORT.test(url);
+}
 
 /** SQL Server's connection string read back: Server (or Data Source) as host\instance,port, and the keys ypacapy has fields for */
 function parseAdo(t: string): ParsedUrl {
@@ -100,7 +111,7 @@ export const mssql: EngineDef = {
     tlsDefault: () => "on",
     portless: (f) => !!f.instance?.trim() && !f.port,
     appName: true,
-    read: { parse: parseMssql },
+    read: { parse: parseMssql, portWritten: mssqlPortWritten },
     url: { word: "connection string", build: adoString, fields: (p) => ({ instance: p.instance ?? "", tls: p.tlsMode ?? "on", readIntent: !!p.readIntent }) },
     // `host\instance` when a named instance stands where the port would (SQL Server Browser gives it)
     noPort: (c) => (c.instance?.trim() && !c.port ? `${c.host || "localhost"}\\${c.instance.trim()}` : null),

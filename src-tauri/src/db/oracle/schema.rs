@@ -116,6 +116,6 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
             TableKey::new(col(h, 0), c, format!("{}({})", col(h, 1), to.join(", ")), col(h, 2))
         })
         .collect();
-    let kind = kind.first().and_then(|r| r.first().cloned().flatten());
+    let kind = Some(first(&kind)).filter(|k| !k.is_empty());
     Ok(TableInfo { kind, ..build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys) })
 }

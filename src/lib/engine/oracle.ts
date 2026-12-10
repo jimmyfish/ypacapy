@@ -5,7 +5,7 @@
 import type { Conn } from "../../types";
 import type { TestLine } from "../testLine";
 import { kindOf } from "../cells";
-import { sqlDialect, sqlStr } from "../dialect";
+import { NUMBER_LITERAL, sqlDialect, sqlStr } from "../dialect";
 import { dec, ENGINE_FACTS, facts, optStr, portDb, relational, ROLLS_BACK, SQL, sqlTree } from "./kit";
 import type { EngineDef } from "./types";
 
@@ -206,7 +206,6 @@ export const ORACLE_CLOSED =
 // type with the format spelled out; a value that doesn't look like its type goes as a string, for Oracle to judge.
 
 const ORA_NUM = /^(NUMBER|FLOAT|BINARY_FLOAT|BINARY_DOUBLE|INTEGER|SMALLINT|DECIMAL)\b/i;
-const ORA_NUM_VALUE = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
 /** 2026-12-08, then 10:06[:00[.123456]], then a zone: +07:00 or a region (Asia/Jakarta) */
 const ORA_TS = /^(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2})(:\d{2})?(\.\d+)?)?(?:\s*([+-]\d{1,2}:\d{2}|[A-Za-z]+\/[A-Za-z_/+-]+))?$/;
 
@@ -226,7 +225,7 @@ function oraFormat(v: string, frac: boolean, zone: boolean): string | null {
  *  for Oracle to judge */
 export function oraLiteral(type: string, v: string): string | undefined {
   const s = v.trim();
-  if (ORA_NUM.test(type)) return ORA_NUM_VALUE.test(s) ? s : undefined;
+  if (ORA_NUM.test(type)) return NUMBER_LITERAL.test(s) ? s : undefined;
   // RAW and LONG RAW come as hex and go back through hextoraw (cells' kind "hex")
   if (kindOf(type) === "hex") return /^[0-9a-f]*$/i.test(s) ? `hextoraw(${sqlStr(s.toUpperCase())})` : undefined;
   // 2026-12-08T10:06 reads as 2026-12-08 10:06, and Z or UTC as +00:00

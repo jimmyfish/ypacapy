@@ -1,8 +1,8 @@
 import "./ColumnEditor.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { api, errText } from "../lib/api";
-import { alterDialect, alterLock, atomicLine, landsPartly, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, touched, type ColDraft, type ColField } from "../lib/alter";
+import { alterDialect, alterLock, atomicLine, landsPartly, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, type ColDraft, type ColField } from "../lib/alter";
 import { ENGINE_NAME, caps } from "../lib/caps";
 import { family } from "../lib/engines";
 import { outcomeOf } from "../lib/runState";
@@ -11,8 +11,8 @@ import { useModKey } from "../lib/useRunKey";
 import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type TableTab } from "../types";
 import { Info, Key, Link, Plus, Shredder, Undo2, X, ico } from "./Icon";
 import { keyLabel } from "../lib/platform";
+import { TypeField } from "./TypeField";
 
-/** the types the Type field suggests; anything the server takes can be typed */
 const LABEL: Record<Exclude<ColField, "nullable">, string> = { name: "Name", type: "Type", def: "Default" };
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
@@ -123,49 +123,52 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
     const lock = locked(conn, d, f, info);
     const err = bad.find((p) => p.index === i && p.field === f);
     const mark = changed(d, f) || (!d.from && !!d[f].trim());
-    const cls = [mark && "cell-edit", lock && "col-lock"].filter(Boolean).join(" ");
+    const cls = [mark && "cell-edit", lock && "col-lock", f === "type" && "tf-cell"].filter(Boolean).join(" ");
+    const props = {
+      className: f === "name" ? "col-in" : "col-in mono",
+      "data-row": i,
+      "data-f": f,
+      disabled: d.drop || !!lock,
+      placeholder: f === "def" ? "none" : f === "name" && !d.from ? "new_column" : undefined,
+      "aria-label": `${LABEL[f]} of ${d.from?.name ?? "the new column"}`,
+      "aria-invalid": err ? true : undefined,
+      spellCheck: false,
+      autoComplete: "off",
+      autoCorrect: "off",
+      autoCapitalize: "off",
+      onKeyDown: (e: KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === "Escape" && d.from) {
+          // back to what the catalog says, for this cell only
+          e.preventDefault();
+          edit(i, { [f]: f === "def" ? (d.from.default ?? "") : d.from[f] });
+        } else if (e.key === "Enter") e.currentTarget.blur();
+      },
+    };
     return (
       <td className={cls || undefined} title={err?.message ?? lock ?? undefined}>
-        <input
-          className={f === "name" ? "col-in" : "col-in mono"}
-          data-row={i}
-          data-f={f}
-          value={d[f]}
-          disabled={d.drop || !!lock}
-          list={f === "type" ? `col-types-${engine}` : undefined}
-          placeholder={f === "def" ? "none" : f === "name" && !d.from ? "new_column" : undefined}
-          aria-label={`${LABEL[f]} of ${d.from?.name ?? "the new column"}`}
-          aria-invalid={err ? true : undefined}
-          spellCheck={false}
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          onChange={(e) => edit(i, { [f]: e.target.value })}
-          onKeyDown={(e) => {
-            if (e.key === "Escape" && d.from) {
-              // back to what the catalog says, for this cell only
-              e.preventDefault();
-              edit(i, { [f]: f === "def" ? (d.from.default ?? "") : d.from[f] });
-            } else if (e.key === "Enter") e.currentTarget.blur();
-          }}
-        />
+        {f === "type" ? (
+          // T29: its own list, since WKWebView shows nothing for a <datalist>
+          <TypeField {...props} value={d.type} onValue={(v) => edit(i, { type: v })} types={caps(engine).columnTypes} label={`${ENGINE_NAME[engine]} types`} />
+        ) : (
+          <input {...props} value={d[f]} onChange={(e) => edit(i, { [f]: e.target.value })} />
+        )}
       </td>
     );
   };
-
-  const what = ds.filter(touched).map((d) => (!d.from ? `${d.name.trim() || "new column"} added` : d.drop ? `${d.from.name} dropped` : changed(d, "name") ? `${d.from.name} renamed` : `${d.from.name} changed`));
 
   return (
     <div className="structure col-ed">
       <div className="res-tools col-tools">
         <span className="muted">{ro ? "Read only" : "Click a cell to change it"}</span>
-        {n > 0 && (
-          <div className="edit-bar" role="group" aria-label="Unsaved changes">
+        {/* T29: the bar is always there, out of sight while there's nothing to apply, so the first change doesn't
+            push the grid down (visibility: hidden also keeps it from clicks, Tab and screen readers) */}
+        {!ro && (
+          <div className={n > 0 ? "edit-bar" : "edit-bar col-bar-idle"} role="group" aria-label="Unsaved changes" aria-hidden={n > 0 ? undefined : true}>
             <span className="edit-n">{plural(n, "change")}</span>
-            <button type="button" className="btn btn--primary" disabled={!!bad.length || applying} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={() => void review()}>
+            <button type="button" className="btn btn--primary" disabled={!n || !!bad.length || applying} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={() => void review()}>
               {applying ? "Applying" : "Review SQL"}
             </button>
-            <button type="button" className="btn" title="Drop the changes" onClick={() => put(null)}>
+            <button type="button" className="btn" disabled={!n} title="Drop the changes" onClick={() => put(null)}>
               Discard
             </button>
           </div>
@@ -263,11 +266,6 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
           </tbody>
         </table>
       </div>
-      <datalist id={`col-types-${engine}`}>
-        {caps(engine).columnTypes.map((t) => (
-          <option key={t} value={t} />
-        ))}
-      </datalist>
       <div className="grid-foot col-foot">
         {!ro && (
           <button
@@ -282,7 +280,8 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
             Add column
           </button>
         )}
-        <span className={bad.length ? "edit-what err" : "edit-what"}>{bad.length ? bad[0].message : what.join(" · ")}</span>
+        {/* only what's wrong: the cells already show what changed */}
+        {bad.length > 0 && <span className="edit-what err">{bad[0].message}</span>}
       </div>
     </div>
   );

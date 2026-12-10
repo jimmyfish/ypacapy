@@ -7,7 +7,7 @@ import type { Conn, Engine, SslMode, TlsMode } from "../../types";
 import { ENGINE_FACTS } from "../../bindings/engineFacts";
 import type { UrlParts } from "../connUrl";
 import { PLAIN_SQL } from "../dialect";
-import type { ConnSpec, EngineCaps, RelationalCaps, RestForm, SchemaTreeCaps, TlsInputs } from "./types";
+import type { ColType, ConnSpec, EngineCaps, RelationalCaps, RestForm, SchemaTreeCaps, TlsInputs } from "./types";
 
 // ---------- facts ----------
 
@@ -33,8 +33,15 @@ export const sqlTree = (own: Partial<SchemaTreeCaps>): SchemaTreeCaps => ({ ...S
 /** what only the SQL family has, with what the engine says otherwise */
 export const relational = (own: Partial<RelationalCaps>): RelationalCaps => ({ ...RELATIONAL, ...own });
 
-export const MY_TYPES = ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"];
-export const PG_TYPES = ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "time", "timestamp", "timestamptz", "interval", "uuid", "json", "jsonb", "bytea"];
+// the column editor's types (T29). unsigned is MySQL's and MariaDB's (PostgreSQL has none), so their integers come both ways
+export const MY_TYPES: readonly ColType[] = ["tinyint", "tinyint unsigned", ["int", "integer"], ["int unsigned", "integer unsigned"], "bigint", "bigint unsigned", ["decimal(12,2)", "numeric(12,2)"], "double", "varchar(255)", "char(3)", "text", ["boolean", "tinyint(1)", "bool"], "date", "datetime", "timestamp", "json", "blob"];
+// a column shows format_type's name (bigint, timestamp with time zone): each type lists its other spellings, so int8
+// finds bigint and a timestamp with time zone column ticks timestamptz
+export const PG_TYPES: readonly ColType[] = [
+  ["smallint", "int2"], ["integer", "int4", "int"], ["bigint", "int8"], ["numeric(12,2)", "decimal(12,2)"], ["real", "float4"], ["double precision", "float8"], "text",
+  ["varchar(255)", "character varying(255)"], ["char(3)", "character(3)"], ["boolean", "bool"], "date", ["time", "time without time zone"],
+  ["timestamp", "timestamp without time zone"], ["timestamptz", "timestamp with time zone"], "interval", "uuid", "json", "jsonb", "bytea",
+];
 export const ROLLS_BACK = "Stopping rolls back the statement it's on. Statements before it stay done.";
 
 // ---------- connections ----------

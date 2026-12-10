@@ -1,0 +1,26 @@
+/* TypeField.tsx: the column editor's Type cell (T29). The chevron sits in the field; the list is fixed to the window,
+   so the grid's overflow doesn't cut it. Named tf-: .grid .col-type is the result grid's header type line. */
+.col-ed .col-grid td.tf-cell { position: relative; }
+.col-ed .col-grid td.tf-cell .col-in { padding-right: 26px; }
+.tf-btn { position: absolute; top: 50%; right: calc(var(--space-3xs) + 3px); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-muted); cursor: pointer; translate: 0 -50%; transition: color 0.12s, background 0.12s; }
+.tf-btn .ico { width: 14px; height: 14px; transition: rotate 0.12s; }
+.tf-btn:hover { background: var(--color-paper-2); color: var(--color-ink); }
+.tf-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.tf-btn[aria-expanded="true"] .ico { rotate: 180deg; }
+.menu.tf-menu { position: fixed; top: 0; left: 0; right: auto; z-index: var(--z-modal); max-width: min(460px, calc(100vw - 16px)); padding: 0; overflow: hidden; }
+.tf-head { display: flex; align-items: baseline; gap: var(--space-sm); padding: var(--space-xs) var(--space-sm) var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); }
+.tf-head b { color: var(--color-ink); font-weight: 600; white-space: nowrap; }
+.tf-count { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tf-list { max-height: calc(10 * 28px + var(--space-2xs)); overflow-y: auto; overscroll-behavior: contain; padding: 0 var(--space-2xs) var(--space-2xs); }
+.tf-menu .tf-item { width: 100%; min-height: 28px; gap: var(--space-xs); padding-left: var(--space-xs); }
+.tf-menu .tf-item[aria-selected="true"] { background: var(--color-accent-soft); }
+.tf-menu .tf-cur { width: 14px; height: 14px; flex: none; visibility: hidden; color: var(--color-link); }
+.tf-menu .tf-item[aria-current="true"] .tf-cur { visibility: visible; }
+.tf-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: var(--text-code) var(--font-mono); }
+.tf-name b { color: var(--color-link); font-weight: 700; }
+.tf-also { margin-left: auto; padding-left: var(--space-md); color: var(--color-muted); font: var(--text-xs) var(--font-mono); white-space: nowrap; }
+.tf-none { margin: 0; padding: var(--space-2xs) var(--space-sm) var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); }
+.tf-none b { color: var(--color-ink); font: var(--text-code) var(--font-mono); font-weight: 600; }
+.tf-foot { display: flex; flex-wrap: wrap; gap: var(--space-2xs) var(--space-md); padding: var(--space-2xs) var(--space-sm); border-top: 1px solid var(--color-rule); background: var(--color-paper-2); color: var(--color-muted); font-size: var(--text-xs); }
+.tf-foot kbd { margin-right: 2px; }
+@media (prefers-reduced-motion: reduce) { .tf-btn, .tf-btn .ico { transition: none; } }

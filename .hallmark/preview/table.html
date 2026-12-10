@@ -191,6 +191,12 @@
       <option value="col-mysql">MySQL: review</option>
       <option value="col-sqlite">SQLite</option>
       <option value="col-sqlite-bad">SQLite: NOT NULL, no default</option>
+      <option value="col-type">Type list (T29)</option>
+      <option value="col-type-filter">Type list: typing (T29)</option>
+      <option value="col-type-free">Type list: not in the list (T29)</option>
+      <option value="col-type-alias">Type list: int8 finds bigint (T29)</option>
+      <option value="col-type-mysql">Type list: MySQL (T29)</option>
+      <option value="col-type-unsigned">Type list: unsigned (T29)</option>
       <option value="indexes">Indexes</option>
       <option value="size">Size</option>
       <option value="ddl">DDL (new)</option>
@@ -426,10 +432,9 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>shop_prod, public.orders</span></div></div>
           <div class="state" data-when="empty" hidden><div class="es" data-tone="match"><span class="es-mark" aria-hidden="true"><i></i><i></i><svg aria-hidden="true" class="ico"><use href="#i-search-x"/></svg></span><strong class="es-title">No row of <code class="es-obj">orders</code> matches this filter</strong><p class="es-line">The where clause is sent as you typed it.</p><div class="es-actions"><span class="es-q"><code id="t-empty-q">status = 'lost'</code><button type="button" class="es-q-x" id="t-clear" aria-label="Clear the filter" title="Clear the filter"><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg></button></span></div></div></div>
           <div class="structure col-ed" data-view-of="columns" hidden>
-            <div class="res-tools col-tools"><span class="muted" id="col-hint">Click a cell to change it</span><div class="edit-bar" role="group" aria-label="Unsaved changes" id="col-bar" hidden><span class="edit-n" id="col-n">0 changes</span><button type="button" class="btn btn--primary" id="col-review" title="See the SQL, then apply it  ⌘S">Review SQL</button><button type="button" class="btn" id="col-discard" title="Drop the changes">Discard</button></div></div>
+            <div class="res-tools col-tools"><span class="muted" id="col-hint">Click a cell to change it</span><div class="edit-bar col-bar-idle" role="group" aria-label="Unsaved changes" id="col-bar" inert><span class="edit-n" id="col-n">0 changes</span><button type="button" class="btn btn--primary" id="col-review" title="See the SQL, then apply it  ⌘S">Review SQL</button><button type="button" class="btn" id="col-discard" title="Drop the changes">Discard</button></div></div>
             <p class="col-note" id="col-sqlite" hidden><svg aria-hidden="true" class="ico"><use href="#i-info"/></svg><span>SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console.</span></p>
             <div class="grid-wrap"><table class="grid col-grid"><colgroup><col class="cg-name"><col class="cg-type"><col class="cg-null"><col class="cg-def"><col class="cg-key"><col class="cg-act"></colgroup><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Nullable</th><th scope="col">Default</th><th scope="col">Key</th><th scope="col"><span class="visually-hidden">Drop</span></th></tr></thead><tbody id="col-body"></tbody></table></div>
-            <datalist id="col-types"></datalist>
             <div class="grid-foot col-foot"><button type="button" class="btn btn--quiet grid-add" id="col-add"><svg aria-hidden="true" class="ico"><use href="#i-plus"/></svg>Add column</button><span class="edit-what" id="col-what"></span></div>
           </div>
           <div class="structure" data-view-of="indexes" hidden>
@@ -486,7 +491,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
 </div>
 <div class="toast" role="status" id="col-toast" hidden></div>
 <!-- icons the columns script clones into rows -->
-<template id="col-ico"><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg><svg aria-hidden="true" class="ico"><use href="#i-undo-2"/></svg><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg><svg aria-hidden="true" class="ico"><use href="#i-key"/></svg><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><svg aria-hidden="true" class="ico"><use href="#i-lock-open"/></svg><svg aria-hidden="true" class="ico"><use href="#i-play"/></svg><svg aria-hidden="true" class="ico"><use href="#i-loader-circle"/></svg></template>
+<template id="col-ico"><svg aria-hidden="true" class="ico"><use href="#i-chevron-down"/></svg><svg aria-hidden="true" class="ico"><use href="#i-check"/></svg><svg aria-hidden="true" class="ico"><use href="#i-shredder"/></svg><svg aria-hidden="true" class="ico"><use href="#i-undo-2"/></svg><svg aria-hidden="true" class="ico"><use href="#i-x"/></svg><svg aria-hidden="true" class="ico"><use href="#i-key"/></svg><svg aria-hidden="true" class="ico"><use href="#i-link"/></svg><svg aria-hidden="true" class="ico"><use href="#i-lock"/></svg><svg aria-hidden="true" class="ico"><use href="#i-lock-open"/></svg><svg aria-hidden="true" class="ico"><use href="#i-play"/></svg><svg aria-hidden="true" class="ico"><use href="#i-loader-circle"/></svg></template>
 <div class="menu ac-menu enum-menu" id="enum-menu" hidden>
   <div class="ac-head"><b>order_status</b><span class="muted ac-count" id="enum-count">5 values</span></div>
   <div class="ac-list" role="listbox" aria-label="Values of order_status" id="enum-list">
@@ -497,6 +502,12 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     <button type="button" class="ac-item enum-item" role="option" data-v="cancelled" tabindex="-1"><svg aria-hidden="true" class="ico enum-cur"><use href="#i-check"/></svg><span class="ac-name">cancelled</span></button>
   </div>
   <p class="enum-none muted" id="enum-none" hidden>No value of order_status starts with that</p>
+</div>
+<div class="menu ac-menu enum-menu type-menu" id="type-menu" hidden>
+  <div class="ac-head"><b id="type-eng">PostgreSQL types</b><span class="muted ac-count" id="type-count"></span></div>
+  <div class="ac-list" role="listbox" aria-label="Column types" id="type-list"></div>
+  <p class="enum-none muted" id="type-free" hidden></p>
+  <div class="ac-foot"><span><kbd>↑</kbd><kbd>↓</kbd> pick</span><span><kbd>Enter</kbd> <span id="type-enter">sets it</span></span><span><kbd>Esc</kbd> close</span></div>
 </div><div class="toast" role="status" id="ddl-toast" hidden></div>
 </div>
 <script>
@@ -1249,21 +1260,24 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
   const ENGINES = {
     postgres: {
       conn: "shop_prod", path: "shop_prod / shop / public", table: "public.orders",
-      types: ["int2", "int4", "int8", "numeric(12,2)", "real", "float8", "text", "varchar(255)", "char(3)", "bool", "date", "timestamp", "timestamptz", "uuid", "jsonb", "bytea"],
+      // T29: what a column shows is format_type's name (bigint, timestamp with time zone), so each type lists its
+      // other spellings too: typing int8 finds bigint, and a column of timestamp with time zone ticks timestamptz
+      types: [["smallint", "int2"], ["integer", "int4", "int"], ["bigint", "int8"], ["numeric(12,2)", "decimal(12,2)"], ["real", "float4"], ["double precision", "float8"], ["text"], ["varchar(255)", "character varying(255)"], ["char(3)", "character(3)"], ["boolean", "bool"], ["date"], ["time", "time without time zone"], ["timestamp", "timestamp without time zone"], ["timestamptz", "timestamp with time zone"], ["interval"], ["uuid"], ["json"], ["jsonb"], ["bytea"]],
       cols: [
-        { name: "id", type: "int8", nullable: false, def: "nextval('orders_id_seq'::regclass)", key: "pk" },
-        { name: "customer_id", type: "int8", nullable: false, def: "", key: "fk", ref: "customers.id", fk: "orders_customer_id_fkey" },
+        { name: "id", type: "bigint", nullable: false, def: "nextval('orders_id_seq'::regclass)", key: "pk" },
+        { name: "customer_id", type: "bigint", nullable: false, def: "", key: "fk", ref: "customers.id", fk: "orders_customer_id_fkey" },
         { name: "status", type: "text", nullable: false, def: "'pending'::text" },
         { name: "total", type: "numeric(12,2)", nullable: false, def: "" },
-        { name: "currency", type: "char(3)", nullable: false, def: "'USD'::bpchar" },
-        { name: "created_at", type: "timestamptz", nullable: false, def: "now()" },
-        { name: "shipped_at", type: "timestamptz", nullable: true, def: "" },
+        { name: "currency", type: "character(3)", nullable: false, def: "'USD'::bpchar" },
+        { name: "created_at", type: "timestamp with time zone", nullable: false, def: "now()" },
+        { name: "shipped_at", type: "timestamp with time zone", nullable: true, def: "" },
         { name: "meta", type: "jsonb", nullable: true, def: "" },
       ],
     },
     mysql: {
       conn: "legacy_cms", path: "legacy_cms / cms", table: "orders",
-      types: ["tinyint", "int", "bigint", "decimal(12,2)", "double", "varchar(255)", "char(3)", "text", "boolean", "date", "datetime", "timestamp", "json", "blob"],
+      // T29: unsigned is a MySQL and MariaDB thing (PostgreSQL has none), so the integers come both ways
+      types: [["tinyint"], ["tinyint unsigned"], ["int", "integer"], ["int unsigned", "integer unsigned"], ["bigint"], ["bigint unsigned"], ["decimal(12,2)", "numeric(12,2)"], ["double"], ["varchar(255)"], ["char(3)"], ["text"], ["boolean", "tinyint(1)", "bool"], ["date"], ["datetime"], ["timestamp"], ["json"], ["blob"]],
       cols: [
         { name: "id", type: "bigint", nullable: false, def: "", key: "pk" },
         { name: "customer_id", type: "bigint", nullable: false, def: "", key: "fk", ref: "customers.id", fk: "orders_customer_id_fkey" },
@@ -1277,7 +1291,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     },
     sqlite: {
       conn: "analytics.sqlite", path: "analytics.sqlite / main", table: "orders",
-      types: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"],
+      types: [["INTEGER"], ["REAL"], ["NUMERIC"], ["TEXT"], ["BLOB"]],
       cols: [
         { name: "id", type: "INTEGER", nullable: false, def: "", key: "pk" },
         { name: "customer_id", type: "INTEGER", nullable: false, def: "", key: "fk", ref: "customers.id" },
@@ -1300,7 +1314,6 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
   function load(eng) {
     engine = eng; ed.dataset.engine = eng;
     rows = E().cols.map((c) => ({ orig: c, cur: { ...c }, drop: false }));
-    $("#col-types").innerHTML = E().types.map((t) => `<option value="${t}">`).join("");
     $("#col-sqlite").hidden = eng !== "sqlite";
     $("#t-path").textContent = E().path;
     draw();
@@ -1342,19 +1355,109 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     const inp = document.createElement("input");
     inp.className = "col-in" + (f === "name" ? "" : " mono");
     inp.value = r.cur[f]; inp.disabled = r.drop || locked(r, f); inp.spellcheck = false; inp.autocomplete = "off";
-    if (f === "type") inp.setAttribute("list", "col-types");
     if (f === "def") inp.placeholder = "none";
     if (f === "name" && isNew(r)) inp.placeholder = "new_column";
     inp.setAttribute("aria-label", `${{ name: "Name", type: "Type", def: "Default" }[f]} of ${r.orig?.name || "the new column"}`);
     inp.dataset.row = i; inp.dataset.f = f;
     inp.addEventListener("input", () => { r.cur[f] = inp.value; refresh(); });
+    if (f === "type") typeCell(td, inp, r);
     inp.addEventListener("change", () => draw(document.activeElement));
     inp.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && !isNew(r)) { e.stopPropagation(); r.cur[f] = inp.value = r.orig[f]; draw(inp); }
       if (e.key === "Enter") inp.blur();
     });
-    td.append(inp); return td;
+    td.prepend(inp); return td;
   }
+
+  // ---------- T29: the Type cell's list ----------
+  // WKWebView draws no dropdown for a <datalist>, so the cell has its own. The chevron, a click in the cell or ↓
+  // opens every type the engine suggests, the current one ticked; typing narrows it (prefix first, then anywhere).
+  // Free text stays: Enter keeps what's typed unless an arrow picked a row, so numeric(14,4) or a domain goes in.
+  const tyMenu = $("#type-menu"), tyList = $("#type-list"), ENGINE_LABEL = { postgres: "PostgreSQL", mysql: "MySQL", sqlite: "SQLite" };
+  let tyInp = null, tyAt = -1, tyTyped = false;
+  const tyItems = () => $$(".ac-item", tyList);
+  const tyBtn = (inp) => inp?.parentElement.querySelector(".col-tcell-btn");
+  function tyPlace() {
+    if (!tyInp) return;
+    const r = tyInp.getBoundingClientRect();
+    tyMenu.style.minWidth = `${Math.max(220, r.width)}px`;
+    const m = tyMenu.getBoundingClientRect();
+    tyMenu.style.left = `${Math.min(r.left, innerWidth - m.width - 8)}px`;
+    tyMenu.style.top = `${r.bottom + m.height > innerHeight - 8 ? r.top - m.height - 4 : r.bottom + 4}px`;
+  }
+  function tyMark(i) {
+    const v = tyItems(); tyAt = v.length ? Math.max(-1, Math.min(v.length - 1, i)) : -1;
+    v.forEach((b, k) => b.setAttribute("aria-selected", String(k === tyAt)));
+    v[tyAt]?.scrollIntoView({ block: "nearest" });
+    tyInp?.setAttribute("aria-activedescendant", tyAt >= 0 ? v[tyAt].id : "");
+    $("#type-enter").textContent = tyTyped && tyAt < 0 ? "keeps what you typed" : "sets it";
+  }
+  function tyFill() {
+    const all = E().types, cur = tyInp.value.trim(), lc = cur.toLowerCase(), q = tyTyped ? lc : "";
+    const hit = (e, f) => e.some((n) => f(n.toLowerCase()));
+    const starts = all.filter((e) => hit(e, (n) => n.startsWith(q))), has = all.filter((e) => !starts.includes(e) && hit(e, (n) => n.includes(q)));
+    const list = [...starts, ...has], isCur = (e) => hit(e, (n) => n === lc);
+    tyList.replaceChildren(...list.map((e, k) => {
+      const t = e[0];
+      const b = document.createElement("button"); b.type = "button"; b.className = "ac-item enum-item"; b.id = `type-opt-${k}`;
+      b.setAttribute("role", "option"); b.tabIndex = -1; b.dataset.v = t;
+      b.setAttribute("aria-current", String(isCur(e)));
+      const tick = icon("check"); tick.classList.add("enum-cur");
+      const name = document.createElement("span"); name.className = "ac-name";
+      const at = q ? t.toLowerCase().indexOf(q) : -1;
+      if (at >= 0) { const hit = document.createElement("b"); hit.textContent = t.slice(at, at + q.length); name.append(t.slice(0, at), hit, t.slice(at + q.length)); } else name.textContent = t;
+      b.append(tick, name);
+      // the other spelling, so int8 and bigint read as one type; the one that matched what's typed, if any
+      const also = e.slice(1).find((n) => q && n.toLowerCase().includes(q) && !t.toLowerCase().includes(q)) ?? e[1];
+      if (also) { const m = document.createElement("span"); m.className = "ac-meta"; m.textContent = also; b.append(m); }
+      b.addEventListener("mousedown", (e) => { e.preventDefault(); tyPick(t); });
+      return b;
+    }));
+    $("#type-eng").textContent = `${ENGINE_LABEL[engine]} types`;
+    $("#type-count").textContent = q ? `${list.length} of ${all.length}` : `${all.length} types`;
+    const free = $("#type-free");
+    free.hidden = !(tyTyped && cur && !list.length);
+    if (!free.hidden) { const b = document.createElement("b"); b.textContent = cur; free.replaceChildren(b, " isn't in the list. It goes in as typed."); }
+    tyMark(tyTyped ? -1 : list.findIndex(isCur));
+    tyPlace();
+  }
+  function tyOpen(inp) {
+    if (tyInp !== inp) tyClose();
+    tyInp = inp; tyTyped = false;
+    inp.setAttribute("aria-expanded", "true"); tyBtn(inp)?.setAttribute("aria-expanded", "true");
+    tyMenu.hidden = false; tyFill();
+  }
+  function tyClose() {
+    if (!tyInp) return;
+    tyInp.setAttribute("aria-expanded", "false"); tyInp.removeAttribute("aria-activedescendant"); tyBtn(tyInp)?.setAttribute("aria-expanded", "false");
+    tyInp = null; tyAt = -1; tyMenu.hidden = true;
+  }
+  function tyPick(v) {
+    const inp = tyInp, r = rows[inp.dataset.row];
+    tyClose(); r.cur.type = inp.value = v; draw(inp);
+  }
+  function typeCell(td, inp, r) {
+    td.classList.add("col-tcell");
+    inp.setAttribute("role", "combobox"); inp.setAttribute("aria-expanded", "false"); inp.setAttribute("aria-controls", "type-list"); inp.setAttribute("aria-autocomplete", "list");
+    const b = document.createElement("button"); b.type = "button"; b.className = "col-tcell-btn"; b.tabIndex = -1;
+    b.title = "Show the types"; b.setAttribute("aria-label", `Types for ${r.orig?.name || "the new column"}`); b.setAttribute("aria-expanded", "false");
+    b.hidden = inp.disabled; b.append(icon("chevron-down"));
+    b.addEventListener("mousedown", (e) => e.preventDefault());
+    b.addEventListener("click", () => { if (tyInp === inp) tyClose(); else { inp.focus(); tyOpen(inp); } });
+    inp.addEventListener("click", () => { if (tyInp !== inp) tyOpen(inp); });
+    inp.addEventListener("input", () => { if (tyInp !== inp) tyOpen(inp); tyTyped = true; tyFill(); });
+    inp.addEventListener("blur", () => setTimeout(() => { if (tyInp === inp && document.activeElement !== inp) tyClose(); }, 120));
+    inp.addEventListener("keydown", (e) => {
+      const open = tyInp === inp;
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!open) tyOpen(inp); else tyMark(tyAt + (e.key === "ArrowDown" ? 1 : -1)); }
+      else if (open && e.key === "Enter") { e.preventDefault(); e.stopImmediatePropagation(); const v = tyItems()[tyAt]?.dataset.v; if (v) tyPick(v); else { tyClose(); inp.blur(); } }
+      else if (open && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); tyClose(); }
+      else if (e.key === "Tab") tyClose();
+    });
+    td.append(b);
+  }
+  addEventListener("resize", () => tyPlace());
+  $(".col-ed .grid-wrap").addEventListener("scroll", () => tyPlace());
 
   function draw(focus) {
     const keep = focus && focus.dataset ? [focus.dataset.row, focus.dataset.f] : null;
@@ -1396,13 +1499,13 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
       err ? (inp.setAttribute("aria-invalid", "true"), td.title = err[2]) : (inp.removeAttribute("aria-invalid"), td.classList.contains("col-lock") || (td.title = ""));
     });
     const n = rows.filter(touched).length;
-    $("#col-bar").hidden = !n;
+    // T29: the bar keeps its room while idle (hidden from sight, clicks and readers), so the grid never jumps
+    $("#col-bar").classList.toggle("col-bar-idle", !n); $("#col-bar").inert = !n;
     $("#col-n").textContent = `${n} change${n === 1 ? "" : "s"}`;
     $("#col-review").disabled = !!bad.length;
     $("#col-count").textContent = rows.filter((r) => !r.drop).length;
-    const what = rows.filter(touched).map((r) => isNew(r) ? `${r.cur.name || "new column"} added` : r.drop ? `${r.orig.name} dropped` :
-      r.cur.name !== r.orig.name ? `${r.orig.name} renamed` : `${r.orig.name} changed`);
-    $("#col-what").textContent = bad.length ? bad[0][2] : what.join(" · ");
+    // T29: no summary of the changes here (the cells show them); only what's wrong, in red
+    $("#col-what").textContent = bad.length ? bad[0][2] : "";
     $("#col-what").classList.toggle("err", !!bad.length);
   }
 
@@ -1457,7 +1560,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
   // ---------- Review SQL ----------
   const dlg = $("#col-dlg");
   function review() {
-    if ($("#col-review").disabled || $("#col-bar").hidden) return;
+    if ($("#col-review").disabled || $("#col-bar").inert) return;
     const n = rows.filter(touched).length, dropped = rows.filter((r) => r.drop).map((r) => r.orig.name);
     $("#col-dlg-t").textContent = `Change orders on ${E().conn}?`;
     $("#col-dlg-sub").textContent = `${n} change${n === 1 ? "" : "s"} to ${E().table}. ` + (engine === "mysql" ? "One ALTER, so it all goes in or none of it does." : "They run in one transaction: all or nothing.");
@@ -1585,7 +1688,7 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
     if (k === "row-menu") setTimeout(() => $$(".row").find((r) => r.dataset.path === "public/tables/orders")?.querySelector(".row-more")?.click(), 0);
     where.value = k === "no-match" ? "status = 'lost'" : DEFAULT_WHERE;
     state = { "no-match": "empty", loading: "loading" }[k] || "full";
-    load(k === "col-mysql" || k === "ddl-mysql" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
+    load(k === "col-mysql" || k === "ddl-mysql" || k === "col-type-mysql" || k === "col-type-unsigned" ? "mysql" : k.startsWith("col-sqlite") ? "sqlite" : "postgres");
     ddlShow(k);
     const by = (n) => rows.find((r) => r.orig?.name === n);
     if (["col-edit", "col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) {
@@ -1601,8 +1704,12 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
       by("meta").drop = true;
       rows.push({ orig: null, cur: { name: "region", type: "TEXT", nullable: k !== "col-sqlite-bad", def: "" }, drop: false });
     }
+    if (k === "col-type-filter") rows.push({ orig: null, cur: { name: "paid_at", type: "time", nullable: true, def: "" }, drop: false });
+    if (k === "col-type-free") by("total").cur.type = "numeric(14,4)";
+    if (k === "col-type-alias") rows.push({ orig: null, cur: { name: "visits", type: "int8", nullable: false, def: "0" }, drop: false });
+    if (k === "col-type-unsigned") rows.push({ orig: null, cur: { name: "views", type: "unsig", nullable: false, def: "0" }, drop: false });
     strict = k === "col-strict"; failNext = k === "col-fail";
-    draw(); render();
+    tyClose(); draw(); render();
     // rows: put the first row back, then the state's edits
     closeEnum(false); $("tbody", rowsWrap).innerHTML = TB0;
     const fail = k.startsWith("save-error");
@@ -1616,6 +1723,14 @@ DETAIL:  Failing row contains (10463, 4143, shipped, -12.00, SGD, 2026-11-08 22:
       const ok = $$("tbody tr", rowsWrap)[3].cells[enumCol]; ok.textContent = "refunded"; ok.classList.add("cell-edit");
       setTimeout(() => { (k === "save-error-away" ? $$("tbody tr", rowsWrap)[5] : firstRow()).cells[totalCol].click(); syncFail(); }, 0);
     } else setTimeout(syncFail, 0);
+    if (k.startsWith("col-type")) setTimeout(() => {
+      const name = { "col-type": "created_at", "col-type-free": "total", "col-type-mysql": "id" }[k];
+      const i = name ? rows.findIndex((r) => r.orig?.name === name) : rows.length - 1;
+      const inp = $(`.col-in[data-row="${i}"][data-f="type"]`);
+      inp.focus(); tyOpen(inp);
+      if (k !== "col-type" && k !== "col-type-mysql") { tyTyped = true; tyFill(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+      setTimeout(tyPlace, 400); // the grid settles after the state redraw
+    }, 0);
     if (k === "enum-pick") setTimeout(() => { const td = firstRow().cells[enumCol]; td.click(); openEnum(td); }, 0);
     if (["col-review", "col-strict", "col-fail", "col-mysql"].includes(k)) review();
     if (k === "col-fail") $("#col-form").requestSubmit();

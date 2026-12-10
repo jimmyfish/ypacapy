@@ -2,6 +2,8 @@
    struck-through dropped, the bar of changes) are the shared ones in styles.css. Review SQL is the .ask dialog. */
 .col-ed .res-tools { padding: var(--space-xs) 0; }
 .col-ed .col-tools .edit-bar { margin-left: auto; }
+/* T29: the bar keeps its room while there's nothing to apply, so the first change doesn't push the grid down */
+.col-ed .col-tools .edit-bar.col-bar-idle { visibility: hidden; }
 .col-ed .grid-wrap { margin: 0; }
 .col-grid { width: 100%; table-layout: fixed; }
 .col-grid .cg-name { width: 22%; }

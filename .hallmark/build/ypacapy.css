@@ -1437,6 +1437,22 @@ body.cards-dragging .group-drop-new { display: flex; }
 .col-in:disabled { cursor: default; }
 .col-lock .col-in:disabled { color: var(--color-muted); }
 .grid tr.row-del .col-in { color: var(--color-ink-2); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--color-error) 70%, transparent); }
+/* T29: the edit bar keeps its room while there's nothing to apply, so the first change doesn't push the grid down */
+.col-ed .col-tools .edit-bar.col-bar-idle { visibility: hidden; }
+/* T29: the Type cell's own list. WKWebView draws nothing for a <datalist>, so the chevron and the menu are ours */
+.col-tcell { position: relative; }
+.col-tcell .col-in { padding-right: 26px; }
+.col-tcell-btn { position: absolute; top: 50%; right: calc(var(--space-3xs) + 3px); display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--color-muted); cursor: pointer; translate: 0 -50%; transition: color 0.12s, background 0.12s; }
+.col-tcell-btn .ico { width: 14px; height: 14px; transition: rotate 0.12s; }
+.col-tcell-btn:hover { background: var(--color-paper-2); color: var(--color-ink); }
+.col-tcell-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.col-tcell-btn[aria-expanded="true"] .ico { rotate: 180deg; }
+.col-tcell-btn[hidden] { display: none; }
+.type-menu .ac-list { max-height: calc(10 * 28px + var(--space-2xs)); }
+.type-menu .ac-item { justify-content: flex-start; }
+.type-menu .ac-name b { color: var(--color-link); font-weight: 700; }
+.type-menu .enum-none b { color: var(--color-ink); font: var(--text-code) var(--font-mono); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .col-tcell-btn, .col-tcell-btn .ico { transition: none; } }
 .col-chk { display: flex; align-items: center; gap: var(--space-2xs); padding: 0 calc(var(--space-sm) - var(--space-3xs)); cursor: pointer; }
 .col-chk input { width: 15px; height: 15px; margin: 0; accent-color: var(--color-accent); cursor: inherit; }
 .col-chk:has(input:disabled) { cursor: default; color: var(--color-muted); }

@@ -665,10 +665,9 @@ const tableDdl = `
 // Table
 const structure = `
           <div class="structure col-ed" data-view-of="columns" hidden>
-            <div class="res-tools col-tools"><span class="muted" id="col-hint">Click a cell to change it</span><div class="edit-bar" role="group" aria-label="Unsaved changes" id="col-bar" hidden><span class="edit-n" id="col-n">0 changes</span><button type="button" class="btn btn--primary" id="col-review" title="See the SQL, then apply it  ⌘S">Review SQL</button><button type="button" class="btn" id="col-discard" title="Drop the changes">Discard</button></div></div>
+            <div class="res-tools col-tools"><span class="muted" id="col-hint">Click a cell to change it</span><div class="edit-bar col-bar-idle" role="group" aria-label="Unsaved changes" id="col-bar" inert><span class="edit-n" id="col-n">0 changes</span><button type="button" class="btn btn--primary" id="col-review" title="See the SQL, then apply it  ⌘S">Review SQL</button><button type="button" class="btn" id="col-discard" title="Drop the changes">Discard</button></div></div>
             <p class="col-note" id="col-sqlite" hidden>${ic("info")}<span>SQLite can rename, add and drop columns. Changing a type, nullable or default means rebuilding the table, so do that one in a console.</span></p>
             <div class="grid-wrap"><table class="grid col-grid"><colgroup><col class="cg-name"><col class="cg-type"><col class="cg-null"><col class="cg-def"><col class="cg-key"><col class="cg-act"></colgroup><thead><tr><th scope="col">Column</th><th scope="col">Type</th><th scope="col">Nullable</th><th scope="col">Default</th><th scope="col">Key</th><th scope="col"><span class="visually-hidden">Drop</span></th></tr></thead><tbody id="col-body"></tbody></table></div>
-            <datalist id="col-types"></datalist>
             <div class="grid-foot col-foot"><button type="button" class="btn btn--quiet grid-add" id="col-add">${ic("plus")}Add column</button><span class="edit-what" id="col-what"></span></div>
           </div>
           <div class="structure" data-view-of="indexes" hidden>
@@ -705,7 +704,7 @@ const colReview = `
 </div>
 <div class="toast" role="status" id="col-toast" hidden></div>
 <!-- icons the columns script clones into rows -->
-<template id="col-ico">${ic("shredder")}${ic("undo-2")}${ic("x")}${ic("key")}${ic("link")}${ic("lock")}${ic("lock-open")}${ic("play")}${ic("loader-circle")}</template>`;
+<template id="col-ico">${ic("chevron-down")}${ic("check")}${ic("shredder")}${ic("undo-2")}${ic("x")}${ic("key")}${ic("link")}${ic("lock")}${ic("lock-open")}${ic("play")}${ic("loader-circle")}</template>`;
 // Save failed: no banner. The row whose statement failed turns red (its edited cells stronger) and keeps its
 // edits; the edit bar says Save failed (a click goes to that row); the inspector, on that row, says why in the
 // database's words, with the server's text and the statement behind Details.
@@ -729,10 +728,21 @@ ${ENUM_VALUES.map((v) => `    <button type="button" class="ac-item enum-item" ro
   <p class="enum-none muted" id="enum-none" hidden>No value of order_status starts with that</p>
 </div>`;
 
+// T29: the Type cell's list. WKWebView draws no dropdown for a <datalist>, so the cell carries its own: the chevron,
+// a click in the cell or ↓ opens every type the engine suggests; typing narrows it (prefix first, then anywhere).
+// Free text stays: Enter keeps what's typed unless an arrow picked a row, so varchar(64) or a domain still goes in.
+const typeMenu = `
+<div class="menu ac-menu enum-menu type-menu" id="type-menu" hidden>
+  <div class="ac-head"><b id="type-eng">PostgreSQL types</b><span class="muted ac-count" id="type-count"></span></div>
+  <div class="ac-list" role="listbox" aria-label="Column types" id="type-list"></div>
+  <p class="enum-none muted" id="type-free" hidden></p>
+  <div class="ac-foot"><span><kbd>↑</kbd><kbd>↓</kbd> pick</span><span><kbd>Enter</kbd> <span id="type-enter">sets it</span></span><span><kbd>Esc</kbd> close</span></div>
+</div>`;
+
 pages["table.html"] = page({
   title: "ypacapy preview, table",
   desc: "Design preview of a table in ypacapy: its rows under a where filter, its columns (edited in place, applied after a SQL review), its indexes and keys, its size on disk and its DDL.",
-  barHtml: bar("table", [["rows", "Rows"], ["columns", "Columns"], ["col-edit", "Columns: editing"], ["col-review", "Review SQL"], ["col-strict", "Review: Strict"], ["col-fail", "Apply failed"], ["col-mysql", "MySQL: review"], ["col-sqlite", "SQLite"], ["col-sqlite-bad", "SQLite: NOT NULL, no default"], ["indexes", "Indexes"], ["size", "Size"], ["ddl", "DDL (new)"], ["ddl-copied", "DDL: copied (new)"], ["ddl-console", "DDL: opened in a console (new)"], ["ddl-mysql", "DDL: MySQL (new)"], ["row-menu", "Table menu: Show DDL (new)"], ["no-match", "Filter matches nothing"], ["loading", "Loading"], ["enum-pick", "Editing an enum"], ["save-error", "Save failed"], ["save-error-open", "Save failed, details"], ["save-error-away", "Save failed, other row"]]),
+  barHtml: bar("table", [["rows", "Rows"], ["columns", "Columns"], ["col-edit", "Columns: editing"], ["col-review", "Review SQL"], ["col-strict", "Review: Strict"], ["col-fail", "Apply failed"], ["col-mysql", "MySQL: review"], ["col-sqlite", "SQLite"], ["col-sqlite-bad", "SQLite: NOT NULL, no default"], ["col-type", "Type list (T29)"], ["col-type-filter", "Type list: typing (T29)"], ["col-type-free", "Type list: not in the list (T29)"], ["col-type-alias", "Type list: int8 finds bigint (T29)"], ["col-type-mysql", "Type list: MySQL (T29)"], ["col-type-unsigned", "Type list: unsigned (T29)"], ["indexes", "Indexes"], ["size", "Size"], ["ddl", "DDL (new)"], ["ddl-copied", "DDL: copied (new)"], ["ddl-console", "DDL: opened in a console (new)"], ["ddl-mysql", "DDL: MySQL (new)"], ["row-menu", "Table menu: Show DDL (new)"], ["no-match", "Filter matches nothing"], ["loading", "Loading"], ["enum-pick", "Editing an enum"], ["save-error", "Save failed"], ["save-error-open", "Save failed, details"], ["save-error-away", "Save failed, other row"]]),
   body: app({ current: "shop_prod", side: schemaSide("orders") + historySide + savedSide, work: `${tabsbar("orders", ["orders"])}
       <div class="work-body">
         <div class="request-line">
@@ -759,7 +769,7 @@ ${ORDERS}
           <div class="state" data-when="loading" hidden><div class="empty"><span class="spinner"></span><strong>Reading orders</strong><span>shop_prod, public.orders</span></div></div>
           <div class="state" data-when="empty" hidden>${es({ tone: "match", icon: "search-x", title: `No row of ${ob("orders")} matches this filter`, line: "The where clause is sent as you typed it.", actions: qcLive("t-empty-q", "t-clear", "Clear the filter", "status = 'lost'") })}</div>${structure}${tableSize}${tableDdl}
         </section>
-      </div>`, overlay: colReview + enumMenu + '<div class="toast" role="status" id="ddl-toast" hidden></div>' }),
+      </div>`, overlay: colReview + enumMenu + typeMenu + '<div class="toast" role="status" id="ddl-toast" hidden></div>' }),
   script: js("page-table.js"),
 });
 

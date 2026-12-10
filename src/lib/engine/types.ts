@@ -165,8 +165,8 @@ export interface EngineCaps {
   /** what the console history calls its text, and who says it where that isn't the name */
   lang: string;
   says?: string;
-  /** the column editor's type suggestions */
-  columnTypes: readonly string[];
+  /** the column editor's type suggestions (lib/colTypes.ts): a name, or the name and its other spellings */
+  columnTypes: readonly ColType[];
   /** its Queries settings, where it words them apart from its family */
   queries?: FamilySpec["queries"];
   /** leading words that write, beside its family's (the task manager's tag, never the guard) */
@@ -394,3 +394,7 @@ export interface ConnSpec {
   /** the TLS (or SSL) tab */
   tlsPanel: TlsPanel;
 }
+
+/** a type the column editor suggests: its name, or [the name that goes in, the other spellings that find it]. The
+ *  catalog may show either (PostgreSQL's format_type says bigint, timestamp with time zone; MySQL says tinyint(1)) */
+export type ColType = string | readonly [string, ...string[]];

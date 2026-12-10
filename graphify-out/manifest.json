@@ -696,15 +696,15 @@
     "semantic_hash": ""
   },
   ".agents/todos/linux-build.md": {
-    "mtime": 1795597000.204275,
-    "seen": 1795609530.9659991,
-    "ast_hash": "6d85d3a0737f11cf8b6d185f636c66ea",
+    "mtime": 1796919229.1743104,
+    "seen": 1796919237.971998,
+    "ast_hash": "f2cb1299cea688d382ccb3b514ce3b52",
     "semantic_hash": ""
   },
   ".agents/todos/windows-build.md": {
-    "mtime": 1795597000.2046013,
-    "seen": 1795609530.9659991,
-    "ast_hash": "1b5e4eb3377a6a6dd7045252fdec65fc",
+    "mtime": 1796919212.9255114,
+    "seen": 1796919237.971999,
+    "ast_hash": "2ab724f26492165689388f430b896c00",
     "semantic_hash": ""
   },
   "src/lib/modalExit.ts": {

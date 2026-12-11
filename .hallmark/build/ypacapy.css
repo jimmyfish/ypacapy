@@ -540,7 +540,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .cs-label { font-weight: 600; color: var(--color-ink); }
 :is(.conn-status[data-cs="disconnected"], .cs-mark[data-cs="disconnected"]) .cs-mark, .cs-mark[data-cs="disconnected"] { background: var(--color-error); }
 .conn-status[data-cs="disconnected"] .cs-label { color: var(--color-error); }
-/* connecting and reconnecting: the dot gives way to Lucide refresh-cw, turning; muted while opening, amber after a drop */
+/* connecting and reconnecting: the dot gives way to refresh-cw, turning; muted while opening, amber after a drop */
 .cs-mark { display: inline-grid; place-items: center; }
 .cs-mark .cs-spin { display: none; width: 13px; height: 13px; stroke-width: 2.5; color: var(--color-muted); }
 .conn-status:is([data-cs="connecting"], [data-cs="reconnecting"]) .cs-mark, .cs-mark:is([data-cs="connecting"], [data-cs="reconnecting"]) { width: 13px; height: 13px; background: none; }

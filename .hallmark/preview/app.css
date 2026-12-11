@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (ypacapy's own system)
- * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Lucide
+ * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Phosphor duotone
  * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · v2.0.0
  * source: the shared kit first (marked by section); the database tool's own rules are the last block */
@@ -57,7 +57,7 @@ button { cursor: pointer; color: inherit; }
   background: var(--color-paper); color: var(--color-ink);
 }
 select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; }
-/* <Select>: the native select with a Lucide chevron over its right edge */
+/* <Select>: the native select with a chevron icon over its right edge */
 .select-wrap { position: relative; display: grid; }
 .select-wrap .select-chev { position: absolute; top: 50%; right: 10px; width: 14px; height: 14px; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
 .field:focus, .field:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
@@ -502,7 +502,7 @@ kbd { font: var(--text-xs) var(--font-mono); padding: var(--space-3xs) var(--spa
   .app-strip { padding-left: var(--space-md); }
 }
 
-/* project tile holds the chosen Lucide icon in the chosen colour */
+/* project tile holds the chosen icon in the chosen colour */
 .proj-tile .ico { width: 22px; height: 22px; }
 .proj-tile--sm .ico { width: 13px; height: 13px; }
 
@@ -1187,7 +1187,7 @@ body.cards-dragging .group-drop-new { display: flex; }
 .cs-label { font-weight: 600; color: var(--color-ink); }
 :is(.conn-status[data-cs="disconnected"], .cs-mark[data-cs="disconnected"]) .cs-mark, .cs-mark[data-cs="disconnected"] { background: var(--color-error); }
 .conn-status[data-cs="disconnected"] .cs-label { color: var(--color-error); }
-/* connecting and reconnecting: the dot gives way to Lucide refresh-cw, turning; muted while opening, amber after a drop */
+/* connecting and reconnecting: the dot gives way to refresh-cw, turning; muted while opening, amber after a drop */
 .cs-mark { display: inline-grid; place-items: center; }
 .cs-mark .cs-spin { display: none; width: 13px; height: 13px; stroke-width: 2.5; color: var(--color-muted); }
 .conn-status:is([data-cs="connecting"], [data-cs="reconnecting"]) .cs-mark, .cs-mark:is([data-cs="connecting"], [data-cs="reconnecting"]) { width: 13px; height: 13px; background: none; }

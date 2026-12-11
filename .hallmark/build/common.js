@@ -2,7 +2,7 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const root = document.documentElement;
   const q = new URLSearchParams(location.search);
-  // ?embed: the screen inside another preview page (the icon packs' real screens), without the bar
+  // ?embed: the screen inside another preview page (the checkbox page's frames), without the bar
   if (q.has("embed")) root.dataset.embed = "";
   // ?cb=native: the Mac's checkbox in place of ours, for the checkbox page's before frames
   if (q.get("cb") === "native") root.dataset.cb = "native";
@@ -80,7 +80,7 @@
 
   // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
-  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac", icons: "ph" };
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
   // Fonts: the values Settings writes (UI, mono and console faces and size, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
@@ -252,14 +252,6 @@
     $$("[data-density-set]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.densitySet === st.density)));
     const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
     writeUrl();
-  }
-  // Icons: the app draws Phosphor duotone (picked 2026-12-11), so the preview does too; the bar's pick swaps every
-  // sprite icon for another pack's drawing (icon-packs.js), Lucide is the set before. Engine icons stay
-  {
-    const pick = $("[data-icons]");
-    const use = (v) => { st.icons = window.YpaIcons?.PACKS[v] ? v : "lucide"; window.YpaIcons?.apply(st.icons); if (pick) pick.value = st.icons; };
-    use(st.icons);
-    pick?.addEventListener("change", () => { use(pick.value); writeUrl(); });
   }
   $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
   $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));

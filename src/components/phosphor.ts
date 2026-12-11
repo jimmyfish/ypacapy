@@ -25,7 +25,7 @@
 // Icon.tsx uses. Each value is the inside of a 256 x 256 <svg>. Keys are the Lucide names ypacapy used before, so
 // the exports in Icon.tsx kept their names. Five are ours, not Phosphor's: x, plus, check and the two sidebar toggles, drawn in its style
 // without the 20% square its duotone puts behind them. Some sit in a <g transform="translate(…)"> that centres them on the
-// grid (Phosphor leaves shields, locks and chevrons off the middle; NUDGE in .hallmark/build/icon-packs.mjs).
+// grid (Phosphor leaves shields, locks and chevrons off the middle). The Hallmark preview and the README drawing read this file too.
 // To add an icon, copy its duotone drawing from phosphoricons.com (256 grid) and check it sits on the centre.
 export const PH = {
   "activity": "<g transform=\"translate(0 4)\"><path fill=\"currentColor\" d=\"M160 216h-.4a8.1 8.1 0 0 1-7.1-5.2l-57.2-150l-32 70.5A8 8 0 0 1 56 136H24a8 8 0 0 1 0-16h26.8l37.9-83.3a8.2 8.2 0 0 1 7.6-4.7a8 8 0 0 1 7.2 5.2L161 188.1l31.8-63.7a8.2 8.2 0 0 1 7.2-4.4h32a8 8 0 0 1 0 16h-27.1l-37.7 75.6a8.2 8.2 0 0 1-7.2 4.4Z\"/></g>",

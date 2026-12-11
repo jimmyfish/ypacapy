@@ -16,17 +16,13 @@ import { pages as cassandraPages } from "./cassandra-pages.mjs";
 import { pages as dynamodbPages } from "./dynamodb-pages.mjs";
 import { pages as supabasePages } from "./supabase-pages.mjs";
 import { pages as oraclePages } from "./oracle-pages.mjs";
-import { pages as iconPackPages, packPage, ALL_SCREENS } from "./icon-packs-pages.mjs";
 import { pages as checkboxPages } from "./checkbox-pages.mjs";
-import { packsScript } from "./icon-packs.mjs";
 import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
 
 fs.writeFileSync(`${OUT}/app.css`, fs.readFileSync(`${SP}app.css.base`, "utf8") + fs.readFileSync(`${SP}ypacapy.css`, "utf8"));
 // preview chrome (the bar above the app), kept here so ../preview stays generated only
 fs.copyFileSync(`${SP}preview.css`, `${OUT}/preview.css`);
-// icon packs (proposal): every page loads it, the bar's Icons pick swaps the sprite to the pack
-fs.writeFileSync(`${OUT}/icon-packs.js`, packsScript());
 
 // ---------- sample data ----------
 const NKEYS = {
@@ -3764,8 +3760,6 @@ pages["console.html"] = page({
 
 // ---------- the proposed engines: each one's page assembly lives in <engine>-pages.mjs ----------
 Object.assign(pages, mssqlPages, cockroachPages, clickhousePages, duckdbPages, cassandraPages, dynamodbPages, supabasePages, oraclePages);
-// icon packs (proposal, 2026-12-11): every UI icon in Lucide and the three proposed packs
-Object.assign(pages, iconPackPages);
 Object.assign(pages, checkboxPages);
 
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
@@ -3861,7 +3855,5 @@ ${CP_GROUPS.map(([k, h, p]) => `    <section class="mg-group" aria-labelledby="c
   script: js("page-copy.js"),
 });
 
-for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });
-// all screens in one pack (Solar, Phosphor): built last, each reads every built screen's states
-for (const [pack, f] of Object.entries(ALL_SCREENS)) pages[`${f}.html`] = packPage(pack, pages);
+for (const old of ["table.css", "settings.css", "connect.css", "icon-packs.js", "packs.html", "solar.html", "phosphor.html"]) fs.rmSync(`${OUT}/${old}`, { force: true });
 for (const [f, html] of Object.entries(pages)) { fs.writeFileSync(`${OUT}/${f}`, html); console.log(f, html.length); }

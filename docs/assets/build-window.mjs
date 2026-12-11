@@ -1,6 +1,6 @@
 // Draws docs/assets/ypacapy-window.svg for the README: three ypacapy windows stacked with dummy data.
 // Back: a connection's query tab. Middle: a table tab. Front: Home.
-// Close to the app, not pixel-exact. Icons come from lucide-react (ISC) in node_modules.
+// Close to the app, not pixel-exact. Icons are the app's own, from src/components/phosphor.ts.
 //
 //   node docs/assets/build-window.mjs
 
@@ -88,25 +88,14 @@ const MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-const iconCache = new Map();
-/** One lucide icon as a <g>, read from lucide-react's ESM file. */
-function icon(name, x, y, { size = 16, color = C.muted, width = 1.75 } = {}) {
-  if (!iconCache.has(name)) {
-    const src = readFileSync(join(root, "node_modules/lucide-react/dist/esm/icons", `${name}.js`), "utf8");
-    const body = src.slice(src.indexOf("createLucideIcon(") + "createLucideIcon(".length, src.lastIndexOf(");"));
-    const nodes = new Function(`return [${body}]`)()[1];
-    const els = nodes
-      .map(([tag, attrs]) => {
-        const a = Object.entries(attrs)
-          .filter(([k]) => k !== "key")
-          .map(([k, v]) => `${k}="${esc(v)}"`)
-          .join(" ");
-        return `<${tag} ${a}/>`;
-      })
-      .join("");
-    iconCache.set(name, els);
-  }
-  return `<g transform="translate(${x} ${y}) scale(${size / 24})" fill="none" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${iconCache.get(name)}</g>`;
+// The app's own icons: the Phosphor duotone drawings in src/components/phosphor.ts, on its 256 grid. They fill and
+// stroke with currentColor, so a color attribute on the <g> paints them.
+const PH_SRC = readFileSync(join(root, "src/components/phosphor.ts"), "utf8");
+const PH = JSON.parse(PH_SRC.slice(PH_SRC.indexOf("export const PH = ") + 18, PH_SRC.indexOf("} as const;") + 1).replace(/,\s*}$/, "}"));
+/** One app icon as a <g>, size px square at (x, y). */
+function icon(name, x, y, { size = 16, color = C.muted } = {}) {
+  if (!PH[name]) throw new Error(`no icon ${name} in src/components/phosphor.ts`);
+  return `<g transform="translate(${x} ${y}) scale(${size / 256})" color="${color}" fill="none" stroke="none">${PH[name]}</g>`;
 }
 
 const text = (x, y, s, { size = 14, color = C.ink, weight, mono, anchor, ls, italic } = {}) =>
@@ -155,7 +144,7 @@ function titleStrip(current, active) {
     push(icon("x", x + w - 24, 14, { color: cur ? fg : C.muted }));
     x += w + 6;
   }
-  push(icon("settings", 1366, 13, { size: 17 }));
+  push(icon("settings-2", 1366, 13, { size: 17 }));
 }
 
 function rail() {
@@ -236,7 +225,7 @@ function tabsBar(active) {
   const [fg, bg] = P.alizarin;
   const gx = W - 8 - 120;
   push(rect(gx, PY + 7, 106, 28, { r: 14, fill: bg }));
-  push(icon("shield-alert", gx + 10, PY + 13, { size: 16, color: fg }), text(gx + 32, PY + 26, "Strict", { size: 13.5, weight: 600, color: fg }));
+  push(icon("lock", gx + 10, PY + 13, { size: 16, color: fg }), text(gx + 32, PY + 26, "Strict", { size: 13.5, weight: 600, color: fg }));
   push(icon("chevron-down", gx + 82, PY + 14, { size: 14, color: fg }));
   return TB;
 }
@@ -299,7 +288,7 @@ function queryView({ side = true } = {}) {
   push(text(MX + 90, QY + 21, "›", { size: 13.5, color: C.placeholder }), text(MX + 102, QY + 21, "public", { size: 13.5 }));
   push(icon("chevron-down", MX + 200, QY + 9, { size: 14 }));
   push(rect(RX - 116, QY, 116, 32, { r: 8, fill: C.accent }));
-  push(icon("play", RX - 104, QY + 9, { size: 14, color: "#fff", width: 2 }), text(RX - 84, QY + 21, "Run", { size: 13.5, weight: 600, color: "#fff" }));
+  push(icon("play", RX - 104, QY + 9, { size: 14, color: "#fff" }), text(RX - 84, QY + 21, "Run", { size: 13.5, weight: 600, color: "#fff" }));
   push(text(RX - 14, QY + 21, "⌘↵", { size: 12, color: C.onAccent, anchor: "end" }));
   push(rect(RX - 206, QY, 80, 32, { r: 8, fill: C.paper, stroke: C.edge }), text(RX - 166, QY + 21, "Format", { size: 13.5, color: C.ink2, anchor: "middle" }));
   push(rect(RX - 282, QY, 66, 32, { r: 8, fill: C.paper, stroke: C.edge }), text(RX - 249, QY + 21, "Save", { size: 13.5, color: C.ink2, anchor: "middle" }));
@@ -441,7 +430,7 @@ function homeView() {
   push(text(L, 142, "Everything stays on this Mac, in ~/.config/ypacapy.", { size: 15, color: C.muted }));
   // search + New connection
   push(rect(R - 176, 96, 176, 38, { r: 9, fill: C.accent }));
-  push(icon("plus", R - 160, 107, { color: "#fff", width: 2 }), text(R - 136, 120, "New connection", { size: 14, weight: 600, color: "#fff" }));
+  push(icon("plus", R - 160, 107, { color: "#fff" }), text(R - 136, 120, "New connection", { size: 14, weight: 600, color: "#fff" }));
   push(rect(R - 456, 96, 268, 38, { r: 9, fill: C.paper3, stroke: C.edge }));
   push(icon("search", R - 444, 107), text(R - 420, 120, "Search connections", { color: C.placeholder }));
   push(rect(R - 228, 105, 30, 20, { r: 5, fill: C.paper, stroke: C.edge }), text(R - 213, 119, "⌘F", { size: 11.5, color: C.muted, anchor: "middle" }));
@@ -527,7 +516,7 @@ const stack = [
 ].join("\n");
 
 const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1090" width="1600" height="1090" font-family="ui-sans-serif, system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, sans-serif">
-<!-- Drawn view of three stacked ypacapy windows with dummy data. Icons: Lucide (ISC). Regenerate with node docs/assets/build-window.mjs, not by hand. -->
+<!-- Drawn view of three stacked ypacapy windows with dummy data. Icons: Phosphor (MIT), from src/components/phosphor.ts. Regenerate with node docs/assets/build-window.mjs, not by hand. -->
 <defs>
   <linearGradient id="bg" x1="0" y1="0" x2="1600" y2="1090" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#48d1b4"/><stop offset=".55" stop-color="#16a085"/><stop offset="1" stop-color="#0b4f42"/></linearGradient>
   <radialGradient id="spring" cx="1430" cy="150" r="380" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#ffffff" stop-opacity=".22"/><stop offset="1" stop-color="#ffffff" stop-opacity="0"/></radialGradient>

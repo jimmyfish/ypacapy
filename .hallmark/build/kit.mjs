@@ -7,42 +7,17 @@ import { CAPY_GLYPH } from "./capy-glyphs.mjs";
 // this folder: common.js, the page scripts and the CSS sources are read from here
 export const SP = new URL(".", import.meta.url).pathname;
 
-// ---------- icons: Lucide nodes, read as text from lucide-react's icon files ----------
-// icon nodes are read as text from ypacapy's own lucide-react (the version in package.json, as the app)
-const LUCIDE = process.env.LUCIDE_ICONS || new URL("../../node_modules/lucide-react/dist/esm/icons", import.meta.url).pathname;
-const LUCIDE_VERSION = JSON.parse(fs.readFileSync(new URL("../../node_modules/lucide-react/package.json", import.meta.url), "utf8")).version;
-const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "house", "server", "hard-drive", "x", "plus", "settings-2", "search", "refresh-cw",
-  "ellipsis", "ellipsis-vertical", "shredder", "chevron-down", "chevron-right", "chevron-left", "folder", "eye", "square-function", "table-2", "square-code", "panel-left-close", "panel-left-open",
-  "columns-2", "play", "circle-check", "copy", "download", "circle-alert", "key-round", "key", "link", "folder-open", "type", "terminal",
-  "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
-  "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
-  "network", "zoom-in", "zoom-out", "maximize", "undo-2", "locate", "list-checks", "eye-off", "save", "image", "file-code", "file-down", "arrow-right", "arrow-left", "chevrons-up-down", "chevrons-down-up", "circle-plus", "copy-plus", "sliders-horizontal", "rotate-ccw", "funnel", "unplug",
-  "search-x", "timer-off", "inbox", "circle-slash", "message-square-text", "chevrons-left", "rows-3", "unlink", "circle-stop", "activity", "copy-x", "arrow-right-to-line", "arrow-left-to-line", "chevron-up", "square-terminal", "radio", "circle-x", "layers", "clock", "scan-search", "move-up-right", "camera", "book-open", "clipboard-paste", "clipboard-x", "clipboard-check", "package", "code-xml"];
-// Lucide 1.x renamed fingerprint; the old name is what the pages use
-const RENAMED = { fingerprint: "fingerprint-pattern" };
-// Lucide 1.x has no brand icons: GitHub's mark as lucide-react 0.460.0 drew it (ISC), the same as src/components/Icon.tsx
-const CUSTOM = {
-  github: `<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>`,
-};
-// every name the sprite carries, once (icon-packs.mjs maps each one onto the proposed packs)
-export const ICON_NAMES = [...new Set(ICONS)];
-const symbol = (name) => `  <symbol id="i-${name}" viewBox="0 0 24 24">${lucideBody(name)}</symbol>`;
-export function lucideBody(name) {
-  if (CUSTOM[name]) return CUSTOM[name];
-  let src = fs.readFileSync(`${LUCIDE}/${RENAMED[name] ?? name}.mjs`, "utf8");
-  // an old name kept as an alias re-exports the renamed icon's file (history → rotate-ccw-clock)
-  for (let m; (m = src.match(/export \{ default \} from '\.\/([\w-]+)\.mjs'/)); ) src = fs.readFileSync(`${LUCIDE}/${m[1]}.mjs`, "utf8");
-  // lucide-react 1.x: const __iconData = { name, size, node: [[tag, attrs], …], aliases }
-  const start = src.indexOf("node: [");
-  const body = src.slice(start, src.indexOf("aliases:", start) > 0 ? src.indexOf("aliases:", start) : src.indexOf("};", start));
-  const els = [...body.matchAll(/\[\s*"(\w+)",\s*\{([^}]*)\}\s*\]/g)].map(([, tag, attrs]) =>
-    `<${tag} ${[...attrs.matchAll(/(\w+):\s*"([^"]*)"/g)].filter(([, k]) => k !== "key").map(([, k, v]) => `${k}="${v}"`).join(" ")}/>`).join("");
-  if (start < 0 || !els) throw new Error(`no nodes for ${name}`);
-  return els;
-}
-const SPRITE = `<!-- icons: Lucide v${LUCIDE_VERSION} (ISC), inlined from lucide-react's icon nodes -->
+// ---------- icons: the app's own, Phosphor duotone ----------
+// Read as text from src/components/phosphor.ts, the file the app draws every UI icon from, so the preview draws what
+// the app draws. Keys are the names Icon.tsx's exports map onto; each drawing sits on Phosphor's 256 grid. The <g>
+// stops .ico's stroke (a line icon's default) from reaching the filled shapes, as Icon.tsx's PhIcon does.
+const PH_SRC = fs.readFileSync(new URL("../../src/components/phosphor.ts", import.meta.url), "utf8");
+const PH = JSON.parse(PH_SRC.slice(PH_SRC.indexOf("export const PH = ") + 18, PH_SRC.indexOf("} as const;") + 1).replace(/,\s*}$/, "}"));
+// preview-only: what the app doesn't draw yet. ClickHouse's Dictionaries group (clickhouse-pages.mjs), Phosphor's book-open
+PH["book-open"] = "<g fill=\"currentColor\"><path d=\"M232 56v144h-72a32 32 0 0 0-32 32a32 32 0 0 0-32-32H24V56h72a32 32 0 0 1 32 32a32 32 0 0 1 32-32Z\" opacity=\".2\"/><path d=\"M232 48h-72a40 40 0 0 0-32 16a40 40 0 0 0-32-16H24a8 8 0 0 0-8 8v144a8 8 0 0 0 8 8h72a24 24 0 0 1 24 24a8 8 0 0 0 16 0a24 24 0 0 1 24-24h72a8 8 0 0 0 8-8V56a8 8 0 0 0-8-8M96 192H32V64h64a24 24 0 0 1 24 24v112a39.8 39.8 0 0 0-24-8m128 0h-64a39.8 39.8 0 0 0-24 8V88a24 24 0 0 1 24-24h64Z\"/></g>";
+const SPRITE = `<!-- icons: Phosphor duotone (MIT), from src/components/phosphor.ts -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-${ICON_NAMES.map(symbol).join("\n")}
+${Object.entries(PH).map(([name, body]) => `  <symbol id="i-${name}" viewBox="0 0 256 256"><g fill="none" stroke="none">${body}</g></symbol>`).join("\n")}
 </svg>`;
 export const ic = (n, cls = "") => `<svg aria-hidden="true" class="ico${cls ? " " + cls : ""}"><use href="#i-${n}"/></svg>`;
 
@@ -296,7 +271,7 @@ export const rowPick = (dflt, what = "Rows") => `<span class="row-pick"><span cl
 export const sel = (label, opts) => `<span class="ctx-select"><select aria-label="${label}">${opts.map((o) => `<option>${o}</option>`).join("")}</select>${ic("chevron-down")}</span>`;
 
 // ---------- preview bar ----------
-export const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["checkbox", "Checkbox (proposal)"], ["packs", "Icon packs"], ["solar", "All screens in Solar"], ["phosphor", "All screens in Phosphor"], ["copy", "Copy buttons"]];
+export const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["checkbox", "Checkbox (proposal)"], ["copy", "Copy buttons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -318,7 +293,7 @@ ${states.map(([k, l]) => `      <option value="${k}">${l}</option>`).join("\n")}
   </div>` : ""}
   <div class="pv-fonts">
     <label>shop_prod colour <select data-tabc>${TAB_COLORS}</select></label>
-    <label>Icons <select data-icons><option value="ph">Phosphor duotone (app)</option><option value="lucide">Lucide (before)</option><option value="mingcute">MingCute</option><option value="solar">Solar duotone</option><option value="iconoir">Iconoir</option></select></label>${fonts ? `
+${fonts ? `
     <label>UI font <select data-font="--font-ui">${UI_FONTS}</select></label>
     <label>Table font <select data-font="--font-table">${MONO_FONTS}</select></label>
     <label>Editor font <select data-font="--font-mono">${MONO_FONTS}</select></label>
@@ -354,7 +329,6 @@ export const page = ({ title, desc, barHtml, body, script = "" }) => (checkScrip
 <link rel="stylesheet" href="./app.css">
 <link rel="stylesheet" href="./preview.css">
 <script src="./themes.js"></script>
-<script src="./icon-packs.js"></script>
 </head>
 <body>
 ${SPRITE}

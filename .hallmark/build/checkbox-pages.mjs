@@ -29,7 +29,7 @@ const frame = ([f, show, title, , x, y], native) => {
             <div class="ip-crop" style="width: ${FRAME.w}px; height: ${FRAME.h}px"><iframe title="${title}, ${native ? "the Mac's checkbox" : "ours"}" tabindex="-1" style="transform: translate(-${x}px, -${y}px)" data-ip-base="./${f}.html?embed${q ? `&amp;${q}` : ""}"></iframe></div>
           </figure>`;
 };
-// the frames and their Open links follow the bar's theme and density, as on the icon packs page
+// the frames and their Open links follow the bar's theme and density
 const SYNC_JS = `{
   const sync = () => {
     const here = new URLSearchParams(location.search); here.delete("show"); here.delete("cb");

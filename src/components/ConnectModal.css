@@ -26,7 +26,7 @@
 .cx form[data-testing] .field { border-color: transparent; color: transparent; caret-color: transparent; background: linear-gradient(100deg, transparent 40%, light-dark(color-mix(in srgb, var(--color-paper) 70%, transparent), color-mix(in srgb, var(--color-ink) 9%, transparent)) 50%, transparent 60%) fixed, color-mix(in srgb, var(--color-ink) 9%, transparent); background-size: 300% 100%, auto; animation: cx-sk 1.6s ease-in-out infinite; }
 .cx form[data-testing] .field::placeholder { color: transparent; }
 .cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.select-chev, .cx-eye, .field > *) { visibility: hidden; }
-.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.check, .help, .cx-save, .seg, .btn) { opacity: 0.45; }
+.cx form[data-testing] :is(.cxn-id, .cx-panel) :is(.check, .help, .seg, .btn) { opacity: 0.45; }
 @keyframes cx-sk { from { background-position: 100% 0, 0 0; } 70%, to { background-position: -50% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) { .cx form[data-testing] .field { animation: none; background: color-mix(in srgb, var(--color-ink) 9%, transparent); } }
 /* New connection, data-source layout: name and colour on top, tabs, then right-aligned labels with fields to their right.

@@ -39,7 +39,6 @@
 .about-res dt { color: var(--j-key); }
 .about-res dt::after { content: ":"; color: var(--j-punct); }
 .about-res dd { margin: 0; color: var(--color-ink); }
-.about-res dd.deny { color: var(--color-error); }
 /* the whole query is the point, so it wraps instead of ending in an ellipsis; the status stays on its first line */
 .about-res-line:has(.about-sql) { align-items: baseline; }
 .about-res-line .about-sql { flex: 1; min-width: 0; white-space: normal; overflow-wrap: anywhere; font: inherit; color: var(--color-ink-2); }

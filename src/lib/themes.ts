@@ -142,7 +142,6 @@ export function schemeTokens(s: Scheme): Record<string, string> {
     "--color-accent-soft": mix(B, accent, 0.14),
     "--color-link": txt(blue),
     "--color-focus": fit(blue, B, 3),
-    "--color-bar": accent,
     "--color-ok": txt(green),
     "--color-redir": txt(cyan),
     "--color-error": txt(red),
@@ -158,12 +157,6 @@ export function schemeTokens(s: Scheme): Record<string, string> {
     "--m-patch": txt(magenta),
     "--m-delete": txt(red),
     "--m-head": txt(yellow),
-    "--m-options": txt(mix(magenta, red, 0.5)),
-    "--m-other": muted,
-    // GraphQL keeps its own pink in every scheme: only its lightness follows the background
-    "--m-gql": dark ? "#ff4fb8" : "#c4007f",
-    // Kafka keeps its black and white in every scheme: asphalt on light backgrounds, clouds on dark
-    "--m-kafka": dark ? "var(--tag-clouds)" : "var(--tag-asphalt)",
     "--j-key": txt(red),
     "--j-str": txt(green),
     "--j-num": txt(orange),

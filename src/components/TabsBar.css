@@ -79,7 +79,6 @@
 .side-toggle:hover, .tab-add:hover { background: transparent; color: var(--color-ink); }
 /* centred with the environment picker beside it */
 .side-toggle { margin-right: calc(var(--space-sm) * -1 + var(--space-2xs)); }
-.layout-toggle + .env-group { margin-left: var(--space-2xs); }
 /* the write guard of the open connection: a level picker and menu */
 .guard .env-picker .ico:last-child { width: 14px; height: 14px; color: var(--color-muted); }
 /* passphrase protection on: a fingerprint beside the guard's label */

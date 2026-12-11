@@ -14,6 +14,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **Things move instead of jumping.** Carets turn as a folder opens, tree rows and Home's groups glide open and shut, the query and results panes slide to their title line, the sidebar and the console history slide open and shut, and the line under Rows, Columns, Indexes and the rest slides to the tab you pick, as the fill does in switches like This schema / Whole database and All / You / ypacapy, the Connect form's tabs, the Settings list and the rail. With Reduce motion on in macOS it all happens at once.
 - **Our own checkboxes.** Checkboxes are drawn from Phosphor's duotone square and check-square, in the theme's accent, and the check pops in. The on/off switches are unchanged.
 
+### Removed
+
+- **Windows and Linux builds are paused.** This release is built for macOS only. The Windows and Linux code stays in, and their builds come back in a later release.
+
 ## [0.1.6] - 2026-12-10
 
 ### Added

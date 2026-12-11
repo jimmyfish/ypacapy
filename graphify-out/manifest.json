@@ -264,15 +264,15 @@
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1796895407.999787,
-    "seen": 1796895482.228641,
-    "ast_hash": "8e02ca6cb6d7a34b32050dd689e71825",
+    "mtime": 1796922274.6427212,
+    "seen": 1796922279.958061,
+    "ast_hash": "c4ca8c6fc95a8e3f5251115ee4fbc164",
     "semantic_hash": ""
   },
   "CLAUDE.md": {
-    "mtime": 1796895407.999787,
-    "seen": 1796895482.228642,
-    "ast_hash": "8e02ca6cb6d7a34b32050dd689e71825",
+    "mtime": 1796922274.6427212,
+    "seen": 1796922279.958078,
+    "ast_hash": "c4ca8c6fc95a8e3f5251115ee4fbc164",
     "semantic_hash": ""
   },
   "index.html": {
@@ -330,15 +330,15 @@
     "semantic_hash": ""
   },
   ".github/workflows/cache.yml": {
-    "mtime": 1796899003.0330813,
-    "seen": 1796899719.491667,
-    "ast_hash": "6e98e1a359c20f563dd368e522983368",
+    "mtime": 1796922141.9213257,
+    "seen": 1796922144.525886,
+    "ast_hash": "ac56119510c8005ad58c12551a140015",
     "semantic_hash": ""
   },
   ".github/workflows/release.yml": {
-    "mtime": 1796899003.032983,
-    "seen": 1796899719.4917,
-    "ast_hash": "b8eaa9c196b0f6c9d3c2d26676a766ef",
+    "mtime": 1796922141.92503,
+    "seen": 1796922144.5259311,
+    "ast_hash": "ac501c228860fa69255ac0a087a40e02",
     "semantic_hash": ""
   },
   "src/build.ts": {
@@ -3006,9 +3006,9 @@
     "semantic_hash": ""
   },
   "TODO.md": {
-    "mtime": 1796895096.978923,
-    "seen": 1796895341.865698,
-    "ast_hash": "8f6dce7d057e235e3a1b9d64553bc70b",
+    "mtime": 1796921960.66192,
+    "seen": 1796921963.365955,
+    "ast_hash": "907b9256af8c3818cc97ad5a90bb307b",
     "semantic_hash": ""
   },
   "src/bindings/Target.ts": {

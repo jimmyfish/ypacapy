@@ -11,7 +11,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 ### Changed
 
 - **Softer icons.** Every UI icon now comes from Phosphor's duotone set (MIT) instead of Lucide: a round line with a light fill behind it. The ×, + and ✓ and the sidebar toggle are ypacapy's own, drawn in Phosphor's style without the tinted square its set puts behind them, and every icon sits on the same centre line as the text beside it. Engine icons stay ypacapy's own drawings.
-- **Things move instead of jumping.** Carets turn as a folder opens, tree rows and Home's groups glide open and shut, the query and results panes slide to their title line, the sidebar and the console history slide open and shut, and the line under Rows, Columns, Indexes and the rest slides to the tab you pick, as the fill does in switches like This schema / Whole database and All / You / ypacapy. With Reduce motion on in macOS it all happens at once.
+- **Things move instead of jumping.** Carets turn as a folder opens, tree rows and Home's groups glide open and shut, the query and results panes slide to their title line, the sidebar and the console history slide open and shut, and the line under Rows, Columns, Indexes and the rest slides to the tab you pick, as the fill does in switches like This schema / Whole database and All / You / ypacapy, the Connect form's tabs, the Settings list and the rail. With Reduce motion on in macOS it all happens at once.
+- **Our own checkboxes.** Checkboxes are drawn from Phosphor's duotone square and check-square, in the theme's accent, and the check pops in. The on/off switches are unchanged.
 
 ## [0.1.6] - 2026-12-10
 

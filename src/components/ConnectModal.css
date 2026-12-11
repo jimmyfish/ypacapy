@@ -80,6 +80,11 @@
 .cxn .cx-tabs .subtab[aria-selected="true"] { background: var(--color-thumb); color: var(--color-ink); font-weight: 600; box-shadow: 0 1px 2px var(--color-shadow); }
 .cxn .cx-tabs .subtab[aria-selected="true"] .ico { color: var(--color-link); }
 .cxn .cx-tabs .subtab:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; transition: none; }
+/* the picked tab's pill slides from tab to tab (SegThumb); the tab's own fill steps aside */
+.cxn .cx-tabs[data-thumb] { position: relative; }
+.cxn .cx-tabs[data-thumb] .subtab { position: relative; z-index: 1; }
+.cxn .cx-tabs[data-thumb] .subtab[aria-selected="true"] { background: none; box-shadow: none; }
+.cxn .cx-tabs .seg-thumb { border-radius: 8px; }
 /* the grid: labels on the left, left-aligned and quiet; the panel scrolls with no visible bar */
 .cxn .cx-panel { min-height: 420px; padding-bottom: var(--space-md); scrollbar-width: none; }
 .cxn .cx-panel::-webkit-scrollbar { display: none; }

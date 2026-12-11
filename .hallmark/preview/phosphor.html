@@ -177,6 +177,7 @@
     <option value="./modals.html">Modals</option>
     <option value="./empty.html">Empty states</option>
     <option value="./icons.html">Engine icons</option>
+    <option value="./checkbox.html">Checkbox (proposal)</option>
     <option value="./packs.html">Icon packs</option>
     <option value="./solar.html">All screens in Solar</option>
     <option value="./phosphor.html" selected>All screens in Phosphor</option>
@@ -231,7 +232,7 @@
         </div>
       </div>
     </section>
-    <nav class="sol-toc" aria-label="Screens"><a class="link" href="#sol-home">Home</a><a class="link" href="#sol-index">Query</a><a class="link" href="#sol-quickopen">Quick open</a><a class="link" href="#sol-table">Table</a><a class="link" href="#sol-diagram">Diagram</a><a class="link" href="#sol-sizes">Schema sizes</a><a class="link" href="#sol-ddl">Schema DDL</a><a class="link" href="#sol-mssql">SQL Server</a><a class="link" href="#sol-oracle">Oracle</a><a class="link" href="#sol-cockroach">CockroachDB</a><a class="link" href="#sol-supabase">Supabase</a><a class="link" href="#sol-clickhouse">ClickHouse</a><a class="link" href="#sol-duckdb">DuckDB</a><a class="link" href="#sol-cassandra">Cassandra</a><a class="link" href="#sol-dynamodb">DynamoDB</a><a class="link" href="#sol-dyntable">DynamoDB table</a><a class="link" href="#sol-mongo">MongoDB</a><a class="link" href="#sol-collection">Collection</a><a class="link" href="#sol-redis">Redis</a><a class="link" href="#sol-key">Key</a><a class="link" href="#sol-elastic">Elasticsearch</a><a class="link" href="#sol-esindex">Index</a><a class="link" href="#sol-qdrant">Qdrant</a><a class="link" href="#sol-qcollection">Points</a><a class="link" href="#sol-settings">Settings</a><a class="link" href="#sol-connect">New connection</a><a class="link" href="#sol-import">Import from clipboard</a><a class="link" href="#sol-updates">Updates</a><a class="link" href="#sol-tasks">Task manager</a><a class="link" href="#sol-console">Console history</a><a class="link" href="#sol-about">About</a><a class="link" href="#sol-modals">Modals</a><a class="link" href="#sol-empty">Empty states</a><a class="link" href="#sol-copy">Copy buttons</a></nav>
+    <nav class="sol-toc" aria-label="Screens"><a class="link" href="#sol-home">Home</a><a class="link" href="#sol-index">Query</a><a class="link" href="#sol-quickopen">Quick open</a><a class="link" href="#sol-table">Table</a><a class="link" href="#sol-diagram">Diagram</a><a class="link" href="#sol-sizes">Schema sizes</a><a class="link" href="#sol-ddl">Schema DDL</a><a class="link" href="#sol-mssql">SQL Server</a><a class="link" href="#sol-oracle">Oracle</a><a class="link" href="#sol-cockroach">CockroachDB</a><a class="link" href="#sol-supabase">Supabase</a><a class="link" href="#sol-clickhouse">ClickHouse</a><a class="link" href="#sol-duckdb">DuckDB</a><a class="link" href="#sol-cassandra">Cassandra</a><a class="link" href="#sol-dynamodb">DynamoDB</a><a class="link" href="#sol-dyntable">DynamoDB table</a><a class="link" href="#sol-mongo">MongoDB</a><a class="link" href="#sol-collection">Collection</a><a class="link" href="#sol-redis">Redis</a><a class="link" href="#sol-key">Key</a><a class="link" href="#sol-elastic">Elasticsearch</a><a class="link" href="#sol-esindex">Index</a><a class="link" href="#sol-qdrant">Qdrant</a><a class="link" href="#sol-qcollection">Points</a><a class="link" href="#sol-settings">Settings</a><a class="link" href="#sol-connect">New connection</a><a class="link" href="#sol-import">Import from clipboard</a><a class="link" href="#sol-updates">Updates</a><a class="link" href="#sol-tasks">Task manager</a><a class="link" href="#sol-console">Console history</a><a class="link" href="#sol-about">About</a><a class="link" href="#sol-modals">Modals</a><a class="link" href="#sol-empty">Empty states</a><a class="link" href="#sol-checkbox">Checkbox (proposal)</a><a class="link" href="#sol-copy">Copy buttons</a></nav>
     <section class="sol-screen" id="sol-home" aria-labelledby="sol-home-h">
       <header class="sol-head">
         <h2 id="sol-home-h">Home</h2>
@@ -529,6 +530,13 @@
       </header>
       <div class="sol-frame"><iframe title="Empty states, Phosphor icons" loading="lazy" data-sol-url="./empty.html?embed&amp;icons=ph&amp;show=all" src="./empty.html?embed&amp;icons=ph&amp;show=all"></iframe></div>
     </section>
+    <section class="sol-screen" id="sol-checkbox" aria-labelledby="sol-checkbox-h">
+      <header class="sol-head">
+        <h2 id="sol-checkbox-h">Checkbox (proposal)</h2>
+        <a class="link" data-sol-url="./checkbox.html?icons=ph" href="./checkbox.html?icons=ph">Open the whole screen</a>
+      </header>
+      <div class="sol-frame"><iframe title="Checkbox (proposal), Phosphor icons" loading="lazy" data-sol-url="./checkbox.html?embed&amp;icons=ph" src="./checkbox.html?embed&amp;icons=ph"></iframe></div>
+    </section>
     <section class="sol-screen" id="sol-copy" aria-labelledby="sol-copy-h">
       <header class="sol-head">
         <h2 id="sol-copy-h">Copy buttons</h2>
@@ -546,6 +554,8 @@
   const q = new URLSearchParams(location.search);
   // ?embed: the screen inside another preview page (the icon packs' real screens), without the bar
   if (q.has("embed")) root.dataset.embed = "";
+  // ?cb=native: the Mac's checkbox in place of ours, for the checkbox page's before frames
+  if (q.get("cb") === "native") root.dataset.cb = "native";
   // Motion (proposal 2026-12-11, the owner: "everything should not be bababam"): what opens and shuts glides.
   // glide(els, change) notes where each element sits, runs the change, and before the next paint (after every click
   // handler, so a page script that hides more rows counts) moves each from its old place to its new one; one that
@@ -579,14 +589,16 @@
   }
   // Switches (.seg: This schema / Whole database, Light / Dark, ...): one thumb per switch slides to the picked
   // option and takes its width, instead of one button's fill going off and the next one's on. It's sized to where it
-  // goes and slides from where it was (transform only); without scripting the buttons' own fill shows.
-  $$(".seg").forEach((seg) => {
+  // goes and slides from where it was (transform only); without scripting the buttons' own fill shows. The same thumb
+  // slides in the Connect form's tabs, the Settings nav and the rail.
+  const PICKED = 'button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"]))';
+  $$(".seg, .cx-tabs, .settings > ul, .rail").forEach((seg) => {
     const th = document.createElement("span");
     th.className = "seg-thumb"; th.setAttribute("aria-hidden", "true");
     seg.append(th); seg.dataset.thumb = "";
     let at = null;
     const place = (slide) => {
-      const b = $('button[aria-pressed="true"]', seg);
+      const b = $(PICKED, seg);
       if (!b?.offsetWidth) { th.style.opacity = "0"; at = null; return; }
       const to = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight };
       if (at && at.x === to.x && at.y === to.y && at.w === to.w && at.h === to.h) return;
@@ -595,7 +607,7 @@
       at = to;
     };
     place(false);
-    new MutationObserver(() => place(true)).observe(seg, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
+    new MutationObserver(() => place(true)).observe(seg, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-selected", "aria-current"] });
     new ResizeObserver(() => place(false)).observe(seg);
   });
   // Subtabs (Rows, Columns, Indexes, ...; Results, Messages): one bar per strip slides under the picked tab and takes its

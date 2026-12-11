@@ -9,6 +9,7 @@ import { Toolbar } from "./ResultTools";
 import { CircleCheck, CircleSlash } from "./Icon";
 import { EmptyState, Obj } from "./EmptyState";
 import { DocCards } from "./DocCards";
+import { SegThumb } from "./SegThumb";
 
 /*
  * A query tab's done run as a family shows it before the shared table (QueryResults' rowsBody): a REST engine's
@@ -28,6 +29,7 @@ export function ResultSetSeg({ sets, shown, onPick, noun, label = noun }: { sets
           {noun} {i + 1}
         </button>
       ))}
+      <SegThumb />
     </div>
   );
 }

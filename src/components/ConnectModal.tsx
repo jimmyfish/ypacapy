@@ -374,6 +374,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
               {k === "ssl" ? can.tlsTab : label}
             </button>
           ))}
+          <SegThumb />
         </div>
 
         <div className="cx-panel" role="tabpanel" id="cp-general" aria-labelledby="ct-general" hidden={tab !== "general"}>

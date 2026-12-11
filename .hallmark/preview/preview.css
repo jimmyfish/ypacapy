@@ -186,3 +186,13 @@ body { display: flex; flex-direction: column; }
 .sol-own-was::before { content: "Phosphor"; margin-right: 4px; color: var(--color-muted); font-size: var(--text-xs); }
 .sol-own-now::before { content: "Ours"; margin-right: 4px; color: var(--color-muted); font-size: var(--text-xs); }
 .sol-own .ico { width: auto; height: auto; }
+/* the checkbox page: a board of states, the Mac's beside ours */
+.cb-board { display: grid; max-width: 640px; border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); }
+.cb-row { display: grid; grid-template-columns: 220px minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: var(--space-md); padding: var(--space-sm) var(--space-md); border-top: 1px solid var(--color-rule); font-size: var(--text-sm); }
+.cb-row:first-child { border-top: none; }
+.cb-head { color: var(--color-muted); font-size: var(--text-xs); }
+.cb-try { display: inline-flex; align-items: center; gap: var(--space-xs); cursor: pointer; }
+.cb-try input { margin: 0; }
+.cb-try:has(input:disabled) { cursor: not-allowed; color: var(--color-muted); }
+.cb-dlgs { display: grid; gap: var(--space-xs); max-width: 900px; margin: 0; padding: 0; list-style: none; font-size: var(--text-sm); }
+.cb-dlgs .link { margin-left: var(--space-xs); }

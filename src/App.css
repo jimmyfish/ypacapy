@@ -13,6 +13,11 @@
 .rail-item:hover { color: var(--color-ink); background: var(--color-paper-3); }
 .rail-item[aria-current="page"] { color: var(--color-link); background: var(--color-accent-soft); }
 .rail-item:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+/* the picked section's fill slides from item to item (SegThumb); the item's own fill steps aside */
+.rail[data-thumb] { position: relative; }
+.rail[data-thumb] .rail-item { position: relative; z-index: 1; }
+.rail[data-thumb] .rail-item[aria-current="page"] { background: none; }
+.rail .seg-thumb { border-radius: var(--radius-control); background: var(--color-accent-soft); box-shadow: none; }
 .app-strip { grid-column: 1 / -1; display: flex; align-items: center; min-width: 0; padding-left: 84px; -webkit-user-select: none; user-select: none; }
 /* Windows and Linux: the OS draws its own title bar above the window, so no gap for traffic lights (main.tsx sets data-platform) */
 :root[data-platform="windows"] .app-strip, :root[data-platform="linux"] .app-strip { padding-left: var(--space-md); }

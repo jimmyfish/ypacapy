@@ -48,3 +48,8 @@
 .set-pane h3 + .set-list + h3 { margin-top: var(--space-lg); }
 .pane-note { margin-bottom: var(--space-sm); color: var(--color-muted); max-width: 64ch; }
 .set-pane h3 .cx-h-note { margin-left: var(--space-2xs); font-size: var(--text-sm); }
+/* the nav's highlight slides from section to section (SegThumb); the picked button's own fill steps aside */
+.set-dlg .settings ul[data-thumb] { position: relative; }
+.set-dlg .settings ul[data-thumb] li > button { position: relative; z-index: 1; }
+.set-dlg .settings ul[data-thumb] li > button:is([aria-current="page"], [aria-current="true"]) { background: none; }
+.set-dlg .settings ul .seg-thumb { border-radius: var(--radius-control); background: var(--color-accent-soft); box-shadow: none; }

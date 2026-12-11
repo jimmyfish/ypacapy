@@ -17,6 +17,7 @@ import { pages as dynamodbPages } from "./dynamodb-pages.mjs";
 import { pages as supabasePages } from "./supabase-pages.mjs";
 import { pages as oraclePages } from "./oracle-pages.mjs";
 import { pages as iconPackPages, packPage, ALL_SCREENS } from "./icon-packs-pages.mjs";
+import { pages as checkboxPages } from "./checkbox-pages.mjs";
 import { packsScript } from "./icon-packs.mjs";
 import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
@@ -3765,6 +3766,7 @@ pages["console.html"] = page({
 Object.assign(pages, mssqlPages, cockroachPages, clickhousePages, duckdbPages, cassandraPages, dynamodbPages, supabasePages, oraclePages);
 // icon packs (proposal, 2026-12-11): every UI icon in Lucide and the three proposed packs
 Object.assign(pages, iconPackPages);
+Object.assign(pages, checkboxPages);
 
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon

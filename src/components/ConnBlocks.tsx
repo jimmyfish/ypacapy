@@ -6,6 +6,7 @@ import { ORACLE_PRIV_HELP } from "../lib/engine/oracle";
 import type { AwsAuth, Conn, OraclePrivilege, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";
+import { SegThumb } from "./SegThumb";
 
 /** The Connect dialog's blocks of an engine's own fields, as its row in lib/connSpec.ts names them. */
 
@@ -144,6 +145,7 @@ function OracleBy({ draft, set, untest }: BlockProps) {
           <button type="button" aria-pressed={draft.oracleSid} onClick={() => by(true)}>
             SID
           </button>
+          <SegThumb />
         </span>
       </span>
     </>
@@ -271,6 +273,7 @@ export function AwsFields({ draft, set, mark, untest, password, setPassword, con
           <button type="button" aria-pressed={keys} onClick={() => pick("keys")}>
             Access key
           </button>
+          <SegThumb />
         </span>
       </span>
       {keys ? (

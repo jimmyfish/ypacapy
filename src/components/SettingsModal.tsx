@@ -12,6 +12,7 @@ import { ConsolePane } from "./settings/ConsolePane";
 import { SecurityPane } from "./settings/SecurityPane";
 import { DataPane } from "./settings/DataPane";
 import { UpdatesPane } from "./settings/UpdatesPane";
+import { SegThumb } from "./SegThumb";
 
 // ---------- Settings ----------
 // The shell (nav, head, Escape) and the PANES table; each pane is its own file in ./settings.
@@ -73,6 +74,7 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
           {conn && PANES.filter((p) => p.conn).map(navItem)}
           {conn && <li className="group">Global</li>}
           {PANES.filter((p) => !p.conn).map(navItem)}
+          <SegThumb />
         </ul>
         {pane.conn ? conn && <pane.Pane key={conn.id} conn={conn} /> : <pane.Pane />}
       </div>

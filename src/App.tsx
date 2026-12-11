@@ -30,6 +30,7 @@ import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode
 import { EmptyState, Keys } from "./components/EmptyState";
 import { isMac, isMod, isOtherMod, keyLabel } from "./lib/platform";
 import { calm } from "./lib/motion";
+import { SegThumb } from "./components/SegThumb";
 
 export const SIDEBAR_DEFAULT = 296;
 const SIDEBAR_MIN = 220;
@@ -357,6 +358,7 @@ export default function App() {
             {rail("schema", "Schema", ListTree)}
             {rail("history", "History", HistoryIcon)}
             {rail("saved", "Saved queries", Bookmark)}
+            <SegThumb />
           </nav>
           {/* the sidebar stays mounted when hidden: its column goes to 0px and it slides under the edge (App.css) */}
           <div

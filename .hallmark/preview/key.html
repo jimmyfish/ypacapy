@@ -177,6 +177,7 @@
     <option value="./modals.html">Modals</option>
     <option value="./empty.html">Empty states</option>
     <option value="./icons.html">Engine icons</option>
+    <option value="./checkbox.html">Checkbox (proposal)</option>
     <option value="./packs.html">Icon packs</option>
     <option value="./solar.html">All screens in Solar</option>
     <option value="./phosphor.html">All screens in Phosphor</option>
@@ -788,6 +789,8 @@
   const q = new URLSearchParams(location.search);
   // ?embed: the screen inside another preview page (the icon packs' real screens), without the bar
   if (q.has("embed")) root.dataset.embed = "";
+  // ?cb=native: the Mac's checkbox in place of ours, for the checkbox page's before frames
+  if (q.get("cb") === "native") root.dataset.cb = "native";
   // Motion (proposal 2026-12-11, the owner: "everything should not be bababam"): what opens and shuts glides.
   // glide(els, change) notes where each element sits, runs the change, and before the next paint (after every click
   // handler, so a page script that hides more rows counts) moves each from its old place to its new one; one that
@@ -821,14 +824,16 @@
   }
   // Switches (.seg: This schema / Whole database, Light / Dark, ...): one thumb per switch slides to the picked
   // option and takes its width, instead of one button's fill going off and the next one's on. It's sized to where it
-  // goes and slides from where it was (transform only); without scripting the buttons' own fill shows.
-  $$(".seg").forEach((seg) => {
+  // goes and slides from where it was (transform only); without scripting the buttons' own fill shows. The same thumb
+  // slides in the Connect form's tabs, the Settings nav and the rail.
+  const PICKED = 'button:is([aria-pressed="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"]))';
+  $$(".seg, .cx-tabs, .settings > ul, .rail").forEach((seg) => {
     const th = document.createElement("span");
     th.className = "seg-thumb"; th.setAttribute("aria-hidden", "true");
     seg.append(th); seg.dataset.thumb = "";
     let at = null;
     const place = (slide) => {
-      const b = $('button[aria-pressed="true"]', seg);
+      const b = $(PICKED, seg);
       if (!b?.offsetWidth) { th.style.opacity = "0"; at = null; return; }
       const to = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight };
       if (at && at.x === to.x && at.y === to.y && at.w === to.w && at.h === to.h) return;
@@ -837,7 +842,7 @@
       at = to;
     };
     place(false);
-    new MutationObserver(() => place(true)).observe(seg, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
+    new MutationObserver(() => place(true)).observe(seg, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-selected", "aria-current"] });
     new ResizeObserver(() => place(false)).observe(seg);
   });
   // Subtabs (Rows, Columns, Indexes, ...; Results, Messages): one bar per strip slides under the picked tab and takes its

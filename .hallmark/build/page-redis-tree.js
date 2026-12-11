@@ -7,7 +7,7 @@
     const apply = () => {
       n.textContent = on() ? n.dataset.ttl : n.dataset.all;
       // folders show open while the mode opens them, and go back to their own state after
-      $$("#tree [data-group]").forEach((g) => { $("use", g).setAttribute("href", on() || g.getAttribute("aria-expanded") === "true" ? "#i-chevron-down" : "#i-chevron-right"); });
+      $$("#tree [data-group]").forEach((g) => g.toggleAttribute("data-show-open", on()));
       if (!on()) return;
       const q = filter.value.trim().toLowerCase();
       const hit = (r) => r.hasAttribute("data-ttl") && (!q || $(".name", r).textContent.toLowerCase().includes(q));

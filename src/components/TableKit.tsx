@@ -6,6 +6,7 @@ import { outcomeOf } from "../lib/runState";
 import { duration } from "../lib/time";
 import type { TableTab } from "../types";
 import { ChevronDown, ico } from "./Icon";
+import { SubtabInk } from "./SubtabInk";
 
 /*
  * What every table-like tab (a table, a collection, an index, a Qdrant collection) is made of: its page size, the
@@ -107,6 +108,7 @@ export function TabFrame({ name, path, nav, tabs, view, onView, busy, ms, hint, 
             {meta}
           </span>
           {trail}
+          <SubtabInk />
         </nav>
         {children}
       </section>

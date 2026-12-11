@@ -1,5 +1,5 @@
 import "./QueryPane.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isDirty, useCurrent, useStore } from "../store";
 import { family } from "../lib/engines";
 import { caps, ENGINE_NAME } from "../lib/caps";
@@ -17,6 +17,7 @@ import { EngineTag } from "./EngineIcon";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
 import { useRunKey } from "../lib/useRunKey";
+import { calm } from "../lib/motion";
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -163,6 +164,46 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const toggleFold = (which: Fold) => st.updateTab(tab.id, "query", { fold: fold === which ? undefined : which });
   // a run never answers into a folded pane: the store opens the results when one starts (patchTab)
 
+  // Folding slides (QueryPane.css): each pane's floor is its title line or tab strip (--fold-ed, --fold-res, measured
+  // here), so a fold is its flex-grow going to 0 while the other takes the room; data-moving clips both panes for the
+  // slide only, data-drag (startDrag) turns the slide off while the divider is dragged
+  const body = useRef<HTMLDivElement>(null);
+  const live = !!session;
+  useLayoutEffect(() => {
+    const wb = body.current;
+    const top = wb?.querySelector<HTMLElement>(":scope > .req-pane");
+    const res = wb?.querySelector<HTMLElement>(":scope > .response");
+    const edHead = top?.querySelector<HTMLElement>(":scope > .req-title");
+    const resHead = res?.querySelector<HTMLElement>(":scope > .subtabs");
+    if (!wb || !top || !res || !edHead || !resHead) return;
+    const floor = (pane: HTMLElement, head: HTMLElement) => {
+      const cs = getComputedStyle(pane);
+      return `${head.getBoundingClientRect().bottom - pane.getBoundingClientRect().top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth)}px`;
+    };
+    const floors = () => {
+      wb.style.setProperty("--fold-ed", floor(top, edHead));
+      wb.style.setProperty("--fold-res", floor(res, resHead));
+    };
+    floors();
+    const ro = new ResizeObserver(floors);
+    ro.observe(edHead);
+    ro.observe(resHead);
+    return () => ro.disconnect();
+  }, [live]);
+  const foldWas = useRef(fold);
+  useLayoutEffect(() => {
+    const wb = body.current;
+    if (foldWas.current === fold) return;
+    foldWas.current = fold;
+    if (!wb || calm()) return;
+    wb.dataset.moving = "";
+    const t = setTimeout(() => delete wb.dataset.moving, 260);
+    return () => {
+      clearTimeout(t);
+      delete wb.dataset.moving;
+    };
+  }, [fold]);
+
   const selection = () => {
     const el = editor.current;
     return el && el.selectionEnd > el.selectionStart ? tab.sql.slice(el.selectionStart, el.selectionEnd) : "";
@@ -206,20 +247,22 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = e.currentTarget;
     const wb = d.parentElement!;
-    const body = wb.getBoundingClientRect();
+    const box = wb.getBoundingClientRect();
+    // no slide while dragging: the panes follow the pointer
+    wb.dataset.drag = "";
     // Snap: dragged to within SNAP px of the editor's top (under Run and the title line) or of the results' strip, the
     // pane dims; let go there and it folds. The ratio goes back to where the drag began, so it opens at its old size.
     // From a folded pane, dragging out of its snap zone opens it; a nudge that stays in the zone leaves it folded.
     const SNAP = 40;
     const start = ratio;
     // the title line's bottom is the editor's top, folded or not (the section has no top padding)
-    const editorTop = (wb.querySelector(".req-pane > .req-title")?.getBoundingClientRect().bottom ?? body.top) - body.top;
+    const editorTop = (wb.querySelector(".req-pane > .req-title")?.getBoundingClientRect().bottom ?? box.top) - box.top;
     const stripH = wb.querySelector(".response > .subtabs")?.getBoundingClientRect().height ?? 0;
     let folded: Fold | null = fold ?? null;
     let snap: Fold | null = null;
     const move = (ev: PointerEvent) => {
-      const y = ev.clientY - body.top;
-      snap = y < editorTop + SNAP ? "editor" : body.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
+      const y = ev.clientY - box.top;
+      snap = y < editorTop + SNAP ? "editor" : box.height - y - d.offsetHeight < stripH + SNAP ? "results" : null;
       if (folded && snap === folded) return;
       if (folded) {
         st.updateTab(tab.id, "query", { fold: undefined });
@@ -227,10 +270,12 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
       }
       if (snap) wb.dataset.snap = snap;
       else delete wb.dataset.snap;
-      setRatio(Math.max(0.3, Math.min(3, (y / Math.max(1, body.height - y)) * 1.1)));
+      setRatio(Math.max(0.3, Math.min(3, (y / Math.max(1, box.height - y)) * 1.1)));
     };
     const up = (ev: PointerEvent) => {
       delete wb.dataset.snap;
+      // the drag is over: a fold on release slides
+      delete wb.dataset.drag;
       if (snap && snap !== folded && ev.type === "pointerup") {
         setRatio(start);
         st.updateTab(tab.id, "query", { fold: snap });
@@ -259,8 +304,9 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const pagedRun = pagesOn(tab.run.outcome, tab.offset ?? 0, engine);
   if (!session) return null;
   return (
-    <div className="work-body" data-fold={fold}>
-      <div className="req-pane" style={fold ? undefined : { flexGrow: ratio }}>
+    <div className="work-body" data-fold={fold} ref={body}>
+      {/* the folded editor's flex-grow goes to 0 (and slides); folded results keep the editor's ratio */}
+      <div className="req-pane" style={{ flexGrow: fold === "editor" ? 0 : ratio }}>
         <div className="request-line">
           <div className="url-field">
             <QueryContext tab={tab} />

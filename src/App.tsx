@@ -1,5 +1,5 @@
 import "./App.css";
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { topModal, useCurrent, useStore, type SideView } from "./store";
 import { Sidebar } from "./components/Sidebar";
@@ -29,6 +29,7 @@ import { family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
 import { isMac, isMod, isOtherMod, keyLabel } from "./lib/platform";
+import { calm } from "./lib/motion";
 
 export const SIDEBAR_DEFAULT = 296;
 const SIDEBAR_MIN = 220;
@@ -227,6 +228,18 @@ export default function App() {
   const [liveSide, setLiveSide] = useState<{ width: number; hidden: boolean } | null>(null);
   const sideWidth = liveSide?.width ?? settings.sidebarWidth ?? SIDEBAR_DEFAULT;
   const sideHidden = liveSide?.hidden ?? !!settings.sidebarHidden;
+  // Hiding or showing the sidebar slides its column (App.css); the sidebar clips its content only while it slides or
+  // is hidden, so its resize grip can still reach past the edge. A drag hides it at once (no slide while dragging).
+  const [sideMoving, setSideMoving] = useState(false);
+  const sideWas = useRef(sideHidden);
+  useLayoutEffect(() => {
+    if (sideWas.current === sideHidden) return;
+    sideWas.current = sideHidden;
+    if (liveSide || calm()) return setSideMoving(false);
+    setSideMoving(true);
+    const t = setTimeout(() => setSideMoving(false), 260);
+    return () => clearTimeout(t);
+  }, [sideHidden]);
   useTypeTokens();
   useTheme();
 
@@ -345,8 +358,14 @@ export default function App() {
             {rail("history", "History", HistoryIcon)}
             {rail("saved", "Saved queries", Bookmark)}
           </nav>
-          <div className="panel" style={{ gridTemplateColumns: sideHidden ? "minmax(0, 1fr)" : `${sideWidth}px minmax(0, 1fr)` }}>
-            {!sideHidden && <Sidebar view={side} onResizeStart={startSideResize} />}
+          {/* the sidebar stays mounted when hidden: its column goes to 0px and it slides under the edge (App.css) */}
+          <div
+            className={sideHidden ? "panel no-side" : "panel"}
+            data-drag={liveSide ? "" : undefined}
+            data-moving={sideMoving ? "" : undefined}
+            style={{ gridTemplateColumns: `${sideHidden ? 0 : sideWidth}px minmax(0, 1fr)`, "--side-w": `${sideWidth}px` } as React.CSSProperties}
+          >
+            <Sidebar view={side} onResizeStart={startSideResize} />
             <main className="work">
               <TabsBar />
               <LinkBar />

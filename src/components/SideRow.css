@@ -4,3 +4,7 @@
 .row:hover .row-more, .row:focus-within .row-more, .row.menu-open .row-more { display: inline-grid; }
 .row.menu-open { background: var(--color-paper-3); }
 .row.menu-open .row-more { background: var(--color-paper-2); color: var(--color-ink); }
+/* a folder's caret turns, it never swaps: one right-pointing chevron, turned down while the folder is open */
+.row-main > .caret { transition: transform var(--dur-micro) var(--ease-out); }
+.row-main[aria-expanded="true"] > .caret { transform: rotate(90deg); }
+@media (prefers-reduced-motion: reduce) { .row-main > .caret { transition: none; } }

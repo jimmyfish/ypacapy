@@ -1,6 +1,6 @@
 import "./EmptyState.css";
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { IconType } from "./Icon";
 import { X, ico } from "./Icon";
 import { keyParts } from "../lib/platform";
 import { Onsen } from "./Onsen";
@@ -25,7 +25,7 @@ export function EmptyState({
   size,
 }: {
   tone?: "yet" | "empty" | "match" | "done" | "stop" | "error";
-  icon?: LucideIcon;
+  icon?: IconType;
   capy?: boolean;
   title: ReactNode;
   line?: ReactNode;
@@ -99,7 +99,7 @@ export function QueryChip({ q, label = "Clear the filter", onClear }: { q: strin
 }
 
 /** A line where a list would be (no indexes, no fields): a dashed slot. */
-export function EmptyRow({ icon: Icon, title, line }: { icon: LucideIcon; title: ReactNode; line?: ReactNode }) {
+export function EmptyRow({ icon: Icon, title, line }: { icon: IconType; title: ReactNode; line?: ReactNode }) {
   return (
     <div className="es-row">
       <Icon {...ico} />

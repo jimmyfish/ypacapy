@@ -1,6 +1,6 @@
 import "./Ask.css";
 import { useState, type ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { IconType } from "./Icon";
 import { useStore, type AskAlt, type AskEffect, type AskIcon, type AskSubject, type AskTone, type Modal } from "../store";
 import type { Approval, Warning } from "../types";
 import { family } from "../lib/engines";
@@ -47,7 +47,7 @@ import {
  * and the action in equal filled halves. The action says what it does, never OK.
  */
 
-const ICONS: Record<AskIcon, LucideIcon> = {
+const ICONS: Record<AskIcon, IconType> = {
   bookmark: Bookmark,
   "circle-alert": CircleAlert,
   database: Database,
@@ -301,7 +301,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
         : readOnly
           ? "It's a read, but it can bring back a lot of rows."
           : `It changes data or structure on ${conn}.`;
-  const [tone, Badge]: [AskTone | undefined, LucideIcon] = verify
+  const [tone, Badge]: [AskTone | undefined, IconType] = verify
     ? [undefined, Lock]
     : ask.final
       ? ["danger", Shredder]

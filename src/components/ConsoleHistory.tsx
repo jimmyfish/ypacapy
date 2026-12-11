@@ -1,5 +1,5 @@
 import "./ConsoleHistory.css";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { useConsoleLog, type ConsoleEntry } from "../lib/consoleLog";
 import { duration, stamp } from "../lib/time";
@@ -14,6 +14,7 @@ import { Segs } from "./Segs";
 import { useCopied } from "../lib/copyText";
 import { dragResize } from "../lib/dragResize";
 import { useModKey } from "../lib/useRunKey";
+import { SegThumb } from "./SegThumb";
 
 const NONE: ConsoleEntry[] = [];
 /** the log's height: what the last drag left (kept on this Mac), 160 px until then */
@@ -126,7 +127,7 @@ const FOLD_MS = 220;
  * Mounted on open, one frame closed and then open, so the unfold plays; on close they fold back and unmount after
  * FOLD_MS. Closed, they are inert: out of focus and the accessibility tree.
  */
-function Fold({ open, children }: { open: boolean; children: ReactNode }) {
+function Fold({ open, pane, children }: { open: boolean; pane?: boolean; children: ReactNode }) {
   const [mounted, setMounted] = useState(open);
   const [shown, setShown] = useState(open);
   useEffect(() => {
@@ -147,7 +148,7 @@ function Fold({ open, children }: { open: boolean; children: ReactNode }) {
   }, [open]);
   if (!mounted) return null;
   return (
-    <div className="ch-x" data-shown={shown} {...(shown ? {} : { inert: "" })}>
+    <div className={pane ? "ch-x ch-x--pane" : "ch-x"} data-shown={shown} {...(shown ? {} : { inert: "" })}>
       <div className="ch-x-in">{children}</div>
     </div>
   );
@@ -171,7 +172,7 @@ export function ConsoleHistory() {
   const [errs, setErrs] = useState(false);
   const [q, setQ] = useState("");
   const [opened, setOpened] = useState<Set<number>>(() => new Set());
-  const list = useRef<HTMLOListElement>(null);
+  const list = useRef<HTMLOListElement | null>(null);
   const stick = useRef(true);
   const history = conn ? family(conn.engine).history : null;
 
@@ -198,6 +199,11 @@ export function ConsoleHistory() {
     const l = list.current;
     if (open && l && stick.current) l.scrollTop = l.scrollHeight;
   }, [open, shown, height]);
+  // the log mounts a frame after it opens (Fold), so it goes to its newest as it arrives too
+  const listRef = useCallback((el: HTMLOListElement | null) => {
+    list.current = el;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, []);
 
   // drag the top edge: between H_MIN and most of the work area; the height is kept for next time
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -270,6 +276,7 @@ export function ConsoleHistory() {
               <button type="button" aria-pressed={who === "app"} title="Statements ypacapy wrote: table reads, saves, the schema tree, columns, autocomplete" onClick={() => setWho("app")}>
                 ypacapy
               </button>
+              <SegThumb />
             </div>
             <button type="button" className="ch-chip" aria-pressed={pings} title="Heartbeat pings" onClick={() => setPings(!pings)}>
               <Radio {...ico} />
@@ -295,7 +302,8 @@ export function ConsoleHistory() {
           <ChevronUp {...ico} />
         </button>
       </header>
-      {open && (
+      {/* the log slides up from the bar as it opens, and back as it closes (Fold, .ch-x--pane) */}
+      <Fold open={open} pane>
         <div className="ch-body" style={{ height }}>
           {cap === 0 ? (
             <div className="ch-none">
@@ -334,7 +342,7 @@ export function ConsoleHistory() {
             )}
             <ol
               className="ch-list"
-              ref={list}
+              ref={listRef}
               onScroll={(e) => {
                 const l = e.currentTarget;
                 stick.current = l.scrollHeight - l.scrollTop - l.clientHeight < 24;
@@ -367,7 +375,7 @@ export function ConsoleHistory() {
             </>
           )}
         </div>
-      )}
+      </Fold>
     </section>
   );
 }

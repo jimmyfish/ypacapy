@@ -6,9 +6,13 @@ const filt = { who: "all", pings: false, errs: false, q: "" };
 let engine = "pg", cleared = false, off = false, single = false;
 const list = () => lists[engine];
 
+// opening slides the log up from the bar, as a row's details unfold (.ch-x, grid rows 0fr to 1fr; 2026-12-11)
+const fold = document.createElement("div"), foldIn = document.createElement("div");
+fold.className = "ch-x ch-x--pane"; foldIn.className = "ch-x-in";
+body.before(fold); fold.append(foldIn); foldIn.append(body); body.hidden = false;
 function chOpen(open) {
   ch.dataset.open = String(open);
-  body.hidden = !open; tools.hidden = !open; peek.hidden = open;
+  fold.dataset.shown = String(open); fold.inert = !open; tools.hidden = !open; peek.hidden = open;
   $("#ch-toggle").setAttribute("aria-expanded", String(open));
   $("#ch-chev").setAttribute("aria-label", open ? "Close console history" : "Open console history");
   if (open) list().scrollTop = list().scrollHeight;

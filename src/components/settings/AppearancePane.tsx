@@ -10,6 +10,7 @@ import { SetItem } from "../ConnFields";
 import { SearchPicker, type SearchLook } from "../Picker";
 import { Hl, SetPicker, type PickItem } from "../SetPicker";
 import { Check, ChevronDown, CodeXml, RotateCcw, Table2, Type, ico } from "../Icon";
+import { SegThumb } from "../SegThumb";
 
 /** Fallback suggestions when the system font list is unavailable (browser dev build). */
 const UI_FONTS = ["SF Pro", "Helvetica Neue", "Avenir Next", "Inter", "Georgia"];
@@ -214,6 +215,7 @@ export function AppearancePane() {
                 {t[0].toUpperCase() + t.slice(1)}
               </button>
             ))}
+            <SegThumb />
           </div>
         </SetItem>
         {theme === "auto" ? (

@@ -1,8 +1,9 @@
 import "./SideRow.css";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useDismiss } from "../lib/usePopover";
+import { glide } from "../lib/motion";
 import { MenuList, type MenuItem } from "./MenuList";
-import { ChevronDown, ChevronRight, Ellipsis, ico, icoC } from "./Icon";
+import { ChevronRight, Ellipsis, ico, icoC } from "./Icon";
 
 export { SEP, type MenuItem } from "./MenuList";
 
@@ -91,8 +92,9 @@ export function FolderRow({
 }: Omit<RowProps, "children"> & { open: boolean; onToggle: () => void; label: ReactNode; icon?: ReactNode; count?: ReactNode; countTitle?: string; loading?: boolean }) {
   return (
     <Row {...row}>
-      <button type="button" className="row-main" aria-expanded={open} onClick={onToggle}>
-        {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
+      {/* the caret turns by CSS (aria-expanded); the rows under it glide in, the rows below glide down */}
+      <button type="button" className="row-main" aria-expanded={open} onClick={(e) => glide(e.currentTarget.closest<HTMLElement>(".tree"), onToggle)}>
+        <ChevronRight {...icoC("caret")} />
         {icon}
         <span className="name">{label}</span>
         {count !== undefined && count !== null && (

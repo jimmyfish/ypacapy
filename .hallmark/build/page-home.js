@@ -2,10 +2,13 @@
   const toggle = (sec, open) => {
     const b = $(".group-toggle", sec); if (!b) return;
     b.setAttribute("aria-expanded", String(open));
-    $("use", b).setAttribute("href", open ? "#i-chevron-down" : "#i-chevron-right");
     $(".projects", sec).hidden = !open;
   };
-  $$(".group-toggle").forEach((b) => b.addEventListener("click", () => toggle(b.closest(".conn-group"), b.getAttribute("aria-expanded") !== "true")));
+  // a click glides: the cards fade in or out, the groups below move up or down (common.js glide); the caret turns by CSS
+  $$(".group-toggle").forEach((b) => b.addEventListener("click", () => {
+    const sec = b.closest(".conn-group");
+    glide([...$$(".conn-group"), $(".projects", sec)], () => toggle(sec, b.getAttribute("aria-expanded") !== "true"));
+  }));
   // Rename group: the name turns into a field; Enter or leaving it keeps the name, Escape puts the old one back
   const rename = (sec, on) => {
     const t = $(".group-toggle", sec), f = $(".group-rename", sec);
@@ -56,7 +59,7 @@
         const open = !t || t.getAttribute("aria-expanded") === "true";
         $(".projects", sec).hidden = v ? false : !open;
         // the caret shows what is on screen: a folded group opened by the search points down
-        if (t) $("use", t).setAttribute("href", v || open ? "#i-chevron-down" : "#i-chevron-right");
+        if (t) t.toggleAttribute("data-show-open", !!v);
         if (n) any = true;
       });
     });

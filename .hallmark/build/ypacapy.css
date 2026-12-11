@@ -3,8 +3,15 @@
    ypacapy: what a database tool adds to the shared kit. Only tokens; no literal colours.
    ====================================================================== */
 .rail-mark { color: var(--color-link); }
-.panel.no-side { grid-template-columns: minmax(0, 1fr); }
-.panel.no-side > .sidebar { display: none; }
+/* Hiding the sidebar slides (2026-12-11): its column goes to 0px over --dur-short and the work area follows; the
+   sidebar's content keeps its width, so it slides under the edge instead of squeezing, and leaves focus once it's
+   gone (visibility waits for the slide). Reduced motion: at once. */
+.panel { transition: grid-template-columns var(--dur-short) var(--ease-out); }
+.panel.no-side { grid-template-columns: 0px minmax(0, 1fr); }
+.panel > .sidebar { overflow: clip; transition: visibility 0s; }
+.panel > .sidebar > * { min-width: calc(296px - 1px); }
+.panel.no-side > .sidebar { visibility: hidden; border-right-color: transparent; transition: visibility 0s linear var(--dur-short), border-color 0s linear var(--dur-short); }
+@media (prefers-reduced-motion: reduce) { .panel, .panel > .sidebar { transition: none; } }
 
 /* engine labels: coloured text like the method labels, never a chip */
 .e { font: 700 var(--text-xs)/1 var(--font-body); flex-shrink: 0; }
@@ -131,12 +138,18 @@
 /* the title line's bottom padding is the gap to the editor; the section's own top padding would double it */
 .req-pane > .req-title + .section { padding-top: 0; }
 .subtabs .fold-btn { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: calc(var(--space-xs) - var(--space-lg)); }
-.work-body[data-fold="editor"] > .req-pane { flex: 0 0 auto; }
-.work-body[data-fold="editor"] > .req-pane > .section { display: none; }
-.work-body[data-fold="editor"] > .response { flex: 1 1 0; }
-.work-body[data-fold="results"] > .response { flex: 0 0 auto; }
-.work-body[data-fold="results"] > .response > :not(.subtabs) { display: none; }
-.work-body[data-fold="results"] > .response .subtabs .sub-tools { display: none; }
+/* Folding slides (2026-12-11): each pane keeps a floor of its title line or tab strip (--fold-ed, --fold-res, measured
+   by common.js), so a fold is the pane's flex-grow going to 0 while the other takes the room, over --dur-short. The
+   folded pane's body fades and leaves focus once the slide ends (visibility waits for it). No slide while dragging.
+   The results' tools fade but keep their place, so the chevron at the strip's end doesn't jump. */
+.req-pane { min-height: var(--fold-ed, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
+.work-body > .response { min-height: var(--fold-res, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
+.work-body[data-drag] > .req-pane, .work-body[data-drag] > .response { transition: none; }
+.work-body[data-fold="results"] > .response { flex-grow: 0; }
+.work-body[data-fold="editor"] > .req-pane, .work-body[data-fold="results"] > .response, .work-body[data-moving] > .req-pane, .work-body[data-moving] > .response { overflow: clip; }
+.req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: opacity var(--dur-short) var(--ease-out), visibility 0s; }
+.work-body[data-fold="editor"] > .req-pane > .section, .work-body[data-fold="results"] > .response > :not(.subtabs), .work-body[data-fold="results"] > .response .subtabs .sub-tools { opacity: 0; visibility: hidden; transition: opacity var(--dur-micro) var(--ease-out), visibility 0s linear var(--dur-short); }
+@media (prefers-reduced-motion: reduce) { .req-pane, .work-body > .response, .req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: none; } }
 /* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
 .work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
 .work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }
@@ -1724,6 +1737,9 @@ body.cards-dragging .group-drop-new { display: flex; }
 .ch-x { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--dur-short) var(--ease-in-out), visibility 0s linear var(--dur-short); }
 .ch-row[data-open="true"] > .ch-x { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--dur-long) var(--ease-out), visibility 0s; }
 .ch-x-in { min-height: 0; overflow: hidden; }
+/* the log itself opens the same way, quicker both ways: it's a pane, not a card */
+.ch-x--pane { transition: grid-template-rows var(--dur-short) var(--ease-out), visibility 0s linear var(--dur-short); }
+.ch-x--pane[data-shown="true"] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--dur-short) var(--ease-out), visibility 0s; }
 .ch-card { display: grid; grid-template-columns: 220px minmax(0, 1fr); margin: var(--space-2xs) var(--space-md) var(--space-sm) var(--space-sm); border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-paper); overflow: hidden; font-family: var(--font-ui);
   opacity: 0; transform: translateY(-6px); transition: opacity var(--dur-micro) var(--ease-in-out), transform var(--dur-short) var(--ease-in-out); }
 .ch-row[data-open="true"] .ch-card { opacity: 1; transform: none; transition: opacity var(--dur-short) var(--ease-out) 60ms, transform var(--dur-long) var(--ease-out); }
@@ -2416,3 +2432,27 @@ th[aria-sort="ascending"] .sz-dir { transform: rotate(180deg); }
 .ddl-body .req-title .btn-refresh { width: 28px; min-width: 28px; height: 28px; min-height: 28px; padding: 0; }
 .ddl-body .structure.ddl { padding-top: 0; }
 .ddl-dlg .ddl-dlg-code { height: auto; max-height: 360px; }
+
+/* ---- Motion (proposal 2026-12-11, the owner: "everything should not be bababam") ----
+   A caret turns, it never swaps: one right-pointing chevron, turned down by its button's aria-expanded (or by
+   data-show-open, when a search or a mode shows a closed folder open), as the JSON view's and the import's already do.
+   The fold chevrons turn over. Tree rows and Home's groups glide (common.js glide); a leaving row fades where it was,
+   out of the flow, so its tree or group is what it's placed in. */
+.row-main > .caret, .group-toggle .g-caret { transition: transform var(--dur-micro) var(--ease-out); }
+.row-main[aria-expanded="true"] > .caret, .row-main[data-show-open] > .caret, .group-toggle[aria-expanded="true"] .g-caret, .group-toggle[data-show-open] .g-caret { transform: rotate(90deg); }
+.fold-btn .ico { transition: transform var(--dur-short) var(--ease-out); }
+.fold-btn[aria-expanded="false"] .ico { transform: rotate(180deg); }
+.tree, .conn-group { position: relative; }
+@media (prefers-reduced-motion: reduce) { .row-main > .caret, .group-toggle .g-caret, .fold-btn .ico { transition: none; } }
+/* the subtabs' bar slides from tab to tab (common.js puts one .sub-ink in each strip); the tabs' own borders step aside */
+.subtabs[data-ink] { position: relative; }
+.subtabs[data-ink] .subtab { border-bottom-color: transparent; transition: color var(--dur-micro) var(--ease-out); }
+.sub-ink { position: absolute; top: 0; left: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: 0 0; pointer-events: none; transition: transform var(--dur-short) var(--ease-out), opacity var(--dur-micro) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .sub-ink, .subtabs[data-ink] .subtab { transition: none; } }
+/* the switches' thumb slides from option to option (common.js puts one .seg-thumb in each .seg); the picked button's
+   own fill steps aside, its text stays above the thumb */
+.seg[data-thumb] { position: relative; }
+.seg[data-thumb] button { position: relative; z-index: 1; transition: color var(--dur-micro) var(--ease-out); }
+.seg[data-thumb] button[aria-pressed="true"] { background: none; box-shadow: none; }
+.seg-thumb { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 4px; background: var(--color-thumb); box-shadow: 0 1px 2px var(--color-shadow); transform-origin: 0 0; pointer-events: none; transition: opacity var(--dur-micro) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .seg-thumb, .seg[data-thumb] button { transition: none; } }

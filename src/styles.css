@@ -67,7 +67,8 @@ select.field { appearance: none; -webkit-appearance: none; padding-right: 32px; 
 .search { position: relative; flex: 1; display: flex; min-width: 0; }
 .search .ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--color-muted); pointer-events: none; }
 .search .field { flex: 1; padding-left: 32px; background: var(--color-paper); }
-.tree { flex: 1; overflow: auto; padding: 0 var(--space-xs) var(--space-md); }
+/* positioned: a row leaving the tree fades where it was, placed against the tree (lib/motion glide) */
+.tree { position: relative; flex: 1; overflow: auto; padding: 0 var(--space-xs) var(--space-md); }
 /* every sidebar's head and tool line (Sidebar, SchemaSide, RedisSide, RestSide), a note in the tree, the scan line
    pinned under it (Redis, Elasticsearch) */
 .side-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-sm) var(--space-md) var(--space-2xs); }

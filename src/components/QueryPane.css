@@ -15,20 +15,32 @@
 .divider[aria-orientation="vertical"]::after { width: 4px; height: 16px; background-size: 4px 6px; background-repeat: repeat-y; }
 .divider[aria-orientation="vertical"]:hover { border-left-color: var(--color-accent); }
 .ctx-fixed { height: 28px; padding: 0 var(--space-2xs); color: var(--color-ink); }
-.req-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 0; }
+.req-pane { display: flex; flex-direction: column; flex: 1 1 0; }
 /* Fold: the editor's chevron ends its title line, the results' ends their tab strip. Folded, the pane keeps its title
  * line or strip and the other pane takes the room; the divider stays, and dragging it out opens the pane. The folded
- * results stay mounted (their toolbar portals into the strip), only hidden. */
+ * results stay mounted (their toolbar portals into the strip), only hidden. Below: how the fold slides. */
 .req-title .fold-btn { margin-left: auto; align-self: center; flex-shrink: 0; min-width: 28px; min-height: 28px; margin-block: -4px; }
 /* the title line's bottom padding is the gap to the editor; the section's own top padding would double it */
 .req-pane > .req-title + .section { padding-top: 0; }
 .subtabs .fold-btn { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: calc(var(--space-xs) - var(--space-lg)); }
-.work-body[data-fold="editor"] > .req-pane { flex: 0 0 auto; }
-.work-body[data-fold="editor"] > .req-pane > .section { display: none; }
-.work-body[data-fold="editor"] > .response { flex: 1 1 0; }
-.work-body[data-fold="results"] > .response { flex: 0 0 auto; }
-.work-body[data-fold="results"] > .response > :not(.subtabs) { display: none; }
-.work-body[data-fold="results"] > .response .subtabs .sub-tools { display: none; }
+/* Folding slides: each pane keeps a floor of its title line or tab strip (--fold-ed, --fold-res, measured by
+ * QueryPane.tsx), so a fold is the pane's flex-grow going to 0 while the other takes the room, over --dur-short (the
+ * folded editor's flex-grow is its inline style). The folded pane's body fades and leaves focus once the slide ends
+ * (visibility waits for it). No slide while the divider is dragged (data-drag). The results' tools fade but keep their
+ * place, so the chevron at the strip's end doesn't jump. Panes clip only while folded or sliding (data-moving). */
+.req-pane { min-height: var(--fold-ed, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
+.work-body > .response { min-height: var(--fold-res, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
+.work-body[data-drag] > .req-pane, .work-body[data-drag] > .response { transition: none; }
+.work-body[data-fold="results"] > .response { flex-grow: 0; }
+.work-body[data-fold="editor"] > .req-pane, .work-body[data-fold="results"] > .response, .work-body[data-moving] > .req-pane, .work-body[data-moving] > .response { overflow: clip; }
+.req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: opacity var(--dur-short) var(--ease-out), visibility 0s; }
+.work-body[data-fold="editor"] > .req-pane > .section, .work-body[data-fold="results"] > .response > :not(.subtabs), .work-body[data-fold="results"] > .response .subtabs .sub-tools { opacity: 0; visibility: hidden; transition: opacity var(--dur-micro) var(--ease-out), visibility 0s linear var(--dur-short); }
+@media (prefers-reduced-motion: reduce) { .req-pane, .work-body > .response, .req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: none; } }
+/* the fold chevron: one icon per button (the editor's points up, the results' down); folded, it turns over and points
+ * the way its pane comes back */
+.fold-btn .ico { transition: transform var(--dur-short) var(--ease-out); }
+.fold-btn[aria-expanded="false"] .ico { transform: rotate(180deg); }
+@media (prefers-reduced-motion: reduce) { .fold-btn .ico { transition: none; } }
 /* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
 .work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
 .work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }

@@ -12,7 +12,7 @@ export const SP = new URL(".", import.meta.url).pathname;
 const LUCIDE = process.env.LUCIDE_ICONS || new URL("../../node_modules/lucide-react/dist/esm/icons", import.meta.url).pathname;
 const LUCIDE_VERSION = JSON.parse(fs.readFileSync(new URL("../../node_modules/lucide-react/package.json", import.meta.url), "utf8")).version;
 const ICONS = ["plug-zap", "database", "list-tree", "history", "bookmark", "house", "server", "hard-drive", "x", "plus", "settings-2", "search", "refresh-cw",
-  "ellipsis", "ellipsis-vertical", "shredder", "chevron-down", "chevron-right", "chevron-left", "folder", "eye", "square-function", "table-2", "square-code", "panel-left-close",
+  "ellipsis", "ellipsis-vertical", "shredder", "chevron-down", "chevron-right", "chevron-left", "folder", "eye", "square-function", "table-2", "square-code", "panel-left-close", "panel-left-open",
   "columns-2", "play", "circle-check", "copy", "download", "circle-alert", "key-round", "key", "link", "folder-open", "type", "terminal",
   "lock", "lock-open", "type", "hash", "calendar-clock", "toggle-left", "braces", "arrow-up-down", "arrow-up", "arrow-down", "minus", "columns-3", "shield-check", "shield", "shield-off", "fingerprint", "check", "wand-sparkles", "file-plus", "pencil", "folder-input", "folder-minus", "folder-plus", "pin", "pin-off",
   "circle-arrow-down", "loader-circle", "triangle-alert", "external-link", "github", "circle-dot", "copy", "leaf", "hand-heart", "brackets", "id-card", "info", "table-properties", "file-check", "timer",
@@ -24,8 +24,11 @@ const RENAMED = { fingerprint: "fingerprint-pattern" };
 const CUSTOM = {
   github: `<path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/>`,
 };
-function symbol(name) {
-  if (CUSTOM[name]) return `  <symbol id="i-${name}" viewBox="0 0 24 24">${CUSTOM[name]}</symbol>`;
+// every name the sprite carries, once (icon-packs.mjs maps each one onto the proposed packs)
+export const ICON_NAMES = [...new Set(ICONS)];
+const symbol = (name) => `  <symbol id="i-${name}" viewBox="0 0 24 24">${lucideBody(name)}</symbol>`;
+export function lucideBody(name) {
+  if (CUSTOM[name]) return CUSTOM[name];
   let src = fs.readFileSync(`${LUCIDE}/${RENAMED[name] ?? name}.mjs`, "utf8");
   // an old name kept as an alias re-exports the renamed icon's file (history → rotate-ccw-clock)
   for (let m; (m = src.match(/export \{ default \} from '\.\/([\w-]+)\.mjs'/)); ) src = fs.readFileSync(`${LUCIDE}/${m[1]}.mjs`, "utf8");
@@ -35,11 +38,11 @@ function symbol(name) {
   const els = [...body.matchAll(/\[\s*"(\w+)",\s*\{([^}]*)\}\s*\]/g)].map(([, tag, attrs]) =>
     `<${tag} ${[...attrs.matchAll(/(\w+):\s*"([^"]*)"/g)].filter(([, k]) => k !== "key").map(([, k, v]) => `${k}="${v}"`).join(" ")}/>`).join("");
   if (start < 0 || !els) throw new Error(`no nodes for ${name}`);
-  return `  <symbol id="i-${name}" viewBox="0 0 24 24">${els}</symbol>`;
+  return els;
 }
 const SPRITE = `<!-- icons: Lucide v${LUCIDE_VERSION} (ISC), inlined from lucide-react's icon nodes -->
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-${ICONS.map(symbol).join("\n")}
+${ICON_NAMES.map(symbol).join("\n")}
 </svg>`;
 export const ic = (n, cls = "") => `<svg aria-hidden="true" class="ico${cls ? " " + cls : ""}"><use href="#i-${n}"/></svg>`;
 
@@ -157,7 +160,7 @@ const rail = `
 export const more = (name) => `<button type="button" class="icon-btn row-more" aria-label="More actions for ${name}" aria-haspopup="menu" title="More actions">${ic("ellipsis")}</button>`;
 // A folder inside a schema (Tables, Views, a Redis prefix) is the app's FolderRow: it opens and closes, no "…" menu and no
 // right-click menu. Before this it fell through to the table menu, so Show DDL on Tables opened the first table's DDL.
-export const group = (key, label, count, indent, open, folder = true) => `        <div class="row${indent ? "" : " collection"}"${indent ? ` style="--indent:${indent}px"` : ""} data-path="${key}"><button type="button" class="row-main" data-group="${key}" aria-expanded="${open}">${ic(open ? "chevron-down" : "chevron-right", "caret")}${folder ? ic("folder", "folder") : ""}<span class="name">${label}</span><span class="count">(${count})</span></button>${indent && folder ? "" : more(label)}</div>`;
+export const group = (key, label, count, indent, open, folder = true) => `        <div class="row${indent ? "" : " collection"}"${indent ? ` style="--indent:${indent}px"` : ""} data-path="${key}"><button type="button" class="row-main" data-group="${key}" aria-expanded="${open}">${ic("chevron-right", "caret")}${folder ? ic("folder", "folder") : ""}<span class="name">${label}</span><span class="count">(${count})</span></button>${indent && folder ? "" : more(label)}</div>`;
 // estTitle: where the estimate comes from, as the engine reads it
 export const item = (key, icon, name, est, current, href, estTitle = "Estimate from table statistics") => `        <div class="row" style="--indent:40px" data-path="${key}"${current ? ' aria-current="page"' : ""}><button type="button" class="row-main"${href ? ` data-href="${href}"` : ""}>${ic(icon, "kind")}<span class="name">${name}</span>${est ? `<span class="count est" title="${estTitle}">~${est}</span>` : ""}</button>${more(name)}</div>`;
 export const TABLES = [["orders", "12k"], ["order_items", "41k"], ["customers", "3.2k"], ["products", "640"], ["refunds", "318"], ["shipments", "11k"], ["warehouses", "4"], ["schema_migrations", "57"]];
@@ -235,10 +238,10 @@ export const savedSide = `
       <div class="side-tools"><div class="search">${ic("search")}<input class="field" placeholder="Search saved queries" aria-label="Search saved queries" autocomplete="off" spellcheck="false"></div>
         <button type="button" class="icon-btn icon-btn--filled" title="New folder" aria-label="New folder">${ic("plus")}</button></div>
       <div class="tree">
-        <div class="row collection"><button type="button" class="row-main" aria-expanded="true">${ic("chevron-down", "caret")}<span class="name">Reports</span><span class="count">(2)</span></button>${more("Reports")}</div>
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true">${ic("chevron-right", "caret")}<span class="name">Reports</span><span class="count">(2)</span></button>${more("Reports")}</div>
         <div class="row" style="--indent:24px" aria-current="page"><button type="button" class="row-main">${ic("square-code", "kind")}<span class="name">Refunds by customer</span></button>${more("Refunds by customer")}</div>
         <div class="row" style="--indent:24px"><button type="button" class="row-main">${ic("square-code", "kind")}<span class="name">Daily revenue</span></button>${more("Daily revenue")}</div>
-        <div class="row collection"><button type="button" class="row-main" aria-expanded="true">${ic("chevron-down", "caret")}<span class="name">Ops</span><span class="count">(2)</span></button>${more("Ops")}</div>
+        <div class="row collection"><button type="button" class="row-main" aria-expanded="true">${ic("chevron-right", "caret")}<span class="name">Ops</span><span class="count">(2)</span></button>${more("Ops")}</div>
         <div class="row" style="--indent:24px"><button type="button" class="row-main">${ic("square-code", "kind")}<span class="name">Stuck shipments</span></button>${more("Stuck shipments")}</div>
         <div class="row" style="--indent:24px"><button type="button" class="row-main">${ic("square-code", "kind")}<span class="name">Long-running queries</span></button>${more("Long-running queries")}</div>
       </div>
@@ -293,7 +296,7 @@ export const rowPick = (dflt, what = "Rows") => `<span class="row-pick"><span cl
 export const sel = (label, opts) => `<span class="ctx-select"><select aria-label="${label}">${opts.map((o) => `<option>${o}</option>`).join("")}</select>${ic("chevron-down")}</span>`;
 
 // ---------- preview bar ----------
-const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["copy", "Copy buttons"]];
+export const SCREENS = [["home", "Home"], ["index", "Query"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["packs", "Icon packs"], ["solar", "All screens in Solar"], ["phosphor", "All screens in Phosphor"], ["copy", "Copy buttons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip
@@ -314,7 +317,8 @@ ${states.map(([k, l]) => `      <option value="${k}">${l}</option>`).join("\n")}
     <span class="pv-count" aria-live="polite"></span>
   </div>` : ""}
   <div class="pv-fonts">
-    <label>shop_prod colour <select data-tabc>${TAB_COLORS}</select></label>${fonts ? `
+    <label>shop_prod colour <select data-tabc>${TAB_COLORS}</select></label>
+    <label>Icons <select data-icons><option value="ph">Phosphor duotone (app)</option><option value="lucide">Lucide (before)</option><option value="mingcute">MingCute</option><option value="solar">Solar duotone</option><option value="iconoir">Iconoir</option></select></label>${fonts ? `
     <label>UI font <select data-font="--font-ui">${UI_FONTS}</select></label>
     <label>Table font <select data-font="--font-table">${MONO_FONTS}</select></label>
     <label>Editor font <select data-font="--font-mono">${MONO_FONTS}</select></label>
@@ -350,6 +354,7 @@ export const page = ({ title, desc, barHtml, body, script = "" }) => (checkScrip
 <link rel="stylesheet" href="./app.css">
 <link rel="stylesheet" href="./preview.css">
 <script src="./themes.js"></script>
+<script src="./icon-packs.js"></script>
 </head>
 <body>
 ${SPRITE}

@@ -4,13 +4,14 @@ import { topModal, useStore } from "../store";
 import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES } from "../lib/caps";
 import { when } from "../lib/time";
 import { portOf } from "../lib/connUrl";
+import { glide } from "../lib/motion";
 import { addrOf, connSpec } from "../lib/connSpec";
 import type { Conn } from "../types";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
 import { MenuButton, SEP } from "./MenuList";
-import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
 import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
@@ -471,8 +472,14 @@ export function Home() {
                     {renaming === g ? (
                       <GroupRename initial={g} onDone={(name) => { setRenaming(null); if (name) renameGroup(g, name, list); }} />
                     ) : (
-                      <button type="button" className="group-toggle" aria-expanded={!folded} onClick={() => !needle && setFold(g, !folded)}>
-                        {folded ? <ChevronRight {...icoC("g-caret")} /> : <ChevronDown {...icoC("g-caret")} />}
+                      // a click glides: the cards fade in or out, the groups below move up or down; the caret turns by CSS
+                      <button
+                        type="button"
+                        className="group-toggle"
+                        aria-expanded={!folded}
+                        onClick={(e) => !needle && glide(e.currentTarget.closest<HTMLElement>(".conn-groups"), () => setFold(g, !folded), ".conn-group, .conn-group > .projects")}
+                      >
+                        <ChevronRight {...icoC("g-caret")} />
                         <h2>{g}</h2>
                         <span className="group-count">{needle ? `${cards.length} of ${rest.length}` : rest.length}</span>
                       </button>

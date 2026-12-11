@@ -24,6 +24,7 @@ import { ConnTestLine, useConnTest } from "./ConnTest";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/engine/supabase";
+import { SegThumb } from "./SegThumb";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
@@ -415,6 +416,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                             Cloud ID
                           </button>
                         )}
+                        <SegThumb />
                       </span>
                     </span>
                   </>
@@ -446,6 +448,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                         <button type="button" aria-pressed={draft.auth === "none"} onClick={() => set({ auth: "none" })}>
                           Nothing
                         </button>
+                        <SegThumb />
                       </span>
                     </span>
                   </>

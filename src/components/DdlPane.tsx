@@ -9,6 +9,7 @@ import { RefreshBtn } from "./RunKit";
 import { DdlButtons, DdlListing, type DdlAt } from "./DdlListing";
 import { EmptyState, Obj } from "./EmptyState";
 import { Info, RotateCcw, TriangleAlert, ico } from "./Icon";
+import { SegThumb } from "./SegThumb";
 
 /**
  * A schema's DDL (T28), or the whole database's: the statements that make it again, read from the catalog once when
@@ -109,6 +110,7 @@ export function DdlPane({ tab }: { tab: DdlTab }) {
             <button type="button" aria-pressed={tab.whole} disabled={busy} onClick={() => st.setDdlWhole(tab.id, true)}>
               Whole database
             </button>
+            <SegThumb />
           </div>
         )}
         <RefreshBtn title="Read the DDL again" disabled={busy || session.status !== "open"} onClick={() => void st.readDdl(tab.id)} />

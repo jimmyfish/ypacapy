@@ -4,6 +4,7 @@ import { CONSOLE_KEEP, validKeep } from "../../lib/consoleLog";
 import { SetItem } from "../ConnFields";
 import { NumField, useNumDraft } from "../NumField";
 import { Info, ico } from "../Icon";
+import { SegThumb } from "../SegThumb";
 
 // Settings > Console history: how many statements each connection keeps, and whether rows open one at a time (an
 // accordion) or as many as you like. The log lives in memory only, so quitting clears it whatever the number says.
@@ -47,6 +48,7 @@ export function ConsolePane() {
             <button type="button" aria-pressed={!one} onClick={() => void set({ consoleOpenRows: undefined })}>
               Many at once
             </button>
+            <SegThumb />
           </div>
         </SetItem>
       </div>

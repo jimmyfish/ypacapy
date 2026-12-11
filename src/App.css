@@ -53,3 +53,15 @@ body.col-resizing, body.col-resizing * { cursor: col-resize !important; user-sel
 .ptab--project[aria-current="page"] { background: var(--bg); color: var(--color-ink); box-shadow: inset 0 0 0 1.5px var(--fg); }
 .ptab--project .ptab-close { color: inherit; }
 .ptab--project .ptab-close:hover { background: color-mix(in srgb, var(--fg) 18%, transparent); color: var(--fg); }
+/* Hiding the sidebar slides: its column goes to 0px over --dur-short and the work area follows (App.tsx sets the
+   columns and --side-w, the width it comes back at). The sidebar's content keeps that width, so it slides under the
+   edge instead of squeezing, and leaves focus once it's gone (visibility waits for the slide). It clips only while it
+   slides or is hidden, so the resize grip still reaches past the edge. No slide while the edge is dragged; reduced
+   motion: at once. */
+.panel { transition: grid-template-columns var(--dur-short) var(--ease-out); }
+.panel > .sidebar { transition: visibility 0s; }
+.panel > .sidebar > :not(.side-resize) { min-width: calc(var(--side-w, 296px) - 1px); }
+.panel.no-side > .sidebar, .panel[data-moving] > .sidebar { overflow: clip; }
+.panel.no-side > .sidebar { visibility: hidden; border-right-color: transparent; transition: visibility 0s linear var(--dur-short), border-color 0s linear var(--dur-short); }
+.panel[data-drag], .panel[data-drag] > .sidebar { transition: none; }
+@media (prefers-reduced-motion: reduce) { .panel, .panel > .sidebar { transition: none; } }

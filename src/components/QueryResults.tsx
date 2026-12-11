@@ -21,6 +21,7 @@ import { RunBody } from "./RunBody";
 import { Elapsed, RunMeta } from "./RunKit";
 import { ResultSetSeg, WriteDone, type DoneView } from "./QueryBodies";
 import { FAMILY_UI } from "./familyUi";
+import { SubtabInk } from "./SubtabInk";
 
 /*
  * A query tab's results: the Results and Messages strip, and the body for the run's state. Each family's own views
@@ -106,8 +107,9 @@ export type Fold = NonNullable<QueryTab["fold"]>;
 export function FoldBtn({ which, fold, onFold }: { which: Fold; fold: QueryTab["fold"]; onFold: (which: Fold) => void }) {
   const shut = fold === which;
   const label = `${shut ? "Show" : "Hide"} ${which}`;
-  // the editor folds up and the results fold down; folded, each chevron points the way its pane comes back
-  const Icon = (which === "editor") === shut ? ChevronDown : ChevronUp;
+  // the editor folds up and the results fold down; folded, the chevron turns over (QueryPane.css, aria-expanded) and
+  // points the way its pane comes back
+  const Icon = which === "editor" ? ChevronUp : ChevronDown;
   return (
     <button type="button" className="icon-btn fold-btn" data-fold-btn={which} aria-expanded={!shut} title={label} aria-label={label} onClick={() => onFold(which)}>
       <Icon {...ico} />
@@ -427,6 +429,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
         <RunMeta run={run} engine={conn?.engine} />
         {sub === "results" && slot}
         <FoldBtn which="results" fold={tab.fold} onFold={onFold} />
+        <SubtabInk />
       </nav>
       <ToolbarSlot at={at}>{session && body}</ToolbarSlot>
     </section>

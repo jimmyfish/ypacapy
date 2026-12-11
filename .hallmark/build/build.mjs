@@ -16,12 +16,16 @@ import { pages as cassandraPages } from "./cassandra-pages.mjs";
 import { pages as dynamodbPages } from "./dynamodb-pages.mjs";
 import { pages as supabasePages } from "./supabase-pages.mjs";
 import { pages as oraclePages } from "./oracle-pages.mjs";
+import { pages as iconPackPages, packPage, ALL_SCREENS } from "./icon-packs-pages.mjs";
+import { packsScript } from "./icon-packs.mjs";
 import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
 
 fs.writeFileSync(`${OUT}/app.css`, fs.readFileSync(`${SP}app.css.base`, "utf8") + fs.readFileSync(`${SP}ypacapy.css`, "utf8"));
 // preview chrome (the bar above the app), kept here so ../preview stays generated only
 fs.copyFileSync(`${SP}preview.css`, `${OUT}/preview.css`);
+// icon packs (proposal): every page loads it, the bar's Icons pick swaps the sprite to the pack
+fs.writeFileSync(`${OUT}/icon-packs.js`, packsScript());
 
 // ---------- sample data ----------
 const NKEYS = {
@@ -348,7 +352,7 @@ const newCard = (group) => `
 const groupSection = (id, name, cards, { open = 0 } = {}) => `
       <section class="conn-group" data-group-id="${id}">
         <div class="group-head">
-          <button type="button" class="group-toggle" aria-expanded="true" aria-controls="g-${id}">${ic("chevron-down", "g-caret")}<h2 data-group-name>${name}</h2><span class="group-count">${cards.length}</span></button>
+          <button type="button" class="group-toggle" aria-expanded="true" aria-controls="g-${id}">${ic("chevron-right", "g-caret")}<h2 data-group-name>${name}</h2><span class="group-count">${cards.length}</span></button>
           <input class="field group-rename" aria-label="Group name" value="${name}" spellcheck="false" hidden>
           ${open ? `<span class="group-live"><span class="dot" aria-hidden="true"></span>${open} open</span>` : ""}
           <span class="drop-note">Drop to move into ${name}</span>
@@ -3759,6 +3763,8 @@ pages["console.html"] = page({
 
 // ---------- the proposed engines: each one's page assembly lives in <engine>-pages.mjs ----------
 Object.assign(pages, mssqlPages, cockroachPages, clickhousePages, duckdbPages, cassandraPages, dynamodbPages, supabasePages, oraclePages);
+// icon packs (proposal, 2026-12-11): every UI icon in Lucide and the three proposed packs
+Object.assign(pages, iconPackPages);
 
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon
@@ -3854,4 +3860,6 @@ ${CP_GROUPS.map(([k, h, p]) => `    <section class="mg-group" aria-labelledby="c
 });
 
 for (const old of ["table.css", "settings.css", "connect.css"]) fs.rmSync(`${OUT}/${old}`, { force: true });
+// all screens in one pack (Solar, Phosphor): built last, each reads every built screen's states
+for (const [pack, f] of Object.entries(ALL_SCREENS)) pages[`${f}.html`] = packPage(pack, pages);
 for (const [f, html] of Object.entries(pages)) { fs.writeFileSync(`${OUT}/${f}`, html); console.log(f, html.length); }

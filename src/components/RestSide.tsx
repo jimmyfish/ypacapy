@@ -1,12 +1,13 @@
 import "./RestSide.css";
 import { useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
+import { glide } from "../lib/motion";
 import { estimate } from "../lib/cells";
 import { copyText } from "../lib/copyText";
 import { qdRowWaits } from "../lib/qdTab";
 import type { EsIndex, LoadStatus, QdCollection, Session } from "../types";
 import { Row, SEP, type MenuItem } from "./SideRow";
-import { Activity, Braces, Camera, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, RefreshCw, Search, SearchX, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
+import { Activity, Braces, Camera, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, RefreshCw, Search, SearchX, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
 import { EmptyState, QueryChip } from "./EmptyState";
 
 /**
@@ -54,8 +55,8 @@ function flatTree(id: string, session: Session, q: string, words: { count: strin
       return [
         open,
         <Row key={path} indent={folder ? 16 : undefined} className={folder ? undefined : "collection"}>
-          <button type="button" className="row-main" aria-expanded={open} onClick={() => st.setExpanded(path, !open)}>
-            {open ? <ChevronDown {...icoC("caret")} /> : <ChevronRight {...icoC("caret")} />}
+          <button type="button" className="row-main" aria-expanded={open} onClick={(e) => glide(e.currentTarget.closest<HTMLElement>(".tree"), () => st.setExpanded(path, !open))}>
+            <ChevronRight {...icoC("caret")} />
             {folder && <Folder {...icoC("folder")} />}
             <span className="name">{label}</span>
             <span className="count">({n})</span>

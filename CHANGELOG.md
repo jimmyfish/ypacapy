@@ -4,6 +4,15 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Everforest in every contrast.** Settings > Appearance adds Everforest Light and Dark in Medium and Soft beside Hard, 38 schemes in all beside ypacapy Light and Dark.
+
+### Changed
+
+- **Softer icons.** Every UI icon now comes from Phosphor's duotone set (MIT) instead of Lucide: a round line with a light fill behind it. The ×, + and ✓ and the sidebar toggle are ypacapy's own, drawn in Phosphor's style without the tinted square its set puts behind them, and every icon sits on the same centre line as the text beside it. Engine icons stay ypacapy's own drawings.
+- **Things move instead of jumping.** Carets turn as a folder opens, tree rows and Home's groups glide open and shut, the query and results panes slide to their title line, the sidebar and the console history slide open and shut, and the line under Rows, Columns, Indexes and the rest slides to the tab you pick, as the fill does in switches like This schema / Whole database and All / You / ypacapy. With Reduce motion on in macOS it all happens at once.
+
 ## [0.1.6] - 2026-12-10
 
 ### Added

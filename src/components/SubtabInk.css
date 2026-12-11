@@ -1,0 +1,5 @@
+/* SubtabInk.tsx: the subtabs' bar slides from tab to tab (one .sub-ink in each strip); the tabs' own borders step aside */
+.subtabs[data-ink] { position: relative; }
+.subtabs[data-ink] .subtab { border-bottom-color: transparent; transition: color var(--dur-micro) var(--ease-out); }
+.sub-ink { position: absolute; top: 0; left: 0; width: 1px; height: 2px; background: var(--color-accent); transform-origin: 0 0; pointer-events: none; transition: transform var(--dur-short) var(--ease-out), opacity var(--dur-micro) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .sub-ink, .subtabs[data-ink] .subtab { transition: none; } }

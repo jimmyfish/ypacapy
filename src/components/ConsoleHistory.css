@@ -62,6 +62,9 @@
 .ch-x { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows var(--dur-short) var(--ease-in-out), visibility 0s linear var(--dur-short); }
 .ch-x[data-shown="true"] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--dur-long) var(--ease-out), visibility 0s; }
 .ch-x-in { min-height: 0; overflow: hidden; }
+/* the log itself opens the same way, quicker both ways: it's a pane, not a card */
+.ch-x--pane { transition: grid-template-rows var(--dur-short) var(--ease-out), visibility 0s linear var(--dur-short); }
+.ch-x--pane[data-shown="true"] { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows var(--dur-short) var(--ease-out), visibility 0s; }
 .ch-card { display: grid; grid-template-columns: 220px minmax(0, 1fr); margin: var(--space-2xs) var(--space-md) var(--space-sm) var(--space-sm); border: 1px solid var(--color-rule); border-radius: 10px; background: var(--color-paper); overflow: hidden; font-family: var(--font-ui);
   opacity: 0; transform: translateY(-6px); transition: opacity var(--dur-micro) var(--ease-in-out), transform var(--dur-short) var(--ease-in-out); }
 .ch-x[data-shown="true"] .ch-card { opacity: 1; transform: none; transition: opacity var(--dur-short) var(--ease-out) 60ms, transform var(--dur-long) var(--ease-out); }

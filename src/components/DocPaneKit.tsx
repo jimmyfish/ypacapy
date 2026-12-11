@@ -8,6 +8,7 @@ import { RefreshBtn, RunGroup } from "./RunKit";
 import { Braces, ChevronRight, FileCode, RotateCcw, SlidersHorizontal, SquareCode, Table2, ico, icoC } from "./Icon";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
+import { SegThumb } from "./SegThumb";
 
 /**
  * What the document tabs share (a MongoDB collection, an Elasticsearch index, a Qdrant collection; DocTabPane.tsx
@@ -200,6 +201,7 @@ export function ShowAs<A extends string = "json" | "table">({ as, onAs, label = 
           </button>
         );
       })}
+      <SegThumb />
     </span>
   );
 }

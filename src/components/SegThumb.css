@@ -1,0 +1,7 @@
+/* SegThumb.tsx: the switches' thumb slides from option to option (one .seg-thumb in each .seg); the picked button's
+   own fill steps aside and its text stays above the thumb */
+.seg[data-thumb] { position: relative; }
+.seg[data-thumb] button { position: relative; z-index: 1; transition: color var(--dur-micro) var(--ease-out); }
+.seg[data-thumb] button[aria-pressed="true"] { background: none; box-shadow: none; }
+.seg-thumb { position: absolute; top: 0; left: 0; z-index: 0; border-radius: 4px; background: var(--color-thumb); box-shadow: 0 1px 2px var(--color-shadow); transform-origin: 0 0; pointer-events: none; transition: opacity var(--dur-micro) var(--ease-out); }
+@media (prefers-reduced-motion: reduce) { .seg-thumb, .seg[data-thumb] button { transition: none; } }

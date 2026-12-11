@@ -21,6 +21,8 @@ import { useCopied } from "../lib/copyText";
 import { outcomeOf } from "../lib/runState";
 import { useModKey } from "../lib/useRunKey";
 import { isJson, jsonLinesHtml, jsonTokens, minifyJson, prettyJson } from "../lib/jsonTokens";
+import { SubtabInk } from "./SubtabInk";
+import { SegThumb } from "./SegThumb";
 
 /** the JSON view's and the editor's colours, by token */
 const JSON_CLS = { key: "j-key", str: "j-str", num: "j-num", lit: "j-num", punct: "j-p" } as const;
@@ -277,6 +279,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
       <button type="button" aria-pressed={!!tab.ascending} onClick={() => restart({ ascending: true })}>
         Low to high
       </button>
+      <SegThumb />
     </span>
   ) : undefined;
 
@@ -367,6 +370,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
               <button type="button" aria-pressed={as === "json"} onClick={() => put({ as: "json" })}>
                 JSON
               </button>
+              <SegThumb />
             </span>
           )}
           {canEditStr && (
@@ -534,6 +538,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           <span className="push meta">
             <span className="dim">{busy ? "reading" : d ? duration(d.ms) : ""}</span>
           </span>
+          <SubtabInk />
         </nav>
         <RunBody
           conn={conn}

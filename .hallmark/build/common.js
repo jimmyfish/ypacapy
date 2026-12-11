@@ -2,10 +2,81 @@
   const $$ = (s, el = document) => [...el.querySelectorAll(s)];
   const root = document.documentElement;
   const q = new URLSearchParams(location.search);
+  // ?embed: the screen inside another preview page (the icon packs' real screens), without the bar
+  if (q.has("embed")) root.dataset.embed = "";
+  // Motion (proposal 2026-12-11, the owner: "everything should not be bababam"): what opens and shuts glides.
+  // glide(els, change) notes where each element sits, runs the change, and before the next paint (after every click
+  // handler, so a page script that hides more rows counts) moves each from its old place to its new one; one that
+  // appears fades in, one that goes fades out where it was. transform and opacity only. Reduced motion: at once.
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  const EASE = "cubic-bezier(0.16, 1, 0.3, 1)";
+  const seen = (el) => !el.hidden && el.getClientRects().length > 0;
+  window.glide = (els, change) => {
+    if (calm.matches) return change();
+    els.forEach((el) => el._ghostDone?.());
+    const was = new Map(els.map((el) => [el, seen(el) ? el.getBoundingClientRect() : null]));
+    change();
+    requestAnimationFrame(() => els.forEach((el) => {
+      el.getAnimations().forEach((x) => x.cancel());
+      const a = was.get(el), on = seen(el);
+      if (a && on) { const dy = a.top - el.getBoundingClientRect().top; if (Math.abs(dy) > 0.5) el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], { duration: 220, easing: EASE }); }
+      else if (on) el.animate([{ opacity: 0, transform: "translateY(-4px)" }, { opacity: 1, transform: "none" }], { duration: 180, delay: 40, easing: EASE, fill: "backwards" });
+      else if (a) leave(el, a);
+    }));
+  };
+  // a leaving element stays a moment where it was, out of the flow, and fades; a new glide ends it at once
+  const GHOST = ["position", "width", "pointerEvents", "margin", "top", "left"];
+  function leave(el, a) {
+    el.hidden = false;
+    Object.assign(el.style, { position: "absolute", width: `${a.width}px`, pointerEvents: "none", margin: "0" });
+    const box = el.offsetParent, b = box?.getBoundingClientRect();
+    if (box) { el.style.top = `${a.top - b.top - box.clientTop + box.scrollTop}px`; el.style.left = `${a.left - b.left - box.clientLeft + box.scrollLeft}px`; }
+    const anim = el.animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(-4px)" }], { duration: 140, easing: "ease-in", fill: "forwards" });
+    const done = () => { if (el._ghostDone !== done) return; el._ghostDone = null; anim.cancel(); el.hidden = true; GHOST.forEach((k) => { el.style[k] = ""; }); };
+    el._ghostDone = done; anim.onfinish = done;
+  }
+  // Switches (.seg: This schema / Whole database, Light / Dark, ...): one thumb per switch slides to the picked
+  // option and takes its width, instead of one button's fill going off and the next one's on. It's sized to where it
+  // goes and slides from where it was (transform only); without scripting the buttons' own fill shows.
+  $$(".seg").forEach((seg) => {
+    const th = document.createElement("span");
+    th.className = "seg-thumb"; th.setAttribute("aria-hidden", "true");
+    seg.append(th); seg.dataset.thumb = "";
+    let at = null;
+    const place = (slide) => {
+      const b = $('button[aria-pressed="true"]', seg);
+      if (!b?.offsetWidth) { th.style.opacity = "0"; at = null; return; }
+      const to = { x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight };
+      if (at && at.x === to.x && at.y === to.y && at.w === to.w && at.h === to.h) return;
+      Object.assign(th.style, { opacity: "1", width: `${to.w}px`, height: `${to.h}px`, transform: `translate(${to.x}px, ${to.y}px)` });
+      if (slide && at && !calm.matches) th.animate([{ transform: `translate(${at.x}px, ${at.y}px) scaleX(${at.w / to.w})` }, { transform: `translate(${to.x}px, ${to.y}px)` }], { duration: 220, easing: EASE });
+      at = to;
+    };
+    place(false);
+    new MutationObserver(() => place(true)).observe(seg, { subtree: true, attributes: true, attributeFilter: ["aria-pressed"] });
+    new ResizeObserver(() => place(false)).observe(seg);
+  });
+  // Subtabs (Rows, Columns, Indexes, ...; Results, Messages): one bar per strip slides under the picked tab and takes its
+  // width, instead of one tab's border going off and the next one's on. Without scripting the borders still show. Not the
+  // Connect form's tabs: those are pills, not an underline.
+  $$(".subtabs:not(.cx-tabs)").forEach((strip) => {
+    const ink = document.createElement("span");
+    ink.className = "sub-ink"; ink.setAttribute("aria-hidden", "true");
+    strip.append(ink); strip.dataset.ink = "";
+    const place = (slide) => {
+      const t = $('.subtab[aria-pressed="true"], .subtab[aria-selected="true"]', strip);
+      ink.style.transition = slide && !calm.matches ? "" : "none";
+      ink.style.opacity = t?.offsetWidth ? "1" : "0";
+      if (t) ink.style.transform = `translate(${t.offsetLeft}px, ${t.offsetTop + t.offsetHeight - 2}px) scaleX(${t.offsetWidth})`;
+    };
+    place(false);
+    new MutationObserver(() => place(true)).observe(strip, { subtree: true, attributes: true, attributeFilter: ["aria-pressed", "aria-selected"] });
+    new ResizeObserver(() => place(false)).observe(strip);
+  });
 
   // Theme: Auto/Light/Dark plus a colour scheme per appearance. The bar's Light/Dark stands in for the Mac's appearance.
   const { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch } = window.YpaThemes;
-  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac" };
+  const DEF = { mode: "auto", light: DEFAULT_SCHEME.light, dark: DEFAULT_SCHEME.dark, os: "light", density: "", pf: "mac", icons: "ph" };
   const st = Object.fromEntries(Object.entries(DEF).map(([k, v]) => [k, q.get(k) ?? v]));
   // Fonts: the values Settings writes (UI, mono and console faces and size, plus the table face and size)
   const FONT = { "--font-ui": "fui", "--font-table": "ftable", "--font-mono": "fmono", "--font-size-ui": "sui", "--font-size-table": "stable", "--font-size-code": "scode" };
@@ -178,6 +249,14 @@
     const compact = $("#set-compact"); if (compact) compact.checked = st.density === "compact";
     writeUrl();
   }
+  // Icons: the app draws Phosphor duotone (picked 2026-12-11), so the preview does too; the bar's pick swaps every
+  // sprite icon for another pack's drawing (icon-packs.js), Lucide is the set before. Engine icons stay
+  {
+    const pick = $("[data-icons]");
+    const use = (v) => { st.icons = window.YpaIcons?.PACKS[v] ? v : "lucide"; window.YpaIcons?.apply(st.icons); if (pick) pick.value = st.icons; };
+    use(st.icons);
+    pick?.addEventListener("change", () => { use(pick.value); writeUrl(); });
+  }
   $$("[data-set-theme]").forEach((b) => b.addEventListener("click", () => { closeThs(); st.mode = b.dataset.setTheme; apply(); }));
   $$("[data-os-set]").forEach((b) => b.addEventListener("click", () => { st.os = b.dataset.osSet; apply(); }));
   $$("[data-density-set]").forEach((b) => b.addEventListener("click", () => { st.density = b.dataset.densitySet; apply(); }));
@@ -270,6 +349,8 @@
     const tgl = $(".side-toggle");
     tgl?.addEventListener("click", () => {
       const off = panel.classList.toggle("no-side");
+      // the column slides (CSS); the toggle's chevron points the way the sidebar will go
+      $("use", tgl).setAttribute("href", off ? "#i-panel-left-open" : "#i-panel-left-close");
       tgl.setAttribute("aria-label", off ? "Show sidebar" : "Hide sidebar");
       tgl.title = off ? "Show sidebar  ⌘\\" : "Hide sidebar  ⌘\\";
     });
@@ -288,12 +369,11 @@
       });
       const empty = $("#tree-empty"); if (empty) { empty.hidden = !filter || any; $("#tree-empty-q").textContent = filter; }
     };
-    $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => {
-      const open = g.getAttribute("aria-expanded") !== "true";
-      g.setAttribute("aria-expanded", String(open));
-      $("use", g).setAttribute("href", open ? "#i-chevron-down" : "#i-chevron-right");
+    // the caret turns by CSS (aria-expanded); the rows under it glide in, the rows below glide down
+    $$("#tree [data-group]").forEach((g) => g.addEventListener("click", () => glide(rows, () => {
+      g.setAttribute("aria-expanded", String(g.getAttribute("aria-expanded") !== "true"));
       layout($("#tree-filter").value.trim().toLowerCase());
-    }));
+    })));
     const f = $("#tree-filter");
     f?.addEventListener("input", () => layout(f.value.trim().toLowerCase()));
     $("#tree-clear")?.addEventListener("click", () => { f.value = ""; layout(); f.focus(); });
@@ -450,6 +530,7 @@
         e.preventDefault();
         d.setPointerCapture(e.pointerId);
         const wb = d.parentElement, body = wb.getBoundingClientRect();
+        wb.dataset.drag = "";
         // Snap: dragged into the editor's or the results' last 40px, that pane dims; let go there and it folds, and the
         // ratio goes back to where the drag began. From a folded pane, dragging out of its zone opens it; a nudge doesn't.
         const SNAP = 40, start = ratio;
@@ -467,7 +548,7 @@
         };
         const up = (ev) => {
           d.removeEventListener("pointermove", move); d.removeEventListener("pointerup", up); d.removeEventListener("pointercancel", up);
-          delete wb.dataset.snap;
+          delete wb.dataset.snap; delete wb.dataset.drag;
           if (snap && snap !== folded && ev.type === "pointerup") { setR(start); setFold(snap); }
         };
         d.addEventListener("pointercancel", up);
@@ -482,15 +563,22 @@
       // folding the second opens the first. The resize ratio is kept and comes back when the pane opens. The divider
       // stays while a pane is folded.
       const wb = d.parentElement;
+      // Folding slides: each pane's floor is its title line or tab strip (--fold-ed, --fold-res), so folding is its
+      // flex-grow going to 0 while the other takes the room; data-moving clips both panes for the slide only
+      const floor = (pane, head) => { const p = pane.getBoundingClientRect(), cs = getComputedStyle(pane); return `${head.getBoundingClientRect().bottom - p.top + parseFloat(cs.paddingBottom) + parseFloat(cs.borderBottomWidth)}px`; };
+      const res = $(".response", wb), floors = () => { wb.style.setProperty("--fold-ed", floor(top, $(".req-title", top))); wb.style.setProperty("--fold-res", floor(res, $(".subtabs", res))); };
+      floors(); new ResizeObserver(floors).observe($(".req-title", top)); new ResizeObserver(floors).observe($(".subtabs", res));
+      let moving;
       const fold = (which) => setFold(which === (wb.dataset.fold || "") ? "" : which);
       function setFold(next) {
+        if (!calm.matches) { wb.dataset.moving = ""; clearTimeout(moving); moving = setTimeout(() => delete wb.dataset.moving, 260); }
         if (next) wb.dataset.fold = next; else delete wb.dataset.fold;
-        top.style.flexGrow = next ? "" : String(ratio);
+        top.style.flexGrow = next === "editor" ? "0" : String(ratio);
         $$("[data-fold-btn]").forEach((b) => {
           const shut = b.dataset.foldBtn === next, name = b.dataset.foldBtn;
           b.setAttribute("aria-expanded", String(!shut));
+          // the chevron turns over by CSS (aria-expanded)
           b.title = `${shut ? "Show" : "Hide"} ${name}`; b.setAttribute("aria-label", b.title);
-          $("use", b).setAttribute("href", `#i-${(name === "editor") === shut ? "chevron-down" : "chevron-up"}`);
         });
       }
       $$("[data-fold-btn]").forEach((b) => b.addEventListener("click", () => fold(b.dataset.foldBtn)));

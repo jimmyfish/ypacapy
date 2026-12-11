@@ -15,6 +15,7 @@ import { DocTabPane, useDocTab } from "./DocTabPane";
 import { Check, ChevronDown, ListTree, MoveUpRight, ScanSearch, Shredder, ico, icoC } from "./Icon";
 import { EmptyRow, InfoState } from "./EmptyState";
 import { InfoTable } from "./InfoTable";
+import { SegThumb } from "./SegThumb";
 
 /** a point's vectors, read when its card asks (one GET points/<id>); by the point's id */
 type VecState = { busy?: boolean; vec?: Record<string, unknown> | null; err?: string };
@@ -102,6 +103,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
               {label}
             </button>
           ))}
+          <SegThumb />
         </span>
       }
       target={

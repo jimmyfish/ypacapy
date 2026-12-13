@@ -93,6 +93,83 @@ export function glide(box: HTMLElement | null | undefined, change: () => void, s
   });
 }
 
+/**
+ * A box (a dialog) follows its body's height (inner) smoothly. A spring drives the height, so when inner changes again
+ * mid-move (a pane mounts, then its data comes) the box keeps its speed and turns, rather than starting over. The top
+ * stays where the box opened and only the bottom moves; it comes up only when the box would leave the window.
+ * ResizeObserver calls back after layout and before paint, so the box never shows its new height first. The first
+ * call (the box opening) only measures. Reduced motion: the box snaps, centred as before. Returns the stop.
+ */
+export function followHeight(box: HTMLElement, inner: HTMLElement): () => void {
+  if (calm()) return () => {};
+  /** spring stiffness (rad/s), critically damped: settles in about a quarter second, no overshoot */
+  const W = 24;
+  /** the box's height around inner: its head, padding and border */
+  let chrome = -1;
+  /** where the box's top sat, centred, when it opened */
+  let top = 0;
+  let h = 0;
+  let v = 0;
+  let goal = 0;
+  let raf = 0;
+  let prev = 0;
+  const place = () => {
+    box.style.height = `${h}px`;
+    box.style.marginTop = `${Math.max(16, Math.min(top, (window.innerHeight - h) / 2))}px`;
+  };
+  const step = (t: number) => {
+    const dt = Math.max(0, Math.min(0.032, (t - prev) / 1000));
+    prev = t;
+    v += (W * W * (goal - h) - 2 * W * v) * dt;
+    h += v * dt;
+    if (Math.abs(goal - h) < 0.5 && Math.abs(v) < 10) {
+      h = goal;
+      v = 0;
+      raf = 0;
+      place();
+      box.style.height = "";
+      box.style.overflow = "";
+      return;
+    }
+    place();
+    raf = requestAnimationFrame(step);
+  };
+  // the top is pinned where centring puts it; a new window size centres it again
+  const anchor = () => {
+    box.style.alignSelf = "";
+    box.style.marginTop = "";
+    top = box.offsetTop;
+    box.style.alignSelf = "start";
+    box.style.marginTop = `${top}px`;
+  };
+  const onResize = () => {
+    if (!raf) anchor();
+  };
+  const ro = new ResizeObserver(() => {
+    if (chrome < 0) {
+      chrome = box.offsetHeight - inner.offsetHeight;
+      h = goal = box.offsetHeight;
+      anchor();
+      return;
+    }
+    goal = inner.offsetHeight + chrome;
+    if (raf) return;
+    if (Math.abs(goal - h) < 0.5) return;
+    // pinned at the old height before this frame paints, then the spring takes it to the new one
+    box.style.overflow = "hidden";
+    place();
+    prev = performance.now();
+    raf = requestAnimationFrame(step);
+  });
+  ro.observe(inner);
+  window.addEventListener("resize", onResize);
+  return () => {
+    ro.disconnect();
+    window.removeEventListener("resize", onResize);
+    cancelAnimationFrame(raf);
+  };
+}
+
 /** where a subtab strip's ink sits under its picked tab t, as wide as t */
 export const inkTransform = (t: { offsetLeft: number; offsetTop: number; offsetHeight: number; offsetWidth: number }): string =>
   `translate(${t.offsetLeft}px, ${t.offsetTop + t.offsetHeight - 2}px) scaleX(${t.offsetWidth})`;

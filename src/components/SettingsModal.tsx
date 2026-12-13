@@ -1,5 +1,5 @@
 import "./SettingsModal.css";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore, type SettingsSection } from "../store";
 import type { Conn } from "../types";
 import { COPY } from "../lib/platform";
@@ -13,6 +13,7 @@ import { SecurityPane } from "./settings/SecurityPane";
 import { DataPane } from "./settings/DataPane";
 import { UpdatesPane } from "./settings/UpdatesPane";
 import { SegThumb } from "./SegThumb";
+import { followHeight } from "../lib/motion";
 
 // ---------- Settings ----------
 // The shell (nav, head, Escape) and the PANES table; each pane is its own file in ./settings.
@@ -36,6 +37,10 @@ const PANES: Pane[] = [
 export function SettingsModal({ section: initial, onClose }: { section?: SettingsSection; onClose: () => void }) {
   const conn = useStore((s) => (s.view === "conn" && s.currentId ? s.conns.find((c) => c.id === s.currentId) : undefined));
   const [section, setSection] = useState<SettingsSection>(initial ?? (conn ? "conn-security" : "appearance"));
+  // the dialog eases to a new height when a pane, or what shows in it, needs more or less room
+  const boxRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (boxRef.current && bodyRef.current ? followHeight(boxRef.current, bodyRef.current) : undefined), []);
   const navItem = (p: Pane) => (
     <li key={p.key}>
       <button type="button" aria-current={section === p.key} onClick={() => setSection(p.key)}>
@@ -62,8 +67,8 @@ export function SettingsModal({ section: initial, onClose }: { section?: Setting
     </div>
   );
   return (
-    <Dialog className="wide set-dlg" labelledBy="set-t" head={head} onClose={onClose}>
-      <div className="vars settings">
+    <Dialog className="wide set-dlg" labelledBy="set-t" head={head} onClose={onClose} boxRef={boxRef}>
+      <div ref={bodyRef} className="vars settings">
         <ul>
           {conn && (
             <li className="group">

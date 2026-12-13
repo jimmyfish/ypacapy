@@ -47,6 +47,12 @@
 .dialog .engine .set-label { display: block; margin-bottom: var(--space-2xs); color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
 .set-pane h3 + .set-list + h3 { margin-top: var(--space-lg); }
 .set-pane h3 .cx-h-note { margin-left: var(--space-2xs); font-size: var(--text-sm); }
+/* a pane fades in as it opens; the dialog's height eases to it (followHeight, src/lib/motion.ts) */
+.set-dlg .settings > .set-pane { animation: set-pane-in var(--dur-short) var(--ease-out) backwards; }
+@keyframes set-pane-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .set-dlg .settings > .set-pane { animation: none; }
+}
 /* the nav's highlight slides from section to section (SegThumb); the picked button's own fill steps aside */
 .set-dlg .settings ul[data-thumb] { position: relative; }
 .set-dlg .settings ul[data-thumb] li > button { position: relative; z-index: 1; }

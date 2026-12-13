@@ -144,6 +144,45 @@
   };
   $$("[data-section]").forEach((b) => b.addEventListener("click", () => go(b.dataset.section)));
   window.pvShow = go;
+  // the dialog follows its body's height on a spring, top pinned, only the bottom moves (the app's followHeight)
+  (() => {
+    const box = $(".set-dlg"), inner = box && $(".vars.settings", box);
+    if (!inner || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const W = 24;
+    let chrome = -1, top = 0, h = 0, v = 0, goal = 0, raf = 0, prev = 0;
+    const place = () => {
+      box.style.height = `${h}px`;
+      box.style.marginTop = `${Math.max(16, Math.min(top, (innerHeight - h) / 2))}px`;
+    };
+    const step = (t) => {
+      const dt = Math.max(0, Math.min(0.032, (t - prev) / 1000));
+      prev = t;
+      v += (W * W * (goal - h) - 2 * W * v) * dt;
+      h += v * dt;
+      if (Math.abs(goal - h) < 0.5 && Math.abs(v) < 10) {
+        h = goal; v = 0; raf = 0; place();
+        box.style.height = ""; box.style.overflow = "";
+        return;
+      }
+      place();
+      raf = requestAnimationFrame(step);
+    };
+    const anchor = () => {
+      box.style.alignSelf = ""; box.style.marginTop = "";
+      top = box.offsetTop;
+      box.style.alignSelf = "start"; box.style.marginTop = `${top}px`;
+    };
+    addEventListener("resize", () => { if (!raf) anchor(); });
+    new ResizeObserver(() => {
+      if (chrome < 0) { chrome = box.offsetHeight - inner.offsetHeight; h = goal = box.offsetHeight; anchor(); return; }
+      goal = inner.offsetHeight + chrome;
+      if (raf || Math.abs(goal - h) < 0.5) return;
+      box.style.overflow = "hidden";
+      place();
+      prev = performance.now();
+      raf = requestAnimationFrame(step);
+    }).observe(inner);
+  })();
   // Connection group: only when Settings opens from a connection tab; from Home only Global shows, without its heading
   const fromConn = (on) => {
     $$("[data-conn-group]").forEach((el) => { el.hidden = !on; });

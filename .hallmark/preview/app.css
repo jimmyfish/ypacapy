@@ -3159,3 +3159,10 @@ th[aria-sort="ascending"] .sz-dir { transform: rotate(180deg); }
 .ssh-fp code { min-width: 0; overflow-wrap: anywhere; color: var(--color-ink); font: calc(var(--text-sm) * 0.9)/1.5 var(--font-mono); -webkit-user-select: text; user-select: text; }
 .test-line .ssh-link { flex-shrink: 0; white-space: nowrap; }
 .cxn .ssh-note { color: var(--color-ink-2); }
+
+/* Settings: a pane fades in as it opens; the dialog's height follows it on a spring (page-settings.js) */
+.set-dlg .settings > .set-pane { animation: set-pane-in var(--dur-short) var(--ease-out) backwards; }
+@keyframes set-pane-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .set-dlg .settings > .set-pane { animation: none; }
+}

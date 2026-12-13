@@ -294,7 +294,13 @@ pub async fn table_columns(state: &DbState, conn: &Conn, schema: &str, table: &s
         .rows("select column_name, data_type from duckdb_columns() where database_name = current_database() and schema_name = $1 and table_name = $2 order by column_index", &[schema, table])
         .await?;
     let pk = primary_key(&o, schema, table).await?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1).to_lowercase(), primary: pk.contains(&col(r, 0)) }).collect())
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let ty = col(r, 1);
+            ColumnBrief { name: col(r, 0), ty: ty.to_lowercase(), primary: pk.contains(&col(r, 0)), enum_values: enum_labels(&ty) }
+        })
+        .collect())
 }
 
 /// The method an index of a key (PRIMARY KEY, UNIQUE) goes by in the Indexes tab. The column editor tells these from

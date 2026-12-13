@@ -66,7 +66,7 @@ pub async fn table_columns(state: &DbState, conn: &Conn, schema: &str, table: &s
     let rows = o
         .rows(&format!("select c.column_name, {TYPE_OF}, {} from all_tab_columns c where c.owner = :1 and c.table_name = :2 order by c.column_id", is_pk("c")), &[schema, table])
         .await?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
+    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)), enum_values: None }).collect())
 }
 
 /// A column default as Oracle keeps it: the text as written, often with a line break after it

@@ -3,4 +3,8 @@
 /**
  * One column for the editor's autocomplete: name, type and whether it is in the primary key.
  */
-export type ColumnBrief = { name: string, type: string, primary: boolean, };
+export type ColumnBrief = { name: string, type: string, primary: boolean, 
+/**
+ * an enum column's labels in declared order (Postgres pg_enum, MySQL/MariaDB/DuckDB enum('a','b')); None otherwise
+ */
+enumValues?: Array<string>, };

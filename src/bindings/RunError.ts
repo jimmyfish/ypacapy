@@ -15,6 +15,10 @@ says: string | null, message: string, hint: string | null, ms: number,
  */
 recover?: Recover, 
 /**
+ * where in the SQL sent it stopped, in characters from 0, when the server says (Postgres): the editor underlines it
+ */
+at?: number, 
+/**
  * SQL Server: Messages as the run left them, the lines before the error, then the error's
  */
 messages?: Array<Note>, };

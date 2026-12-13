@@ -251,6 +251,10 @@ pub struct ColumnBrief {
     #[serde(rename = "type")]
     pub(in crate::db) ty: String,
     pub(in crate::db) primary: bool,
+    /// an enum column's labels in declared order (Postgres pg_enum, MySQL/MariaDB/DuckDB enum('a','b')); None otherwise
+    #[serde(rename = "enumValues", skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub(in crate::db) enum_values: Option<Vec<String>>,
 }
 
 pub(in crate::db) type ColRow = (String, String, bool, Option<String>, Option<MysqlCol>);

@@ -124,7 +124,7 @@ async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, Str
 
 pub(super) async fn table_columns(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<COpen>(conn, "").await?;
-    Ok(columns_of(&o, ks, table).await?.into_iter().map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty }).collect())
+    Ok(columns_of(&o, ks, table).await?.into_iter().map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty, enum_values: None }).collect())
 }
 
 /// The primary key as CQL writes it: ((a, b), c DESC)

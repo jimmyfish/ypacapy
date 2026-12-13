@@ -10,14 +10,17 @@ import { api, errText } from "../lib/api";
 import { pagesOn, readsStrong } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
-import { CodeEditor, type Completer } from "./CodeEditor";
-import { ChevronDown, CircleCheck, ListTree, LoaderCircle, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
+import { CodeEditor, type Completer, type Spot } from "./CodeEditor";
+import { serverSpot } from "../lib/lint";
+import { Braces, ChevronDown, CircleCheck, ListTree, LoaderCircle, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { EngineTag } from "./EngineIcon";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
 import { useModKey, useRunKey } from "../lib/useRunKey";
 import { calm } from "../lib/motion";
+import { fillVars, findVars, type VarValue } from "../lib/vars";
+import { VarsForm } from "./VarsForm";
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
 function CtxSelect({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -208,7 +211,42 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     const el = editor.current;
     return el && el.selectionEnd > el.selectionStart ? tab.sql.slice(el.selectionStart, el.selectionEnd) : "";
   };
-  const runAll = () => void st.run(tab.id);
+  // query variables (T33): Run, Run all and Explain ask for their values first (the form under Run). leaving: it fades
+  // out. While it's open, the key or button of its own kind submits it
+  const [ask, setAsk] = useState<{ mode: "run" | "explain"; sql: string; leaving?: boolean } | null>(null);
+  const asking = ask && !ask.leaving ? ask.mode : null;
+  const varsForm = useRef<HTMLFormElement>(null);
+  // after a failed run, the spot the server named, underlined while the text there still reads as it ran (SQL only)
+  const spot = useMemo<Spot | null>(() => {
+    const r = tab.run;
+    if (!fam.complete || !engine || r.status !== "done" || r.outcome.kind !== "error" || r.sql === undefined) return null;
+    const s = serverSpot(tab.sql, r.sql, r.outcome, engine);
+    return s && { ...s, by: caps(engine).says ?? caps(engine).name };
+  }, [fam, engine, tab.sql, tab.run]);
+  const varCount = useMemo(() => (fam.complete ? findVars(tab.sql).length : 0), [fam, tab.sql]);
+  const closeAsk = () => setAsk((a) => (!a || calm() ? null : { ...a, leaving: true }));
+  // true: it has variables, so the form asks for them first
+  const asks = (mode: "run" | "explain", sql: string) => {
+    if (!fam.complete || !findVars(sql).length) {
+      if (ask) closeAsk();
+      return false;
+    }
+    setAsk({ mode, sql });
+    return true;
+  };
+  const runVars = (values: Record<string, VarValue>) => {
+    if (!ask || !engine) return;
+    const sql = fillVars(ask.sql, findVars(ask.sql), values, engine);
+    st.keepVars(tab.id, values);
+    if (ask.mode === "run") void st.run(tab.id, { sql });
+    else void st.explain(tab.id, { stmt: sql, analyze: false });
+    closeAsk();
+    editor.current?.focus();
+  };
+  const runAll = () => {
+    if (asking === "run") return varsForm.current?.requestSubmit();
+    if (!asks("run", tab.sql)) void st.run(tab.id);
+  };
   // ⌘↵ (or ⇧⌘E) while the statement at the cursor is still being looked for does nothing: one run per press, and the
   // button that asked shows busy
   const finding = useRef(false);
@@ -242,18 +280,26 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     return s.trim() ? s : null;
   };
   const runSel = async () => {
+    if (asking === "run") return varsForm.current?.requestSubmit();
     const { id } = tab;
     const s = await statementHere("run");
-    if (s) void st.run(id, { sql: s });
+    if (s && !asks("run", s)) void st.run(id, { sql: s });
+  };
+  // the tools bar's "N variables": the form for what Run would run; open, it closes
+  const varsBtn = async () => {
+    if (asking) return closeAsk();
+    const s = await statementHere("run");
+    if (s && !asks("run", s)) st.showToast("The statement at the cursor has no variables.");
   };
   // Explain (T30), on the engines that plan: the statement ⌘↵ would run, planned only (nothing runs)
   const explains = !!caps(engine).explain;
   const planBusy = tab.plan?.status === "running";
   const explainSel = async () => {
     if (!explains || planBusy || busy) return;
+    if (asking === "explain") return varsForm.current?.requestSubmit();
     const { id } = tab;
     const s = await statementHere("explain");
-    if (s) void st.explain(id, { stmt: s, analyze: false });
+    if (s && !asks("explain", s)) void st.explain(id, { stmt: s, analyze: false });
   };
 
   // ⌘↵ runs the selection or the statement at the cursor, ⇧⌘↵ everything, wherever the focus is in this tab
@@ -359,8 +405,30 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
               </span>
             </button>
           )}
-          {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor */}
-          <RunGroup busy={busy || looking === "run"} disabled={session.status !== "open" || planBusy} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
+          {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor. The values form opens under it */}
+          <div className="qv-anchor">
+            <RunGroup busy={busy || looking === "run"} disabled={session.status !== "open" || planBusy} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
+            {ask && engine && (
+              <VarsForm
+                sql={ask.sql}
+                mode={ask.mode}
+                engine={engine}
+                title={tab.title}
+                saved={!!tab.savedId}
+                // a restored tab has none yet: its saved query's
+                initial={tab.varValues ?? (st.saved.find((q) => q.id === tab.savedId)?.vars as Record<string, VarValue> | undefined)}
+                complete={complete}
+                formRef={varsForm}
+                leaving={ask.leaving}
+                onSubmit={runVars}
+                onCancel={() => {
+                  closeAsk();
+                  body.current?.querySelector<HTMLElement>(".qv-anchor .btn--run")?.focus();
+                }}
+                onGone={() => setAsk((a) => (a?.leaving ? null : a))}
+              />
+            )}
+          </div>
         </div>
         <div className="req-title">
           <button type="button" className="name" title="Rename" onClick={rename}>
@@ -378,6 +446,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             complete={complete}
             highlight={fam.syntax.highlight}
             comment={fam.syntax.comment}
+            spot={spot}
             empty={
               <>
                 <strong>{hint.title}</strong>
@@ -385,12 +454,18 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
               </>
             }
             tools={
-              !fam.format && !scanWhy ? undefined : (
+              !fam.format && !scanWhy && !varCount ? undefined : (
                 <>
                   {fam.format && (
                     <button type="button" className="btn btn--quiet" onClick={formatEditor}>
                       <WandSparkles {...ico} />
                       Format
+                    </button>
+                  )}
+                  {varCount > 0 && (
+                    <button type="button" className="btn btn--quiet qv-count" title="Fill in the values. Run asks for them too" aria-expanded={!!asking} onClick={() => void varsBtn()}>
+                      <Braces {...ico} />
+                      {varCount} variable{varCount === 1 ? "" : "s"}
                     </button>
                   )}
                   {scanWhy && (

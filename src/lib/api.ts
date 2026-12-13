@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome } from "../types";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, SavedVar, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -140,6 +140,7 @@ export const api = {
   clearHistory: (connId: string) => invoke<void>("clear_history", { connId }),
   listSaved: () => invoke<Saved[]>("list_saved"),
   saveQuery: (q: Partial<Saved> & { name: string; sql: string }) => invoke<Saved>("save_query", { q }),
+  saveQueryVars: (id: string, vars: Record<string, SavedVar>) => invoke<void>("save_query_vars", { id, vars }),
   deleteSaved: (id: string) => invoke<void>("delete_saved", { id }),
   loadWorkspace: (connId: string) => invoke<string | null>("load_workspace", { connId }),
   saveWorkspace: (connId: string, data: string | null) => invoke<void>("save_workspace", { connId, data }),

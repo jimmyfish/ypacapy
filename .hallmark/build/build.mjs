@@ -19,6 +19,9 @@ import { pages as oraclePages } from "./oracle-pages.mjs";
 import { pages as checkboxPages } from "./checkbox-pages.mjs";
 import { sshPages } from "./ssh-pages.mjs";
 import { explainPages } from "./explain-pages.mjs";
+import { varsPages } from "./vars-pages.mjs";
+import { enumacPages } from "./enumac-pages.mjs";
+import { lintPages } from "./lint-pages.mjs";
 import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
 
@@ -3767,6 +3770,9 @@ Object.assign(pages, mssqlPages, cockroachPages, clickhousePages, duckdbPages, c
 Object.assign(pages, checkboxPages);
 Object.assign(pages, sshPages(connectBody));
 Object.assign(pages, explainPages({ historySide, savedSide }));
+Object.assign(pages, varsPages({ historySide, savedSide }));
+Object.assign(pages, enumacPages({ historySide, savedSide }));
+Object.assign(pages, lintPages({ historySide, savedSide }));
 
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon

@@ -212,6 +212,7 @@ pub fn run() {
             store::clear_history,
             store::list_saved,
             store::save_query,
+            store::save_query_vars,
             store::delete_saved,
             store::load_workspace,
             store::save_workspace,

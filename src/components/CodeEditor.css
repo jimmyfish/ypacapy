@@ -50,3 +50,28 @@
 .code-edit-grid > .code-caret { position: absolute; z-index: 1; width: 2px; border-radius: 1px; background: var(--color-ink); pointer-events: none; animation: code-caret 1.06s steps(1) infinite; }
 @keyframes code-caret { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .code-edit-grid > .code-caret { animation: none; } }
+/* ---- enum values (T35): the list's labels as they go in, quoted, in the string colour ---- */
+.ac-menu .ac-name.ea-val { color: var(--sql-string); }
+.ac-menu .ac-name.ea-val b { color: inherit; }
+/* a mistake (T36: keyword, table, column, enum value) or the server's spot is underlined (.q-err); its tip, under it:
+   why, and the closest name */
+.ea-tip {
+  position: fixed; top: 0; left: 0; z-index: var(--z-modal); display: grid; gap: var(--space-2xs); max-width: 360px; padding: var(--space-xs) var(--space-sm);
+  border-radius: 10px; background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 8px 24px var(--color-shadow);
+  color: var(--color-ink); font-size: var(--text-sm); animation: ea-in var(--dur-short) var(--ease-out);
+}
+/* fading out: CodeEditor.tsx's TIP_OUT waits this long */
+.ea-tip.ea-tip--out { animation: ea-out 150ms var(--ease-in-out) forwards; pointer-events: none; }
+@keyframes ea-in { from { opacity: 0; transform: translateY(-4px); } }
+@keyframes ea-out { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes ea-fade-in { from { opacity: 0; } }
+@keyframes ea-fade-out { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ea-tip { animation-name: ea-fade-in; }
+  .ea-tip.ea-tip--out { animation-name: ea-fade-out; }
+}
+.ea-tip-why { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; }
+.ea-tip .ea-tip-why .ico { width: 14px; height: 1.45em; flex-shrink: 0; color: var(--color-error); }
+.ea-tip code { font-family: var(--font-mono); }
+.ea-tip .btn.ea-fix { justify-self: start; gap: var(--space-2xs); color: var(--color-link); }
+.ea-tip .btn.ea-fix .ico { width: 14px; height: 14px; }

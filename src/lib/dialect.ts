@@ -28,8 +28,13 @@ const TYPES = new Set(
   ).split(" "),
 );
 
-// comment | string | dollar-quoted | quoted identifier | number | word | anything else
-const TOKEN = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|('(?:[^']|'')*'?)|(\$([A-Za-z_]\w*)?\$[\s\S]*?(?:\$\4\$|$))|("(?:[^"]|"")*"?|`[^`]*`?)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_][\w$]*)/g;
+// comment | string (an E'…' one reads \' as a quote, as Postgres does) | dollar-quoted | quoted identifier | number | word | variable (8: `:name` 9 / `${name}` 10) | anything else.
+// lib/vars.ts reads the variables with this same pattern, so the colouring and the run form always agree.
+export const TOKEN = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(\b[Ee]'(?:[^'\\]|\\[\s\S]|'')*'?|'(?:[^']|'')*'?)|(\$([A-Za-z_]\w*)?\$[\s\S]*?(?:\$\4\$|$))|("(?:[^"]|"")*"?|`[^`]*`?)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_](?:\w|\$(?!\{))*)|(:([A-Za-z_]\w*)(?![\w.])|\$\{([A-Za-z_]\w*)\})/g;
+
+/** a `:name` match that isn't a variable: the char before it is ':' or a word char (x::int, arr[1:n], a:b).
+ *  The caller goes on from the next char, so the name is read again as a plain word. */
+export const notVar = (src: string, m: RegExpExecArray) => !!m[9] && /[\w:]/.test(src[m.index - 1] ?? "");
 
 export type Run = [cls: string, text: string];
 
@@ -41,7 +46,7 @@ const TABLE_AFTER = new Set(["from", "join", "update", "into", "table", "truncat
 const KEEP_WANT = new Set(["only", "lateral", "if", "not", "exists"]);
 const KEEP_LIST = new Set(["as", "only", "lateral", "join", "left", "right", "inner", "outer", "full", "cross", "natural"]);
 
-/** the text in coloured runs: class q-c comment, q-s string, q-k keyword, q-t type, q-f function, q-n number, q-tb table, "" the rest.
+/** the text in coloured runs: class q-c comment, q-s string, q-k keyword, q-t type, q-f function, q-n number, q-tb table, q-v variable, "" the rest.
  *  keywords: the dialect's (SqlDialect's keywords), everyone's when it's left out */
 export function runs(src: string, keywords: ReadonlySet<string> = KEYWORDS): Run[] {
   const out: Run[] = [];
@@ -58,6 +63,10 @@ export function runs(src: string, keywords: ReadonlySet<string> = KEYWORDS): Run
   };
   TOKEN.lastIndex = 0;
   for (let m = TOKEN.exec(src); m; m = TOKEN.exec(src)) {
+    if (notVar(src, m)) {
+      TOKEN.lastIndex = m.index + 1;
+      continue;
+    }
     if (m.index > last) {
       out.push(["", src.slice(last, m.index)]);
       gap(src.slice(last, m.index));
@@ -66,7 +75,11 @@ export function runs(src: string, keywords: ReadonlySet<string> = KEYWORDS): Run
     tableEnd = -1;
     let cls = "";
     if (m[1]) cls = "q-c";
-    else if (m[2] || m[3] || m[6]) {
+    else if (m[8]) {
+      cls = "q-v";
+      want = "";
+      prevKw = "";
+    } else if (m[2] || m[3] || m[6]) {
       cls = m[6] ? "q-n" : "q-s";
       want = "";
       prevKw = "";

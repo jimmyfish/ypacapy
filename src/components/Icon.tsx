@@ -137,6 +137,7 @@ export const MoveUpRight: IconType = (p) => <PhIcon {...p} name="move-up-right" 
 export const ScanSearch: IconType = (p) => <PhIcon {...p} name="scan-search" />;
 export const Camera: IconType = (p) => <PhIcon {...p} name="camera" />;
 export const Clock: IconType = (p) => <PhIcon {...p} name="clock" />;
+export const Clover: IconType = (p) => <PhIcon {...p} name="clover" />;
 // empty states (EmptyState.tsx); ArrowDownToLine: Elasticsearch's paging limit
 export const ArrowDownToLine: IconType = (p) => <PhIcon {...p} name="arrow-down-to-line" />;
 export const ChevronsLeft: IconType = (p) => <PhIcon {...p} name="chevrons-left" />;

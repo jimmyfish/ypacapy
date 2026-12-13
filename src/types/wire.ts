@@ -43,6 +43,7 @@ export type { Recover } from "../bindings/Recover";
 export type { ResultSet } from "../bindings/ResultSet";
 export type { Rows } from "../bindings/Rows";
 export type { Saved } from "../bindings/Saved";
+export type { SavedVar } from "../bindings/SavedVar";
 export type { ScanKey } from "../bindings/ScanKey";
 export type { SchemaDiagram } from "../bindings/SchemaDiagram";
 export type { SchemaObjects } from "../bindings/SchemaObjects";

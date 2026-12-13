@@ -211,7 +211,7 @@ fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect
     } else {
         db.try_downcast_ref::<SqliteError>().map(|_| format!("Error: {}", db.message()))
     };
-    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, ..Default::default() };
+    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, at: at.map(|p| p - 1), ..Default::default() };
     if d.retry.is_some() && db.code().as_deref() == d.retry {
         crdb::retry(&mut out);
     }

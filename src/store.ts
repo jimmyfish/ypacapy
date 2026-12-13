@@ -431,9 +431,22 @@ export const useStore = create<State>()((set, get) => {
       // after the highest "Query n", so restored tabs keep their names unique
       const n = Math.max(0, ...s.tabs.map((t) => (t.kind === "query" ? Number(/^Query (\d+)$/.exec(t.title)?.[1] ?? 0) : 0))) + 1;
       const t: QueryTab = { ...newQuery(n), sql, ...(title ? { title } : {}) };
-      if (saved) Object.assign(t, { title: saved.name, savedId: saved.id, savedFolder: saved.folder, savedSql: saved.sql, sql: saved.sql });
+      if (saved) Object.assign(t, { title: saved.name, savedId: saved.id, savedFolder: saved.folder, savedSql: saved.sql, sql: saved.sql, ...(saved.vars ? { varValues: saved.vars } : {}) });
       patchSession(id, (x) => ({ tabs: [...x.tabs, t], activeTabId: t.id }));
       return t.id;
+    },
+
+    keepVars(tabId, values) {
+      const t = sessionOfTab(tabId)?.[2];
+      if (t?.kind !== "query") return;
+      // merged: a statement that uses other names doesn't drop the values of the rest
+      const all = { ...t.varValues, ...values };
+      patchTab(tabId, "query", { varValues: all });
+      const id = t.savedId;
+      if (!id) return;
+      const vars = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, { value: v.value, asTyped: !!v.asTyped }]));
+      set({ saved: get().saved.map((q) => (q.id === id ? { ...q, vars } : q)) });
+      api.saveQueryVars(id, vars).catch((e) => get().showToast(errText(e)));
     },
 
     openTable(schema, table) {

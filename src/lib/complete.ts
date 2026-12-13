@@ -3,9 +3,11 @@
  *
  * Nothing here queries the database. Table names come from the schema tree the sidebar already loaded;
  * columns come from the session's cache, which `loadColumns` fills with one catalog read per table.
- * A keystroke scans the statement around the caret and filters short lists in memory.
+ * A keystroke scans the statement around the caret and filters short lists in memory. An enum column's labels come
+ * with its columns (one read per table), so after `o.status =` the list offers them, and a quoted value the enum
+ * doesn't have is marked.
  */
-import type { ColumnsEntry, Engine, TreeTable } from "../types";
+import type { ColumnBrief, ColumnsEntry, Engine, TreeTable } from "../types";
 import { estimate } from "./cells";
 import { quoteIdent } from "./sql";
 import { KEYWORDS, runs } from "./dialect";
@@ -29,7 +31,21 @@ interface Base {
   afterKw: boolean;
 }
 
-export type Ctx = (Base & { mode: "tables"; schema: string }) | (Base & { mode: "columns"; tables: Ref[] });
+export type Ctx =
+  | (Base & { mode: "tables"; schema: string })
+  | (Base & { mode: "columns"; tables: Ref[] })
+  | (Base & {
+      /** an enum column's labels, after `col =`, `<>`, `!=` or `in (`: the column as written, its name and qualifier */
+      mode: "values";
+      tables: Ref[];
+      label: string;
+      column: string;
+      colQual: string | null;
+      /** the labels already in the in (…) list */
+      listed: string[];
+      /** a pick replaces from wordStart (the opening quote, when typed) to here */
+      end: number;
+    });
 
 export interface Source {
   engine: Engine;
@@ -45,7 +61,7 @@ export interface Source {
 export interface Item {
   key: string;
   name: string;
-  kind: "table" | "view" | "schema" | "column";
+  kind: "table" | "view" | "schema" | "column" | "value";
   /** column type, row estimate, "view" or "schema" */
   meta: string;
   /** the alias or table a column belongs to, when the statement names more than one */
@@ -56,7 +72,9 @@ export interface Item {
 }
 
 export interface Suggest {
-  head: { label: "Tables in" | "Columns of"; parts: { name: string; alias: string | null }[] };
+  head: { label: "Tables in" | "Columns of" | "Values of"; parts: { name: string; alias: string | null }[] };
+  /** the head's count when it's not "k of n": an enum's type name while nothing is filtered out */
+  count?: string;
   items: Item[];
   /** matches before the cut to MAX_ITEMS */
   total: number;
@@ -81,79 +99,54 @@ const TABLE_KW = new Set(["from", "join", "update", "into", "table"]);
 const CLAUSE = new Set(["select", "from", "join", "where", "on", "by", "having", "set", "update", "into", "table", "returning", "using", "limit", "offset", "values", "and", "or", "when", "then", "else"]);
 const NO_COLUMNS = new Set(["limit", "offset", "values", "into", "table", "update", "from", "join"]);
 
-interface Tok {
+export interface Tok {
   t: string;
   lo: string;
   pos: number;
   end: number;
+  /** with `all`: the run's class (q-tb a table name, q-s a string, q-v a variable) */
+  cls?: string;
 }
 
 const PIECE = /"(?:[^"]|"")*"|`[^`]*`|[A-Za-z_][\w$]*|\d[\w.]*|\S/g;
 
-/** words and punctuation outside strings and comments; keywords: the dialect's (its own count too) */
-function tokens(src: string, keywords?: ReadonlySet<string>): Tok[] {
+/** words and punctuation outside strings and comments; keywords: the dialect's (its own count too). all: a string
+ *  is one token `'` and a variable one token `?`, and each token has its run's class */
+export function tokens(src: string, keywords?: ReadonlySet<string>, all = false): Tok[] {
   const out: Tok[] = [];
   let pos = 0;
   for (const [cls, t] of runs(src, keywords)) {
-    if (cls !== "q-c" && cls !== "q-s") {
+    if (all && (cls === "q-s" || cls === "q-v")) {
+      const k = cls === "q-s" ? "'" : "?";
+      out.push({ t: k, lo: k, pos, end: pos + t.length, cls });
+    } else if (cls !== "q-c" && cls !== "q-s") {
       PIECE.lastIndex = 0;
-      for (let m = PIECE.exec(t); m; m = PIECE.exec(t)) out.push({ t: m[0], lo: m[0].toLowerCase(), pos: pos + m.index, end: pos + m.index + m[0].length });
+      for (let m = PIECE.exec(t); m; m = PIECE.exec(t)) out.push({ t: m[0], lo: m[0].toLowerCase(), pos: pos + m.index, end: pos + m.index + m[0].length, ...(all ? { cls } : {}) });
     }
     pos += t.length;
   }
   return out;
 }
 
-const unquote = (t: string) => (t[0] === '"' ? t.slice(1, -1).replace(/""/g, '"') : t[0] === "`" ? t.slice(1, -1).replace(/``/g, "`") : t);
-const isName = (k: Tok | undefined, keywords: ReadonlySet<string> = KEYWORDS): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (/^[A-Za-z_]/.test(k.t) && !keywords.has(k.lo)));
-const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+export const unquote = (t: string) => (t[0] === '"' ? t.slice(1, -1).replace(/""/g, '"') : t[0] === "`" ? t.slice(1, -1).replace(/``/g, "`") : t);
+export const isName = (k: Tok | undefined, keywords: ReadonlySet<string> = KEYWORDS): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (/^[A-Za-z_]/.test(k.t) && !keywords.has(k.lo)));
+export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
-function findSchema(src: Source, name: string): string | null {
+export function findSchema(src: Source, name: string): string | null {
   return src.schemas.find((s) => s === name) ?? src.schemas.find((s) => same(s, name)) ?? null;
 }
 
-function findTable(src: Pick<Source, "tables">, schema: string, name: string): string | null {
+export function findTable(src: Pick<Source, "tables">, schema: string, name: string): string | null {
   const ts = src.tables(schema);
   if (!ts) return null;
   return (ts.find((t) => t.name === name) ?? ts.find((t) => same(t.name, name)))?.name ?? null;
 }
 
-/** What fits at the caret, or null when nothing should come up (a string, a comment, an alias, a selection). */
-export function completeContext(text: string, at: number, src: Source): Ctx | null {
-  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
-  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
-  // the statement around the caret; nothing inside a string or a comment
-  let pos = 0;
-  let start = 0;
-  let end = text.length;
-  for (const [cls, t] of runs(text, keywords)) {
-    const next = pos + t.length;
-    if (!cls) {
-      for (let i = t.indexOf(";"); i >= 0; i = t.indexOf(";", i + 1)) {
-        const p = pos + i;
-        if (p < at) start = p + 1;
-        else if (end === text.length) end = p;
-      }
-    } else if ((cls === "q-c" || cls === "q-s") && pos < at && at <= next) {
-      const closed = at === next && (cls === "q-s" ? t.length > 1 && t.endsWith(t[0]) : t.startsWith("/*") && t.length > 3 && t.endsWith("*/"));
-      if (!closed) return null;
-    }
-    pos = next;
-  }
-  const stmt = text.slice(start, end);
-  const rel = at - start;
-  const before = stmt.slice(0, rel);
-  if (/[\w$]/.test(stmt[rel] ?? "")) return null; // the caret is inside a word
-  const m = /(?:([A-Za-z_][\w$]*|"(?:[^"]|"")+"|`[^`]+`)\.)?([A-Za-z_][\w$]*)?$/.exec(before)!;
-  const word = m[2] ?? "";
-  const qual = m[1] ? unquote(m[1]) : null;
-  const from = rel - m[0].length;
-  if (from > 0 && /[\w$."`]/.test(before[from - 1])) return null; // 12abc, a.b.c
-  const toks = tokens(stmt, keywords);
-  const prior = toks.filter((k) => k.end <= from);
-  const prev = prior[prior.length - 1];
+type Named = (k: Tok | undefined) => k is Tok;
 
-  // the tables the statement names: from a x, b y / join c z / update d / into e
+/** the tables the statement names: from a x, b y / join c z / update d / into e. rel: the caret, where a name is
+ *  still being typed (-1: none) */
+export function tableRefs(toks: Tok[], src: Source, named: Named, rel: number): Ref[] {
   const refs: Ref[] = [];
   for (let i = 0; i < toks.length; i++) {
     if (!TABLE_KW.has(toks[i].lo)) continue;
@@ -188,6 +181,157 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
       break;
     }
   }
+  return refs;
+}
+
+/** a comparison with a column: the column's name and qualifier, where it's written, and the in-list's "(" (-1: none) */
+interface Cmp {
+  qual: string | null;
+  name: string;
+  from: number;
+  to: number;
+  paren: number;
+}
+
+const near = (a: Tok, b: Tok) => a.end === b.pos;
+
+/** the column toks[k] ends: `status`, `o.status`; not a function or a longer path */
+function columnAt(toks: Tok[], k: number, named: Named, paren: number): Cmp | null {
+  const c = toks[k];
+  if (!named(c)) return null;
+  const q = toks[k - 1]?.t === "." ? toks[k - 2] : undefined;
+  if (toks[k - 1]?.t === "." && (!named(q) || toks[k - 3]?.t === ".")) return null;
+  return { qual: q ? unquote(q.t) : null, name: unquote(c.t), from: (q ?? c).pos, to: c.end, paren };
+}
+
+/** the column compared with what follows toks[n - 1]: `col =`, `col <>`, `col !=`, `col in (`, `col in (…,` */
+function leftColumn(toks: Tok[], n: number, named: Named): Cmp | null {
+  let k = n - 1;
+  const t = toks[k];
+  if (!t) return null;
+  let paren = -1;
+  if (t.t === "(" || t.t === ",") {
+    for (let d = 0; k >= 0; k--) {
+      if (toks[k].t === ")") d++;
+      else if (toks[k].t === "(" && d-- === 0) break;
+    }
+    if (k < 1 || toks[k - 1].lo !== "in") return null;
+    paren = k;
+    k -= toks[k - 2]?.lo === "not" ? 3 : 2;
+  } else if (t.t === "=") {
+    const p = toks[k - 1];
+    if (p && near(p, t) && (p.t === "<" || p.t === ">")) return null;
+    k -= p && near(p, t) && p.t === "!" ? 2 : 1;
+  } else if (t.t === ">" && toks[k - 1]?.t === "<" && near(toks[k - 1], t)) k -= 2;
+  else return null;
+  return columnAt(toks, k, named, paren);
+}
+
+/** the column compared with what comes before toks[j]: `= o.status`, `<> status`, `!= status` */
+function rightColumn(toks: Tok[], j: number, named: Named): Cmp | null {
+  const t = toks[j];
+  const u = toks[j + 1];
+  let k: number;
+  if (t?.t === "=") k = j + 1;
+  else if (t && u && near(t, u) && ((t.t === "!" && u.t === "=") || (t.t === "<" && u.t === ">"))) k = j + 2;
+  else return null;
+  if (toks[k + 1]?.t === ".") k += 2;
+  if (toks[k + 1]?.t === "(" || toks[k + 1]?.t === ".") return null;
+  return columnAt(toks, k, named, -1);
+}
+
+/** the column `qual.name` names among the statement's tables, or the tables whose columns aren't read yet */
+function findColumn(src: Pick<Source, "schema" | "tables" | "columns">, refs: Ref[], qual: string | null, name: string): { ref: Ref; col: ColumnBrief } | Ref[] {
+  let cands = refs;
+  if (qual !== null) {
+    const r = refs.find((x) => x.alias !== null && same(x.alias, qual)) ?? refs.find((x) => same(x.table, qual));
+    const t = r ? null : findTable(src, src.schema, qual);
+    cands = r ? [r] : t ? [{ schema: src.schema, table: t, alias: null, known: true }] : [];
+  }
+  const pending: Ref[] = [];
+  for (const r of cands) {
+    if (!r.known) continue;
+    const c = src.columns(r.schema, r.table);
+    if (!c || c.state === "loading") pending.push(r);
+    else if (c.state === "loaded") {
+      const col = c.cols.find((x) => x.name === name) ?? c.cols.find((x) => same(x.name, name));
+      if (col) return { ref: r, col };
+    }
+  }
+  return pending;
+}
+
+const enumOf = (col: ColumnBrief) => (col.enumValues?.length ? col.enumValues : null);
+const quoteLabel = (v: string) => `'${v.replace(/'/g, "''")}'`;
+const STR = /'((?:[^']|'')*)'/g;
+
+/** What fits at the caret, or null when nothing should come up (a comment, an alias, a selection, a string that
+ *  isn't an enum's value). */
+export function completeContext(text: string, at: number, src: Source): Ctx | null {
+  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
+  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
+  // the statement around the caret; nothing inside a comment, nor in a string but an enum's value
+  let pos = 0;
+  let start = 0;
+  let end = text.length;
+  let quote = -1;
+  let quoteEnd = at;
+  for (const [cls, t] of runs(text, keywords)) {
+    const next = pos + t.length;
+    if (!cls) {
+      for (let i = t.indexOf(";"); i >= 0; i = t.indexOf(";", i + 1)) {
+        const p = pos + i;
+        if (p < at) start = p + 1;
+        else if (end === text.length) end = p;
+      }
+    } else if ((cls === "q-c" || cls === "q-s") && pos < at && at <= next) {
+      const closed = at === next && (cls === "q-s" ? t.length > 1 && t.endsWith(t[0]) : t.startsWith("/*") && t.length > 3 && t.endsWith("*/"));
+      if (!closed) {
+        if (cls !== "q-s" || t[0] !== "'") return null;
+        quote = pos;
+        // closed right after the rest of a word: a pick replaces the whole string
+        if (t.length > 1 && /^[^\s']*'$/.test(text.slice(at, next))) quoteEnd = next;
+      }
+    }
+    pos = next;
+  }
+  const stmt = text.slice(start, end);
+  const rel = at - start;
+  const toks = tokens(stmt, keywords);
+  const refs = tableRefs(toks, src, named, rel);
+
+  // an enum column's labels: after the comparison, or in the quote just after it
+  const values = (q: number, word: string, end: number): Ctx | null => {
+    const prior = toks.filter((k) => k.end <= q);
+    const prev = prior[prior.length - 1];
+    if (!prev || stmt.slice(prev.end, q).trim()) return null;
+    const cmp = leftColumn(prior, prior.length, named);
+    if (!cmp) return null;
+    const found = findColumn(src, refs, cmp.qual, cmp.name);
+    if (Array.isArray(found) ? !found.length : !enumOf(found.col)) return null;
+    const listed = cmp.paren < 0 ? [] : [...stmt.slice(prior[cmp.paren].end, q).matchAll(STR)].map((x) => x[1].replace(/''/g, "'"));
+    const label = stmt.slice(cmp.from, cmp.to);
+    return { word, wordStart: start + q, qual: null, afterKw: false, mode: "values", tables: refs, label, column: cmp.name, colQual: cmp.qual, listed, end };
+  };
+  if (quote >= 0) {
+    const word = text.slice(quote + 1, at);
+    return /['\n]/.test(word) ? null : values(quote - start, word, quoteEnd);
+  }
+
+  const before = stmt.slice(0, rel);
+  if (/[\w$]/.test(stmt[rel] ?? "")) return null; // the caret is inside a word
+  const m = /(?:([A-Za-z_][\w$]*|"(?:[^"]|"")+"|`[^`]+`)\.)?([A-Za-z_][\w$]*)?$/.exec(before)!;
+  const word = m[2] ?? "";
+  const qual = m[1] ? unquote(m[1]) : null;
+  const from = rel - m[0].length;
+  if (from > 0 && /[\w$."`]/.test(before[from - 1])) return null; // 12abc, a.b.c
+  if (!m[0]) {
+    const v = values(rel, "", at);
+    if (v) return v;
+  }
+  const prior = toks.filter((k) => k.end <= from);
+  const prev = prior[prior.length - 1];
+
   let clause: string | null = null;
   for (let i = prior.length - 1; i >= 0; i--)
     if (CLAUSE.has(prior[i].lo)) {
@@ -233,7 +377,24 @@ export function suggest(ctx: Ctx, src: Source): Suggest | null {
   const missing: { schema: string; table: string }[] = [];
   let notLoaded: string | null = null;
   let head: Suggest["head"];
-  if (ctx.mode === "tables") {
+  let labels: string[] | null = null;
+  let type = "";
+  if (ctx.mode === "values") {
+    head = { label: "Values of", parts: [{ name: ctx.label, alias: null }] };
+    const found = findColumn(src, ctx.tables, ctx.colQual, ctx.column);
+    if (Array.isArray(found)) {
+      if (!found.length) return null;
+      for (const r of found) {
+        if (!src.columns(r.schema, r.table)) missing.push({ schema: r.schema, table: r.table });
+        waiting.push(r.table);
+      }
+    } else {
+      labels = enumOf(found.col);
+      if (!labels) return null;
+      type = found.col.type;
+      for (const v of labels) if (!ctx.listed.includes(v)) all.push({ key: `v:${v}`, name: v, kind: "value", meta: "", insert: quoteLabel(v) });
+    }
+  } else if (ctx.mode === "tables") {
     head = { label: "Tables in", parts: [{ name: ctx.schema, alias: null }] };
     const ts = src.tables(ctx.schema);
     if (!ts) notLoaded = ctx.schema;
@@ -273,7 +434,113 @@ export function suggest(ctx: Ctx, src: Source): Suggest | null {
     if (!w || n.startsWith(w)) pre.push(it);
     else if (n.includes(w)) mid.push(it);
   }
-  return { head, items: pre.concat(mid).slice(0, MAX_ITEMS), total: pre.length + mid.length, waiting, notLoaded, missing, word: w };
+  const total = pre.length + mid.length;
+  // an enum's list counts against all its labels: the type's name while none is left out
+  const count = labels ? (total === labels.length ? type : `${total} of ${labels.length}`) : undefined;
+  return { head, count, items: pre.concat(mid).slice(0, MAX_ITEMS), total, waiting, notLoaded, missing, word: w };
+}
+
+/** the statements of the text, as [start, end) between the semicolons outside strings and comments */
+export function statements(text: string, keywords: ReadonlySet<string>): [number, number][] {
+  const out: [number, number][] = [];
+  let start = 0;
+  let pos = 0;
+  for (const [cls, t] of runs(text, keywords)) {
+    if (!cls)
+      for (let i = t.indexOf(";"); i >= 0; i = t.indexOf(";", i + 1)) {
+        out.push([start, pos + i]);
+        start = pos + i + 1;
+      }
+    pos += t.length;
+  }
+  out.push([start, text.length]);
+  return out;
+}
+
+/** the column a value at `at` is compared with: `o.status = :status`, `:status = o.status`, `o.status in (…, :status)`;
+ *  null when it isn't a plain comparison to a known column. A table whose columns aren't read yet gives the name as
+ *  written (the caller can load them) */
+export function comparedColumn(text: string, at: number, src: Source): { schema: string; table: string; column: string } | null {
+  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
+  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
+  const [start, end] = statements(text, keywords).find(([, e]) => at <= e) ?? [0, text.length];
+  const stmt = text.slice(start, end);
+  const rel = at - start;
+  const toks = tokens(stmt, keywords);
+  // the value: the tokens from `at` that touch each other (`:status`, `$1`, `@p`)
+  const i = toks.findIndex((k) => k.end > rel);
+  if (i < 0) return null;
+  let j = i + 1;
+  while (toks[j] && near(toks[j - 1], toks[j]) && !/^[=<>!,()]$/.test(toks[j].t)) j++;
+  const cmp = leftColumn(toks, i, named) ?? rightColumn(toks, j, named);
+  if (!cmp) return null;
+  const found = findColumn(src, tableRefs(toks, src, named, -1), cmp.qual, cmp.name);
+  if (!Array.isArray(found)) return { schema: found.ref.schema, table: found.ref.table, column: found.col.name };
+  return found.length === 1 ? { schema: found[0].schema, table: found[0].table, column: cmp.name } : null;
+}
+
+/** an edit distance (Damerau-Levenshtein, adjacent swaps count one), case ignored */
+export function distance(a: string, b: string): number {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+
+/** the label closest to value, 2 edits at most and closer than every other; null when none is */
+export function closestLabel(value: string, labels: string[]): string | null {
+  let best: string | null = null;
+  let min = 3;
+  let tie = false;
+  for (const l of labels) {
+    const n = distance(value, l);
+    if (n < min) [best, min, tie] = [l, n, false];
+    else if (n === min) tie = true;
+  }
+  return tie ? null : best;
+}
+
+/** quoted values compared with an enum column (=, <>, !=, in (…)) that aren't one of its labels. from/to cover the
+ *  quotes; fix: the closest label. Only columns already read count: this reads nothing */
+export function enumMistakes(text: string, src: Source): { from: number; to: number; value: string; type: string; fix: string | null }[] {
+  const out: { from: number; to: number; value: string; type: string; fix: string | null }[] = [];
+  if (!text.includes("'")) return out;
+  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
+  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
+  for (const [start, end] of statements(text, keywords)) {
+    const stmt = text.slice(start, end);
+    if (!stmt.includes("'")) continue;
+    const toks = tokens(stmt, keywords);
+    let refs: Ref[] | null = null;
+    let pos = 0;
+    for (const [cls, t] of runs(stmt, keywords)) {
+      const at = pos;
+      pos += t.length;
+      if (cls !== "q-s" || t[0] !== "'" || t.length < 2 || !t.endsWith("'") || t.includes("\n")) continue;
+      let n = toks.findIndex((k) => k.pos >= at);
+      if (n < 0) n = toks.length;
+      const prev = toks[n - 1];
+      const next = toks[n];
+      const cmp = (prev && !stmt.slice(prev.end, at).trim() ? leftColumn(toks, n, named) : null) ?? (next && !stmt.slice(pos, next.pos).trim() ? rightColumn(toks, n, named) : null);
+      if (!cmp) continue;
+      refs ??= tableRefs(toks, src, named, -1);
+      const found = findColumn(src, refs, cmp.qual, cmp.name);
+      const labels = Array.isArray(found) ? null : enumOf(found.col);
+      const value = t.slice(1, -1).replace(/''/g, "'");
+      // MySQL and MariaDB compare an enum's labels ignoring case
+      const loose = src.engine === "mysql" || src.engine === "mariadb";
+      if (!labels || Array.isArray(found) || (loose ? labels.some((l) => l.toLowerCase() === value.toLowerCase()) : labels.includes(value))) continue;
+      out.push({ from: start + at, to: start + pos, value, type: found.col.type, fix: closestLabel(value, labels) });
+    }
+  }
+  return out;
 }
 
 /** DynamoDB: a select in the editor that would read its table with a scan, said before it runs. attrs: what the where

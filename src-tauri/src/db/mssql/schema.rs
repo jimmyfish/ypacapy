@@ -160,7 +160,7 @@ pub(super) async fn table_columns(state: &DbState, conn: &Conn, database: &str, 
         &[s, t],
     )
     .await?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
+    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)), enum_values: None }).collect())
 }
 
 /// "((0))" is how SQL Server keeps a default of 0: one pair of parentheses less reads as written

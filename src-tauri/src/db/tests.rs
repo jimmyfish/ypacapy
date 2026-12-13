@@ -676,3 +676,30 @@ fn no_connect_and_unread_errors() {
     assert_eq!(u.recover, None);
     assert!(!u.lost());
 }
+
+/// An enum column's labels from its type text: MySQL/MariaDB COLUMN_TYPE `enum('draft','published')`
+#[test]
+fn enum_labels_reads_mysql_column_type() {
+    assert_eq!(super::pools::enum_labels("enum('draft','published')"), Some(vec!["draft".to_string(), "published".to_string()]));
+}
+
+/// DuckDB writes `ENUM('a', 'b')`: upper case, a space after the comma
+#[test]
+fn enum_labels_reads_duckdb_any_case_and_spaces() {
+    assert_eq!(super::pools::enum_labels("ENUM('a', 'b')"), Some(vec!["a".to_string(), "b".to_string()]));
+    assert_eq!(super::pools::enum_labels("Enum('a','b')"), Some(vec!["a".to_string(), "b".to_string()]));
+}
+
+/// A doubled quote inside a label is one quote
+#[test]
+fn enum_labels_undoubles_quotes() {
+    assert_eq!(super::pools::enum_labels("enum('it''s','x')"), Some(vec!["it's".to_string(), "x".to_string()]));
+}
+
+/// Types that aren't an enum have no labels; set('a') neither (it holds several at once)
+#[test]
+fn enum_labels_none_for_other_types() {
+    assert_eq!(super::pools::enum_labels("varchar(10)"), None);
+    assert_eq!(super::pools::enum_labels("int"), None);
+    assert_eq!(super::pools::enum_labels("set('a')"), None);
+}

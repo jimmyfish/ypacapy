@@ -4,6 +4,7 @@
  */
 
 import type { Format as TableFormat } from "../lib/cells";
+import type { VarValue } from "../lib/vars";
 import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, Sizes, TableInfo, TreeTable, Ddl, PlanForm } from "./wire";
 
 /** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
@@ -89,6 +90,8 @@ export interface QueryTab {
   run: RunState;
   /** Explain (T30): the plan on the Plan tab. Not kept with the workspace */
   plan?: PlanRun;
+  /** query variables (T33): the last values the form ran with, by key (":status", "${order_by}") */
+  varValues?: Record<string, VarValue>;
 }
 
 /**

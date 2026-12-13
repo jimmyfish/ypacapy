@@ -261,6 +261,10 @@ pub struct RunError {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub recover: Option<Recover>,
+    /// where in the SQL sent it stopped, in characters from 0, when the server says (Postgres): the editor underlines it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub at: Option<usize>,
     /// SQL Server: Messages as the run left them, the lines before the error, then the error's
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(as = "Option<Vec<Note>>", optional))]

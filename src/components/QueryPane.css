@@ -33,6 +33,8 @@
 .work-body[data-drag] > .req-pane, .work-body[data-drag] > .response { transition: none; }
 .work-body[data-fold="results"] > .response { flex-grow: 0; }
 .work-body[data-fold="editor"] > .req-pane, .work-body[data-fold="results"] > .response, .work-body[data-moving] > .req-pane, .work-body[data-moving] > .response { overflow: clip; }
+/* the values form (VarsForm) hangs under Run, past a folded editor: not clipped */
+.work-body[data-fold="editor"]:not([data-moving]) > .req-pane:has(.qv-pop) { overflow: visible; }
 .req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: opacity var(--dur-short) var(--ease-out), visibility 0s; }
 .work-body[data-fold="editor"] > .req-pane > .section, .work-body[data-fold="results"] > .response > :not(.subtabs), .work-body[data-fold="results"] > .response .subtabs .sub-tools { opacity: 0; visibility: hidden; transition: opacity var(--dur-micro) var(--ease-out), visibility 0s linear var(--dur-short); }
 @media (prefers-reduced-motion: reduce) { .req-pane, .work-body > .response, .req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: none; } }

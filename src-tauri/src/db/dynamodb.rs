@@ -398,8 +398,8 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, _schema: &str) 
 pub(super) async fn table_columns(state: &DbState, conn: &Conn, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<DyOpen>(conn, "").await?;
     let s = o.shape(table).await.map_err(|e| e.text())?;
-    let mut out: Vec<ColumnBrief> = s.keys().into_iter().map(|(name, _)| ColumnBrief { ty: s.type_of(&name), name, primary: true }).collect();
-    out.extend(s.index_keys().into_iter().map(|name| ColumnBrief { ty: s.type_of(&name), name, primary: false }));
+    let mut out: Vec<ColumnBrief> = s.keys().into_iter().map(|(name, _)| ColumnBrief { ty: s.type_of(&name), name, primary: true, enum_values: None }).collect();
+    out.extend(s.index_keys().into_iter().map(|name| ColumnBrief { ty: s.type_of(&name), name, primary: false, enum_values: None }));
     Ok(out)
 }
 

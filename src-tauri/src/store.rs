@@ -1,5 +1,7 @@
 //! ypacapy.db: query history, saved queries and each connection's open tabs, in SQLite next to settings.toml.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
 use sqlx::Row;
@@ -37,7 +39,8 @@ create table if not exists saved (
   sql text not null,
   conn_id text,
   created_at integer not null,
-  updated_at integer not null
+  updated_at integer not null,
+  vars text
 );
 create table if not exists workspace (
   conn_id text primary key,
@@ -54,6 +57,14 @@ impl LocalStore {
                 let opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
                 let pool = SqlitePoolOptions::new().max_connections(2).connect_with(opts).await.map_err(|e| format!("Could not open {}: {e}", path.display()))?;
                 sqlx::raw_sql(SCHEMA).execute(&pool).await.map_err(|e| e.to_string())?;
+                // files from before saved queries kept their variables' values get the column once
+                let has_vars: bool = sqlx::query_scalar("select count(*) > 0 from pragma_table_info('saved') where name = 'vars'")
+                    .fetch_one(&pool)
+                    .await
+                    .map_err(|e| e.to_string())?;
+                if !has_vars {
+                    sqlx::query("alter table saved add column vars text").execute(&pool).await.map_err(|e| e.to_string())?;
+                }
                 // history of connections removed before removal took their history along (or while the app was
                 // closed); skipped when connections.toml cannot be read or lists nothing, so a bad or missing
                 // file never wipes history
@@ -156,6 +167,16 @@ pub async fn clear_history(conn_id: String, store: State<'_, LocalStore>) -> Res
     store.forget_history(&conn_id).await
 }
 
+/// one query variable's last value: as typed in the values form; as_typed puts it in without quotes
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SavedVar {
+    pub value: String,
+    #[serde(default)]
+    pub as_typed: bool,
+}
+
 #[derive(Serialize, Deserialize, Debug, Clone)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
@@ -173,18 +194,36 @@ pub struct Saved {
     pub created_at: i64,
     #[serde(default)]
     pub updated_at: i64,
+    /// the values its variables were last run with, by the variable as written (":status", "${order_by}")
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub vars: Option<BTreeMap<String, SavedVar>>,
+}
+
+/// A saved query's vars column: JSON, None when empty or unreadable
+fn vars_of(json: Option<String>) -> Option<BTreeMap<String, SavedVar>> {
+    serde_json::from_str(&json?).ok()
 }
 
 #[tauri::command]
 pub async fn list_saved(store: State<'_, LocalStore>) -> Result<Vec<Saved>, String> {
     let p = store.pool().await?;
-    let rows = sqlx::query("select id, folder, name, sql, conn_id, created_at, updated_at from saved order by folder, name")
+    let rows = sqlx::query("select id, folder, name, sql, conn_id, created_at, updated_at, vars from saved order by folder, name")
         .fetch_all(p)
         .await
         .map_err(|e| e.to_string())?;
     Ok(rows
         .iter()
-        .map(|r| Saved { id: r.get(0), folder: r.get(1), name: r.get(2), sql: r.get(3), conn_id: r.get(4), created_at: r.get(5), updated_at: r.get(6) })
+        .map(|r| Saved {
+            id: r.get(0),
+            folder: r.get(1),
+            name: r.get(2),
+            sql: r.get(3),
+            conn_id: r.get(4),
+            created_at: r.get(5),
+            updated_at: r.get(6),
+            vars: vars_of(r.get(7)),
+        })
         .collect())
 }
 
@@ -203,9 +242,12 @@ pub async fn save_query(mut q: Saved, store: State<'_, LocalStore>) -> Result<Sa
         q.created_at = now;
     }
     q.updated_at = now;
-    sqlx::query(
-        "insert into saved (id, folder, name, sql, conn_id, created_at, updated_at) values (?, ?, ?, ?, ?, ?, ?) \
-         on conflict (id) do update set folder = excluded.folder, name = excluded.name, sql = excluded.sql, conn_id = excluded.conn_id, updated_at = excluded.updated_at",
+    let vars = q.vars.as_ref().map(serde_json::to_string).transpose().map_err(|e| e.to_string())?;
+    // an edit without vars keeps the values its last run left, and hands them back
+    let kept: Option<String> = sqlx::query_scalar(
+        "insert into saved (id, folder, name, sql, conn_id, created_at, updated_at, vars) values (?, ?, ?, ?, ?, ?, ?, ?) \
+         on conflict (id) do update set folder = excluded.folder, name = excluded.name, sql = excluded.sql, conn_id = excluded.conn_id, \
+         updated_at = excluded.updated_at, vars = coalesce(excluded.vars, saved.vars) returning vars",
     )
     .bind(&q.id)
     .bind(&q.folder)
@@ -214,10 +256,21 @@ pub async fn save_query(mut q: Saved, store: State<'_, LocalStore>) -> Result<Sa
     .bind(&q.conn_id)
     .bind(q.created_at)
     .bind(q.updated_at)
-    .execute(p)
+    .bind(vars)
+    .fetch_one(p)
     .await
     .map_err(|e| e.to_string())?;
+    q.vars = vars_of(kept);
     Ok(q)
+}
+
+/// Keeps the values a saved query's variables were run with. Only vars changes: a run isn't an edit.
+#[tauri::command]
+pub async fn save_query_vars(id: String, vars: BTreeMap<String, SavedVar>, store: State<'_, LocalStore>) -> Result<(), String> {
+    let p = store.pool().await?;
+    let json = serde_json::to_string(&vars).map_err(|e| e.to_string())?;
+    sqlx::query("update saved set vars = ? where id = ?").bind(json).bind(id).execute(p).await.map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -252,4 +305,38 @@ pub async fn save_workspace(conn_id: String, data: Option<String>, store: State<
         None => sqlx::query("delete from workspace where conn_id = ?").bind(conn_id).execute(p).await.map_err(|e| e.to_string())?,
     };
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A saved query from before vars: no vars key reads as None, and none is written back
+    #[test]
+    fn saved_without_vars_stays_without() {
+        let q: Saved = serde_json::from_str(r#"{"name":"q","sql":"select 1"}"#).unwrap();
+        assert!(q.vars.is_none());
+        let v = serde_json::to_value(&q).unwrap();
+        assert!(v.get("vars").is_none());
+    }
+
+    /// A var's value with no asTyped is not as typed
+    #[test]
+    fn saved_var_as_typed_defaults_false() {
+        let q: Saved = serde_json::from_str(r#"{"name":"q","sql":"select :status","vars":{":status":{"value":"paid"}}}"#).unwrap();
+        let vars = q.vars.unwrap();
+        let v = &vars[":status"];
+        assert_eq!(v.value, "paid");
+        assert!(!v.as_typed);
+    }
+
+    /// as_typed goes out as asTyped
+    #[test]
+    fn saved_var_is_camel_case() {
+        let q: Saved = serde_json::from_str(r#"{"name":"q","sql":"select :since","vars":{":since":{"value":"now()","asTyped":true}}}"#).unwrap();
+        assert!(q.vars.as_ref().unwrap()[":since"].as_typed);
+        let v = serde_json::to_value(&q).unwrap();
+        assert_eq!(v["vars"][":since"]["asTyped"], true);
+        assert_eq!(v["vars"][":since"]["value"], "now()");
+    }
 }

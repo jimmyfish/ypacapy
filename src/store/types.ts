@@ -2,6 +2,7 @@ import type { ImportCandidate, ImportResult, ImportSeed, ReviewKept } from "../l
 import type { Edits } from "../lib/edit";
 import type { ColDraft } from "../lib/alter";
 import type { RestSpec } from "../lib/tabPages";
+import type { VarValue } from "../lib/vars";
 import type { FamilyReads } from "./families";
 import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
@@ -244,6 +245,8 @@ export interface State {
   readKey(tabId: string, opts?: { page?: number; discard?: boolean }): Promise<void>;
 
   newQueryTab(sql?: string, title?: string, saved?: Saved): string;
+  /** query variables (T33): the values a run filled in, kept with the tab and, when it's a saved query, with that */
+  keepVars(tabId: string, values: Record<string, VarValue>): void;
   openTable(schema: string, table: string): void;
   /** ER diagram of a schema (origin null) or of a table and its links: a saved one opens as saved, else the picker */
   openDiagram(schema: string, origin: string | null): void;

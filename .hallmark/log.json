@@ -2,6 +2,29 @@
  {
   "scope": "app",
   "shape": "app screen",
+  "theme": "brand (ypacapy own components and tokens)",
+  "axes": "light/grotesk-sans/cool",
+  "nav": "title strip + rail + panel",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": ".hallmark/preview/vars.html",
+  "fingerprint": "app/vars",
+  "sections": [
+   "query tab with variables",
+   "values popover under Run",
+   "messages with filled SQL",
+   "guard on filled DELETE"
+  ],
+  "signature": "the values form saying how each value goes in as you type",
+  "waived": [],
+  "prompt": "T33 query variables proposal",
+  "date": "2026-12-13",
+  "mode": "build"
+ },
+ {
+  "scope": "app",
+  "shape": "app screen",
   "theme": "brand (ypacapy's own components and tokens)",
   "axes": "light/grotesk-sans/cool",
   "nav": "title strip + rail + panel",

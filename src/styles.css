@@ -331,6 +331,7 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.55; cursor: not-allowe
 .ctx-select .ico { position: absolute; right: var(--space-2xs); width: 14px; height: 14px; color: var(--color-muted); pointer-events: none; }
 /* SQL in the editor: the scheme's own roles */
 .q-k { color: var(--sql-keyword); }
+.q-v { color: var(--color-link); background: var(--color-accent-soft); border-radius: 3px; box-shadow: 0 0 0 1px var(--color-accent-soft); }
 .q-s { color: var(--sql-string); }
 .q-n { color: var(--sql-number); }
 .q-f { color: var(--sql-fn); }

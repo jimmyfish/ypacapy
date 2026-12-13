@@ -412,7 +412,7 @@ pub(super) async fn table_columns(state: &DbState, conn: &Conn, db: &str, table:
     let rows = o
         .rows("select name, type, toString(is_in_primary_key) from system.columns where database = {db:String} and table = {t:String} order by position", &[("db", db), ("t", table)])
         .await?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
+    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)), enum_values: None }).collect())
 }
 
 /// A sorting or primary key's expressions, as system.tables writes them ("kind, id"): split at the top level only,

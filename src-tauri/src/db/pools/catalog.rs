@@ -104,7 +104,59 @@ pub(in crate::db) async fn sqlx_table_columns(state: &DbState, conn: &Conn, data
     check_schema(conn, schema)?;
     let open = state.open::<Open>(conn, database).await?;
     let rows = catalog(&open.pool, open.dialect.columns, &[schema, table]).await.map_err(|e| err_text(&e))?;
-    Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)) }).collect())
+    Ok(rows
+        .iter()
+        .map(|r| {
+            let ty = col(r, 1);
+            // PostgreSQL's labels come as a 4th column (JSON); MySQL's are in the type itself
+            let enum_values = match r.get(3).cloned().flatten() {
+                Some(json) => Some(names_of(&json)).filter(|v| !v.is_empty()),
+                None => enum_labels(&ty),
+            };
+            ColumnBrief { name: col(r, 0), ty, primary: truthy(&col(r, 2)), enum_values }
+        })
+        .collect())
+}
+
+/// An enum type's labels, in order: MySQL's enum('a','b'), DuckDB's ENUM('a', 'b'), a quote in a label doubled.
+/// None for any other type.
+pub(in crate::db) fn enum_labels(ty: &str) -> Option<Vec<String>> {
+    let t = ty.trim();
+    if !t.get(..5)?.eq_ignore_ascii_case("enum(") || !t.ends_with(')') {
+        return None;
+    }
+    let mut chars = t[5..t.len() - 1].trim().chars().peekable();
+    let mut out = vec![];
+    loop {
+        if chars.next()? != '\'' {
+            return None;
+        }
+        let mut label = String::new();
+        loop {
+            match chars.next()? {
+                '\'' if chars.peek() == Some(&'\'') => {
+                    chars.next();
+                    label.push('\'');
+                }
+                '\'' => break,
+                c => label.push(c),
+            }
+        }
+        out.push(label);
+        while chars.peek() == Some(&' ') {
+            chars.next();
+        }
+        match chars.next() {
+            None => break,
+            Some(',') => {
+                while chars.peek() == Some(&' ') {
+                    chars.next();
+                }
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(out)
 }
 
 /// A table's columns, indexes and foreign keys on a sqlx pool

@@ -6,7 +6,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ### Added
 
-- **Everforest in every contrast.** Settings > Appearance adds Everforest Light and Dark in Medium and Soft beside Hard, 38 schemes in all beside ypacapy Light and Dark.
+- **Slack Light and Slack Dark.** Two schemes in Slack's colours. The tab strip, the rail and the sidebar turn Slack's aubergine with white text, the current table is marked in Slack's blue, and menus opened from the sidebar keep the scheme's own colours.
+- **Everforest in every contrast.** Settings > Appearance adds Everforest Light and Dark in Medium and Soft beside Hard, 40 schemes in all with Slack, beside ypacapy Light and Dark.
 
 ### Changed
 

@@ -37,6 +37,10 @@
   { id: "solarized-dark-higher-contrast", name: "Solarized Dark Higher Contrast", family: "Solarized", g: G("#001e27", "#9cc2c3", "#002831 #d11c24 #6cbe6c #a57706 #2176c7 #c61c6f #259286 #eae3cb #006488 #f5163b #51ef84 #b27e28 #178ec8 #e24d8e #00b39e #fcf4dc") },
   { id: "solarized-dark-patched", name: "Solarized Dark Patched", family: "Solarized", g: G("#001e27", "#708284", "#002831 #d11c24 #738a05 #a57706 #2176c7 #c61c6f #259286 #eae3cb #475b62 #bd3613 #475b62 #536870 #708284 #5956ba #819090 #fcf4dc") },
   { id: "solarized-osaka-night", name: "Solarized Osaka Night", family: "Solarized", g: G("#1a1b26", "#c0caf5", "#15161e #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #a9b1d6 #414868 #f7768e #9ece6a #e0af68 #7aa2f7 #bb9af7 #7dcfff #c0caf5") },
+  // not from Ghostty: Slack's public brand palette (aubergine, red, green, yellow, blue) with its selection blue as the accent;
+  // side: the rail and the sidebar take their own colour, Slack's aubergine, with white text (sideCss)
+  { id: "slack-light", name: "Slack Light", family: "Slack", side: "#3f0e40", g: G("#ffffff", "#1d1c1d", "#1d1c1d #e01e5a #2eb67d #ecb22e #1164a3 #4a154b #36c5f0 #e8e8e8 #616061 #e01e5a #2eb67d #ecb22e #36c5f0 #4a154b #36c5f0 #ffffff") },
+  { id: "slack-dark", name: "Slack Dark", family: "Slack", side: "#3f0e40", g: G("#1a1d21", "#d1d2d3", "#1a1d21 #e01e5a #2eb67d #ecb22e #1164a3 #4a154b #36c5f0 #d1d2d3 #616061 #e01e5a #2eb67d #ecb22e #36c5f0 #4a154b #36c5f0 #ffffff") },
   ];
   /** The two built-in schemes: tokens.css itself, light and dark. */
   const BUILTIN = {
@@ -160,7 +164,36 @@ function schemeSwatch(id) {
   return [s.g.bg, ...[2, 3, 4, 1].map((n) => pick(s.g.p, n, s.g.bg))];
 }
 
+/** A scheme with a side colour: CSS that recolours the window frame and the sidebar from a second token set (that colour,
+    white text, the scheme's palette), gives menus inside them the main set back, and marks the current row in the
+    accent. "" for every other scheme. */
+function sideCss(s) {
+  if (!s?.side) return "";
+  const main = schemeTokens(s);
+  const side = schemeTokens({ ...s, g: { bg: s.side, fg: "#ffffff", p: s.g.p } });
+  const decl = (t) => Object.entries(t).filter(([k]) => k.startsWith("--")).map(([k, v]) => `${k}: ${v}`).join("; ");
+  const mainSet = `${decl(main)}; color-scheme: ${main["color-scheme"]}; color: ${main["--color-ink"]};`;
+  const sideSet = `${decl(side)}; color-scheme: dark; color: ${side["--color-ink"]};`;
+  const on = side["--color-accent-ink"];
+  const frame = ":is(.app-strip, .rail, .sidebar)";
+  // Home: a dark scheme puts it on the frame (side set, connection cards keep the main one); a light scheme keeps it
+  // all in the scheme's own colours (cards on paper over the canvas, as other themes), and the connection tabs in the strip keep the main set too
+  const home = isDark(s)
+    ? `.home { ${sideSet} }
+.home .project-card:not(.project-card--new) { ${mainSet} }`
+    : `.home { background: ${main["--color-canvas"]}; }
+.app-strip .ptab--project { ${mainSet} }`;
+  // the card is aubergine only as wide as its corner radius (under the sidebar), so its rounded corners show no paper rim
+  return `${frame} { ${sideSet} }
+body { background: ${side["--color-canvas"]}; }
+.sidebar { background: ${side["--color-paper"]}; border-right-color: ${side["--color-canvas"]}; }
+.panel:not(.no-side) { background: linear-gradient(90deg, ${side["--color-paper"]} var(--radius-card), ${main["--color-paper"]} var(--radius-card)); }
+.sidebar .row[aria-current="page"] { background: ${side["--color-accent"]}; --color-ink: ${on}; --color-ink-2: ${on}; --color-muted: ${mix(on, side["--color-accent"], 0.25)}; }
+${home}
+:is(${frame}, .home) :is(.menu, .dialog) { ${mainSet} }`;
+}
+
 /** Families in order, for the grouped dropdown. */
 const FAMILIES = [...new Set(SCHEMES.map((s) => s.family))];
-  window.YpaThemes = { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch };
+  window.YpaThemes = { SCHEMES, BUILTIN, DEFAULT_SCHEME, FAMILIES, findScheme, isDark, schemeTokens, schemeSwatch, sideCss };
 })();

@@ -14,7 +14,7 @@ import { Modals } from "./components/Modals";
 import { Home } from "./components/Home";
 import { ConnTile } from "./components/ConnTile";
 import { DEFAULT_SCHEME, findScheme, isDark } from "./lib/themes";
-import { schemeTokens } from "./lib/themes";
+import { schemeTokens, sideCss } from "./lib/themes";
 import { connColorId } from "./lib/connColors";
 import { MONO_FALLBACK, UI_FALLBACK, stack } from "./lib/fonts";
 import { checkUpdates, useUpdates } from "./updates";
@@ -76,8 +76,12 @@ function useTheme() {
     const vars = scheme ? schemeTokens(scheme) : {};
     root.dataset.theme = scheme ? (isDark(scheme) ? "dark" : "light") : id === "ypacapy-dark" ? "dark" : id === "ypacapy-light" ? "light" : look;
     for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
+    // a scheme with its own side colour (Slack's aubergine) recolours the window frame and the sidebar
+    const tint = document.head.appendChild(document.createElement("style"));
+    tint.textContent = sideCss(scheme);
     return () => {
       for (const k of Object.keys(vars)) root.style.removeProperty(k);
+      tint.remove();
     };
   }, [theme, osDark, lightScheme, darkScheme, peek]);
 }

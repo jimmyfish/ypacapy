@@ -3722,7 +3722,7 @@ const chList = (id, rows, hidden = false, opts = {}) => `
 const CH_LAST = CH_PG[CH_PG.length - 1];
 const CONSOLE_BAR = `
       <section class="ch" id="ch" aria-label="Console history" data-open="false">
-        <div class="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" title="Drag to resize"></div>
+        <div class="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" title="Drag to resize, drag down past the minimum to close" tabindex="0"></div>
         <header class="ch-bar">
           <button type="button" class="ch-toggle" id="ch-toggle" aria-expanded="false" aria-controls="ch-body" title="Console history  ⌘J">
             ${ic("square-terminal", "ch-ico")}<span class="ch-title">Console history</span><span class="ch-n" id="ch-n">${CH_PG.filter((e) => e[6] !== "ping").length}</span>

@@ -64,16 +64,45 @@ body.addEventListener("click", (e) => {
   setRow(line, open);
   chFold();
 });
-// drag the top edge: between 120 px and most of the work area
+// drag the top edge, as the query divider drags: the log follows the pointer between 120 px and most of the work
+// area, with no slide while dragging (data-drag). Under 120 px it dims (data-snap); let go there and it closes, back
+// at the height the drag began with. Closed, a drag up past 120 px opens it; a nudge that stays under leaves it closed.
+// Keys: ↑ opens it or makes it taller, ↓ shorter, End closes it.
 {
-  const grip = $(".ch-grip");
+  const grip = $(".ch-grip"), MIN = 120;
+  const maxH = () => Math.max(MIN, $(".work").getBoundingClientRect().height - 160);
   grip.addEventListener("pointerdown", (e) => {
-    if (ch.dataset.open !== "true") return;
+    e.preventDefault();
     grip.setPointerCapture(e.pointerId);
-    const y0 = e.clientY, h0 = body.getBoundingClientRect().height, max = $(".work").getBoundingClientRect().height - 160;
-    const move = (ev) => { body.style.height = `${Math.max(120, Math.min(max, h0 + y0 - ev.clientY))}px`; };
-    const up = () => { grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); };
-    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up);
+    const open = ch.dataset.open === "true";
+    const y0 = e.clientY, start = body.style.height, h0 = open ? body.getBoundingClientRect().height : 0, max = maxH();
+    let shut = !open, snap = false;
+    ch.dataset.drag = "";
+    const move = (ev) => {
+      const raw = h0 + y0 - ev.clientY;
+      snap = raw < MIN;
+      if (shut && snap) return;
+      if (shut) { chOpen(true); shut = false; }
+      if (snap) ch.dataset.snap = ""; else delete ch.dataset.snap;
+      body.style.height = `${Math.max(MIN, Math.min(max, raw))}px`;
+    };
+    const up = (ev) => {
+      grip.removeEventListener("pointermove", move); grip.removeEventListener("pointerup", up); grip.removeEventListener("pointercancel", up);
+      delete ch.dataset.snap;
+      // the drag is over: a close on release slides
+      delete ch.dataset.drag;
+      if (snap && !shut && ev.type === "pointerup") { body.style.height = start; chOpen(false); }
+    };
+    grip.addEventListener("pointermove", move); grip.addEventListener("pointerup", up); grip.addEventListener("pointercancel", up);
+  });
+  grip.addEventListener("keydown", (e) => {
+    const open = ch.dataset.open === "true";
+    if (e.key === "End") { e.preventDefault(); chOpen(false); return; }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    if (!open) { if (e.key === "ArrowUp") chOpen(true); return; }
+    const h = body.getBoundingClientRect().height * (e.key === "ArrowUp" ? 1.1 : 0.9);
+    body.style.height = `${Math.round(Math.max(MIN, Math.min(maxH(), h)))}px`;
   });
 }
 

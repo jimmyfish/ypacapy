@@ -205,21 +205,65 @@ export function ConsoleHistory() {
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   }, []);
 
-  // drag the top edge: between H_MIN and most of the work area; the height is kept for next time
+  // drag the top edge, the way the query divider works: the log follows the pointer between H_MIN and most of the
+  // work area, with no slide while dragging (data-drag). Dragged under H_MIN it dims (data-snap); let go there and it
+  // closes, back at the height the drag began with, so it opens at its old size. Closed, a drag up past H_MIN opens
+  // it; a nudge that stays under leaves it closed. The height is kept for next time.
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!open) return;
+    const sec = e.currentTarget.parentElement!;
     const y0 = e.clientY;
-    const h0 = height;
+    const h0 = open ? height : 0;
+    const start = height;
     const max = Math.max(H_MIN, (e.currentTarget.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
-    let h = h0;
+    let shut = !open;
+    let snap = false;
+    let h = height;
+    sec.dataset.drag = "";
     dragResize(
       e,
       (ev) => {
-        h = Math.round(Math.max(H_MIN, Math.min(max, h0 + y0 - ev.clientY)));
+        const raw = h0 + y0 - ev.clientY;
+        snap = raw < H_MIN;
+        if (shut && snap) return;
+        if (shut) {
+          setOpen(true);
+          shut = false;
+        }
+        if (snap) sec.dataset.snap = "";
+        else delete sec.dataset.snap;
+        h = Math.round(Math.max(H_MIN, Math.min(max, raw)));
         setHeight(h);
       },
-      () => keep(H_KEY, String(h)),
+      (ev) => {
+        delete sec.dataset.snap;
+        // the drag is over: a close on release slides
+        delete sec.dataset.drag;
+        if (snap && !shut && ev.type === "pointerup") {
+          h = start;
+          setHeight(start);
+          setOpen(false);
+        }
+        keep(H_KEY, String(h));
+      },
     );
+  };
+  // keys, as on the query divider: ↑ opens it or makes it taller, ↓ shorter, End closes it
+  const gripKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === "End") {
+      e.preventDefault();
+      setOpen(false);
+      return;
+    }
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    if (!open) {
+      if (e.key === "ArrowUp") setOpen(true);
+      return;
+    }
+    const max = Math.max(H_MIN, (e.currentTarget.closest(".work")?.getBoundingClientRect().height ?? 600) - 200);
+    const h = Math.round(Math.max(H_MIN, Math.min(max, e.key === "ArrowUp" ? height * 1.1 : height * 0.9)));
+    setHeight(h);
+    keep(H_KEY, String(h));
   };
 
   if (!conn) return null;
@@ -240,7 +284,8 @@ export function ConsoleHistory() {
 
   return (
     <section className="ch" aria-label="Console history" data-open={open}>
-      <div className="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" onPointerDown={startResize} />
+      {/* the grip works open or closed: drag it up, or press ↑, and the log opens */}
+      <div className="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" tabIndex={0} onPointerDown={startResize} onKeyDown={gripKey} />
       <header className="ch-bar">
         <button type="button" className="ch-toggle" aria-expanded={open} title={`Console history  ${keyLabel("⌘J")}`} onClick={() => toggle()}>
           <SquareTerminal {...icoC("ch-ico")} />

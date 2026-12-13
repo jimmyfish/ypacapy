@@ -8,8 +8,10 @@
    gone (visibility waits for the slide). Reduced motion: at once. */
 .panel { transition: grid-template-columns var(--dur-short) var(--ease-out); }
 .panel.no-side { grid-template-columns: 0px minmax(0, 1fr); }
-.panel > .sidebar { overflow: clip; transition: visibility 0s; }
-.panel > .sidebar > * { min-width: calc(296px - 1px); }
+.panel > .sidebar { transition: visibility 0s; }
+/* the resize handle keeps its own 7px; it sits 4px past the edge, so the sidebar clips only while hidden or sliding (as the app) */
+.panel > .sidebar > :not(.side-resize) { min-width: calc(296px - 1px); }
+.panel.no-side > .sidebar, .panel[data-moving] > .sidebar { overflow: clip; }
 .panel.no-side > .sidebar { visibility: hidden; border-right-color: transparent; transition: visibility 0s linear var(--dur-short), border-color 0s linear var(--dur-short); }
 @media (prefers-reduced-motion: reduce) { .panel, .panel > .sidebar { transition: none; } }
 

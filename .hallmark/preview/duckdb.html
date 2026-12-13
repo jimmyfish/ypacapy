@@ -799,10 +799,13 @@ load httpfs;</pre></div>
       $$(".rail-item[data-rail]").forEach((x) => x.toggleAttribute("aria-current", x === r) || x.removeAttribute("aria-current"));
       r.setAttribute("aria-current", "page");
       $$("[data-side]").forEach((s) => { s.hidden = s.dataset.side !== r.dataset.rail; });
-      panel?.classList.remove("no-side");
+      if (panel?.classList.contains("no-side")) { slide(); panel.classList.remove("no-side"); }
     }));
+    // data-moving clips the sidebar for the slide only; at rest the resize handle reaches past its edge
+    const slide = () => { panel.dataset.moving = ""; clearTimeout(slide.t); slide.t = setTimeout(() => delete panel.dataset.moving, 400); };
     const tgl = $(".side-toggle");
     tgl?.addEventListener("click", () => {
+      slide();
       const off = panel.classList.toggle("no-side");
       // the column slides (CSS); the toggle's chevron points the way the sidebar will go
       $("use", tgl).setAttribute("href", off ? "#i-panel-left-open" : "#i-panel-left-close");

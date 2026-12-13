@@ -9,9 +9,12 @@
 //!   KeePassXC), attributes service="ypacapy" username=<account>, label "ypacapy: <account>". Spoken
 //!   over D-Bus in pure Rust (zbus), so no libdbus or libsecret is needed at run time.
 //!
-//! Debug builds use service "ypacapy_dev", so a dev passphrase never locks the real app.
+//! Debug builds share service "ypacapy" with the real app, unless CONFIG_DIR gives them a folder of their own:
+//! then they use "ypacapy_dev", so a dev passphrase never locks the real app (paths::keyring_service).
 
-const SERVICE: &str = crate::paths::APP_DIR;
+fn service() -> &'static str {
+    crate::paths::keyring_service()
+}
 const PASSPHRASE: &str = "app-passphrase";
 const ITERATIONS: u32 = 210_000;
 
@@ -36,7 +39,7 @@ pub fn secret_accounts(id: &str) -> [String; 3] {
 }
 
 // Forgot passphrase: why it can't be reset in the app here, and where to remove the passphrase item by hand in the
-// system's own keyring tool instead (SERVICE, so a dev build names ypacapy_dev); then Set passphrase works again.
+// system's own keyring tool instead (service(), so a dev build with its own CONFIG_DIR names ypacapy_dev); then Set passphrase works again.
 // None on macOS, where the Mac's owner approves a reset in the app. Each keyring's own (imp).
 pub use imp::removal_hint;
 
@@ -68,7 +71,7 @@ mod imp {
     const NOT_FOUND: i32 = -25300;
 
     fn opts(account: &str) -> PasswordOptions {
-        let mut o = PasswordOptions::new_generic_password(super::SERVICE, account);
+        let mut o = PasswordOptions::new_generic_password(super::service(), account);
         // this device only: never an iCloud Keychain item
         o.set_access_synchronized(Some(false));
         o
@@ -117,7 +120,7 @@ mod imp {
 
     /// An account's Credential Manager target
     fn target_name(account: &str) -> String {
-        format!("{}:{account}", super::SERVICE)
+        format!("{}:{account}", super::service())
     }
 
     fn target(account: &str) -> Vec<u16> {
@@ -237,11 +240,11 @@ mod imp {
 
     /// An account's Secret Service item label
     fn item_label(account: &str) -> String {
-        format!("{}: {account}", super::SERVICE)
+        format!("{}: {account}", super::service())
     }
 
     pub fn removal_hint() -> Option<String> {
-        let (service, pass) = (super::SERVICE, super::PASSPHRASE);
+        let (service, pass) = (super::service(), super::PASSPHRASE);
         Some(format!("Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {service} username {pass}`), then set a new one.", item_label(pass)))
     }
 
@@ -267,7 +270,7 @@ mod imp {
     }
 
     fn attrs(account: &str) -> HashMap<&str, &str> {
-        HashMap::from([("service", super::SERVICE), ("username", account)])
+        HashMap::from([("service", super::service()), ("username", account)])
     }
 
     pub fn set(account: &str, secret: &[u8]) -> Result<(), String> {

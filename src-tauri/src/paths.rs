@@ -3,16 +3,67 @@
 //! - Windows: `%APPDATA%\ypacapy` (Roaming AppData, FOLDERID_RoamingAppData).
 //! - Linux: `$XDG_CONFIG_HOME/ypacapy` when that is set and absolute, else `~/.config/ypacapy`.
 //!
-//! Debug builds (`bun tauri dev`) use `ypacapy_dev` in place of `ypacapy`, so hacking on the app never
-//! touches the real workspace. On unix the folder is created 0700. No secrets live here: those are in
-//! the system keyring (keychain.rs).
+//! Debug builds (`bun tauri dev`) share that folder and the keyring service with the real app, unless
+//! `CONFIG_DIR` (in the environment or the repo's `.env`) names a folder of their own: then they use it,
+//! and keyring service `ypacapy_dev`. Release builds ignore `CONFIG_DIR`. On unix the folder is created
+//! 0700. No secrets live here: those are in the system keyring (keychain.rs).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::OnceLock;
 
-/// The data folder's name, and the keyring service: `ypacapy_dev` in debug builds.
-pub const APP_DIR: &str = if cfg!(debug_assertions) { "ypacapy_dev" } else { "ypacapy" };
+/// The data folder's name, and the keyring service.
+pub const APP_DIR: &str = "ypacapy";
+/// The keyring service of a debug build that has a CONFIG_DIR, so its secrets stay apart from the real app's.
+const DEV_SERVICE: &str = "ypacapy_dev";
+
+/// Debug builds only: CONFIG_DIR from the environment, else from the repo's `.env`. `~/` is expanded and a
+/// relative path is taken from the repo. None in release builds, or when it is unset or empty.
+fn dev_config_dir() -> Option<&'static PathBuf> {
+    static DIR: OnceLock<Option<PathBuf>> = OnceLock::new();
+    DIR.get_or_init(|| {
+        if !cfg!(debug_assertions) {
+            return None;
+        }
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent()?;
+        let raw = std::env::var("CONFIG_DIR")
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+            .or_else(|| dotenv_value(&std::fs::read_to_string(repo.join(".env")).ok()?, "CONFIG_DIR"))?;
+        let dir = expand_tilde(raw.trim());
+        Some(if dir.is_absolute() { dir } else { repo.join(dir) })
+    })
+    .as_ref()
+}
+
+/// `KEY=value` from a `.env` file's text: `export ` and matching quotes are dropped, `#` lines skipped. None when
+/// the key is missing or empty.
+fn dotenv_value(text: &str, key: &str) -> Option<String> {
+    text.lines().rev().find_map(|line| {
+        let line = line.trim();
+        let line = line.strip_prefix("export ").unwrap_or(line);
+        let (k, v) = line.split_once('=')?;
+        if line.starts_with('#') || k.trim() != key {
+            return None;
+        }
+        let v = v.trim();
+        let v = [('"', '"'), ('\'', '\'')]
+            .iter()
+            .find_map(|(a, b)| v.strip_prefix(*a)?.strip_suffix(*b))
+            .unwrap_or(v);
+        (!v.is_empty()).then(|| v.to_string())
+    })
+}
+
+/// The keyring service: `ypacapy`, or `ypacapy_dev` in a debug build with its own CONFIG_DIR.
+pub fn keyring_service() -> &'static str {
+    if dev_config_dir().is_some() {
+        DEV_SERVICE
+    } else {
+        APP_DIR
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Os {
@@ -63,7 +114,10 @@ fn home(os: Os, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
 }
 
 pub fn config_dir() -> Result<PathBuf, String> {
-    let dir = config_root(HOST, |k| std::env::var_os(k))?.join(APP_DIR);
+    let dir = match dev_config_dir() {
+        Some(dir) => dir.clone(),
+        None => config_root(HOST, |k| std::env::var_os(k))?.join(APP_DIR),
+    };
     if !dir.exists() {
         std::fs::create_dir_all(&dir).map_err(|e| format!("Could not create {}: {e}", dir.display()))?;
         // connection details are private to the user even without passwords
@@ -141,7 +195,7 @@ mod atomic_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{config_root, decode_base64, expand_tilde_in, Os};
+    use super::{config_root, decode_base64, dotenv_value, expand_tilde_in, Os};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -195,6 +249,18 @@ mod tests {
         let win = env(&[("USERPROFILE", WIN_HOME), ("HOME", "/ignored")]);
         assert_eq!(expand_tilde_in(Os::Windows, "~\\k\\ca.pem", &win), PathBuf::from(WIN_HOME).join("k\\ca.pem"));
         assert_eq!(expand_tilde_in(Os::Windows, "~/k", &win), PathBuf::from(WIN_HOME).join("k"));
+    }
+
+    #[test]
+    fn dotenv() {
+        let text = "# CONFIG_DIR=/commented\nOTHER=1\nexport CONFIG_DIR=\"~/capy cfg\"\n";
+        assert_eq!(dotenv_value(text, "CONFIG_DIR").as_deref(), Some("~/capy cfg"));
+        assert_eq!(dotenv_value("CONFIG_DIR = '/x/y'", "CONFIG_DIR").as_deref(), Some("/x/y"));
+        // the last line wins, as a shell would read it
+        assert_eq!(dotenv_value("CONFIG_DIR=/a\nCONFIG_DIR=/b", "CONFIG_DIR").as_deref(), Some("/b"));
+        assert_eq!(dotenv_value("CONFIG_DIR=", "CONFIG_DIR"), None);
+        assert_eq!(dotenv_value("#CONFIG_DIR=/x", "CONFIG_DIR"), None);
+        assert_eq!(dotenv_value("MY_CONFIG_DIR=/x", "CONFIG_DIR"), None);
     }
 
     #[test]

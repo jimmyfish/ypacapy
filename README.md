@@ -109,7 +109,7 @@ On Windows and Linux it's `Ctrl` where macOS uses `⌘`, and the app says so.
 - The data folder holds `settings.toml`, `connections.toml` (no passwords) and `ypacapy.db` (history, saved queries, tabs, diagrams). It's `~/.config/ypacapy/` on macOS and Linux (`$XDG_CONFIG_HOME/ypacapy` if that's set) and `%APPDATA%\ypacapy` on Windows.
 - Passwords and the passphrase hash go in the system keyring under service `ypacapy`: the macOS login Keychain (not synced to iCloud), Windows Credential Manager (this PC only) or the Secret Service on Linux. Nothing secret is written to a file.
 
-Dev builds use `ypacapy_dev` for both the folder and the keyring service.
+Dev builds (`bun tauri dev`) use the same folder and keyring service as the app. To keep them apart, put `CONFIG_DIR=/some/folder` in a `.env` at the repo root (or in the environment): dev then uses that folder and keyring service `ypacapy_dev`. Release builds ignore `CONFIG_DIR`.
 
 ## <img src="docs/assets/icons/code-xml.svg" width="24" height="24" align="top" alt="" /> Hack on it
 

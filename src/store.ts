@@ -19,6 +19,7 @@ import { redisActions, scanInstead } from "./store/redis";
 import { diagramActions } from "./store/diagrams";
 import { sizesActions } from "./store/sizes";
 import { ddlActions } from "./store/ddl";
+import { explainActions } from "./store/explain";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
 export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, PassKind, StrictAsk, WriteWhat } from "./store/types";
@@ -144,6 +145,7 @@ export const useStore = create<State>()((set, get) => {
     ...diagramActions(ctx),
     ...sizesActions(ctx),
     ...ddlActions(ctx),
+    ...explainActions(ctx),
 
     setColEdits(tabId, d) {
       set((st) => {

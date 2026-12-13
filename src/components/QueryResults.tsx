@@ -1,5 +1,5 @@
 import "./QueryResults.css";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type ReactNode } from "react";
 import { useCurrent, useStore } from "../store";
 import { homeSchema } from "../lib/sql";
 import { family, type FamilySpec, type ResultView } from "../lib/engines";
@@ -22,11 +22,12 @@ import { Elapsed, RunMeta } from "./RunKit";
 import { ResultSetSeg, WriteDone, type DoneView } from "./QueryBodies";
 import { FAMILY_UI } from "./familyUi";
 import { SubtabInk } from "./SubtabInk";
+import { PlanMeta, PlanView } from "./PlanView";
 
 /*
- * A query tab's results: the Results and Messages strip, and the body for the run's state. Each family's own views
- * (a REST response, a Redis reply, MongoDB's documents: QueryBodies.tsx, picked in familyUi.tsx) come first; what
- * they leave, the shared table shows.
+ * A query tab's results: the Results, Plan (Explain's, PlanView.tsx) and Messages strip, and the body for the run's
+ * state. Each family's own views (a REST response, a Redis reply, MongoDB's documents: QueryBodies.tsx, picked in
+ * familyUi.tsx) come first; what they leave, the shared table shows.
  */
 
 /**
@@ -229,10 +230,23 @@ function rowsBody({ tab, o, fam, sets, shown, onPick, asSeg, pager, above, writt
   );
 }
 
-export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: Fold) => void }) {
+/** onExplain: Explain at the cursor again (the Plan tab's stale banner); undefined where the engine has no Explain */
+export function QueryResults({ tab, onFold, onExplain }: { tab: QueryTab; onFold: (which: Fold) => void; onExplain?: () => void }) {
   const { conn, session } = useCurrent();
-  const [sub, setSub] = useState<"results" | "messages">("results");
+  const [sub, setSub] = useState<"results" | "plan" | "messages">("results");
   const run = tab.run;
+  // Explain (T30): a plan starting shows on the Plan tab; a run starting from there shows on Results. The Plan tab is
+  // there only while the tab has a plan
+  const plan = tab.plan;
+  const planning = plan?.status === "running" ? plan.runId : null;
+  useLayoutEffect(() => {
+    if (planning) setSub("plan");
+  }, [planning]);
+  const running = run.status === "running" ? run.runId : null;
+  useLayoutEffect(() => {
+    if (running) setSub((s) => (s === "plan" ? "results" : s));
+  }, [running]);
+  const view = sub === "plan" && !plan ? "results" : sub;
   const o = outcomeOf(run);
   const runId = runIdOf(run);
   // the set picked, for the run it was picked on: a new run shows its last set; a save replaces a set in place (same
@@ -369,7 +383,8 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   const strong = readsStrong(tab, conn);
 
   let body: ReactNode;
-  if (sub === "messages") body = messagesBody(o, name, fam, conn?.engine);
+  if (view === "messages") body = messagesBody(o, name, fam, conn?.engine);
+  else if (view === "plan" && conn) body = <PlanView tab={tab} conn={conn} onExplain={onExplain} />;
   else if (conn)
     body = (
       <RunBody
@@ -412,7 +427,7 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
     );
 
   // picking Results or Messages on a folded strip opens the results again
-  const pick = (next: "results" | "messages") => {
+  const pick = (next: "results" | "plan" | "messages") => {
     setSub(next);
     if (tab.fold === "results") onFold("results");
   };
@@ -420,14 +435,19 @@ export function QueryResults({ tab, onFold }: { tab: QueryTab; onFold: (which: F
   return (
     <section className="response" aria-label="Results">
       <nav className="subtabs" aria-label="Results">
-        <button type="button" className="subtab" aria-pressed={sub === "results"} onClick={() => pick("results")}>
+        <button type="button" className="subtab" aria-pressed={view === "results"} onClick={() => pick("results")}>
           Results{n !== null && <span className="n">{n}</span>}
         </button>
-        <button type="button" className="subtab" aria-pressed={sub === "messages"} onClick={() => pick("messages")}>
+        {plan && (
+          <button type="button" className="subtab" aria-pressed={view === "plan"} onClick={() => pick("plan")}>
+            Plan
+          </button>
+        )}
+        <button type="button" className="subtab" aria-pressed={view === "messages"} onClick={() => pick("messages")}>
           Messages
         </button>
-        <RunMeta run={run} engine={conn?.engine} />
-        {sub === "results" && slot}
+        {view === "plan" && plan ? <PlanMeta plan={plan} /> : <RunMeta run={run} engine={conn?.engine} />}
+        {view !== "messages" && slot}
         <FoldBtn which="results" fold={tab.fold} onFold={onFold} />
         <SubtabInk />
       </nav>

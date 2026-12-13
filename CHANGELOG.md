@@ -7,6 +7,7 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 ### Added
 
 - **SSH tunnel.** The connection dialog has an SSH tab: turn on Connect through an SSH server, and Host and Port on General become the database as that server sees it. Sign in with a key file (its passphrase in the keychain), a password or your SSH agent. Pick a Host from `~/.ssh/config` to fill the fields, or paste the `ssh -L …` command you already use: it fills the SSH tab, and General's Host and Port from `-L`. The host key is checked against `~/.ssh/known_hosts`: a new one shows its fingerprint and asks, and Trust adds it there; a changed one stops before anything is sent, and Remove the old key takes that host's lines out (the file as it was stays in `known_hosts.old`). Every network engine goes through it except DynamoDB; a MongoDB SRV name can't, and through a tunnel MongoDB talks to the one host you gave. TLS still checks the database's real host name, except Oracle's TCPS, which checks the certificate but not its name. Closing the connection closes the tunnel. One SSH server per connection for now, no jump hosts.
+- **EXPLAIN plan view.** Explain beside Run (`⇧⌘E`) plans the statement at the cursor without running it, and a Plan tab beside Results and Messages shows the plan as a tree: each step's cost, the rows it's guessed to return and its own share of the total, with the costliest step and full scans marked. Fold steps, walk them with the arrow keys and pick one for its details, switch to Raw for the plan as the server sent it, or copy either. Run with ANALYZE runs the statement to time each step and doesn't keep its rows. ANALYZE of an `INSERT`, `UPDATE` or `DELETE` runs inside `BEGIN … ROLLBACK`, so no row changes, and the write guard still asks, in amber: sequences still move on, triggers still fire and the rows stay locked while it runs. A MySQL or MariaDB table on MyISAM (or another engine that can't roll back) isn't wrapped, and that ask stays red. Plans work on PostgreSQL, Supabase, CockroachDB, MySQL, MariaDB, SQLite and DuckDB; SQLite gives no costs and has no ANALYZE, CockroachDB gives row counts but no costs, and MySQL's cost for the inner side of a nested loop is shown times its loops.
 - **Slack Light and Slack Dark.** Two schemes in Slack's colours. The tab strip, the rail and the sidebar turn Slack's aubergine with white text, the current table is marked in Slack's blue, and menus opened from the sidebar keep the scheme's own colours.
 - **Everforest in every contrast.** Settings > Appearance adds Everforest Light and Dark in Medium and Soft beside Hard, 40 schemes in all with Slack, beside ypacapy Light and Dark.
 
@@ -20,6 +21,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 ### Removed
 
 - **Windows and Linux builds are paused.** This release is built for macOS only. The Windows and Linux code stays in, and their builds come back in a later release.
+
+### Fixed
+
+- **The write guard asks about every EXPLAIN ANALYZE of a write.** In the console, PostgreSQL's, Supabase's and DuckDB's `EXPLAIN (ANALYZE, …)` with the option in parentheses, MariaDB's `ANALYZE [FORMAT=JSON] DELETE …` and CockroachDB's `EXPLAIN ANALYZE UPSERT …` ran without asking. They ask now; `EXPLAIN (ANALYZE false)` and `ANALYZE TABLE` still don't.
 
 ## [0.1.6] - 2026-12-10
 

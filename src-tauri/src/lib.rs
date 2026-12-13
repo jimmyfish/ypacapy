@@ -176,6 +176,7 @@ pub fn run() {
             db::table_columns,
             db::object_sizes,
             db::object_ddl,
+            db::explain_query,
             db::erd::schema_diagram,
             db::erd::schema_links,
             db::run_query,

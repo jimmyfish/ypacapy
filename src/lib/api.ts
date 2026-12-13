@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget } from "../types";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -77,6 +77,11 @@ export const api = {
    *  (UTF-16) indices; null: there's none there */
   statementAt: (text: string, cursor: number, engine: Engine) => invoke<[number, number] | null>("statement_at", { text, cursor, engine }),
   cancelQuery: (runId: string) => invoke<void>("cancel_query", { runId }),
+  /** Explain (T30): the engine's EXPLAIN of one statement, as a run (the guard, Cancel by runId, the timeout, history).
+   *  analyze: EXPLAIN ANALYZE, a write's inside a transaction rolled back where the tables can. Rejects with why, in
+   *  words, when there's nothing to plan; a server's error is the outcome's */
+  explainQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; analyze: boolean; approval?: Approval }) =>
+    invoke<ExplainOutcome>("explain_query", { req }),
   /** MongoDB's collection tab: find(filter, projection).sort().skip().limit(); boxes are read in Rust first */
   mongoFind: (req: { runId: string; connId: string; database?: string; collection: string; filter: string; projection: string; sort: string; skip?: number; limit?: number }) =>
     invoke<RunOutcome>("mongo_find", { req }),

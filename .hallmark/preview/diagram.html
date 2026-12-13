@@ -139,6 +139,7 @@
   <label class="pv-pick"><span>Screen</span> <select data-pv-screen>
     <option value="./home.html">Home</option>
     <option value="./index.html">Query</option>
+    <option value="./explain.html">EXPLAIN plan (proposal)</option>
     <option value="./quickopen.html">Quick open</option>
     <option value="./table.html">Table</option>
     <option value="./diagram.html" selected>Diagram</option>
@@ -1323,7 +1324,7 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // ../../src/lib/diagram.ts
+  // src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
@@ -1643,7 +1644,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // ../../src/lib/diagramExport.ts
+  // src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {

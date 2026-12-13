@@ -132,10 +132,17 @@ pub(super) fn read_words(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
         Keyword::RENAME => {
             st.kinds.insert(Kind::Alter);
         }
+        // MariaDB's ANALYZE [FORMAT=JSON] <statement> runs the statement, as EXPLAIN ANALYZE does; ANALYZE TABLE only
+        // reads statistics
+        Keyword::ANALYZE if !matches!(second_keyword(&words), Keyword::TABLE | Keyword::LOCAL | Keyword::NO_WRITE_TO_BINLOG) => {
+            runs_under(s, g, st);
+        }
         Keyword::WITH | Keyword::SELECT | Keyword::EXPLAIN | Keyword::VALUES | Keyword::TABLE => {
             // a data-modifying CTE or EXPLAIN ANALYZE of a write still writes
-            if first != Keyword::EXPLAIN || words.contains(&Keyword::ANALYZE) {
+            if first != Keyword::EXPLAIN {
                 scan(s, Scan::Writes, st);
+            } else if words.contains(&Keyword::ANALYZE) {
+                runs_under(s, g, st);
             }
             // EXPLAIN only plans: no rows of the query's
             if first != Keyword::EXPLAIN {
@@ -163,6 +170,25 @@ fn apply(r: &Lead, s: &[Token], g: &EngineGuard, st: &mut Stmt) {
         Rows::Yes => st.rows = true,
         Rows::Query => query_by_words(s, g, st),
     }
+}
+
+/// The kinds of the statement an unparsed EXPLAIN ANALYZE (MariaDB's ANALYZE) runs: its INSERT, DELETE and UPDATE,
+/// and the engine's own writes (CockroachDB's UPSERT) wherever their words start
+fn runs_under(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
+    scan(s, Scan::Writes, st);
+    for i in (1..s.len()).filter(|&i| matches!(s[i], Token::Word(_))) {
+        if let Some(r) = lead_of(g.lead, &s[i..]) {
+            st.kinds.extend(r.kinds);
+            if let Some(then) = r.then {
+                then(&s[i..], st);
+            }
+        }
+    }
+}
+
+/// The statement's second keyword; NoKeyword when there's none
+fn second_keyword(words: &[Keyword]) -> Keyword {
+    words.iter().filter(|k| **k != Keyword::NoKeyword).nth(1).copied().unwrap_or(Keyword::NoKeyword)
 }
 
 /// A query read by its words: rows, its own limit (the engine's words, else the shared `sql_limit`), and whether the

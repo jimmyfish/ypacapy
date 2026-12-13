@@ -49,6 +49,9 @@ export type { SchemaObjects } from "../bindings/SchemaObjects";
 export type { SearchAuth } from "../bindings/SearchAuth";
 export type { SecurityLevel } from "../bindings/SecurityLevel";
 export type { Ddl } from "../bindings/Ddl";
+/** Explain (T30): how the plan's rows read, and what explain_query gives back */
+export type { PlanForm } from "../bindings/PlanForm";
+export type { ExplainOutcome } from "../bindings/ExplainOutcome";
 export type { DdlPart } from "../bindings/DdlPart";
 export type { DdlTarget } from "../bindings/DdlTarget";
 export type { Sizes } from "../bindings/Sizes";

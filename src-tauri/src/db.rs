@@ -65,6 +65,8 @@ mod shapes;
 mod ddl;
 /// Sizes on disk, from the catalog: a table and its indexes, or a schema's tables and the database (T27)
 mod sizes;
+/// Explain (T30): the plan of the statement at the cursor, EXPLAIN ANALYZE of a write rolled back after
+mod explain;
 mod sql_run;
 /// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
 mod supabase;
@@ -94,6 +96,8 @@ use run_log::{Collected, End, Outcome};
 pub use shapes::*;
 pub use sizes::{IndexSize, Sizes, TableSize};
 pub use ddl::{Ddl, DdlTarget};
+// the command with the two macros #[tauri::command] makes beside it, so generate_handler! finds db::explain_query
+pub use explain::{__cmd__explain_query, __tauri_command_name_explain_query, explain_query};
 use sql_run::{Finish, SqlRun};
 use driver::{driver, EngineDriver};
 use edits::{Applied, EditOutcome, EditRequest};

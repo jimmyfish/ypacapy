@@ -19,12 +19,14 @@ import {
   FolderPlus,
   HardDrive,
   HistoryIcon,
+  Info,
   Key,
   Lock,
   LockOpen,
   Network,
   Pencil,
   Play,
+  RotateCcw,
   Save,
   Search,
   Settings2,
@@ -278,6 +280,10 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
   const [pass, setPass] = useState("");
   const [caps, setCaps] = useState(false);
   const { ask, connName: conn, write } = m;
+  // a write run inside a transaction rolled back after (Explain's ANALYZE): amber, never the shredder, whatever the
+  // guard's final says; its note says what a rollback doesn't take back
+  const undo = write?.undo;
+  const final = ask.final && !undo;
   const verify = ask.level === "strict";
   const approve = (a: Approval) => useStore.getState().approveGuard(a);
   // Redis KEYS is a read: the ask says why it asks, and offers SCAN
@@ -303,21 +309,23 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
           : `It changes data or structure on ${conn}.`;
   const [tone, Badge]: [AskTone | undefined, IconType] = verify
     ? [undefined, Lock]
-    : ask.final
-      ? ["danger", Shredder]
-      : write?.safe
-        ? [undefined, CirclePlus]
-        : write
-          ? ["warn", Pencil]
-          : keysOnly
-            ? ["warn", Timer]
-            : warnOnly
-              ? ["warn", TriangleAlert]
-              : ask.unreadable
-                ? ["warn", CircleAlert]
-                : ["warn", Shield];
+    : undo
+      ? ["warn", RotateCcw]
+      : final
+        ? ["danger", Shredder]
+        : write?.safe
+          ? [undefined, CirclePlus]
+          : write
+            ? ["warn", Pencil]
+            : keysOnly
+              ? ["warn", Timer]
+              : warnOnly
+                ? ["warn", TriangleAlert]
+                : ask.unreadable
+                  ? ["warn", CircleAlert]
+                  : ["warn", Shield];
   const kinds = ask.ops?.length ? ask.ops : ask.kinds;
-  const RunIcon = ask.final ? Shredder : verify ? LockOpen : Play;
+  const RunIcon = final ? Shredder : verify ? LockOpen : Play;
   return (
     <Shell title={`Run this on ${conn}?`} sub={sub} tone={tone} badge={<Badge {...ico} />} onClose={onClose}>
       {kinds.length > 0 && (
@@ -349,6 +357,12 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
           </p>
         </>
       )}
+      {undo && (
+        <p className="auth-note">
+          <Info {...ico} />
+          <span>{undo}</span>
+        </p>
+      )}
       {verify && (
         <p className="auth-note">
           <Lock {...ico} />
@@ -364,7 +378,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
         }}
         noValidate
       >
-        {ask.final && <FinalLine text={`${CANT_UNDO} Capy keeps no copy of what it shreds or overwrites. Gone is gone.`} />}
+        {final && <FinalLine text={`${CANT_UNDO} Capy keeps no copy of what it shreds or overwrites. Gone is gone.`} />}
         {verify && (
           <>
             <PassField id="ask-pass" label="Passphrase" value={pass} onChange={setPass} autoComplete="current-password" autoFocus invalid={!!ask.error} placeholder="Capy's passphrase" onCaps={setCaps} />
@@ -387,7 +401,7 @@ export function GuardAsk({ m, onClose }: { m: Extract<Modal, { kind: "guard" }>;
         {m.alt && <Alt alt={m.alt} onClose={onClose} />}
         <Actions
           onClose={onClose}
-          danger={!(write?.safe && !ask.final)}
+          danger={!undo && !(write?.safe && !final)}
           icon={<RunIcon {...ico} />}
           label={write ? write.label : es?.label ? es.label : keysOnly ? "Run KEYS" : "Run"}
           autoFocus={!verify}

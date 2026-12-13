@@ -4,7 +4,7 @@
  */
 
 import type { Format as TableFormat } from "../lib/cells";
-import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, Sizes, TableInfo, TreeTable, Ddl } from "./wire";
+import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, Sizes, TableInfo, TreeTable, Ddl, PlanForm } from "./wire";
 
 /** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
  *  rendered from the documents */
@@ -87,7 +87,21 @@ export interface QueryTab {
   /** the pane folded away: the editor or the results (unset: both open). One stays open; kept with the tab */
   fold?: "editor" | "results";
   run: RunState;
+  /** Explain (T30): the plan on the Plan tab. Not kept with the workspace */
+  plan?: PlanRun;
 }
+
+/**
+ * A query tab's Explain (T30), beside its run: Explain doesn't touch the run, and the run doesn't touch this. running:
+ * its runId (Cancel stops it). done: what came back (the plan's rows, an error or a stop), how its rows read (form),
+ * the text sent (the BEGIN/ROLLBACK wrap included) and whether a write's ANALYZE was rolled back. none: there was
+ * nothing to plan (a CREATE, ANALYZE on SQLite), why says so. stmt: the statement planned; tabSql: the tab's whole text
+ * then, so the plan is stale once the text differs.
+ */
+export type PlanRun =
+  | { status: "running"; runId: string; analyze: boolean; stmt: string; tabSql: string; startedAt: number }
+  | { status: "done"; runId: string; analyze: boolean; stmt: string; tabSql: string; outcome: RunOutcome; form: PlanForm; sent: string; rolledBack: boolean }
+  | { status: "none"; analyze: boolean; stmt: string; tabSql: string; why: string };
 
 export interface TableOrder {
   col: string;

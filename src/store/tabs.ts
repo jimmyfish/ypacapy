@@ -72,6 +72,8 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): 
       return;
     }
     if (tab.run.status === "running") void api.cancelQuery(tab.run.runId);
+    // a plan still running (an ANALYZE times the statement for real) stops with its tab too
+    if (tab.kind === "query" && tab.plan?.status === "running") void api.cancelQuery(tab.plan.runId);
     // the tab leaves its session, and what was kept for it (edits, a query's Reads and its pages' row counts) goes
     // with it, in one change
     dropTabs([tabId], (st) => {

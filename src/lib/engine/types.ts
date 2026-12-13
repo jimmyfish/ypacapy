@@ -186,6 +186,9 @@ export interface EngineCaps {
    *  database holds several schemas, so the schema's DDL tab also offers Whole database; schema: the schema only;
    *  undefined: the engine has no DDL (MongoDB, Redis, Elasticsearch, Qdrant, DynamoDB) */
   ddl?: "schemas" | "schema";
+  /** Explain (T30): the query tab's Explain plans a statement; analyze: Run with ANALYZE times it too; plan: no
+   *  ANALYZE (SQLite); undefined: no Explain on this engine */
+  explain?: "plan" | "analyze";
   /** the column editor changes its tables' columns (ALTER TABLE); false: there's no column editor */
   alter: boolean;
   /** how its databases and schemas lay out (Scope) */

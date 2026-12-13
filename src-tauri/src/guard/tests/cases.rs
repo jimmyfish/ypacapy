@@ -25,6 +25,19 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (PG, "grant select on t to bob", &["GRANT"]),
     (MY, "alter table t add column c int", &["ALTER"]),
     (PG, "explain analyze delete from t", &["DELETE"]),
+    // PostgreSQL's options form: ANALYZE in the parentheses runs the statement too, unless it's set false
+    (PG, "explain (analyze, buffers, format json) delete from t", &["DELETE"]),
+    (PG, "explain (analyze true) update orders set x = 1 where id = 1", &["UPDATE"]),
+    (PG, "explain (analyze false) delete from t", &[]),
+    (PG, "explain (analyze off, format json) delete from t", &[]),
+    (PG, "explain (format json) delete from t", &[]),
+    (DK, "explain (analyze, format json) delete from t", &["DELETE"]),
+    // MariaDB's ANALYZE <statement> runs it; ANALYZE TABLE only reads statistics
+    (MY, "analyze format=json delete from t where id = 1", &["DELETE"]),
+    (MY, "analyze update t set a = 1 where id = 1", &["UPDATE"]),
+    (MY, "analyze format=json select * from t", &[]),
+    (MY, "analyze table t", &[]),
+    (MY, "analyze no_write_to_binlog table t", &[]),
     (PG, "with d as (delete from t returning *) select * from d", &["DELETE"]),
     (PG, "select * into t2 from t", &["CREATE"]),
     // the kinds come in What to protect's order, whatever order the statements came in
@@ -40,6 +53,10 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (PG, "execute p(1)", &[]),
     // ---------- CockroachDB ----------
     (CR, "upsert into customers (id, email) values (1, 'a@b.c')", &["INSERT"]),
+    // EXPLAIN ANALYZE runs the UPSERT under it; plain EXPLAIN only plans it
+    (CR, "explain analyze upsert into customers (id) values (1)", &["INSERT"]),
+    (CR, "explain analyze (distsql) upsert into customers (id) values (1)", &["INSERT"]),
+    (CR, "explain upsert into customers (id) values (1)", &[]),
     (CR, "set cluster setting sql.defaults.statement_timeout = '30s'", &["SET CLUSTER SETTING"]),
     (CR, "RESET CLUSTER SETTING sql.defaults.statement_timeout", &["SET CLUSTER SETTING"]),
     (CR, "import into t (a) csv data ('nodelocal://1/t.csv')", &["INSERT"]),

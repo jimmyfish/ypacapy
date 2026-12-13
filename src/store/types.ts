@@ -100,7 +100,9 @@ export type Modal =
       onCancel?: () => void;
       alt?: AskAlt;
       /** a write ypacapy built (a document edited in the JSON view): what it does, the command itself, the button's word */
-      write?: { help: string; cmd: string; label: string; safe?: boolean };
+      /** undo: the write runs inside a transaction rolled back after (Explain's ANALYZE of a write): the ask is amber,
+       *  never the shredder, and this note says what a rollback doesn't take back */
+      write?: { help: string; cmd: string; label: string; safe?: boolean; undo?: string };
     }
   /** the passphrase asks of Strict (AuthDialog): leaving it, or unlocking what it asks about */
   | StrictAsk
@@ -268,6 +270,10 @@ export interface State {
   openTableDdl(schema: string, table: string, treeKind?: TreeTable["kind"]): void;
   /** a table tab's DDL, read when the DDL view shows with none (or Read again: force); never with the Info */
   loadTableDdl(tabId: string, force?: boolean): Promise<void>;
+  /** Explain (T30): plans `stmt` on a query tab's connection onto its Plan tab, leaving its run as it is. analyze: runs
+   *  it to time each step, through the write guard (a write's inside a transaction rolled back after); an ask puts
+   *  the plan before back, and its Run explains again with the approval */
+  explain(tabId: string, opts: { stmt: string; analyze: boolean; approval?: Approval }): Promise<void>;
   setActiveTab(id: string): void;
   closeTab(id: string, force?: boolean): void;
   /** a tab menu's Close other tabs / to the right / to the left: closes `ids` (never a pinned one) and picks `focus`.
@@ -320,7 +326,7 @@ export interface State {
  *  (everything again) */
 export type TreeRead = "open" | "back" | "refresh";
 
-/** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, sizes.ts, families.ts) share with store.ts:
+/** What the store's slices (tabs.ts, writes.ts, conns.ts, redis.ts, diagrams.ts, sizes.ts, explain.ts, families.ts) share with store.ts:
  *  reads, and the helpers that change a session or a tab. */
 export interface Ctx {
   get: () => State;

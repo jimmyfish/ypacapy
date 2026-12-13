@@ -11,12 +11,12 @@ import { pagesOn, readsStrong } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
 import { CodeEditor, type Completer } from "./CodeEditor";
-import { ChevronDown, CircleCheck, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
+import { ChevronDown, CircleCheck, ListTree, LoaderCircle, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
 import { EngineTag } from "./EngineIcon";
 import { keyLabel } from "../lib/platform";
 import { dragResize } from "../lib/dragResize";
-import { useRunKey } from "../lib/useRunKey";
+import { useModKey, useRunKey } from "../lib/useRunKey";
 import { calm } from "../lib/motion";
 
 /** The connection's database and schema pickers, inside the query line's filled field. */
@@ -209,21 +209,22 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     return el && el.selectionEnd > el.selectionStart ? tab.sql.slice(el.selectionStart, el.selectionEnd) : "";
   };
   const runAll = () => void st.run(tab.id);
-  // ⌘↵ while the statement at the cursor is still being looked for does nothing: one run per press, and Run shows busy
+  // ⌘↵ (or ⇧⌘E) while the statement at the cursor is still being looked for does nothing: one run per press, and the
+  // button that asked shows busy
   const finding = useRef(false);
-  const [looking, setLooking] = useState(false);
-  // the selection when there is one, else the statement the cursor is in
-  const runSel = async () => {
-    if (finding.current || !engine) return;
+  const [looking, setLooking] = useState<"run" | "explain" | null>(null);
+  // the selection when there is one, else the statement the cursor is in; null: none, or it couldn't be found
+  const statementHere = async (why: "run" | "explain"): Promise<string | null> => {
+    if (finding.current || !engine) return null;
     const at = editor.current?.selectionStart ?? tab.sql.length;
     // the text as it is now: the statement runs as ⌘↵ found it, whatever is typed while Rust looks
-    const { id, sql } = tab;
+    const { sql } = tab;
     let s = selection();
     if (!s.trim()) {
       // SQL asks the guard, which splits by the engine's own rules (Oracle: at a / line first, so a PL/SQL block runs
       // whole; SQL Server: at GO lines); the other families find it in JS
       finding.current = true;
-      setLooking(true);
+      setLooking(why);
       try {
         if (fam.at) s = fam.at(sql, at);
         else {
@@ -232,17 +233,33 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
         }
       } catch (e) {
         st.showToast(`Couldn't find the statement at the cursor: ${errText(e)}`);
-        return;
+        return null;
       } finally {
         finding.current = false;
-        setLooking(false);
+        setLooking(null);
       }
     }
-    if (s.trim()) void st.run(id, { sql: s });
+    return s.trim() ? s : null;
+  };
+  const runSel = async () => {
+    const { id } = tab;
+    const s = await statementHere("run");
+    if (s) void st.run(id, { sql: s });
+  };
+  // Explain (T30), on the engines that plan: the statement ⌘↵ would run, planned only (nothing runs)
+  const explains = !!caps(engine).explain;
+  const planBusy = tab.plan?.status === "running";
+  const explainSel = async () => {
+    if (!explains || planBusy || busy) return;
+    const { id } = tab;
+    const s = await statementHere("explain");
+    if (s) void st.explain(id, { stmt: s, analyze: false });
   };
 
   // ⌘↵ runs the selection or the statement at the cursor, ⇧⌘↵ everything, wherever the focus is in this tab
   useRunKey((e) => (e.shiftKey ? runAll() : void runSel()));
+  // ⇧⌘E plans it; on an engine with no Explain the key goes by
+  useModKey((e) => explains && e.shiftKey && !e.altKey && e.key.toLowerCase() === "e", () => void explainSel());
 
   const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = e.currentTarget;
@@ -325,8 +342,25 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           </button>
           {/* a paged run: Refresh runs the page on screen again */}
           {pagedRun && <RefreshBtn title="Run this page again" disabled={busy || session.status !== "open"} onClick={() => void st.page(tab.id, tab.offset ?? 0)} />}
+          {/* Explain plans what Run would run; while it plans, neither button starts */}
+          {explains && (
+            <button
+              type="button"
+              className="btn xp-explain"
+              aria-busy={(planBusy && !tab.plan?.analyze) || looking === "explain" || undefined}
+              disabled={session.status !== "open" || busy || planBusy}
+              title={`Plan the statement at the cursor. Nothing runs  ${keyLabel("⇧⌘E")}`}
+              onClick={() => void explainSel()}
+            >
+              {(planBusy && !tab.plan?.analyze) || looking === "explain" ? <LoaderCircle {...icoC("run-spin")} /> : <ListTree {...ico} />}
+              <span>Explain</span>
+              <span className="run-kbd" aria-hidden="true">
+                {keyLabel("⇧⌘E")}
+              </span>
+            </button>
+          )}
           {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor */}
-          <RunGroup busy={busy || looking} disabled={session.status !== "open"} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
+          <RunGroup busy={busy || looking === "run"} disabled={session.status !== "open" || planBusy} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
         </div>
         <div className="req-title">
           <button type="button" className="name" title="Rename" onClick={rename}>
@@ -392,7 +426,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
           st.updateTab(tab.id, "query", { fold: which });
         }}
       />
-      <QueryResults tab={tab} onFold={toggleFold} />
+      <QueryResults tab={tab} onFold={toggleFold} onExplain={explains ? () => void explainSel() : undefined} />
     </div>
   );
 }

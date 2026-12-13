@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::ops::ControlFlow;
 
-use sqlparser::ast::{Expr, LimitClause, MergeAction, Query, SetExpr, Spanned, Statement, TopQuantity, Value, Visit, Visitor};
+use sqlparser::ast::{Expr, LimitClause, MergeAction, Query, SetExpr, Spanned, Statement, TopQuantity, UtilityOption, Value, Visit, Visitor};
 use sqlparser::keywords::Keyword;
 use sqlparser::tokenizer::Token;
 
@@ -142,9 +142,12 @@ fn limit_of(q: &Query) -> Option<Bound> {
 }
 
 fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<Kind>, update_all: &mut bool) {
-    // EXPLAIN without ANALYZE only plans: the statement under it does not run
-    if matches!(s, Statement::Explain { analyze: false, .. } | Statement::ExplainTable { .. }) {
-        return;
+    // EXPLAIN without ANALYZE only plans: the statement under it does not run. PostgreSQL's (ANALYZE, …) puts it in
+    // the options, where sqlparser leaves `analyze` false.
+    match s {
+        Statement::Explain { analyze, options, .. } if !*analyze && !analyze_option(options.as_deref()) => return,
+        Statement::ExplainTable { .. } => return,
+        _ => {}
     }
     // defining a procedure, function or trigger runs none of its body (T-SQL's is parsed, not a string)
     if let Statement::CreateProcedure { .. } | Statement::CreateFunction(_) | Statement::CreateTrigger(_) | Statement::AlterTrigger(_) | Statement::AlterFunction(_) = s {
@@ -177,6 +180,14 @@ fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<Kind>, update_a
         }
     }
     let _ = s.visit(&mut V(out, update_all, g.own_kind));
+}
+
+/// Whether EXPLAIN's options turn ANALYZE on: `ANALYZE`, `ANALYZE TRUE`, `ANALYZE 1`; not `ANALYZE FALSE`, `OFF` or `0`
+fn analyze_option(options: Option<&[UtilityOption]>) -> bool {
+    options.unwrap_or_default().iter().any(|o| {
+        o.name.value.eq_ignore_ascii_case("analyze")
+            && o.arg.as_ref().is_none_or(|a| !matches!(a.to_string().to_ascii_lowercase().trim_matches('\''), "false" | "off" | "0"))
+    })
 }
 
 fn kind_of(s: &Statement, out: &mut BTreeSet<Kind>) {

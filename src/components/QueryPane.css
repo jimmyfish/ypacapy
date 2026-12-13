@@ -61,3 +61,7 @@
 /* a chip on the query line after the connection's name: Supabase's pooler (words), an engine's ctx with look "pill"
  * (Oracle's service, also .ctx-db above, so mono) */
 .ctx .ctx-chip { padding: 0 var(--space-2xs); border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+/* Explain (T30): beside Run, a plain button with its shortcut; a turning loader in the list icon's place while it plans */
+.xp-explain .run-spin { animation: spin 0.9s linear infinite; }
+.xp-explain .run-kbd { margin-left: var(--space-xs); font: 500 var(--text-sm) / 1 var(--font-ui); color: var(--color-muted); }
+@media (prefers-reduced-motion: reduce) { .xp-explain .run-spin { animation-duration: 2.4s; } }

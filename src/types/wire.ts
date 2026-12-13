@@ -53,6 +53,12 @@ export type { DdlPart } from "../bindings/DdlPart";
 export type { DdlTarget } from "../bindings/DdlTarget";
 export type { Sizes } from "../bindings/Sizes";
 export type { SslMode } from "../bindings/SslMode";
+export type { SshAuth } from "../bindings/SshAuth";
+export type { SshConfigHost } from "../bindings/SshConfigHost";
+export type { SshTunnel } from "../bindings/SshTunnel";
+export type { HostKeyCheck } from "../bindings/HostKeyCheck";
+export type { HostKeyStatus } from "../bindings/HostKeyStatus";
+export type { KnownHostKey } from "../bindings/KnownHostKey";
 export type { TableColumn } from "../bindings/TableColumn";
 /** What the one request an ask is about acts on (Ask.target): the index, data stream or collection it deletes */
 export type { Target as AskTarget } from "../bindings/Target";

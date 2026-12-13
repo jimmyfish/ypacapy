@@ -171,7 +171,7 @@ impl OrOpen {
 impl Kept for OrOpen {
     type Key = PerConn;
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
-        let cfg = config(conn, secret).map_err(OpenErr::refused)?;
+        let cfg = config(conn, secret).await.map_err(OpenErr::refused)?;
         let c = dial_async(&cfg, conn).await.map_err(|e| open_err(&e, conn))?;
         let (c, about) = about(c).await.map_err(|e| open_err(&e, conn))?;
         // from here on the control session: Cancel's
@@ -211,7 +211,7 @@ impl Kept for OrOpen {
 /// New connection > Test: one session, what the server is and who signed in, closed again
 pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
-    let cfg = config(conn, password)?;
+    let cfg = config(conn, password).await?;
     let c = dial_async(&cfg, conn).await.map_err(|e| connect_err(&e, conn))?;
     let (c, about) = about(c).await.map_err(|e| connect_err(&e, conn))?;
     let ms = t.elapsed().as_millis() as u64;

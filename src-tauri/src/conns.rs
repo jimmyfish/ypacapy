@@ -12,6 +12,8 @@ mod engine;
 mod file;
 mod model;
 mod protection;
+#[cfg(test)]
+mod ssh_tests;
 
 pub use engine::{Engine, Sqlx};
 pub use file::{find, load, migrate_legacy, ConnLock};

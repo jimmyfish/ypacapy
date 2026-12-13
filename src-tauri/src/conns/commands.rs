@@ -54,11 +54,12 @@ async fn put_back(held: Vec<Held>) {
 
 /// Adds or updates a connection. `password`: Some(non-empty) is stored in the keychain; Some("") on a
 /// new connection means none; None keeps what the keychain has. A DynamoDB connection's session token
-/// (conn.session_token) goes the same way into its own keychain item, never into connections.toml.
+/// (conn.session_token) goes the same way into its own keychain item, never into connections.toml, and so does
+/// `ssh_secret`, the SSH tab's key passphrase or SSH password (None keeps it, Some("") removes it).
 /// The keychain and the file change together, under the lock: when the file can't be written, the keychain gets back
 /// what it had, and no other Save of the connection runs in between.
 #[tauri::command]
-pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: State<'_, ConnLock>, guard: State<'_, crate::guard::GuardState>) -> Result<Conn, String> {
+pub async fn save_connection(mut conn: Conn, password: Option<String>, ssh_secret: Option<String>, lock: State<'_, ConnLock>, guard: State<'_, crate::guard::GuardState>) -> Result<Conn, String> {
     conn.name = conn.name.trim().to_string();
     conn.group = clean_group(conn.group.take());
     if conn.name.is_empty() {
@@ -88,8 +89,8 @@ pub async fn save_connection(mut conn: Conn, password: Option<String>, lock: Sta
     }
     // taken out of the connection either way: it is skipped when written, and only DynamoDB's is kept
     let session = conn.session_token.take().filter(|_| conn.engine == Engine::Dynamodb);
-    let [account, session_account] = keychain::secret_accounts(&conn.id);
-    let changes = [(account, password), (session_account, session)].into_iter().filter_map(|(a, s)| Some((a, s?))).collect();
+    let [account, session_account, ssh_account] = keychain::secret_accounts(&conn.id);
+    let changes = [(account, password), (session_account, session), (ssh_account, ssh_secret)].into_iter().filter_map(|(a, s)| Some((a, s?))).collect();
     let held = swap_secrets(changes, is_new).await?;
     let saved = conn.clone();
     let stored = change(&held_lock, move |all| {
@@ -127,7 +128,7 @@ pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: Sta
 }
 
 /// Copies a connection under a new id, named "<name> copy" (or "copy 2", "copy 3"…), in the same
-/// group, never opened yet. Its keychain items (the password, and a DynamoDB session token) are copied too, so the
+/// group, never opened yet. Its keychain items (the password, a DynamoDB session token, the SSH secret) are copied too, so the
 /// copy connects as it is.
 #[tauri::command]
 pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Result<Conn, String> {

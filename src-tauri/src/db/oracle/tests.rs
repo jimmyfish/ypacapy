@@ -33,22 +33,22 @@ fn or_conn() -> Conn {
 #[test]
 fn easy_connect_names_host_port_and_service() {
     let c = or_conn();
-    assert_eq!(connect_string(&c).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
+    assert_eq!(connect_string(&c, None).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
     let mut other = c.clone();
     other.port = Some(1522);
-    assert_eq!(connect_string(&other).unwrap(), "erp-db.internal.shop.id:1522/ERPPDB1");
+    assert_eq!(connect_string(&other, None).unwrap(), "erp-db.internal.shop.id:1522/ERPPDB1");
     // no port: Oracle's listener port
     let mut no_port = c.clone();
     no_port.port = None;
-    assert_eq!(connect_string(&no_port).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
+    assert_eq!(connect_string(&no_port, None).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
     // TLS Off is the same as none
     let mut off = c.clone();
     off.tls = Some(TlsMode::Off);
-    assert_eq!(connect_string(&off).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
+    assert_eq!(connect_string(&off, None).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
     // signing in as SYSDBA doesn't change where it goes
     let mut sys = c.clone();
     sys.privilege = Some(OraclePrivilege::Sysdba);
-    assert_eq!(connect_string(&sys).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
+    assert_eq!(connect_string(&sys, None).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
 }
 
 #[test]
@@ -56,9 +56,9 @@ fn tls_goes_as_tcps() {
     let mut c = or_conn();
     c.port = Some(2484);
     c.tls = Some(TlsMode::On);
-    assert_eq!(connect_string(&c).unwrap(), "tcps://erp-db.internal.shop.id:2484/ERPPDB1");
+    assert_eq!(connect_string(&c, None).unwrap(), "tcps://erp-db.internal.shop.id:2484/ERPPDB1");
     c.tls = Some(TlsMode::Insecure);
-    assert_eq!(connect_string(&c).unwrap(), "tcps://erp-db.internal.shop.id:2484/ERPPDB1");
+    assert_eq!(connect_string(&c, None).unwrap(), "tcps://erp-db.internal.shop.id:2484/ERPPDB1");
 }
 
 #[test]
@@ -66,10 +66,10 @@ fn a_sid_goes_as_a_descriptor() {
     let mut c = or_conn();
     c.oracle_sid = true;
     c.database = Some("ORCL".into());
-    assert_eq!(connect_string(&c).unwrap(), "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=erp-db.internal.shop.id)(PORT=1521))(CONNECT_DATA=(SID=ORCL)))");
+    assert_eq!(connect_string(&c, None).unwrap(), "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=erp-db.internal.shop.id)(PORT=1521))(CONNECT_DATA=(SID=ORCL)))");
     c.tls = Some(TlsMode::On);
     c.port = Some(2484);
-    assert_eq!(connect_string(&c).unwrap(), "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=erp-db.internal.shop.id)(PORT=2484))(CONNECT_DATA=(SID=ORCL)))");
+    assert_eq!(connect_string(&c, None).unwrap(), "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=erp-db.internal.shop.id)(PORT=2484))(CONNECT_DATA=(SID=ORCL)))");
 }
 
 #[test]
@@ -77,31 +77,47 @@ fn a_pasted_descriptor_goes_as_written() {
     let d = "(DESCRIPTION=(RETRY_COUNT=3)(ADDRESS_LIST=(ADDRESS=(PROTOCOL=TCP)(HOST=db-a)(PORT=1521))(ADDRESS=(PROTOCOL=TCP)(HOST=db-b)(PORT=1521)))(CONNECT_DATA=(SERVICE_NAME=ERPPDB1)))";
     let mut c = or_conn();
     c.descriptor = Some(d.into());
-    assert_eq!(connect_string(&c).unwrap(), d);
+    assert_eq!(connect_string(&c, None).unwrap(), d);
     // the host, service, SID and TLS fields don't touch it, and aren't needed
     c.tls = Some(TlsMode::On);
     c.oracle_sid = true;
     c.host = None;
     c.database = None;
-    assert_eq!(connect_string(&c).unwrap(), d);
+    assert_eq!(connect_string(&c, None).unwrap(), d);
     // an empty one is no descriptor
     let mut empty = or_conn();
     empty.descriptor = Some(String::new());
-    assert_eq!(connect_string(&empty).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
+    assert_eq!(connect_string(&empty, None).unwrap(), "erp-db.internal.shop.id:1521/ERPPDB1");
 }
 
 #[test]
 fn a_missing_host_or_service_says_so() {
     let mut c = or_conn();
     c.host = None;
-    assert!(connect_string(&c).is_err());
+    assert!(connect_string(&c, None).is_err());
     let mut c = or_conn();
     c.database = None;
-    assert!(connect_string(&c).is_err());
+    assert!(connect_string(&c, None).is_err());
     let mut c = or_conn();
     c.oracle_sid = true;
     c.database = None;
-    assert!(connect_string(&c).is_err());
+    assert!(connect_string(&c, None).is_err());
+}
+
+#[test]
+fn a_tunnel_dials_its_local_end_tcps_included() {
+    let via = Some("127.0.0.1:49152".parse().unwrap());
+    let mut c = or_conn();
+    assert_eq!(connect_string(&c, via).unwrap(), "127.0.0.1:49152/ERPPDB1");
+    // TCPS goes through too: the driver's patch leaves only the certificate's host name unchecked there
+    c.tls = Some(TlsMode::On);
+    assert_eq!(connect_string(&c, via).unwrap(), "tcps://127.0.0.1:49152/ERPPDB1");
+    c.oracle_sid = true;
+    c.database = Some("ORCL".into());
+    assert_eq!(
+        connect_string(&c, via).unwrap(),
+        "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=127.0.0.1)(PORT=49152))(CONNECT_DATA=(SID=ORCL)))"
+    );
 }
 
 #[test]

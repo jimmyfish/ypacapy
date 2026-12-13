@@ -23,7 +23,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net"] }
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net", "io-util"] }
 # compat: tiberius speaks futures-io, tokio's TcpStream speaks tokio-io
 tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -32,8 +32,9 @@ fontdb = { version = "0.23", default-features = false, features = ["fs", "memmap
 # No macros, no migrations, no `any` driver: column types are read from each driver's own result metadata.
 sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "mysql", "sqlite"] }
 # MongoDB: the official driver (tokio, rustls, SRV through its own DNS resolver). Its bson 2 is re-exported as
-# mongodb::bson. Queries are mongosh text parsed in mongo_shell.rs, never evaluated as JavaScript.
-mongodb = "3.10"
+# mongodb::bson. Queries are mongosh text parsed in mongo_shell.rs, never evaluated as JavaScript. socks5-proxy: through
+# an SSH tunnel it dials the tunnel's SOCKS5 door with the real host name, so TLS checks the name it should.
+mongodb = { version = "3.10", features = ["socks5-proxy"] }
 # Redis: redis-rs on tokio, TLS through rustls (the macOS roots, or the CA file the connection names). Only raw
 # commands: the console's text is split as redis-cli splits it (redis_cli.rs), and the guard classifies by command name.
 redis = { version = "1.8", default-features = false, features = ["tokio-rustls-comp", "tls-rustls-insecure"] }
@@ -75,6 +76,12 @@ aws-smithy-http-client = { version = "1.6", default-features = false, features =
 # Its CredentialsError, which a request's error chain carries when signing in failed (an expired SSO session, a profile
 # that isn't there): what tells that apart from a network failure.
 aws-credential-types = "1.3"
+# SSH tunnel: russh, a pure-Rust SSH client (direct-tcpip channels, the SSH agent, OpenSSH key files). Its crypto on
+# ring, as rustls is everywhere else here (its default is aws-lc-rs); rsa for RSA keys and host keys; no zlib.
+russh = { version = "0.64", default-features = false, features = ["ring", "rsa"] }
+# ~/.ssh/known_hosts' hashed names (|1|salt|hash) are HMAC-SHA1; the same versions russh builds
+hmac = "0.13"
+sha1 = "0.11"
 # Write guard: statements are classified from the parsed AST (tokenizer fallback), never by regex.
 sqlparser = { version = "0.64", features = ["visitor"] }
 # settings.toml and connections.toml

@@ -23,6 +23,8 @@ use super::sql_run::Failed;
 use super::*;
 use crate::conns::TlsMode;
 use crate::guard::Batch;
+use crate::ssh::Tunnel;
+use std::net::SocketAddr;
 
 type MsClient = Client<Compat<TcpStream>>;
 
@@ -39,6 +41,8 @@ pub struct SOpen {
     cfg: Config,
     /// a named instance without a port: SQL Server Browser (UDP 1434) gives its port
     named: bool,
+    /// the SSH tunnel every client dials through (T29), held as long as the pool can open clients
+    tunnel: Option<Arc<Tunnel>>,
     wait: Duration,
     /// last used last: a run picks up the client the previous run left (its session, its open transaction)
     idle: Idle<MsClient>,
@@ -53,17 +57,17 @@ pub(super) type Lease = idle::Lease<MsClient>;
 impl SOpen {
     /// A pool for one database, its first client (the one that read the version) idle in it. A client that closes is
     /// dropped (on a blocking thread), which closes its socket; its slot frees as it does.
-    pub(super) fn new(cfg: Config, named: bool, wait: Duration, first: MsClient, server: String) -> SOpen {
+    pub(super) fn new(cfg: Config, named: bool, tunnel: Option<Arc<Tunnel>>, wait: Duration, first: MsClient, server: String) -> SOpen {
         let idle = Idle::new(CLIENTS, CLIENTS, STALE);
         idle.seed(first);
-        SOpen { cfg, named, wait, idle, server }
+        SOpen { cfg, named, tunnel, wait, idle, server }
     }
 
     /// A client of its own for a catalog read: once one of CLIENTS is free (waiting `wait` at most), an idle one that
     /// still answers (one that doesn't is dropped, which closes it), else a new one
     pub(super) async fn checkout(&self) -> Result<Lease, Checkout<TError>> {
         let answers = |mut c: MsClient| async move { ping(&mut c, PING_WAIT).await.then_some(c) };
-        let fresh = |permit| async move { Ok::<_, TError>((dial(&self.cfg, self.named, self.wait).await?, permit)) };
+        let fresh = |permit| async move { Ok::<_, TError>((dial(&self.cfg, self.named, self.tunnel.as_deref(), self.wait).await?, permit)) };
         self.idle.checkout(self.wait, answers, fresh).await
     }
 
@@ -146,24 +150,49 @@ fn config(conn: &Conn, database: &str, password: Option<String>) -> Config {
 
 /// One client: TCP (through SQL Server Browser for a named instance without a port), then TLS and the sign-in.
 /// Azure SQL may answer with another address to go to: followed once.
-async fn dial(cfg: &Config, named: bool, wait: Duration) -> Result<MsClient, TError> {
-    async fn once(cfg: &Config, named: bool) -> Result<MsClient, TError> {
-        let tcp = if named { TcpStream::connect_named(cfg).await? } else { TcpStream::connect(cfg.get_addr()).await? };
+/// Through an SSH tunnel (T29) the TCP connection is the tunnel's local end (`at`, or a forward of the redirect's
+/// address), while the config keeps the server's own host: TLS checks the certificate against that name.
+async fn dial(cfg: &Config, named: bool, tunnel: Option<&Tunnel>, wait: Duration) -> Result<MsClient, TError> {
+    async fn once(cfg: &Config, named: bool, at: Option<SocketAddr>) -> Result<MsClient, TError> {
+        let tcp = match at {
+            Some(a) => TcpStream::connect(a).await?,
+            None if named => TcpStream::connect_named(cfg).await?,
+            None => TcpStream::connect(cfg.get_addr()).await?,
+        };
         tcp.set_nodelay(true)?;
         Client::connect(cfg.clone(), tcp.compat_write()).await
     }
     let go = async {
-        match once(cfg, named).await {
+        match once(cfg, named, tunnel.map(Tunnel::local_addr)).await {
             Err(TError::Routing { host, port }) => {
                 let mut to = cfg.clone();
                 to.host(&host);
                 to.port(port);
-                once(&to, false).await
+                let at = match tunnel {
+                    Some(t) => Some(t.forward(&host, port).await.map_err(|m| io_err(std::io::ErrorKind::Other, m))?),
+                    None => None,
+                };
+                once(&to, false, at).await
             }
             r => r,
         }
     };
-    tokio::time::timeout(wait, go).await.map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("{} didn't answer in {} s.", cfg.get_addr(), wait.as_secs())))?
+    let through = tunnel.map(|t| format!(" through {}", t.label())).unwrap_or_default();
+    tokio::time::timeout(wait, go).await.map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("{} didn't answer{through} in {} s.", cfg.get_addr(), wait.as_secs())))?
+}
+
+/// A named instance without a port asks SQL Server Browser for it
+fn named(conn: &Conn) -> bool {
+    conn.port.is_none() && trimmed(&conn.instance).is_some()
+}
+
+/// The connection's SSH tunnel (T29), None when it connects directly. SQL Server Browser answers over UDP, which an
+/// SSH tunnel doesn't carry: a named instance needs its port to go through one.
+async fn tunnel(conn: &Conn) -> Result<Option<Arc<Tunnel>>, String> {
+    if named(conn) && conn.tunnels() {
+        return Err("Through a tunnel, give SQL Server's port on General. SQL Server Browser can't be asked through it.".into());
+    }
+    crate::ssh::tunnel_for(conn).await
 }
 
 /// "SQL Server 2022 (16.0.4135.4)" and its edition. Azure SQL says so in place of the year.
@@ -195,12 +224,13 @@ async fn version(c: &mut MsClient) -> Result<(String, String), TError> {
 impl Kept for SOpen {
     type Key = (String, String);
     async fn connect(conn: &Conn, key: &Self::Key, secret: Option<String>) -> Result<Self, OpenErr> {
+        let tunnel = tunnel(conn).await.map_err(OpenErr::refused)?;
         let cfg = config(conn, &key.1, secret);
-        let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
+        let named = named(conn);
         let wait = conn.connect_wait();
-        let mut client = dial(&cfg, named, wait).await.map_err(|e| open_err(&e))?;
+        let mut client = dial(&cfg, named, tunnel.as_deref(), wait).await.map_err(|e| open_err(&e))?;
         let server = version(&mut client).await.map_err(|e| open_err(&e))?.0;
-        Ok(SOpen::new(cfg, named, wait, client, server))
+        Ok(SOpen::new(cfg, named, tunnel, wait, client, server))
     }
     fn server(&self) -> &str {
         &self.server
@@ -217,7 +247,7 @@ impl Kept for SOpen {
         // tried under the same slot; it closes again after (only an idle one that answered goes back)
         let fresh = |slot| async move {
             let open = async {
-                let mut c = dial(&self.cfg, self.named, BEAT_WAIT).await?;
+                let mut c = dial(&self.cfg, self.named, self.tunnel.as_deref(), BEAT_WAIT).await?;
                 let s = c.simple_query("select 1").await?;
                 s.into_results().await?;
                 Ok::<_, TError>(c)
@@ -281,9 +311,9 @@ fn msg_head(t: &tiberius::error::TokenError) -> String {
 /// New connection > Test: one client, the server's version and edition, closed again
 pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
     let t = Instant::now();
+    let tunnel = tunnel(conn).await?;
     let cfg = config(conn, "", password);
-    let named = conn.port.is_none() && trimmed(&conn.instance).is_some();
-    let mut c = dial(&cfg, named, conn.connect_wait()).await.map_err(|e| connect_err(&e))?;
+    let mut c = dial(&cfg, named(conn), tunnel.as_deref(), conn.connect_wait()).await.map_err(|e| connect_err(&e))?;
     let (server, edition) = version(&mut c).await.map_err(|e| connect_err(&e))?;
     let ms = t.elapsed().as_millis() as u64;
     let _ = c.close().await;

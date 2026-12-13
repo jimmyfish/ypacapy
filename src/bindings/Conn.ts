@@ -5,6 +5,7 @@ import type { Engine } from "./Engine";
 import type { OraclePrivilege } from "./OraclePrivilege";
 import type { SearchAuth } from "./SearchAuth";
 import type { SecurityLevel } from "./SecurityLevel";
+import type { SshTunnel } from "./SshTunnel";
 import type { SslMode } from "./SslMode";
 import type { TlsMode } from "./TlsMode";
 
@@ -201,6 +202,10 @@ strongReads?: boolean,
  * Save); Save moves it into the keychain (session_account), so it is never written to connections.toml.
  */
 sessionToken?: string, 
+/**
+ * SSH tab: the tunnel this connection goes through; missing = none
+ */
+ssh?: SshTunnel, 
 /**
  * ms since the epoch
  */

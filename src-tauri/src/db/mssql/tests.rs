@@ -101,7 +101,7 @@ async fn runs_against_a_server() {
     let t = test(&c, pw()).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     assert!(t.server.starts_with("SQL Server") || t.server.starts_with("Azure"), "{}", t.server);
     let cfg = config(&c, "", pw());
-    let mut cl = dial(&cfg, false, Duration::from_secs(5)).await.unwrap();
+    let mut cl = dial(&cfg, false, None, Duration::from_secs(5)).await.unwrap();
     let script = "set nocount off\nprint 'one'\nselect 1 as a union all select 2\ngo\nselect cast('2026-11-01T10:20:30.5' as datetime2(3)) as d, cast(1 as bit) as b, newid() as g\ngo 2";
     let batches = guard::go_batches(script);
     assert_eq!(batches.len(), 2);
@@ -132,7 +132,7 @@ async fn runs_against_a_server() {
 #[ignore]
 async fn attention_stops_a_running_batch() {
     let c = conn();
-    let mut cl = dial(&config(&c, "", pw()), false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let mut cl = dial(&config(&c, "", pw()), false, None, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     let slow = guard::go_batches("print 'napping'\nwaitfor delay '00:00:20'\nselect 1");
     let mut g = Gathered::new(vec![]);
     let t = Instant::now();
@@ -157,7 +157,7 @@ async fn seed_script_runs() {
         return;
     }
     let c = conn();
-    let mut cl = dial(&config(&c, "", pw()), false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let mut cl = dial(&config(&c, "", pw()), false, None, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../dev/seed/mssql.sql")).unwrap();
     let batches = guard::go_batches(&text);
     let mut g = Gathered::new(vec![]);
@@ -182,8 +182,8 @@ async fn catalog_checks() {
     let state = DbState::default();
     // the test has no keychain: put the pool in place with the password
     let cfg = config(&c, "capy", pw());
-    let first = dial(&cfg, false, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
-    let open = Arc::new(SOpen::new(cfg, false, Duration::from_secs(5), first, "SQL Server".into()));
+    let first = dial(&cfg, false, None, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let open = Arc::new(SOpen::new(cfg, false, None, Duration::from_secs(5), first, "SQL Server".into()));
     state.keep::<SOpen>(("t".into(), "capy".into()), open.clone());
 
     let info = open_info(&state, &c, "capy").await.unwrap();

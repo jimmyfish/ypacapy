@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget } from "../types";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -30,7 +30,8 @@ export const api = {
   listConnections: () => invoke<Conn[]>("list_connections"),
   /** Import from clipboard: the clipboard's text, read once; "" when it holds no text */
   readClipboard: () => invoke<string>("read_clipboard"),
-  saveConnection: (conn: Conn, password: string | null) => invoke<Conn>("save_connection", { conn, password }),
+  /** sshSecret: the key passphrase or SSH password; null keeps the keychain's, "" clears it (as password does) */
+  saveConnection: (conn: Conn, password: string | null, sshSecret: string | null) => invoke<Conn>("save_connection", { conn, password, sshSecret }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   /** a copy with a new id and the same keychain password; returns the copy */
   duplicateConnection: (id: string) => invoke<Conn>("duplicate_connection", { id }),
@@ -40,7 +41,18 @@ export const api = {
   touchConnection: (id: string) => invoke<void>("touch_connection", { id }),
   setLevel: (id: string, level: SecurityLevel, approval?: Approval) => invoke<void>("set_level", { id, level, approval }),
   /** with testId, cancelQuery(testId) stops the test */
-  testConnection: (conn: Conn, password: string | null, testId?: string) => invoke<TestResult>("test_connection", { conn, password, testId }),
+  /** sshSecret: the typed key passphrase or SSH password; null signs in with the keychain's */
+  testConnection: (conn: Conn, password: string | null, testId?: string, sshSecret: string | null = null) => invoke<TestResult>("test_connection", { conn, password, testId, sshSecret }),
+  /** the SSH tab's Host entry picker: ~/.ssh/config's Host entries (no wildcard patterns); no file = none */
+  sshConfigHosts: () => invoke<SshConfigHost[]>("ssh_config_hosts"),
+  /** the SSH server's host key, against ~/.ssh/known_hosts; nothing signs in. A network error comes back as Err */
+  sshHostKey: (host: string, port?: number) => invoke<HostKeyCheck>("ssh_host_key", { host, port }),
+  /** the SSH tab's Host key line: host:port's first key in ~/.ssh/known_hosts, read from the file only (no network) */
+  sshKnownHost: (host: string, port?: number) => invoke<KnownHostKey | null>("ssh_known_host", { host, port }),
+  /** Trust: appends the key sshHostKey last saw for host:port with this fingerprint to ~/.ssh/known_hosts */
+  sshTrustHostKey: (host: string, port: number | undefined, fingerprint: string) => invoke<void>("ssh_trust_host_key", { host, port, fingerprint }),
+  /** Remove the old key: known_hosts goes to known_hosts.old, then host:port's lines leave it; how many left */
+  sshRemoveHostKey: (host: string, port?: number) => invoke<number>("ssh_remove_host_key", { host, port }),
   openConnection: (id: string, database?: string) => invoke<OpenInfo>("open_connection", { id, database }),
   closeConnection: (id: string) => invoke<void>("close_connection", { id }),
   loadSchema: (id: string, database: string, schema: string) => invoke<SchemaObjects>("load_schema", { id, database, schema }),

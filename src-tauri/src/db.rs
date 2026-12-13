@@ -287,18 +287,21 @@ impl DbState {
         lost.remove(id);
         self.close_all(id);
     }
-    /// Drop everything the connection has open, on every engine (only its own has anything)
+    /// Drop everything the connection has open, on every engine (only its own has anything), and its SSH tunnel
     fn close_all(&self, id: &str) {
         for d in driver::ALL {
             d.close(self, id);
         }
+        crate::ssh::close(id);
     }
 }
 
 /// New connection > Test: one connection, the server's version, closed again. With `test_id`, Stop test
 /// (cancel_query on that id) drops the attempt: a host that never answers is given up on before the timeout.
+/// With the SSH tab's tunnel on, the test goes through a tunnel of its own, signed in with `ssh_secret` (empty or
+/// None = the keychain's, like the password), closed with it.
 #[tauri::command]
-pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Option<String>, state: State<'_, DbState>) -> Result<TestResult, String> {
+pub async fn test_connection(conn: Conn, password: Option<String>, ssh_secret: Option<String>, test_id: Option<String>, state: State<'_, DbState>) -> Result<TestResult, String> {
     let password = match password.filter(|p| !p.is_empty()) {
         Some(p) => Some(p),
         None => password_for(&conn).await?,
@@ -311,7 +314,7 @@ pub async fn test_connection(conn: Conn, password: Option<String>, test_id: Opti
         }
         None => (CancellationToken::new(), None),
     };
-    let work = console::scope(&conn.id, Who::App, "Test", driver(conn.engine).test(&conn, password));
+    let work = console::scope(&conn.id, Who::App, "Test", crate::ssh::test_scope(&conn, ssh_secret, driver(conn.engine).test(&conn, password)));
     // dropping the attempt closes whatever it had opened
     let out = tokio::select! {
         r = work => r,
@@ -328,7 +331,8 @@ pub async fn open_connection(id: String, database: Option<String>, state: State<
 
 async fn open_connection_in(id: &str, database: Option<String>, state: &DbState) -> Result<OpenInfo, String> {
     let conn = conns::find(id)?;
-    driver(conn.engine).open_info(state, &conn, &database.unwrap_or_default()).await
+    // a database its SSH server couldn't reach is said as that, not as the driver's dropped connection
+    driver(conn.engine).open_info(state, &conn, &database.unwrap_or_default()).await.map_err(|e| crate::ssh::refusal_or(id, e))
 }
 
 /// Closes every pool of a connection (closing its tab, or Reconnect before opening again).

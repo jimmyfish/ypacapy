@@ -62,6 +62,46 @@ pub enum Consistency {
     All,
 }
 
+/// SSH tab: how ypacapy signs in to the SSH server. Missing = a key file.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "lowercase")]
+pub enum SshAuth {
+    /// key_file, unlocked with the passphrase in the keychain (ssh_account) when it has one
+    #[default]
+    Key,
+    /// the SSH password, in the keychain (ssh_account)
+    Password,
+    /// whatever keys the SSH agent at SSH_AUTH_SOCK holds; nothing in the keychain
+    Agent,
+}
+
+/// SSH tab: one tunnel per connection, through one SSH server
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct SshTunnel {
+    /// the Tunnel checkbox; off keeps the settings below but connects directly
+    #[serde(default)]
+    pub enabled: bool,
+    pub host: String,
+    /// missing = 22
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub port: Option<u16>,
+    pub user: String,
+    #[serde(default)]
+    pub auth: SshAuth,
+    /// key file path as typed ("~/.ssh/id_ed25519"); used when auth = key
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub key_file: Option<String>,
+    /// the ~/.ssh/config Host entry the fields were filled from, shown in the Host entry picker; display only
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub config_host: Option<String>,
+}
+
 /// A connection's security level, picked in its Options or the tabs bar. None runs every statement;
 /// Low asks to confirm the statements in `protect`; Strict asks for the passphrase for them (or Touch ID
 /// when the connection allows it) and needs a passphrase set. A connection that never had one is None,
@@ -339,6 +379,10 @@ pub struct Conn {
     #[serde(default, skip_serializing)]
     #[cfg_attr(test, ts(optional))]
     pub session_token: Option<String>,
+    /// SSH tab: the tunnel this connection goes through; missing = none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub ssh: Option<SshTunnel>,
     /// ms since the epoch
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -421,6 +465,14 @@ impl Conn {
         }
         let project = host.strip_prefix("db.").and_then(|h| h.strip_suffix(".supabase.co"));
         project.filter(|r| !r.is_empty() && r.chars().all(|c| c.is_ascii_alphanumeric())).map(|_| SupabaseWay::Direct)
+    }
+
+    /// Whether connecting goes through its SSH tunnel: the Tunnel box ticked, on an engine that can. A file (SQLite,
+    /// DuckDB) has nothing to tunnel, DynamoDB is AWS's HTTPS API, and MongoDB's SRV record names hosts the tunnel
+    /// can't know in advance; those connect directly whatever the SSH tab holds.
+    pub fn tunnels(&self) -> bool {
+        let able = !self.engine.file_based() && self.engine != Engine::Dynamodb && !(self.engine == Engine::Mongo && self.srv);
+        able && self.ssh.as_ref().is_some_and(|s| s.enabled)
     }
 
     /// Supabase's Transaction pooler: a SET lasts only for the run it's in, and there's no backend to cancel

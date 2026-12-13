@@ -2,6 +2,8 @@
 //! Connect, a SID's descriptor or a pasted TNS descriptor; TLS's CA file as a wallet), one session signed in, and what
 //! the connection says about itself when it does.
 
+use std::net::SocketAddr;
+
 use oracledb::{Config, Connection};
 
 use super::*;
@@ -16,15 +18,23 @@ pub(super) fn privilege_word(conn: &Conn) -> Option<&'static str> {
 }
 
 /// What the driver connects to: a pasted TNS descriptor as written; else Easy Connect, host:port/service (tcps:// in
-/// front with TLS); a SID has no Easy Connect form, so it goes in a descriptor of ypacapy's
-pub(super) fn connect_string(conn: &Conn) -> Result<String, String> {
+/// front with TLS); a SID has no Easy Connect form, so it goes in a descriptor of ypacapy's.
+/// Through an SSH tunnel (T29), `via` is its local end and takes the host's and port's place. A pasted descriptor
+/// isn't rewritten. TCPS goes through one too, with the certificate's host name left unchecked (see `config`).
+pub(super) fn connect_string(conn: &Conn, via: Option<SocketAddr>) -> Result<String, String> {
     if let Some(d) = trimmed(&conn.descriptor) {
+        if via.is_some() {
+            return Err("A pasted TNS descriptor can't go through a tunnel. Use host, port and service instead.".into());
+        }
         return Ok(d);
     }
     let host = trimmed(&conn.host).ok_or("Add the host, or paste a TNS descriptor.")?;
     let service = trimmed(&conn.database).ok_or(if conn.oracle_sid { "Add the SID." } else { "Add the service name, or the SID." })?;
-    let port = port_of(conn);
     let tls = conn.tls_mode() != TlsMode::Off;
+    let (host, port) = match via {
+        Some(a) => ("127.0.0.1".to_string(), a.port()),
+        None => (host, port_of(conn)),
+    };
     if conn.oracle_sid {
         let protocol = if tls { "TCPS" } else { "TCP" };
         return Ok(format!("(DESCRIPTION=(ADDRESS=(PROTOCOL={protocol})(HOST={host})(PORT={port}))(CONNECT_DATA=(SID={service})))"));
@@ -82,16 +92,24 @@ fn ca_wallet(conn: &Conn) -> Result<Option<String>, String> {
     Ok(Some(dir.to_string_lossy().into_owned()))
 }
 
-/// The driver's settings from the connection's fields and its password
-pub(super) fn config(conn: &Conn, password: Option<String>) -> Result<Config, String> {
+/// The driver's settings from the connection's fields and its password. The SSH tunnel (T29) is asked for here, in
+/// async code (a Test's tunnel is a task-local), before any sign-in goes to a blocking thread; the tunnel registry
+/// (or the Test) keeps it open as long as sessions dial through it.
+pub(super) async fn config(conn: &Conn, password: Option<String>) -> Result<Config, String> {
+    let via = crate::ssh::tunnel_for(conn).await?.map(|t| t.local_addr());
     // the driver's TLS takes rustls's process-wide provider: the app's one (lib.rs), ensured for callers outside run()
     crate::tls_provider();
     let mut c = Config::default()
         .set_user(&trimmed(&conn.user).unwrap_or_default())
         .set_password(&password.unwrap_or_default())
         .set_transport_connect_timeout(Some(conn.connect_wait()))
-        .set_connect_string(&connect_string(conn)?)
+        .set_connect_string(&connect_string(conn, via)?)
         .map_err(|e| OrErr::of(&e).to_string())?;
+    // TCPS through a tunnel dials 127.0.0.1, which no certificate names: the chain is still checked, the host name
+    // isn't (owner's call; ypacapy's patch to the driver, vendor/oracledb/YPACAPY-PATCH.md)
+    if via.is_some() && conn.tls_mode() != TlsMode::Off {
+        c = c.set_tls_ignore_host_name(true);
+    }
     if let Ok(p) = c.clone().set_program("ypacapy") {
         c = p;
     }

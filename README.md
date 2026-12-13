@@ -49,6 +49,7 @@ It updates itself after that, on every platform.
 - **Cancel stops the query on the server**, not just in the app. So does the statement timeout. (Cassandra and DynamoDB can't: they have no cancel, so ypacapy stops waiting. On Supabase's Transaction pooler, cancelling closes the connection instead.)
 - **Write guard** asks before writes, per connection: a confirm, or your passphrase / Touch ID. [More](#write-guard)
 - **Local only.** No account, no sync, no telemetry. Passwords in the system keyring: the macOS Keychain, Windows Credential Manager or the Secret Service on Linux.
+- **SSH tunnel.** Reach a database behind a jump host: a key file, a password or your SSH agent, Hosts from `~/.ssh/config`, or paste your `ssh -L` command. Host keys go through `~/.ssh/known_hosts`, and a changed one stops the connection before anything is sent.
 - **Import from the clipboard.** Copy a `.env`, a YAML config, Infisical rows or JSON, or a URL, and press `⌘V` on Home. One connection fills the dialog; several open a list to pick from.
 
 ## <img src="docs/assets/icons/folder-tree.svg" width="24" height="24" align="top" alt="" /> Engines

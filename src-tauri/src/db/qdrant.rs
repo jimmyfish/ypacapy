@@ -58,7 +58,7 @@ impl RestClient for QOpen {
             (Some(SearchAuth::None), _) | (_, None) => Sign::None,
             (_, Some(k)) => Sign::Header("api-key", k),
         };
-        let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign).map_err(OpenErr::refused)?;
+        let http = Http::new(conn, rest::with_prefix(conn, rest::address(conn, Engine::Qdrant.default_port())), sign).await.map_err(OpenErr::refused)?;
         let mut open = QOpen { http, server: "Qdrant".into(), peers: 1 };
         let root = open.http.read(Method::GET, "", None).await?;
         let title = root.get("title").and_then(Value::as_str).unwrap_or("");

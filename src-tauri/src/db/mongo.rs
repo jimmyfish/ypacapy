@@ -16,7 +16,7 @@
 
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
-use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, Tls, TlsOptions};
+use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, ServerAddress, Socks5Proxy, Tls, TlsOptions};
 use mongodb::{Client, Database, IndexModel};
 
 use super::page::{self, page_err, DriverErr, PageErr};
@@ -106,6 +106,19 @@ async fn client_options(conn: &Conn, password: Option<String>) -> Result<ClientO
             o.tls = Some(Tls::Enabled(t));
         }
         None => {}
+    }
+    // SSH tunnel (T29): the Host field's first host only, directly. A replica set's members are names the tunnel
+    // can't follow, and SRV never tunnels (Conn::tunnels). The driver dials it by its real name through the tunnel's
+    // SOCKS5 door, so TLS checks the certificate against that name (rustls here has no switch for the name alone,
+    // and a plain local port would make it check 127.0.0.1).
+    if let Some(t) = crate::ssh::tunnel_for(conn).await? {
+        let first = seed_list(conn).into_iter().next().unwrap_or_default();
+        let (host, port) = first.rsplit_once(':').map_or((first.as_str(), port_of(conn)), |(h, p)| (h, p.parse().unwrap_or(port_of(conn))));
+        let host = host.trim_matches(['[', ']']);
+        let door = t.socks5(host, port).await?;
+        o.hosts = vec![ServerAddress::Tcp { host: host.to_string(), port: Some(port) }];
+        o.direct_connection = Some(true);
+        o.socks5_proxy = Some(Socks5Proxy::builder().host(door.addr.ip().to_string()).port(door.addr.port()).authentication((door.user, door.pass)).build());
     }
     let user = trimmed(&conn.user);
     if let Some(u) = user {

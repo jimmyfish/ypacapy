@@ -216,6 +216,8 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
     let ca = file(&conn.ssl_ca);
     // every other engine goes through its own module, never a sqlx pool
     let d = Dialect::of_conn(conn).map_err(|e| sqlx::Error::Configuration(e.into()))?;
+    // SSH tunnel (T29): kept alive by the tunnel registry (or the Test's scope) as long as the pool can use it
+    let tunnel = crate::ssh::tunnel_for(conn).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
     Ok(match d.wire {
         Wire::Pg => {
             let app = conn.app_name.as_deref().map(str::trim).filter(|a| !a.is_empty()).unwrap_or("ypacapy");
@@ -250,6 +252,20 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             if read_only {
                 o = o.options([("default_transaction_read_only", "on")]);
             }
+            // through a tunnel: on unix, a socket the tunnel forwards. host() stays the server's own, which TLS checks
+            // the certificate against and Supabase's pooler detection reads; a TCP address would replace it.
+            if let Some(t) = &tunnel {
+                #[cfg(unix)]
+                {
+                    let path = t.unix_socket(&format!(".s.PGSQL.{}", port_of(conn))).await.map_err(|e| sqlx::Error::Configuration(e.into()))?;
+                    // sqlx takes the socket's folder and adds .s.PGSQL.<port> itself
+                    o = o.socket(path.parent().unwrap_or(&path));
+                }
+                #[cfg(not(unix))]
+                {
+                    o = o.host("127.0.0.1").port(t.local_addr().port());
+                }
+            }
             let o = if conn.tx_pooler() { TxPooler::options(o) } else { o };
             Pool::Pg(PgPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).connect_with(o).await?)
         }
@@ -272,6 +288,17 @@ pub(in crate::db) async fn connect(conn: &Conn, database: &str, password: Option
             }
             if let Some(pw) = &password {
                 o = o.password(pw);
+            }
+            // through a tunnel: as PostgreSQL's above, host() stays for TLS's name check
+            if let Some(t) = &tunnel {
+                #[cfg(unix)]
+                {
+                    o = o.socket(t.unix_socket("mysql.sock").await.map_err(|e| sqlx::Error::Configuration(e.into()))?);
+                }
+                #[cfg(not(unix))]
+                {
+                    o = o.host("127.0.0.1").port(t.local_addr().port());
+                }
             }
             let opts = MySqlPoolOptions::new().max_connections(max).test_before_acquire(true).acquire_timeout(acquire).after_connect(move |c, _| {
                 Box::pin(async move {

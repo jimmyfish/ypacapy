@@ -60,6 +60,8 @@ pub struct Config {
     wallet_location: Option<String>,
     wallet_password: Option<SecretValue>,
     transport_connect_timeout: Option<Duration>,
+    // ypacapy patch: see set_tls_ignore_host_name
+    tls_ignore_host_name: bool,
 }
 
 impl Config {
@@ -310,6 +312,15 @@ impl Config {
         self
     }
 
+    /// ypacapy patch: TCPS checks the server's certificate chain (trusted
+    /// root, expiry, signatures) but not that it names the host dialled.
+    /// For a connection through a tunnel, whose local end (127.0.0.1) is not
+    /// a name on the certificate. Off by default.
+    pub fn set_tls_ignore_host_name(mut self, value: bool) -> Self {
+        self.tls_ignore_host_name = value;
+        self
+    }
+
     /// Sets the password to use when loading a wallet (ewallet.pem).
     pub fn set_wallet_password(mut self, value: &str) -> Self {
         if value.is_empty() {
@@ -349,6 +360,12 @@ impl Config {
     pub fn wallet_location(&self) -> Option<&str> {
         self.wallet_location.as_deref()
     }
+
+    /// ypacapy patch: whether TCPS leaves the certificate's host name
+    /// unchecked (see set_tls_ignore_host_name).
+    pub(crate) fn tls_ignore_host_name(&self) -> bool {
+        self.tls_ignore_host_name
+    }
 }
 
 impl Default for Config {
@@ -371,6 +388,7 @@ impl Default for Config {
             wallet_location: None,
             wallet_password: None,
             transport_connect_timeout: None,
+            tls_ignore_host_name: false, // ypacapy patch
         }
     }
 }

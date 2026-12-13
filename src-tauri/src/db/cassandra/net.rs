@@ -24,16 +24,39 @@ const REACH_WAIT: Duration = Duration::from_millis(1500);
 /// Nodes tell the driver the address they listen on (rpc_address). Behind Docker, a port-forward or a tunnel it
 /// doesn't answer from here: with one node in Host, an address that doesn't take a TCP connection is reached
 /// through that node instead. Each address is tried once per connection.
+/// Through an SSH tunnel (T29) every node's address is a forward of the tunnel instead, to that address as the SSH
+/// server sees it.
 pub(super) struct Reach {
     /// the Host field's node, when it names one
     typed: Option<SocketAddr>,
     seen: std::sync::Mutex<HashMap<SocketAddr, SocketAddr>>,
+    /// held as long as the session's driver may ask for another node
+    tunnel: Option<Arc<crate::ssh::Tunnel>>,
 }
 
 impl Reach {
     pub(super) fn new(nodes: &[SocketAddr]) -> Self {
-        Reach { typed: (nodes.len() == 1).then(|| nodes[0]), seen: Default::default() }
+        Reach { typed: (nodes.len() == 1).then(|| nodes[0]), seen: Default::default(), tunnel: None }
     }
+    pub(super) fn through(tunnel: Arc<crate::ssh::Tunnel>) -> Self {
+        Reach { typed: None, seen: Default::default(), tunnel: Some(tunnel) }
+    }
+}
+
+/// Through a tunnel: the Host field's nodes as the tunnel's forwards to them. Nothing is looked up or tried here:
+/// the names are the SSH server's to resolve, and a forward always takes the connection (the tunnel says when the
+/// node behind it doesn't answer).
+pub(super) async fn forwarded(conn: &Conn, t: &crate::ssh::Tunnel) -> Result<Vec<SocketAddr>, String> {
+    let mut out = vec![];
+    for n in nodes_of(conn) {
+        let (host, port) = n.rsplit_once(':').ok_or_else(|| format!("{n} has no port."))?;
+        let port = port.parse::<u16>().map_err(|_| format!("{n}'s port isn't a number."))?;
+        let a = t.forward(host.trim_matches(['[', ']']), port).await?;
+        if !out.contains(&a) {
+            out.push(a);
+        }
+    }
+    Ok(out)
 }
 
 /// Takes a TCP connection within `wait`
@@ -76,6 +99,9 @@ pub(super) async fn reachable(conn: &Conn) -> Result<Vec<SocketAddr>, String> {
 impl AddressTranslator for Reach {
     async fn translate_address(&self, peer: &UntranslatedPeer) -> Result<SocketAddr, TranslationError> {
         let addr = peer.untranslated_address();
+        if let Some(t) = &self.tunnel {
+            return t.forward(&addr.ip().to_string(), addr.port()).await.map_err(|e| TranslationError::IoError(Arc::new(std::io::Error::other(e))));
+        }
         if let Some(a) = self.seen.lock().ok().and_then(|s| s.get(&addr).copied()) {
             return Ok(a);
         }

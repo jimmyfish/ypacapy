@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { buildConn, connSecret, draftTls, newDraft, reviewChanges, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT } from "../lib/connDraft";
+import { buildConn, connSecret, draftTls, newDraft, reviewChanges, sshSecretOf, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT, type SshDraft } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
 import { addrOf, connSpec, dbField as dbFieldOf } from "../lib/connSpec";
 import { caps, PORTS } from "../lib/caps";
@@ -14,13 +14,16 @@ import { ColorPicker, EnginePicker } from "./Picker";
 import { ConnTile } from "./ConnTile";
 import { Dialog } from "./Dialog";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
-import { ArrowLeft, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, ico } from "./Icon";
+import { ArrowLeft, ClipboardPaste, Eye, EyeOff, FolderOpen, KeyRound, Lock, PlugZap, Shield, SlidersHorizontal, Terminal, ico } from "./Icon";
 import type { ImportSeed, MissingField, ReviewKept } from "../lib/connImport";
 import { OptUnit, useProtectLock } from "./ConnFields";
 import { AwsFields, Block } from "./ConnBlocks";
 import { ConnOptions } from "./ConnOptions";
 import { ConnImportNote } from "./ConnImportNote";
-import { ConnTestLine, useConnTest } from "./ConnTest";
+import { ConnTestLine, useConnTest, type TestSsh } from "./ConnTest";
+import { ConnSsh, sshServer } from "./ConnSsh";
+import { useHostKey } from "./ConnHostKey";
+import { sshLabel, sshUnavailable } from "../lib/sshTunnel";
 import { ConnTls, pickFile } from "./ConnTls";
 import { basename, COPY } from "../lib/platform";
 import { SUPABASE_PASSWORD_PLACEHOLDER } from "../lib/engine/supabase";
@@ -28,9 +31,9 @@ import { SegThumb } from "./SegThumb";
 
 /** New connection and Edit connection: the engine, its address and sign-in, TLS, and the connection's own guard. */
 
-type ConnTab = "general" | "options" | "ssl" | "advanced";
+type ConnTab = "general" | "options" | "ssl" | "ssh" | "advanced";
 
-const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["advanced", "Advanced", SlidersHorizontal]];
+const CONN_TABS: [ConnTab, string, typeof PlugZap][] = [["general", "General", PlugZap], ["options", "Options", Shield], ["ssl", "SSL", Lock], ["ssh", "SSH", Terminal], ["advanced", "Advanced", SlidersHorizontal]];
 
 /** The fields an import fills or says are missing: each carries data-imp (filled) or data-imp-miss until it's edited */
 type ImpField = "name" | "engine" | "host" | "port" | "database" | "user" | "password" | "file" | "authSource" | "instance";
@@ -106,6 +109,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   };
   const set = (patch: Partial<ConnDraft>) => setForm((f) => ({ draft: withEdits(f.draft, patch), url: null }));
   const setOpts = (patch: Partial<ConnOptionsT>) => setForm((f) => ({ draft: { ...f.draft, opts: { ...f.draft.opts, ...patch } }, url: null }));
+  const setSsh = (patch: Partial<SshDraft>) => setForm((f) => ({ ...f, draft: { ...f.draft, ssh: { ...f.draft.ssh, ...patch } } }));
   const { engine, name } = draft;
   const [touched, setTouched] = useState(false);
   // an import writes its password in, so the eye is there to check it
@@ -120,12 +124,15 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     return impMiss.has(f) ? { "data-imp-miss": "" } : impFilled.has(f) ? { "data-imp": "" } : {};
   };
   const passRef = useRef<HTMLInputElement>(null);
+  const hostRef = useRef<HTMLInputElement>(null);
   // a Strict connection stays open for lowering only while this dialog is open
   useProtectLock();
   // the Connection type: Default (the fields), URL only, or Elastic Cloud's Cloud ID in place of Host and Port
   const [mode, setMode] = useState<"fields" | "url" | "cloud">(start.cloudId ? "cloud" : "fields");
   const test = useConnTest();
   const { line, setLine } = test;
+  // the SSH server's host key, checked before Test or Save & Connect goes through a tunnel; its asks
+  const hostKey = useHostKey();
   // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
   // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
   const testing = test.testing;
@@ -166,6 +173,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const tlsNow = tlsOf(draft);
   // only an engine with a URL shows one (CQL's native protocol has none)
   const url = !spec.url ? "" : (urlDraft ?? connUrl(urlParts(draft, tlsNow)));
+  // the SSH tab's tunnel, when it's on and the engine can go through one; General says where Host and Port are seen from
+  const sshFor = (d: ConnDraft): TestSsh | undefined => {
+    if (!d.ssh.enabled || sshUnavailable(d.engine, d.srv)) return undefined;
+    const sv = sshServer(d.ssh);
+    return { secret: sshSecretOf(d, conn).test, gate: hostKey.gate(sv), label: sshLabel(sv), host: sv.host };
+  };
+  const through = draft.ssh.enabled && !sshUnavailable(engine, draft.srv) ? draft.ssh.host.trim() : "";
 
   const pickEngine = (e: Engine) => {
     // MongoDB, Redis and SQL ask about different things: switching between them starts from every kind of the new one
@@ -215,7 +229,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const server = serverOf(c);
     // a file opens, DynamoDB signs in, Elastic Cloud's Cloud ID, Oracle's service: the engine's own words (connSpec)
     const text = spec.test?.testing?.(c, server) ?? `Connecting to ${server}`;
-    return void test.run(c, connSecret(d, { conn, password }).test, text);
+    return void test.run(c, connSecret(d, { conn, password }).test, text, sshFor(d));
   };
 
   // a test line's fix (Oracle's Connect by SID after ORA-12514): the fields change, and the test runs again on them
@@ -245,6 +259,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     // a Review never saves: its changes go back to the list, and the list's Save saves them
     if (review) return;
     const c = build();
+    // Save & Connect through a tunnel: the SSH server's key first (a new one asks, a changed one stops), then save
+    const ssh = action === "connect" ? sshFor(draft) : undefined;
+    if (ssh && !(await test.pass(ssh.gate))) return;
     try {
       // the password as connSecret says (a new connection without one stores none; an edit keeps the keychain's when
       // the field is empty). Save & connect opens it (reconnecting a live session so it picks up the change);
@@ -253,6 +270,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
         saved: action === "connect" ? () => useStore.getState().openModal(null) : onClose,
         reconnect: true,
         open: action === "connect",
+        sshSecret: sshSecretOf(draft, conn).save,
       });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
@@ -265,7 +283,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const leave = (next: boolean) => {
     if (!review) return;
     test.stop();
-    const kept: ReviewKept | null = changed.length ? { draft, password, conn: build(), secret: connSecret(draft, { password }).save, changed } : null;
+    const kept: ReviewKept | null = changed.length ? { draft, password, conn: build(), secret: connSecret(draft, { password }).save, sshSecret: sshSecretOf(draft).save, changed } : null;
     onClose();
     review.leave(kept, next);
   };
@@ -457,13 +475,14 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                 {!urlOnly && !cloudOn && (
                   <>
                     <label htmlFor="c-host">Host</label>
-                    <input className={`field mono${srvOn ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} placeholder={spec.placeholder?.host} value={draft.host} {...mark("host")} onChange={(e) => set({ host: e.target.value })} />
+                    <input ref={hostRef} className={`field mono${srvOn ? " cx-full" : ""}`} id="c-host" autoComplete="off" spellCheck={false} placeholder={spec.placeholder?.host} value={draft.host} {...mark("host")} onChange={(e) => set({ host: e.target.value })} />
                     {!srvOn && (
                       <>
                         <label htmlFor="c-port">Port</label>
                         <input className="field mono" id="c-port" inputMode="numeric" autoComplete="off" value={draft.port} {...mark("port")} onChange={(e) => set({ port: e.target.value.replace(/\D/g, "") })} />
                       </>
                     )}
+                    {through && !srvOn && <span className="help cx-full cx-under">{`Through ${through}: the database as that server sees it.`}</span>}
                     {help.host && <span className="help cx-full cx-under">{help.host}</span>}
                     <Block name={spec.blocks?.host} {...bp} />
                   </>
@@ -550,6 +569,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
           <ConnTls draft={draft} set={set} tlsNow={tlsNow} cloudOn={cloudOn} />
         </div>
 
+        <div className="cx-panel" role="tabpanel" id="cp-ssh" aria-labelledby="ct-ssh" hidden={tab !== "ssh"}>
+          <ConnSsh draft={draft} setSsh={setSsh} setSecret={(v) => set({ sshSecret: v })} conn={conn} open={tab === "ssh"} tlsNow={tlsNow} seen={hostKey.seen} setGeneral={set} />
+        </div>
+
         <div className="cx-panel" role="tabpanel" id="cp-advanced" aria-labelledby="ct-advanced" hidden={tab !== "advanced"}>
           {lite ? (
             spec.blocks?.advanced ? <Block name={spec.blocks.advanced} {...bp} /> : none(`Nothing to set for an ${can.name} file.`)
@@ -570,7 +593,18 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
           )}
         </div>
 
-        {line && <ConnTestLine line={line} setLine={setLine} pickEngine={pickEngine} onFix={fixAndTest} />}
+        {line && (
+          <ConnTestLine
+            line={line}
+            setLine={setLine}
+            pickEngine={pickEngine}
+            onFix={fixAndTest}
+            onGeneral={() => {
+              setTab("general");
+              setTimeout(() => hostRef.current?.focus());
+            }}
+          />
+        )}
         <footer className="cx-foot">
           <button type="submit" className="btn" value="test" id="c-test" aria-busy={testing || undefined}>
             {testing ? "Stop test" : "Test connection"}
@@ -604,6 +638,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
           )}
         </footer>
       </form>
+      {/* the host-key asks, outside the form so their submit stays their own */}
+      {hostKey.node}
     </Dialog>
   );
 }

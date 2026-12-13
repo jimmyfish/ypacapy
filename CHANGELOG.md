@@ -6,6 +6,7 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ### Added
 
+- **SSH tunnel.** The connection dialog has an SSH tab: turn on Connect through an SSH server, and Host and Port on General become the database as that server sees it. Sign in with a key file (its passphrase in the keychain), a password or your SSH agent. Pick a Host from `~/.ssh/config` to fill the fields, or paste the `ssh -L …` command you already use: it fills the SSH tab, and General's Host and Port from `-L`. The host key is checked against `~/.ssh/known_hosts`: a new one shows its fingerprint and asks, and Trust adds it there; a changed one stops before anything is sent, and Remove the old key takes that host's lines out (the file as it was stays in `known_hosts.old`). Every network engine goes through it except DynamoDB; a MongoDB SRV name can't, and through a tunnel MongoDB talks to the one host you gave. TLS still checks the database's real host name, except Oracle's TCPS, which checks the certificate but not its name. Closing the connection closes the tunnel. One SSH server per connection for now, no jump hosts.
 - **Slack Light and Slack Dark.** Two schemes in Slack's colours. The tab strip, the rail and the sidebar turn Slack's aubergine with white text, the current table is marked in Slack's blue, and menus opened from the sidebar keep the scheme's own colours.
 - **Everforest in every contrast.** Settings > Appearance adds Everforest Light and Dark in Medium and Soft beside Hard, 40 schemes in all with Slack, beside ypacapy Light and Dark.
 

@@ -122,8 +122,16 @@ fn profile(conn: &Conn, dc: Option<&str>) -> ExecutionProfile {
 /// Lost when no node of Host answers (`net::reachable`); a TLS file that doesn't read is refused.
 async fn template(conn: &Conn, password: Option<String>) -> Result<SessionBuilder, OpenErr> {
     let tls = net::tls_config(conn).map_err(OpenErr::refused)?;
-    let nodes = net::reachable(conn).await.map_err(|e| OpenErr::new(e, true))?;
-    let reach = Arc::new(net::Reach::new(&nodes));
+    // through an SSH tunnel (T29) the driver dials the tunnel's forwards; TLS still checks the Host field's names
+    let (nodes, reach) = match crate::ssh::tunnel_for(conn).await.map_err(OpenErr::refused)? {
+        Some(t) => (net::forwarded(conn, &t).await.map_err(OpenErr::refused)?, net::Reach::through(t)),
+        None => {
+            let nodes = net::reachable(conn).await.map_err(|e| OpenErr::new(e, true))?;
+            let reach = net::Reach::new(&nodes);
+            (nodes, reach)
+        }
+    };
+    let reach = Arc::new(reach);
     let mut b = SessionBuilder::new()
         .known_nodes_addr(nodes)
         .connection_timeout(conn.connect_wait())

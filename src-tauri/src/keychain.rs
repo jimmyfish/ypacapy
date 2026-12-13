@@ -24,10 +24,15 @@ pub fn session_account(id: &str) -> String {
     format!("{}.session", conn_account(id))
 }
 
-/// Every keychain item a connection may own: its password, and DynamoDB's session token. Removing or copying a
-/// connection goes through this list, so a secret added later is covered everywhere at once.
-pub fn secret_accounts(id: &str) -> [String; 2] {
-    [conn_account(id), session_account(id)]
+/// SSH tunnel: a connection's key passphrase or SSH password (whichever its SSH tab signs in with), beside its password
+pub fn ssh_account(id: &str) -> String {
+    format!("{}.ssh", conn_account(id))
+}
+
+/// Every keychain item a connection may own: its password, DynamoDB's session token, and the SSH tunnel's secret.
+/// Removing or copying a connection goes through this list, so a secret added later is covered everywhere at once.
+pub fn secret_accounts(id: &str) -> [String; 3] {
+    [conn_account(id), session_account(id), ssh_account(id)]
 }
 
 // Forgot passphrase: why it can't be reset in the app here, and where to remove the passphrase item by hand in the

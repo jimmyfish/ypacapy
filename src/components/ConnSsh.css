@@ -1,0 +1,5 @@
+/* ConnSsh.tsx: the connection dialog's SSH tab (T29): the host key line, and the note under the Tunnel help */
+.ssh-hk { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2xs) var(--space-xs); min-width: 0; }
+.ssh-hk-fp { min-width: 0; overflow-wrap: anywhere; color: var(--color-ink); font: var(--text-code)/1.4 var(--font-mono); }
+.ssh-hk-when, .ssh-hk-none { color: var(--color-muted); font-size: var(--text-sm); }
+.cxn .help.ssh-note { color: var(--color-ink-2); }

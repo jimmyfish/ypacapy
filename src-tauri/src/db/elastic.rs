@@ -87,7 +87,7 @@ impl RestClient for EOpen {
             (_, Some(u)) => Sign::Basic(u, password),
             (_, None) => Sign::None,
         };
-        let http = Http::new(conn, base_url(conn).map_err(OpenErr::refused)?, sign).map_err(OpenErr::refused)?;
+        let http = Http::new(conn, base_url(conn).map_err(OpenErr::refused)?, sign).await.map_err(OpenErr::refused)?;
         let mut open = EOpen { http, server: conn.engine.label().into(), product: "Elasticsearch", cluster: String::new() };
         let root = open.http.read(Method::GET, "", None).await?;
         open.product = if root.pointer("/version/distribution").and_then(Value::as_str) == Some("opensearch") { "OpenSearch" } else { "Elasticsearch" };

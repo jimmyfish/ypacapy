@@ -163,6 +163,7 @@
     <option value="./qcollection.html">Points</option>
     <option value="./settings.html">Settings</option>
     <option value="./connect.html">New connection</option>
+    <option value="./ssh.html">SSH tunnel (proposal)</option>
     <option value="./import.html">Import from clipboard</option>
     <option value="./updates.html">Updates</option>
     <option value="./tasks.html">Task manager</option>
@@ -1322,7 +1323,7 @@ var Erd = (() => {
     withMoves: () => withMoves
   });
 
-  // src/lib/diagram.ts
+  // ../../src/lib/diagram.ts
   var tableKey = (schema, name) => `${schema}\0${name}`;
   function diagramModel(d, ref) {
     const fkColumns = /* @__PURE__ */ new Map();
@@ -1642,7 +1643,7 @@ var Erd = (() => {
     return { boxes, width, height };
   }
 
-  // src/lib/diagramExport.ts
+  // ../../src/lib/diagramExport.ts
   var xml = (v) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   var MONO = "ui-monospace, SFMono-Regular, Menlo, monospace";
   function diagramSvg(model, layout, detail, p, background) {

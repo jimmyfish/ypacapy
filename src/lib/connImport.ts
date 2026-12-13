@@ -354,6 +354,8 @@ export interface ReviewKept {
   conn: Conn;
   /** the password that Save stores (connSecret's save): "" or null stores none */
   secret: string | null;
+  /** the SSH key passphrase or password that Save stores (sshSecretOf's save): null stores none */
+  sshSecret?: string | null;
   /** what differs from the clipboard's values, as reviewChanges words it: "Name", "Host" */
   changed: string[];
 }

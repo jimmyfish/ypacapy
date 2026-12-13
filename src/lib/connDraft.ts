@@ -2,7 +2,7 @@
 // saves. Pure: no React, no store. ConnectModal edits a draft; the clipboard import (connImport's toConn) saves one
 // built the same way, so an import keeps every field the dialog keeps.
 
-import type { Conn, Consistency, Engine, OraclePrivilege, SecurityLevel, TlsMode } from "../types";
+import type { Conn, Consistency, Engine, OraclePrivilege, SecurityLevel, SshAuth, SshTunnel, TlsMode } from "../types";
 import type { MissingField } from "./connImport";
 import type { UrlParts } from "./connUrl";
 import type { Addr } from "./engine/types";
@@ -16,10 +16,55 @@ import { optNum, optStr } from "./engine/kit";
 export type ConnDraft = Required<
   Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
 > &
-  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | "" };
+  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | ""; ssh: SshDraft; sshSecret: string };
+
+/** The SSH tab as typed: the port is its text, a missing key file or Host entry is "". */
+export type SshDraft = { enabled: boolean; host: string; port: string; user: string; auth: SshAuth; keyFile: string; configHost: string };
+
+/** Where the SSH tab starts: the connection's tunnel as saved, else off, port 22, signing in with a key file */
+export const sshDraftOf = (s?: SshTunnel): SshDraft => ({
+  enabled: !!s?.enabled,
+  host: s?.host ?? "",
+  port: String(s?.port ?? 22),
+  user: s?.user ?? "",
+  auth: s?.auth ?? "key",
+  keyFile: s?.keyFile ?? "",
+  configHost: s?.configHost ?? "",
+});
+
+/** What a connection saves of its SSH tab: missing while it's off and empty. Off with a server typed keeps it, and
+ *  connects directly. Port 22 isn't written (missing = 22) */
+export function sshOf(d: SshDraft): SshTunnel | undefined {
+  if (!d.enabled && !d.host.trim()) return undefined;
+  const port = Number(d.port) || 22;
+  return { enabled: d.enabled, host: d.host.trim(), port: port === 22 ? undefined : port, user: d.user.trim(), auth: d.auth, keyFile: optStr(d.keyFile), configHost: optStr(d.configHost) };
+}
+
+/** What Save and Test send of the SSH secret (the key passphrase or the SSH password) */
+export interface SshSecret {
+  /** what Save stores: null keeps the keychain's, "" clears it */
+  save: string | null;
+  /** what Test signs in with: null, the keychain's */
+  test: string | null;
+}
+
+/**
+ * The SSH secret Save and Test send, from the SSH tab as d has it. conn: the connection being edited; its field starts
+ * empty, Unchanged. The SSH agent keeps nothing, so an edit that moves to it clears what was kept; moving between a key
+ * file and a password with the field left empty clears it too (a passphrase is no password). A file or AWS engine
+ * has no tunnel: nothing changes.
+ */
+export function sshSecretOf(d: ConnDraft, conn?: Conn): SshSecret {
+  const addr = addrOf(d.engine);
+  if (addr === "file" || addr === "aws") return { save: null, test: null };
+  const typed = d.ssh.auth === "agent" ? "" : d.sshSecret;
+  const was = conn?.ssh?.auth;
+  const cleared = !!was && was !== "agent" && was !== d.ssh.auth;
+  return { save: typed || (cleared ? "" : null), test: typed || null };
+}
 
 /** The draft's fields an engine's spec starts (its draft): every field the form shares is set in newDraft itself */
-export type EngineDraft = Omit<ConnDraft, "name" | "engine" | "color" | "group" | "file" | "host" | "port" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "connectTimeout" | "tls" | "tlsCert" | "auth" | "opts">;
+export type EngineDraft = Omit<ConnDraft, "name" | "engine" | "color" | "group" | "file" | "host" | "port" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "connectTimeout" | "tls" | "tlsCert" | "auth" | "opts" | "ssh" | "sshSecret">;
 
 /** Every engine's own fields with nothing seeded, as its draft starts them: each engine's draft sets its own over
  *  these, so a field no engine's draft sets is still in the draft, and a field missing here is a type error */
@@ -165,6 +210,9 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
       seed.auth ?? (o.imported && form(engine)?.password === false ? "key" : conn && form(conn.engine)?.password && !conn.user ? "none" : "basic"),
     // what the guard asks about, the limits and switches: the edited connection's, else a new one's
     opts: optionsOf(conn, engine, o.level),
+    // the SSH tab; its secret starts empty (an edit's is Unchanged, like the password)
+    ssh: sshDraftOf(seed.ssh),
+    sshSecret: "",
   };
 }
 
@@ -309,6 +357,8 @@ export function buildConn(d: ConnDraft, o: { id: string; tls: TlsMode; cloud: bo
     level: d.opts.level,
     ...savedOptions(d.opts, engine),
     ...addressOf[spec.addr](d, o, cloudOn),
+    // a file on this Mac and AWS's HTTPS have nothing to tunnel
+    ssh: spec.addr === "file" || spec.addr === "aws" ? undefined : sshOf(d.ssh),
   };
 }
 

@@ -348,7 +348,7 @@ impl RestClient for CHOpen {
     async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, OpenErr> {
         let tls = conn.tls_mode() != crate::conns::TlsMode::Off;
         let user = trimmed(&conn.user).unwrap_or_else(|| "default".into());
-        let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }), Sign::Basic(user, secret.filter(|p| !p.is_empty()))).map_err(OpenErr::refused)?;
+        let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }), Sign::Basic(user, secret.filter(|p| !p.is_empty()))).await.map_err(OpenErr::refused)?;
         let mut open = CHOpen { http, database: trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
         open.server = version(&open).await.map_err(|e| OpenErr::new(connect_err(&e), matches!(e, ChErr::Lost(_))))?;
         Ok(open)

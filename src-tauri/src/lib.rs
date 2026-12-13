@@ -9,6 +9,7 @@ mod keychain;
 mod migrate;
 mod paths;
 mod settings;
+mod ssh;
 mod store;
 mod text_pos;
 
@@ -163,6 +164,11 @@ pub fn run() {
             conns::commands::set_group,
             conns::commands::set_pinned,
             db::test_connection,
+            ssh::commands::ssh_config_hosts,
+            ssh::commands::ssh_host_key,
+            ssh::commands::ssh_trust_host_key,
+            ssh::commands::ssh_remove_host_key,
+            ssh::commands::ssh_known_host,
             db::open_connection,
             db::close_connection,
             db::load_schema,

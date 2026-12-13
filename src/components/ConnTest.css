@@ -10,6 +10,8 @@
 /* Elasticsearch: connected, but to OpenSearch (or the other way round); the line offers to switch */
 .test-line.warn { background: color-mix(in srgb, var(--color-warn) 12%, var(--color-paper)); color: var(--color-warn); }
 .test-line .link { margin-left: auto; }
+/* SSH tunnel: Open General, after a tunnel that couldn't reach the database */
+.test-line .ssh-link { flex-shrink: 0; white-space: nowrap; }
 .test-line .ico { width: 14px; height: 14px; }
 .test-line .spinner { width: 14px; height: 14px; }
 .cx .test-line { margin-top: var(--space-md); overflow-wrap: anywhere; }

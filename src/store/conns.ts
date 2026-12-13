@@ -52,8 +52,9 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
         const k = kept?.[i];
         if (!c.engine && !k) continue;
         try {
-          if (k) await api.saveConnection(k.conn, k.secret ?? "");
-          else await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "");
+          // the clipboard has no SSH secret: only a Review can have typed one
+          if (k) await api.saveConnection(k.conn, k.secret ?? "", k.sshSecret ?? null);
+          else await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "", null);
           saved++;
         } catch (e) {
           errors.push(`${k?.conn.name ?? c.name}: ${errText(e)}`);
@@ -64,7 +65,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     },
 
     async saveConn(c, password, opts = {}) {
-      const saved = await api.saveConnection(c, password);
+      const saved = await api.saveConnection(c, password, opts.sshSecret ?? null);
       await get().refreshConns();
       opts.saved?.();
       if (opts.reconnect && get().sessions[saved.id]) void get().reconnect(saved.id);

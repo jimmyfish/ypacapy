@@ -8,6 +8,7 @@
 
 use std::future::Future;
 use std::marker::PhantomData;
+use std::net::SocketAddr;
 
 use reqwest::{Client, Method, RequestBuilder};
 use serde_json::Value;
@@ -71,8 +72,9 @@ pub fn with_prefix(conn: &Conn, root: String) -> String {
     }
 }
 
-/// The HTTP client for a connection: its connect timeout, TLS, CA and client certificate
-pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
+/// The HTTP client for a connection: its connect timeout, TLS, CA and client certificate. `resolve`: a host name
+/// looked up as that address instead (the SSH tunnel's, see `through`).
+pub(in crate::db) fn client(conn: &Conn, resolve: Option<(&str, SocketAddr)>) -> Result<Client, String> {
     // reqwest's rustls-no-provider panics on build without a provider: the app's one (lib.rs), installed at start;
     // ensured here too for a caller that never went through run() (the live tests)
     crate::tls_provider();
@@ -92,7 +94,28 @@ pub(in crate::db) fn client(conn: &Conn) -> Result<Client, String> {
             b = b.identity(reqwest::Identity::from_pem(&pem).map_err(|e| tls::needs_key(Some(&e)))?);
         }
     }
+    if let Some((host, at)) = resolve {
+        b = b.resolve(host, at);
+    }
     b.build().map_err(|e| err_text(&e))
+}
+
+/// Through an SSH tunnel (T29): the base address with its port the tunnel's forward to the host and port it names,
+/// and the host name to look up as 127.0.0.1. The URL keeps the host's name, so TLS checks the certificate against
+/// it (SNI too); its port is the one the client dials (reqwest's resolve with port 0). A host given as an IP address
+/// has no name to keep: the URL says 127.0.0.1.
+async fn through(base: &str, t: &crate::ssh::Tunnel) -> Result<(String, Option<String>), String> {
+    let mut url = reqwest::Url::parse(base).map_err(|e| format!("{base} isn't an address: {e}"))?;
+    let host = url.host_str().ok_or_else(|| format!("{base} has no host."))?.trim_matches(['[', ']']).to_string();
+    let port = url.port_or_known_default().unwrap_or(80);
+    let at = t.forward(&host, port).await?;
+    let ip = host.parse::<std::net::IpAddr>().is_ok();
+    if ip {
+        url.set_host(Some(&at.ip().to_string())).map_err(|e| e.to_string())?;
+    }
+    url.set_port(Some(at.port())).map_err(|_| format!("{base} can't take a port."))?;
+    // Url writes an empty path as "/": the requests add their own
+    Ok((url.as_str().trim_end_matches('/').to_string(), (!ip).then_some(host)))
 }
 
 /// A transport error in words, with what caused it (the driver's top line alone says "error sending request")
@@ -142,8 +165,14 @@ pub struct Http<C> {
 }
 
 impl<C> Http<C> {
-    pub fn new(conn: &Conn, base: String, sign: Sign) -> Result<Self, String> {
-        Ok(Http { client: client(conn)?, base, sign, engine: PhantomData })
+    /// Through the connection's SSH tunnel when it has one; the tunnel registry (or the Test) keeps it open
+    pub async fn new(conn: &Conn, base: String, sign: Sign) -> Result<Self, String> {
+        let (base, name) = match crate::ssh::tunnel_for(conn).await? {
+            Some(t) => through(&base, &t).await?,
+            None => (base, None),
+        };
+        let resolve = name.as_deref().map(|n| (n, SocketAddr::from(([127, 0, 0, 1], 0))));
+        Ok(Http { client: client(conn, resolve)?, base, sign, engine: PhantomData })
     }
 
     /// One request to base/path, signed in

@@ -39,6 +39,10 @@ use pkcs8::DecodePrivateKey;
 use rustls::ClientConfig as TlsClientConfig;
 use rustls::ClientConnection as TlsClientConnection;
 use rustls::StreamOwned as TlsStream;
+use rustls::client::WebPkiServerVerifier;
+use rustls::client::danger::{
+    HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier,
+};
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::CertificateDer;
 use rustls::pki_types::PrivateKeyDer;
@@ -96,7 +100,9 @@ impl LowLevelTransport {
                 config.get_wallet_password_bytes(),
             )?;
         }
-        let tls_config = resolver.get_tls_config()?;
+        // ypacapy patch: the flag picks the verifier
+        let tls_config =
+            resolver.get_tls_config(config.tls_ignore_host_name())?;
         let tls_server_name: rustls::pki_types::ServerName =
             server_name.to_string().try_into().unwrap();
         let conn = rustls::ClientConnection::new(
@@ -548,12 +554,33 @@ impl CustomClientCertResolver {
     }
 
     /// Returns the TLS configuration to use when connecting to the database.
-    fn get_tls_config(mut self) -> Result<TlsClientConfig, Error> {
+    /// ypacapy patch: `ignore_host_name` wraps the same webpki verifier that
+    /// `with_root_certificates` builds in one that leaves only the host name
+    /// unchecked (see Config::set_tls_ignore_host_name).
+    fn get_tls_config(
+        mut self,
+        ignore_host_name: bool,
+    ) -> Result<TlsClientConfig, Error> {
         let root_store = self.root_store.take().unwrap();
-        Ok(TlsClientConfig::builder_with_provider(self.provider.clone())
-            .with_safe_default_protocol_versions()?
-            .with_root_certificates(root_store)
-            .with_client_cert_resolver(Arc::new(self)))
+        let builder =
+            TlsClientConfig::builder_with_provider(self.provider.clone())
+                .with_safe_default_protocol_versions()?;
+        let builder = if ignore_host_name {
+            let webpki = WebPkiServerVerifier::builder_with_provider(
+                Arc::new(root_store),
+                self.provider.clone(),
+            )
+            .build()
+            .map_err(|e| rustls::Error::General(e.to_string()))?;
+            builder
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(IgnoreHostName(
+                    webpki,
+                )))
+        } else {
+            builder.with_root_certificates(root_store)
+        };
+        Ok(builder.with_client_cert_resolver(Arc::new(self)))
     }
 
     /// Populates the certified key with the contents of the wallet defined in
@@ -630,6 +657,71 @@ impl CustomClientCertResolver {
         }
 
         Ok(())
+    }
+}
+
+/// ypacapy patch: rustls's webpki verifier with only its host name check
+/// turned off. webpki checks the name last, after the chain (trusted root,
+/// expiry, signatures, usage), so a name error means all of that passed; that
+/// one error becomes a pass, and every other error and every other method is
+/// webpki's own.
+#[derive(Debug)]
+struct IgnoreHostName(Arc<WebPkiServerVerifier>);
+
+impl ServerCertVerifier for IgnoreHostName {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &rustls::pki_types::ServerName<'_>,
+        ocsp_response: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
+        use rustls::CertificateError::{
+            NotValidForName, NotValidForNameContext,
+        };
+        match self.0.verify_server_cert(
+            end_entity,
+            intermediates,
+            server_name,
+            ocsp_response,
+            now,
+        ) {
+            Err(rustls::Error::InvalidCertificate(
+                NotValidForName | NotValidForNameContext { .. },
+            )) => Ok(ServerCertVerified::assertion()),
+            other => other,
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &rustls::DigitallySignedStruct,
+    ) -> Result<HandshakeSignatureValid, rustls::Error> {
+        self.0.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.0.supported_verify_schemes()
+    }
+
+    fn requires_raw_public_keys(&self) -> bool {
+        self.0.requires_raw_public_keys()
+    }
+
+    fn root_hint_subjects(&self) -> Option<&[rustls::DistinguishedName]> {
+        self.0.root_hint_subjects()
     }
 }
 

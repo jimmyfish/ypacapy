@@ -56,7 +56,12 @@ pub(super) trait EngineDriver: Sync + 'static {
     /// server's host and port (a file's path), "… stopped answering while the query ran."
     fn lost_hint(&self, conn: &Conn) -> String {
         let at = if conn.engine.file_based() { conn.file.clone().unwrap_or_default() } else { format!("{}:{}", host_of(conn), port_of(conn)) };
-        format!("{at} stopped answering while the query ran.")
+        // through an SSH tunnel (T29), the SSH server it went through too: a tunnel that dropped looks the same
+        let through = match conn.ssh.as_ref().filter(|_| conn.tunnels()) {
+            Some(s) => format!(" (through {}@{}{})", s.user, s.host, s.port.filter(|p| *p != 22).map(|p| format!(":{p}")).unwrap_or_default()),
+            None => String::new(),
+        };
+        format!("{at}{through} stopped answering while the query ran.")
     }
     /// The title of a run's error on the way, not the server's: what didn't run
     const DID_NOT_RUN: &'static str = "The query did not run";

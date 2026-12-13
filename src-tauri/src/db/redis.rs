@@ -17,8 +17,11 @@
 //! and shapes them into tables, `keys` reads the tree and the key tab, `types` names the key types it reads, `run` is
 //! the console's run.
 
+use std::net::SocketAddr;
+
 use ::redis::aio::MultiplexedConnection;
-use ::redis::{AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
+use ::redis::io::AsyncDNSResolver;
+use ::redis::{AsyncConnectionConfig, RedisFuture, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
 
 use super::client;
 use super::page::{page_err, DriverErr};
@@ -56,6 +59,8 @@ pub struct ROpen {
     db: i64,
     wait: Duration,
     name: String,
+    /// the SSH tunnel's local end (T29), where every connection goes; the tunnel registry keeps it open
+    via: Option<SocketAddr>,
 }
 
 /// The connection's database number; empty is 0
@@ -115,8 +120,22 @@ impl DriverErr for RedisError {
     }
 }
 
-async fn open_one(client: &Client, wait: Duration, name: &str) -> Result<MultiplexedConnection, RedisError> {
-    let cfg = AsyncConnectionConfig::new().set_connection_timeout(Some(wait)).set_response_timeout(None);
+/// Through an SSH tunnel (T29): the driver looks the server's host up here and gets the tunnel's local end. The
+/// address keeps the server's own host, so TLS still checks the certificate against that name (SNI too).
+struct Through(SocketAddr);
+
+impl AsyncDNSResolver for Through {
+    fn resolve<'a, 'b: 'a>(&'a self, _host: &'b str, _port: u16) -> RedisFuture<'a, Box<dyn Iterator<Item = SocketAddr> + Send + 'a>> {
+        let at = self.0;
+        Box::pin(async move { Ok(Box::new(std::iter::once(at)) as Box<dyn Iterator<Item = SocketAddr> + Send>) })
+    }
+}
+
+async fn open_one(client: &Client, wait: Duration, name: &str, via: Option<SocketAddr>) -> Result<MultiplexedConnection, RedisError> {
+    let mut cfg = AsyncConnectionConfig::new().set_connection_timeout(Some(wait)).set_response_timeout(None);
+    if let Some(at) = via {
+        cfg = cfg.set_dns_resolver(Through(at));
+    }
     let st = console::start();
     let c = client.get_multiplexed_async_connection_with_config(&cfg).await;
     // console history: the driver's own handshake, AUTH masked (a password never reaches the log)
@@ -226,15 +245,16 @@ async fn server_of(c: &mut MultiplexedConnection) -> String {
 /// Signing in: the browsing connection, PING and what the server is. Lost when nothing answered (in time, or
 /// `lost`); a setting or a refused sign-in otherwise.
 async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, OpenErr> {
+    let via = crate::ssh::tunnel_for(conn).await.map_err(OpenErr::refused)?.map(|t| t.local_addr());
     let client = client(conn, password).map_err(OpenErr::refused)?;
     let wait = conn.connect_wait();
     let name = trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()).replace(char::is_whitespace, "-");
     let open_err = |e: RedisError| OpenErr::new(err_text(&e), lost(&e));
-    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name)).await.map_err(|_| OpenErr::new(format!("No answer in {} s", wait.as_secs()), true))?.map_err(open_err)?;
+    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name, via)).await.map_err(|_| OpenErr::new(format!("No answer in {} s", wait.as_secs()), true))?.map_err(open_err)?;
     console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(open_err)?;
     let server = server_of(&mut browse).await;
     let db = db_of(conn).map_err(OpenErr::refused)?;
-    Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, db, wait, name })
+    Ok(ROpen { client, browse: std::sync::Mutex::new(browse), console: tokio::sync::Mutex::new(None), server, db, wait, name, via })
 }
 
 /// One client per connection, on its own database. Closing only forgets it: dropping the last handle closes the
@@ -276,7 +296,7 @@ impl ROpen {
     /// A multiplexed connection doesn't heal: open a new one, and use it if it answers
     async fn renew(&self) -> bool {
         let fresh = console::again("Connect", async {
-            let mut c = open_one(&self.client, self.wait, &self.name).await?;
+            let mut c = open_one(&self.client, self.wait, &self.name, self.via).await?;
             console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await?;
             Ok::<_, RedisError>(c)
         });
@@ -294,7 +314,7 @@ impl ROpen {
         if let Some(con) = c.as_ref() {
             return Ok(con.clone());
         }
-        let con = console::again("Connect", open_one(&self.client, self.wait, &self.name)).await?;
+        let con = console::again("Connect", open_one(&self.client, self.wait, &self.name, self.via)).await?;
         *c = Some(con.clone());
         Ok(con)
     }

@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="app-icon.svg" alt="ypacapy icon: a capybara with a yuzu, soaking in a database cylinder" width="128" height="128" />
+<img src="app-icon.png" alt="ypacapy icon: a capybara in glasses holding a database cylinder with a magnifier" width="128" height="128" />
 
 # ypacapy
 

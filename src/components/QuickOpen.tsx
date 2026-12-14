@@ -22,6 +22,7 @@ import {
   CirclePlus,
   ClipboardPaste,
   Eye,
+  Columns3,
   FileCode,
   Folder,
   HardDrive,
@@ -89,6 +90,7 @@ function whereOf(t: Tab): string {
   if (t.kind === "query") return t.savedId ? `Saved queries${t.savedFolder ? ` / ${t.savedFolder}` : ""}` : "Not saved";
   if (t.kind === "table" || t.kind === "diagram" || t.kind === "sizes") return t.schema;
   if (t.kind === "ddl") return t.whole ? t.database || t.schema : t.schema;
+  if (t.kind === "compare") return t.to.schema;
   return "";
 }
 
@@ -180,7 +182,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
           icon: active?.pinned ? <PinOff {...ico} /> : <Pin {...ico} />,
           name: active?.pinned ? "Unpin tab" : "Pin tab",
           run: () => active && st.pinTab(active.id, !active.pinned),
-          when: inConn && !!active && active.kind !== "diagram" && active.kind !== "sizes" && active.kind !== "ddl",
+          when: inConn && !!active && active.kind !== "diagram" && active.kind !== "sizes" && active.kind !== "ddl" && active.kind !== "compare",
         },
         { group: "Connection", icon: <RefreshCw {...ico} />, name: refreshTreeLabel(conn?.engine), run: () => st.refreshTree(), when: open && !!leaf },
         { group: "Connection", icon: <Network {...ico} />, name: "Show diagram", where: session?.schema, run: () => session && st.openDiagram(session.schema, null), when: open && can.diagram && !!session?.schema },
@@ -226,7 +228,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
         {
           id: `t${t.id}`,
           group: "Open tabs",
-          icon: t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : <TabKindIcon {...ico} />,
+          icon: t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : t.kind === "compare" ? <Columns3 {...ico} /> : <TabKindIcon {...ico} />,
           name,
           nameHits: m.name,
           where,

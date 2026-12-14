@@ -10,7 +10,7 @@ import { LEVEL_ICON, LevelMenu } from "./LevelPicker";
 import { PointerMenu } from "./PointerMenu";
 import { SEP, type MenuItem } from "./MenuList";
 import { useLowerLevel } from "./AuthDialog";
-import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, CopyX, FileCode, HardDrive, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
+import { ArrowLeftToLine, ArrowRightToLine, Braces, ChevronDown, Columns3, CopyX, FileCode, HardDrive, Key, Layers, Network, PanelLeftClose, PanelLeftOpen, Pin, PinOff, Plus, ShieldOff, SquareCode, Table2, X, icoC, ico } from "./Icon";
 
 /** a table tab's icon, by what its engine's tables hold: documents, points, or rows */
 const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
@@ -252,10 +252,10 @@ export function TabsBar() {
               <button
                 type="button"
                 className="tab-main"
-                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : t.kind === "sizes" ? `Sizes of ${t.schema}` : t.kind === "ddl" ? `DDL of ${t.whole ? t.database || t.schema : t.schema}` : name}
+                title={t.kind === "table" ? (t.schema ? `${t.schema}.${t.table}` : t.table) : t.kind === "diagram" ? `Diagram of ${t.origin ? `${t.schema}.${t.origin}` : t.schema}` : t.kind === "sizes" ? `Sizes of ${t.schema}` : t.kind === "ddl" ? `DDL of ${t.whole ? t.database || t.schema : t.schema}` : t.kind === "compare" ? `Compare ${t.to.schema}` : name}
                 onClick={() => st.setActiveTab(t.id)}
               >
-                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
+                {t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : t.kind === "compare" ? <Columns3 {...ico} /> : <TabIcon family={family(conn?.engine).family} />}
                 <span className="name">{name}</span>
                 {unsaved && <span className="dirty" role="img" aria-label={t.kind === "diagram" ? "Unsaved layout" : "Unsaved changes"} />}
               </button>
@@ -285,7 +285,7 @@ export function TabsBar() {
           onClose={() => setMenu(null)}
           items={tabMenu({
             pinned: !!menuTab.pinned,
-            unpinnable: menuTab.kind === "diagram" ? "Diagrams are not pinned. Once saved, Show diagram reopens this one as saved." : menuTab.kind === "sizes" ? "Sizes tabs aren't pinned. Show sizes reads them again." : menuTab.kind === "ddl" ? "DDL tabs aren't pinned. Show DDL reads them again." : undefined,
+            unpinnable: menuTab.kind === "diagram" ? "Diagrams are not pinned. Once saved, Show diagram reopens this one as saved." : menuTab.kind === "sizes" ? "Sizes tabs aren't pinned. Show sizes reads them again." : menuTab.kind === "ddl" ? "DDL tabs aren't pinned. Show DDL reads them again." : menuTab.kind === "compare" ? "Compare tabs aren't pinned." : undefined,
             bulk: bulkOf(menuTab.id),
             onPin: () => st.pinTab(menuTab.id, !menuTab.pinned),
             onClose: () => st.closeTab(menuTab.id),

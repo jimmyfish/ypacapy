@@ -19,6 +19,7 @@ import { redisActions, scanInstead } from "./store/redis";
 import { diagramActions } from "./store/diagrams";
 import { sizesActions } from "./store/sizes";
 import { ddlActions } from "./store/ddl";
+import { compareActions } from "./store/compare";
 import { explainActions } from "./store/explain";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
@@ -145,6 +146,7 @@ export const useStore = create<State>()((set, get) => {
     ...diagramActions(ctx),
     ...sizesActions(ctx),
     ...ddlActions(ctx),
+    ...compareActions(ctx),
     ...explainActions(ctx),
 
     setColEdits(tabId, d) {
@@ -540,13 +542,14 @@ export const useStore = create<State>()((set, get) => {
       if (t?.run.status !== "running") return;
       const { runId, startedAt } = t.run;
       void api.cancelQuery(runId);
-      // a diagram's catalog read isn't a run Rust can stop (nor is a sizes or DDL read): it ends here, and its answer is
+      // a diagram's catalog read isn't a run Rust can stop (nor is a sizes, DDL or compare read): it ends here, and its answer is
       // dropped when it lands. Nor is a table page waiting for its Info (families.ts; the one run with no text yet): it
       // ends here, and the page isn't read once the Info lands
       const ended = { status: "done" as const, runId, outcome: { kind: "cancelled" as const, ms: Date.now() - startedAt, timeout: false } };
       if (t.kind === "diagram") patchTab(tabId, "diagram", { run: ended });
       else if (t.kind === "sizes") patchTab(tabId, "sizes", { run: ended });
       else if (t.kind === "ddl") patchTab(tabId, "ddl", { run: ended });
+      else if (t.kind === "compare") patchTab(tabId, "compare", { run: ended });
       else if (t.kind === "table" && !t.run.text) patchTab(tabId, "table", { run: ended });
     },
 

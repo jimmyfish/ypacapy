@@ -7,8 +7,8 @@ import { esc } from "./kit.mjs";
 // SQL colouring for one line of DDL, in the editor's roles: comments, strings, keywords, types, functions, qualified names
 const KW = new Set(("create table type as enum not null default primary key constraint foreign references on delete update cascade restrict set unique index using alter add view select from where join left group by order and or in is "
   + "function returns language begin end return returns trigger before after for each row execute comment column schema if exists check desc asc nulls last first case when then else coalesce interval with stable immutable "
-  + "plpgsql sql new extract epoch filter distinct auto_increment engine charset collate current_timestamp").split(" "));
-const TY = new Set("bigint bigserial integer int smallint serial numeric decimal text char varchar boolean timestamptz datetime date jsonb json uuid".split(" "));
+  + "plpgsql sql new extract epoch filter distinct auto_increment engine charset collate current_timestamp replace drop value commit modify after key").split(" "));
+const TY = new Set("bigint bigserial integer int smallint serial numeric decimal text char varchar boolean timestamptz datetime date jsonb json uuid tinyint".split(" "));
 const FN = new Set("now sum count date_trunc max min nextval".split(" "));
 export const hlSql = (line) => {
   const ind = line.match(/^ */)[0], body = line.slice(ind.length);

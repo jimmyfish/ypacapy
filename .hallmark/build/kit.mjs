@@ -162,6 +162,8 @@ export const schemaSide = (current, {
   sizes = !own, sizesHref = "./sizes.html", tree = own ?? pgTree(current),
   // Show DDL (T28): a table's opens its tab on the DDL view, a schema's opens the schema's script in a tab of its own
   ddl = !own,
+  // Compare with… (T34, proposal): a schema against the same schema on another connection of the same engine
+  compare = !own,
 } = {}) => `
     <aside class="sidebar" data-side="schema">
       <div class="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide"></div>
@@ -199,7 +201,8 @@ ${ddl ? `
           <button type="button" role="menuitem">${ic("copy")}Copy name</button>${erd ? `
           <button type="button" role="menuitem" data-erd-open="schema" data-href="./diagram.html">${ic("network")}Show diagram</button>` : ""}${sizes ? `
           <button type="button" role="menuitem" data-href="${sizesHref}">${ic("hard-drive")}Show sizes</button>` : ""}${ddl ? `
-          <button type="button" role="menuitem" data-href="./ddl.html">${ic("file-code")}Show DDL</button>` : ""}
+          <button type="button" role="menuitem" data-href="./ddl.html">${ic("file-code")}Show DDL</button>` : ""}${compare ? `
+          <button type="button" role="menuitem" data-cmp-open data-href="./compare.html?show=pick">${ic("columns-3")}Compare with…</button>` : ""}
         </div>
       </div>
     </aside>`;
@@ -271,7 +274,7 @@ export const rowPick = (dflt, what = "Rows") => `<span class="row-pick"><span cl
 export const sel = (label, opts) => `<span class="ctx-select"><select aria-label="${label}">${opts.map((o) => `<option>${o}</option>`).join("")}</select>${ic("chevron-down")}</span>`;
 
 // ---------- preview bar ----------
-export const SCREENS = [["home", "Home"], ["index", "Query"], ["explain", "EXPLAIN plan (proposal)"], ["vars", "Query variables (proposal)"], ["enumac", "Enum autocomplete (proposal)"], ["lint", "SQL mistakes (proposal)"], ["fk", "Follow a foreign key (proposal)"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["ssh", "SSH tunnel (proposal)"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["checkbox", "Checkbox (proposal)"], ["copy", "Copy buttons"]];
+export const SCREENS = [["home", "Home"], ["index", "Query"], ["explain", "EXPLAIN plan (proposal)"], ["vars", "Query variables (proposal)"], ["enumac", "Enum autocomplete (proposal)"], ["lint", "SQL mistakes (proposal)"], ["fk", "Follow a foreign key (proposal)"], ["compare", "Schema compare (proposal)"], ["quickopen", "Quick open"], ["table", "Table"], ["diagram", "Diagram"], ["sizes", "Schema sizes"], ["ddl", "Schema DDL"], ["mssql", "SQL Server"], ["oracle", "Oracle"], ["cockroach", "CockroachDB"], ["supabase", "Supabase"], ["clickhouse", "ClickHouse"], ["duckdb", "DuckDB"], ["cassandra", "Cassandra"], ["dynamodb", "DynamoDB"], ["dyntable", "DynamoDB table"], ["mongo", "MongoDB"], ["collection", "Collection"], ["redis", "Redis"], ["key", "Key"], ["elastic", "Elasticsearch"], ["esindex", "Index"], ["qdrant", "Qdrant"], ["qcollection", "Points"], ["settings", "Settings"], ["connect", "New connection"], ["ssh", "SSH tunnel (proposal)"], ["import", "Import from clipboard"], ["updates", "Updates"], ["tasks", "Task manager"], ["console", "Console history"], ["about", "About"], ["modals", "Modals"], ["empty", "Empty states"], ["icons", "Engine icons"], ["checkbox", "Checkbox (proposal)"], ["copy", "Copy buttons"]];
 const UI_FONTS = `<option value="">System</option><option value="'Helvetica Neue', Helvetica, Arial, sans-serif">Helvetica</option><option value="Avenir Next, Avenir, sans-serif">Avenir</option><option value="Georgia, serif">Georgia</option>`;
 const MONO_FONTS = `<option value="">System mono</option><option value="Menlo, monospace">Menlo</option><option value="'Courier New', monospace">Courier</option><option value="Monaco, monospace">Monaco</option>`;
 // preview-only: recolour the first connection tab (shop_prod) to try each connection colour on the title strip

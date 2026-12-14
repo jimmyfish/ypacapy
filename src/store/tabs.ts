@@ -126,9 +126,9 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): 
     if (!hit) return;
     patchSession(hit[0], (s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
-      // a diagram is never pinned: once saved, Show diagram reopens it as saved. Nor are sizes or DDL: Show sizes and
-      // Show DDL read them again
-      if (!tab || tab.kind === "diagram" || tab.kind === "sizes" || tab.kind === "ddl") return {};
+      // a diagram is never pinned: once saved, Show diagram reopens it as saved. Nor are sizes, DDL or compare: Show
+      // sizes, Show DDL and Compare with… open them again
+      if (!tab || tab.kind === "diagram" || tab.kind === "sizes" || tab.kind === "ddl" || tab.kind === "compare") return {};
       const rest = s.tabs.filter((t) => t.id !== tabId);
       const at = rest.filter((t) => t.pinned).length;
       const moved: Tab = { ...tab, pinned: on || undefined };

@@ -67,6 +67,8 @@ mod ddl;
 mod sizes;
 /// Explain (T30): the plan of the statement at the cursor, EXPLAIN ANALYZE of a write rolled back after
 mod explain;
+/// Schema compare (T34): one schema's tables, views, routines and enums read off the catalog for the app to compare
+mod compare;
 mod sql_run;
 /// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
 mod supabase;
@@ -96,6 +98,7 @@ use run_log::{Collected, End, Outcome};
 pub use shapes::*;
 pub use sizes::{IndexSize, Sizes, TableSize};
 pub use ddl::{Ddl, DdlTarget};
+pub use compare::SchemaSnapshot;
 // the command with the two macros #[tauri::command] makes beside it, so generate_handler! finds db::explain_query
 pub use explain::{__cmd__explain_query, __tauri_command_name_explain_query, explain_query};
 use sql_run::{Finish, SqlRun};
@@ -414,6 +417,15 @@ pub async fn object_ddl(id: String, database: Option<String>, schema: String, ta
     let conn = conns::find(&id)?;
     let database = database.unwrap_or_default();
     console::scope(&id, Who::App, ddl::ddl_label(&schema, &target), driver(conn.engine).ddl(&state, &conn, &database, &schema, &target)).await
+}
+
+/// Schema compare (T34): one side's tables (info and DDL), views, routines and enums, from the catalog only. The app
+/// reads both sides and compares them itself.
+#[tauri::command]
+pub async fn schema_snapshot(id: String, database: Option<String>, schema: String, state: State<'_, DbState>) -> Result<SchemaSnapshot, String> {
+    let conn = conns::find(&id)?;
+    let database = database.unwrap_or_default();
+    console::scope(&id, Who::App, format!("{schema} · Compare"), compare::snapshot(&state, &conn, &database, &schema)).await
 }
 
 /// Catalog rows that list one column each, grouped: consecutive rows with the same first `head` cells are one entry,

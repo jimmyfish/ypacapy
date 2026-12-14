@@ -5,6 +5,7 @@
 
 import type { Format as TableFormat } from "../lib/cells";
 import type { VarValue } from "../lib/vars";
+import type { CompareResult } from "../lib/compare";
 import type { ColMeta, ColumnBrief, EsTree, KeyPage, Link, OpenInfo, QdInfo, QdTree, ResultSet, RunOutcome, ScanKey, SchemaDiagram, SchemaObjects, Sizes, TableInfo, TreeTable, Ddl, PlanForm } from "./wire";
 
 /** One copy and export format: the table's own (CSV, Markdown table), rendered from the rows, or the engine's,
@@ -283,7 +284,39 @@ export interface DdlTab {
   run: RunState;
 }
 
-export type Tab = QueryTab | TableTab | KeyTab | DiagramTab | SizesTab | DdlTab;
+/** One side of a schema compare (T34): a saved connection, a database on it ("" where the engine has none) and a
+ *  schema. The connection needn't be open in a session: its catalog is read by id */
+export interface CompareSide {
+  connId: string;
+  database: string;
+  schema: string;
+}
+
+/** Schema compare (T34, Compare with… on a schema): what it takes to make `to` match `from`, as a script of ticked
+ *  changes. Nothing runs from it. Never pinned, never kept with the workspace: Compare with… opens it again */
+export interface CompareTab {
+  id: string;
+  kind: "compare";
+  /** the side the script changes */
+  to: CompareSide;
+  /** the side it's made to match; null until one is picked */
+  from: CompareSide | null;
+  /** the two catalog reads: running while they read (the Task manager shows it, Stop ends it), an error's message
+   *  (saying which side) when one failed */
+  run: RunState;
+  /** the last compare of both reads; cleared when a side changes */
+  result?: CompareResult;
+  /** the CmpChange ids ticked for the script */
+  ticked?: string[];
+  /** the object shown in the detail */
+  picked?: string;
+  /** "conn / db / schema" of each side as the last compare read them, for the script's head */
+  names?: { from: string; to: string };
+  /** never pinned; here for the tab bar's sake */
+  pinned?: undefined;
+}
+
+export type Tab = QueryTab | TableTab | KeyTab | DiagramTab | SizesTab | DdlTab | CompareTab;
 export type TabKind = Tab["kind"];
 /** The tab of one kind */
 export type TabOf<K extends TabKind> = Extract<Tab, { kind: K }>;

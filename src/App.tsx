@@ -8,6 +8,7 @@ import { QueryPane } from "./components/QueryPane";
 import { DiagramPane } from "./components/DiagramPane";
 import { SizesPane } from "./components/SizesPane";
 import { DdlPane } from "./components/DdlPane";
+import { ComparePane } from "./components/ComparePane";
 import { KeyPane } from "./components/KeyPane";
 import { FAMILY_UI } from "./components/familyUi";
 import { Modals } from "./components/Modals";
@@ -222,6 +223,8 @@ function ConnWork() {
   if (tab.kind === "sizes") return <SizesPane key={tab.id} tab={tab} />;
   // a schema's DDL as one script, or the whole database's (T28)
   if (tab.kind === "ddl") return <DdlPane key={tab.id} tab={tab} />;
+  // what it takes to make one schema match another, as a script that never runs from here (T34)
+  if (tab.kind === "compare") return <ComparePane key={tab.id} tab={tab} />;
   // A table tab's pane, by engine family (components/familyUi.tsx). MongoDB: a collection under the query bar, not a
   // where clause. Elasticsearch and OpenSearch: an index's Query DSL box, its mapping and its settings. Qdrant: a
   // collection's points under a find bar (browse, similar to a point, a pasted vector), its info.

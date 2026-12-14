@@ -171,7 +171,7 @@ const ddlName = (t: DdlTab): string => `${(t.whole && t.database) || t.schema} D
 
 /** A tab's name on its tab and in its asks */
 export const tabName = (t: Tab): string =>
-  t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : t.kind === "sizes" ? `${t.schema} sizes` : t.kind === "ddl" ? ddlName(t) : (t.origin ?? t.schema);
+  t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : t.kind === "sizes" ? `${t.schema} sizes` : t.kind === "ddl" ? ddlName(t) : t.kind === "compare" ? `Compare ${t.to.schema}` : (t.origin ?? t.schema);
 
 type UnsavedCtx = { edits: State["edits"]; colEdits: State["colEdits"]; diagrams: Session["diagrams"] };
 
@@ -203,5 +203,6 @@ export function tabSubject(tab: Tab): AskSubject {
   if (tab.kind === "sizes") return { icon: "hard-drive", name: `${tab.schema} sizes` };
   // nothing unsaved, so no ask names it on its own; the asks' icons have no file-code
   if (tab.kind === "ddl") return { icon: "square-code", name: ddlName(tab) };
+  if (tab.kind === "compare") return { icon: "square-code", name: `Compare ${tab.to.schema}` };
   return { icon: "network", name: tab.origin ?? tab.schema };
 }

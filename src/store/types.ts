@@ -5,7 +5,7 @@ import type { RestSpec } from "../lib/tabPages";
 import type { VarValue } from "../lib/vars";
 import type { FkLink, PeekResult } from "../lib/fk";
 import type { FamilyReads } from "./families";
-import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
+import type { Approval, Ask, CompareSide, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
 export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
@@ -277,6 +277,28 @@ export interface State {
   openTableDdl(schema: string, table: string, treeKind?: TreeTable["kind"]): void;
   /** a table tab's DDL, read when the DDL view shows with none (or Read again: force); never with the Info */
   loadTableDdl(tabId: string, force?: boolean): Promise<void>;
+  /** Compare with… on a schema (T34): its Compare tab on the current connection (To: this connection, database and
+   *  schema), the open one if there is one, else a new one with no From; nothing reads until Compare */
+  openCompare(schema: string): void;
+  /** a side picked (From null: none yet; To is never null): the compare before goes, a read under way drops its answer */
+  setCompareSide(tabId: string, side: "from" | "to", v: CompareSide | null): void;
+  /** ⇄: From and To change places; the compare before goes */
+  swapCompare(tabId: string): void;
+  /** Compare (and Refresh): both catalogs read at once, compared, the default ticks set and the first object picked.
+   *  A side's connection no session has open is closed after. A run started since drops this one's answer */
+  runCompare(tabId: string): Promise<void>;
+  /** one change ticked or not (ticking one ticks what it needs; unticking unticks what needs it) */
+  setCompareTick(tabId: string, id: string, on: boolean): void;
+  /** every change of an object ticked or not */
+  setCompareObjTick(tabId: string, obj: string, on: boolean): void;
+  /** the object shown in the detail */
+  pickCompare(tabId: string, name: string): void;
+  /** Open in a console: a new query tab with `text` on To's session (opened if it isn't, switched to To's database);
+   *  nothing runs */
+  compareToConsole(tabId: string, text: string): Promise<void>;
+  /** the pickers' lists for a connection (and database: undefined is its default): an open session's own on that
+   *  database, else open_connection's. Throws what opening it said */
+  compareOptions(connId: string, database?: string): Promise<{ databases: string[]; schemas: string[] }>;
   /** Explain (T30): plans `stmt` on a query tab's connection onto its Plan tab, leaving its run as it is. analyze: runs
    *  it to time each step, through the write guard (a write's inside a transaction rolled back after); an ask puts
    *  the plan before back, and its Run explains again with the approval */

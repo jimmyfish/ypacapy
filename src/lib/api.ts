@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, SavedVar, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome } from "../types";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, SavedVar, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
 
 /** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
 export type QdPointsReq = {
@@ -68,6 +68,9 @@ export const api = {
   objectSizes: (id: string, database: string, schema: string, table: string | null) => invoke<Sizes>("object_sizes", { id, database, schema, table }),
   /** DDL from the catalog (T28): a table's, view's or routine's, or a whole schema's or database's as one script */
   objectDdl: (id: string, database: string, schema: string, target: DdlTarget) => invoke<Ddl>("object_ddl", { id, database, schema, target }),
+  /** schema compare (T34): one schema's tables (info and DDL), views, routines and enums from the catalog. The
+   *  connection needn't be open in a session; database "" where the engine has none */
+  schemaSnapshot: (id: string, database: string, schema: string) => invoke<SchemaSnapshot>("schema_snapshot", { id, database: database || null, schema }),
   /** strong: DynamoDB's Reads on the query line (strongly consistent); undefined: the connection's own default.
    *  rowids: a table page whose first column is the hidden ROWID (its dialect's rowid select), which Rust moves into
    *  the set's rowids */

@@ -10,7 +10,7 @@ import { listOr } from "../lib/words";
 import { mongoColl } from "../lib/mongosh";
 import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
-import { Braces, Copy, Database, Eye, FileCode, Folder, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
+import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 
 type TreeKind = TreeTable["kind"];
@@ -177,6 +177,8 @@ export function SchemaSide() {
             ...(can.sizes && can.scope !== "region" ? [{ label: "Show sizes", icon: <HardDrive {...ico} />, run: () => st.openSizes(schema) }] : []),
             // the schema's DDL as one script, in a tab of its own (T28)
             ...(can.ddl && can.scope !== "region" ? [{ label: "Show DDL", icon: <FileCode {...ico} />, run: () => st.openDdl(schema) }] : []),
+            // this schema against the same one on another connection of the engine (T34): the script that makes this side match
+            ...(can.ddl && can.scope !== "region" ? [{ label: "Compare with…", icon: <Columns3 {...ico} />, run: () => st.openCompare(schema) }] : []),
           ]}
           open={open}
           onToggle={() => st.toggle(schema)}

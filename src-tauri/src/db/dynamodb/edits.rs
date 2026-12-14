@@ -34,7 +34,7 @@ async fn transact(o: &DyOpen, stmts: &[String], used: &mut Option<f64>) -> Resul
     match r {
         Ok(out) => {
             *used = Some(out.consumed_capacity().iter().map(|c| c.write_capacity_units().or(c.capacity_units()).unwrap_or(0.0)).sum());
-            Ok(Applied::Done(n as u64))
+            Ok(Applied::Done(n as u64, None))
         }
         Err(e) => {
             if let Some(ExecuteTransactionError::TransactionCanceledException(tc)) = e.as_service_error() {
@@ -61,7 +61,7 @@ pub(in crate::db) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_
     // the write units the transaction took: save() hands back the outcome only, so the apply step leaves them here
     let mut used = None::<f64>;
     let apply = async |open: &DyOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<DErr>, Failed<DErr>> {
-        timed(timeout_s, transact(open, &req.statements, &mut used), || {}).await.map_err(Failed::Run)
+        timed(timeout_s, &req.token, transact(open, &req.statements, &mut used), || {}).await.map_err(Failed::Run)
     };
     let region = trimmed(&conn.region);
     let table = req.table.clone();

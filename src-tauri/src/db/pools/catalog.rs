@@ -182,7 +182,8 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
     let cols = catalog(
         pool,
         &format!(
-            "select a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid) \
+            "select a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid), \
+             (a.attidentity::text <> '')::text \
              from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum \
              where a.attrelid = {REL} and a.attnum > 0 and not a.attisdropped order by a.attnum"
         ),
@@ -217,13 +218,17 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
         &[s, t],
     )
     .await?;
-    Ok(build_info(
+    let mut info = build_info(
         cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect(),
         idx.iter().map(|r| TableIndex::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),
         fks.iter()
             .map(|r| TableKey::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), col(r, 3), FkTarget { schema: col(r, 4), table: col(r, 5), columns: names_of(&col(r, 6)) }))
             .collect(),
-    ))
+    );
+    for (c, r) in info.columns.iter_mut().zip(&cols) {
+        c.identity = truthy(&col(r, 4));
+    }
+    Ok(info)
 }
 
 /// MySQL and MariaDB (`mariadb`: the server is MariaDB): from information_schema, one row per column of an index or a
@@ -232,8 +237,9 @@ pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool)
     let cols = catalog(
         pool,
         "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(IS_NULLABLE as char), cast(COLUMN_DEFAULT as char), \
-         cast(DATA_TYPE as char), cast(EXTRA as char), cast(COLUMN_COMMENT as char), cast(CHARACTER_SET_NAME as char), cast(COLLATION_NAME as char) \
-         from information_schema.COLUMNS where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
+         cast(DATA_TYPE as char), cast(EXTRA as char), cast(COLUMN_COMMENT as char), cast(CHARACTER_SET_NAME as char), cast(COLLATION_NAME as char), \
+         cast((select t.ENGINE from information_schema.TABLES t where t.TABLE_SCHEMA = c.TABLE_SCHEMA and t.TABLE_NAME = c.TABLE_NAME) as char) \
+         from information_schema.COLUMNS c where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
         &[s, t],
     )
     .await?;
@@ -275,7 +281,9 @@ pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool)
             TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
-    Ok(build_info(columns, indexes, keys))
+    // the table's storage engine rides on every column row: MyISAM and the like can't roll back (CSV import says so)
+    let no_rollback = cols.first().and_then(|r| r.get(9).cloned().flatten()).is_some_and(|e| !crate::db::explain::transactional(&e));
+    Ok(TableInfo { no_rollback, ..build_info(columns, indexes, keys) })
 }
 
 /// SQLite: from its pragmas, one per index for the index's columns. A rowid primary key has no index of its own: it

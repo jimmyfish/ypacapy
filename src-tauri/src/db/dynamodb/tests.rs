@@ -646,7 +646,7 @@ async fn dynamodb_runs() {
     assert!(words_of(&e).contains("No table"), "{}", words_of(&e));
 
     // the grid's save: one transaction, every change conditioned on what the page read
-    let save = |stmts: &[&str]| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl: false, table: TABLE.into() };
+    let save = |stmts: &[&str]| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl: false, table: TABLE.into(), ..Default::default() };
     let read_one = |o: &str| format!(r#"select * from "capy_orders" where "customer_id" = 'C1' and "order_id" = '{o}'"#);
     let out = apply_edits(
         save(&[

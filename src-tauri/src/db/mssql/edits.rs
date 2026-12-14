@@ -14,8 +14,8 @@ const TX: TxWords = TxWords { begin: "set xact_abort on; begin tran", commit: "c
 pub(super) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let apply = async |open: &SOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<TError>, Failed<TError>> {
         let mut lease = open.lease().await?;
-        let work = transaction(&mut lease, &TX, &req.statements, req.ddl, |c, s| Box::pin(run_count(c, s)), ms_err);
-        let out = timed(timeout_s, work, || {}).await;
+        let work = transaction(&mut lease, &TX, req, |c, s| Box::pin(run_count(c, s)), ms_err);
+        let out = timed(timeout_s, &req.token, work, || {}).await;
         match &out {
             // stopped mid-statement: closing the connection rolls the transaction back on the server
             Ok(Applied::Stopped(_)) => lease.spoil(),
@@ -27,7 +27,9 @@ pub(super) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> R
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
 }
 
-/// Runs one statement and reads its whole reply; the rows it changed, by its last DONE count
+/// Runs one statement and reads its whole reply; the rows it changed, by its last DONE count. Only a DONE that carries
+/// a count gives one: Import's `set identity_insert … on; insert …; set identity_insert … off` counts its INSERT, the
+/// SETs' DONEs having none.
 async fn run_count(c: &mut MsClient, sql: &str) -> Result<u64, TError> {
     let mut s = c.simple_query(sql).await?;
     while s.try_next().await?.is_some() {}

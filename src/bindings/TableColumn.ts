@@ -5,4 +5,9 @@ export type TableColumn = { name: string, type: string, nullable: boolean, defau
 /**
  * MySQL/MariaDB: what MODIFY COLUMN has to say again, or the column loses it
  */
-mysql?: MysqlCol, };
+mysql?: MysqlCol, 
+/**
+ * an identity column (SQL Server's is_identity, PostgreSQL's attidentity): Import sets identity_insert or moves
+ * its sequence when the file feeds it. Left out when false.
+ */
+identity?: boolean, };

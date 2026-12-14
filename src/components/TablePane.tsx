@@ -18,12 +18,13 @@ import { InfoTable } from "./InfoTable";
 import { SizeBar } from "./SizeBar";
 import { fmtSize } from "../lib/sizes";
 import { DdlButtons, DdlListing } from "./DdlListing";
-import { ChevronRight, CircleAlert, Info, KeyRound, Link, RotateCcw, Rows3, ScanSearch, SearchX, TriangleAlert, ico } from "./Icon";
+import { ChevronRight, CircleAlert, FolderInput, Info, KeyRound, Link, RotateCcw, Rows3, ScanSearch, SearchX, TriangleAlert, ico } from "./Icon";
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
 import { fkLinks, fkWhere, type FollowReq } from "../lib/fk";
 import { FkPeek } from "./FkPeek";
+import { CsvDrop, csvImportable, startCsvImport, useCsvDrop } from "./CsvImport";
 
 const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -75,8 +76,22 @@ export function TablePane({ tab }: { tab: TableTab }) {
     }
   }, [ddlShown, tab.ddl, tab.ddlError, tab.id]);
 
+  // Import a CSV (T32): into a table proper, on an engine with grid edits that isn't read only here. A .csv dropped on
+  // the rows opens it too, while this tab is the one in front
+  const tableKind = tab.info?.kind ?? tab.treeKind;
+  const importable = csvImportable(conn) && (!tableKind || tableKind === "table");
+  const dropArea = useRef<HTMLDivElement>(null);
+  const front = useStore((s) => s.currentId === conn?.id && session?.activeTabId === tab.id);
+  const dropping = useCsvDrop(importable && front && tab.view === "rows" && session?.status === "open", dropArea, (p) => void startCsvImport(conn!.id, tab.schema, tab.table, p));
+
   if (!conn || !session) return null;
   const can = caps(conn.engine);
+  const importBtn = importable && (
+    <button type="button" className="icon-btn csv-open" title="Import CSV…" aria-label={`Import CSV into ${tab.table}`} disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, tab.schema, tab.table)}>
+      <FolderInput {...ico} />
+    </button>
+  );
+  const drop = dropping && <CsvDrop table={tab.table} file={dropping} />;
   const path = [conn.name, session.database, dbIsSchema(conn.engine) ? "" : tab.schema].filter(Boolean).join(" / ");
   // what a row is called (DynamoDB's are items): "Rows", "rows"
   const row = editWay(conn.engine).row;
@@ -130,7 +145,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       reread={() => void st.readTable(tab.id, { offset: tab.offset })}
     >
       {shownSet ? (
-        <div className="state">
+        <div className="state csv-state" ref={dropArea}>
           <ResultGrid
             set={shownSet}
             keys={keys}
@@ -144,6 +159,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
             }}
             label={`${Rows} of ${tab.table}`}
             exportName={tab.table}
+            act={importBtn || undefined}
             follow={
               shownSet === set && Object.keys(links).length
                 ? {
@@ -172,10 +188,11 @@ export function TablePane({ tab }: { tab: TableTab }) {
               />
             }
           />
+          {drop}
         </div>
       ) : (
         o?.kind === "done" && (
-          <div className="state">
+          <div className="state csv-state" ref={dropArea}>
             {noMatch ? (
               <EmptyState
                 tone="match"
@@ -218,8 +235,17 @@ export function TablePane({ tab }: { tab: TableTab }) {
                     <Obj>{tab.table}</Obj> has no {row}s
                   </>
                 }
+                actions={
+                  importBtn && (
+                    <button type="button" className="btn" disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, tab.schema, tab.table)}>
+                      <FolderInput {...ico} />
+                      Import CSV…
+                    </button>
+                  )
+                }
               />
             )}
+            {drop}
           </div>
         )
       )}

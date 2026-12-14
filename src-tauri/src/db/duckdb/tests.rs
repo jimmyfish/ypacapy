@@ -258,7 +258,7 @@ async fn duckdb_edits_and_diagram() {
     .unwrap() else {
         panic!()
     };
-    let save = |stmts: &[&str], ddl: bool| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl, table: "capys".into() };
+    let save = |stmts: &[&str], ddl: bool| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl, table: "capys".into(), ..Default::default() };
     let one = |sql: &str| {
         let state = &state;
         let c = c.clone();

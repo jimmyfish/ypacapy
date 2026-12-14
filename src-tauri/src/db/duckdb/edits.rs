@@ -28,9 +28,9 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
         let session = open.db.session().map_err(DkErr)?;
         let interrupt = session.interrupt_handle();
         let mut c = Arc::new(StdMutex::new(session));
-        let work = transaction(&mut c, &TX, &req.statements, req.ddl, |c, s| Box::pin(exec(c, s)), DkErr::text);
+        let work = transaction(&mut c, &TX, req, |c, s| Box::pin(exec(c, s)), DkErr::text);
         // the statement stops between chunks; its connection, dropped when it does, rolls the rest back
-        let out = timed(timeout_s, work, || interrupt.interrupt()).await;
+        let out = timed(timeout_s, &req.token, work, || interrupt.interrupt()).await;
         out.map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await

@@ -20,7 +20,7 @@ const TX: TxWords = TxWords { begin: "set transaction read write", commit: "comm
 /// (`stop`) nothing more is sent but the rollback. A lost session is spoiled.
 async fn exec(s: Arc<Leased>, stop: Arc<AtomicBool>, sql: String) -> Result<u64, OrErr> {
     if stop.load(Ordering::SeqCst) && sql != TX.rollback {
-        return Err(OrErr::Other("The statement timeout passed, so ypacapy didn't send it.".into()));
+        return Err(OrErr::Other("The save was stopped, so ypacapy didn't send it.".into()));
     }
     tokio::task::spawn_blocking(move || s.spoil_lost(s.conn.execute(&sql, &[]).map(|r| r.rows_affected()).map_err(OrErr::from)))
     .await
@@ -37,8 +37,8 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
         let calls = s.calls_within(call_wait(timeout_s));
         let stop = Arc::new(AtomicBool::new(false));
         let mut on = (s.clone(), stop.clone());
-        let work = transaction(&mut on, &TX, &req.statements, req.ddl, |on, sql| Box::pin(exec(on.0.clone(), on.1.clone(), sql.to_string())), |e: &OrErr| e.to_string());
-        let out = timed(open, &s, &stop, timeout_s, work).await;
+        let work = transaction(&mut on, &TX, req, |on, sql| Box::pin(exec(on.0.clone(), on.1.clone(), sql.to_string())), |e: &OrErr| e.to_string());
+        let out = timed(open, &s, &stop, &req.token, timeout_s, work).await;
         if out.is_err() {
             s.spoil();
         }
@@ -48,19 +48,18 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }
 
-/// A save's work under the statement timeout (0: none). When the timeout comes first, nothing more is sent (`stop`),
+/// A save's work against Stop (`token`) and the statement timeout (0: none). When either comes first, nothing more is sent (`stop`),
 /// the statement running gets the cancel (Sessions::interrupt, which spoils the session), and the save gets STOP_WAIT
-/// to come back (stop_blocking): one that committed meanwhile is saved; anything else is the timeout, and rolls back
+/// to come back (stop_blocking): one that committed meanwhile is saved; anything else is the stop, and rolls back
 /// as its session closes.
-async fn timed(open: &OrOpen, s: &Arc<Leased>, stop: &AtomicBool, timeout_s: u64, work: impl Future<Output = Result<Applied<OrErr>, OrErr>>) -> Result<Applied<OrErr>, OrErr> {
-    match stop_blocking(&open.sessions, s, work, stop, &CancellationToken::new(), timeout_s).await {
+async fn timed(open: &OrOpen, s: &Arc<Leased>, stop: &AtomicBool, token: &CancellationToken, timeout_s: u64, work: impl Future<Output = Result<Applied<OrErr>, OrErr>>) -> Result<Applied<OrErr>, OrErr> {
+    match stop_blocking(&open.sessions, s, work, stop, token, timeout_s).await {
         Ok(r) => r,
-        Err((_, _, Some(Ok(Applied::Done(n))))) => Ok(Applied::Done(n)),
-        Err((_, how, _)) => {
-            // the calls still waiting are told as timed out
-            console::stopped(true);
-            let stop = Stop::new(Why::Timeout);
-            Ok(Applied::Stopped(if matches!(how, Stopping::Shut) { stop.closing() } else { stop }))
+        Err((_, _, Some(Ok(done @ Applied::Done(..))))) => Ok(done),
+        Err((stopped, how, _)) => {
+            // the calls still waiting are told as cancelled or timed out
+            console::stopped(stopped.timed_out());
+            Ok(Applied::Stopped(if matches!(how, Stopping::Shut) { stopped.closing() } else { stopped }))
         }
     }
 }

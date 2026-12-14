@@ -10,8 +10,9 @@ import { listOr } from "../lib/words";
 import { mongoColl } from "../lib/mongosh";
 import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
-import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
+import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, FolderInput, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { csvImportable, startCsvImport } from "./CsvImport";
 
 type TreeKind = TreeTable["kind"];
 
@@ -90,6 +91,8 @@ export function SchemaSide() {
   const tableMenu = (schema: string, name: string, kind: TreeKind): MenuItem[] => [
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
     { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(engine, schema, name)}\n`) },
+    // Import a CSV (T32): into a table proper, never a view, on an engine with grid edits
+    ...(kind === "table" && csvImportable(conn) && session.status === "open" ? [{ label: "Import CSV…", icon: <FolderInput {...ico} />, run: () => void startCsvImport(id, schema, name) }] : []),
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     // DDL from the catalog (T28): a table's opens its tab on the DDL view; a view has no tab of its own, so its

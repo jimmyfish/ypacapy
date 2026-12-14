@@ -459,7 +459,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &s
                 ("DEFAULT", e) => Some(e),
                 (k, e) => Some(format!("{k} {e}")),
             };
-            TableColumn { name: col(r, 0), nullable: ty.starts_with("Nullable("), ty, default, primary: truthy(&col(r, 4)), references: None, mysql: None }
+            TableColumn { name: col(r, 0), nullable: ty.starts_with("Nullable("), ty, default, primary: truthy(&col(r, 4)), references: None, mysql: None, identity: false }
         })
         .collect();
     let mut indexes = vec![];
@@ -475,7 +475,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &s
     // system.data_skipping_indices came in ClickHouse 21.x: before it, none to list
     let skips = unless_missing(o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await)?;
     indexes.extend(skips.iter().map(|r| TableIndex::new(col(r, 0), vec![col(r, 1)], col(r, 2), false, false)));
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None, no_rollback: false })
 }
 
 /// Sizes (T27): bytes_on_disk of the active parts in system.parts, per table (metadata, nothing read). Skipping

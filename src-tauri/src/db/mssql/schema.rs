@@ -177,7 +177,8 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
     let cols = catalog(
         &open,
         &format!(
-            "select c.name, {TYPE_OF}, case when c.is_nullable = 1 then 'true' else 'false' end, dc.definition \
+            "select c.name, {TYPE_OF}, case when c.is_nullable = 1 then 'true' else 'false' end, dc.definition, \
+             case when c.is_identity = 1 then 'true' else 'false' end \
              from sys.columns c join sys.types t on t.user_type_id = c.user_type_id \
              left join sys.default_constraints dc on dc.object_id = c.default_object_id \
              where c.object_id = {OBJ} order by c.column_id"
@@ -226,7 +227,11 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
             TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
-    Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys))
+    let mut info = build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys);
+    for (c, r) in info.columns.iter_mut().zip(&cols) {
+        c.identity = truthy(&col(r, 4));
+    }
+    Ok(info)
 }
 
 /// Sizes on disk (T27): sys.dm_db_partition_stats' used pages × 8 KB, the heap or clustered index (index_id 0, 1) as

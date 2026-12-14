@@ -49,12 +49,13 @@ type Cell = { r: number; c: number };
  * until Save (⌘S) writes them in one transaction, or Revert drops them.
  */
 /**
- * pager: before Columns, Copy and Export (paging | actions). trail: after them, at the toolbar's right end. The
+ * pager: before Columns, Copy and Export (paging | actions). act: one more action, first in that group (a table's
+ * Import CSV…). trail: after them, at the toolbar's right end. The
  * toolbar goes on the pane's subtabs line when the pane has one (ResultTools' ToolbarSlot).
  */
 /** formats: the results' own (MongoDB's, whose cells read from its documents); else the table's, from the rows */
 /** follow: a table tab's foreign keys by column (T31); a cell with values gets the arrow, open takes it from there */
-export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own, follow }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void; follow?: { links: Record<number, FkLink>; open: (req: FollowReq) => void } }) {
+export function ResultGrid({ set, keys, label, exportName, lead, pager, act, trail, foot, edit, orderBy, onOrderBy, formats: own, follow }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; act?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void; follow?: { links: Record<number, FkLink>; open: (req: FollowReq) => void } }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
   const target = edit?.target && typeof edit.target === "object" ? edit.target : null;
   // how the changes are written and spoken of: the grid's own (a Redis hash's), else the target engine's (lib/edit.ts)
@@ -561,6 +562,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       )}
       {pager}
       <DocsActions set={set} order={order} exportName={exportName} formats={formats}>
+        {act}
         <MenuButton
           label="Go to a column"
           title="Columns"

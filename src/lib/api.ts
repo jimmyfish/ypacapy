@@ -126,9 +126,12 @@ export const api = {
   qdInfo: (id: string, collection: string) => invoke<QdInfo>("qd_info", { id, collection }),
   /** one transaction; every statement must change exactly one row. table: the console history's label */
   /** ddl: a table's structure (the Columns editor): one transaction, no row counts, the schema tree is stale after */
-  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string }) =>
+  /** Import a CSV (T32): runId lets Stop cancel it and names its `edit-progress` events ({ runId, done }); counts: the
+   *  rows each statement adds (null: not a batch of rows), so a statement may change other than one row; afterCommit:
+   *  run after the commit (a sequence moved past the imported ids), its failure is afterError, not the outcome's */
+  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string; runId?: string; counts?: (number | null)[]; afterCommit?: string | null }) =>
     // statement: a failed or missed change, the index of its statement in the request
-    invoke<RunOutcome & { statement?: number }>("apply_edits", { req }),
+    invoke<RunOutcome & { statement?: number; afterError?: string }>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */
   guardAsk: (connId: string, sql: string) => invoke<Omit<Ask, "kind"> | null>("guard_ask", { connId, sql }),
   passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean; resetAvailable: boolean }>("passphrase_status"),
@@ -149,6 +152,8 @@ export const api = {
   saveWorkspace: (connId: string, data: string | null) => invoke<void>("save_workspace", { connId, data }),
   configPath: () => invoke<string>("config_path"),
   writeTextFile: (path: string, contents: string) => invoke<void>("write_text_file", { path, contents }),
+  /** a text file on this Mac (Import a CSV), as UTF-8 */
+  readTextFile: (path: string) => invoke<string>("read_text_file", { path }),
   /** an exported image: its bytes as base64 */
   writeBinaryFile: (path: string, base64: string) => invoke<void>("write_binary_file", { path, base64 }),
 };

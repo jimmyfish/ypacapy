@@ -419,7 +419,7 @@ async fn indexes_in(open: Arc<MOpen>, database: &str, collection: &str) -> Resul
             TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: vec![shell(&Bson::Document(m.keys))], method: notes.join(", "), name }
         })
         .collect();
-    Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![], kind: None })
+    Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![], kind: None, no_rollback: false })
 }
 
 /// MongoDB: mongosh text, its own guard kinds and runner. The tree's "schema" is a database, a table its collection;

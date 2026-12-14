@@ -8,11 +8,11 @@ use super::*;
 #[test]
 fn edit_outcome_names_the_statement() {
     let e = RunOutcome::Error(RunError { title: "t".into(), message: "m".into(), ms: 1, ..Default::default() });
-    let v = serde_json::to_value(EditOutcome { outcome: e, statement: Some(2) }).unwrap();
+    let v = serde_json::to_value(EditOutcome { outcome: e, statement: Some(2), after_error: None }).unwrap();
     assert_eq!(v["kind"], "error");
     assert_eq!(v["title"], "t");
     assert_eq!(v["statement"], 2);
-    let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::cancelled(1, Stop::new(Why::Timeout)), statement: None }).unwrap();
+    let v = serde_json::to_value(EditOutcome { outcome: RunOutcome::cancelled(1, Stop::new(Why::Timeout)), statement: None, after_error: None }).unwrap();
     assert_eq!(v["kind"], "cancelled");
     assert!(v.get("statement").is_none());
 }
@@ -45,7 +45,7 @@ fn run_done_says_where_and_how_only_when_set() {
     assert_eq!(v["limitSays"], "fetch first 20");
     let v = serde_json::to_value(RunOutcome::Done(RunDone::default())).unwrap();
     assert!(v.get("at").is_none() && v.get("limitSays").is_none());
-    let v = serde_json::to_value(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None }).unwrap();
+    let v = serde_json::to_value(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None, no_rollback: false }).unwrap();
     assert!(v.get("kind").is_none());
 }
 
@@ -260,7 +260,7 @@ async fn postgres_runs() {
     assert!(t.elapsed() < Duration::from_secs(5));
     // and a save: the transaction is dropped, nothing kept
     let t = Instant::now();
-    assert!(matches!(apply(&o, &["select pg_sleep(30)".to_string()], 1, true).await.unwrap(), Applied::Stopped(_)));
+    assert!(matches!(apply(&o, &req(&["select pg_sleep(30)".to_string()], true), 1).await.unwrap(), Applied::Stopped(_)));
     assert!(t.elapsed() < Duration::from_secs(5));
 
     // catalog
@@ -369,10 +369,10 @@ async fn sqlite_runs() {
     assert_eq!(r.affected(), Some(1));
     // grid edits: one transaction, each statement exactly one row, else nothing is kept
     let stmts = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert!(matches!(apply(&o, &stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), 10, false).await.unwrap(), Applied::Done(2)));
+    assert!(matches!(apply(&o, &req(&stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), false), 10).await.unwrap(), Applied::Done(2, None)));
     assert_eq!(raw_rows(&o.pool, "select name, (select count(*) from t) from t").await.unwrap(), vec![vec![Some("x".into()), Some("1".into())]]);
-    assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), 10, false).await.unwrap(), Applied::Miss { index: 1, n: 0 }));
-    assert!(matches!(apply(&o, &stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), 10, false).await.unwrap(), Applied::Failed { index: 1, .. }));
+    assert!(matches!(apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), false), 10).await.unwrap(), Applied::Miss { index: 1, n: 0 }));
+    assert!(matches!(apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), false), 10).await.unwrap(), Applied::Failed { index: 1, .. }));
     assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
     raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
     raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
@@ -385,11 +385,11 @@ async fn sqlite_runs() {
     assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == ["s"]));
     // the column editor: DDL changes no rows; one that fails rolls the ones before it back
     let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
-    assert!(matches!(apply(&o, &ddl, 10, true).await.unwrap(), Applied::Done(3)));
+    assert!(matches!(apply(&o, &req(&ddl, true), 10).await.unwrap(), Applied::Done(3, None)));
     let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
     assert_eq!(cols(table_catalog(&o, "main", "t").await.unwrap()), ["id", "label", "price", "ok", "region"]);
     let bad = stmts(&["ALTER TABLE t RENAME COLUMN label TO title", "ALTER TABLE t DROP COLUMN nope"]);
-    assert!(matches!(apply(&o, &bad, 10, true).await.unwrap(), Applied::Failed { index: 1, .. }));
+    assert!(matches!(apply(&o, &req(&bad, true), 10).await.unwrap(), Applied::Failed { index: 1, .. }));
     assert_eq!(cols(table_catalog(&o, "main", "t").await.unwrap()), ["id", "label", "price", "ok", "region"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -466,7 +466,12 @@ async fn mariadb_runs() {
 
 /// edits::missed with the error type pinned (it's generic over the driver's error)
 fn miss_of(index: usize, ddl: bool, n: u64) -> Option<super::edits::Applied<String>> {
-    super::edits::missed(index, ddl, n)
+    super::edits::missed(index, super::edits::expected(None, ddl, index), n)
+}
+
+/// A grid save's request for pools::edits::apply: these statements, DDL or not
+fn req(stmts: &[String], ddl: bool) -> super::edits::EditRequest {
+    super::edits::EditRequest { statements: stmts.to_vec(), ddl, ..Default::default() }
 }
 
 /// A row statement must change exactly one row; DDL only has to run.

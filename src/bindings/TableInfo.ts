@@ -7,4 +7,8 @@ export type TableInfo = { columns: Array<TableColumn>, indexes: Array<TableIndex
 /**
  * "table", "view" or "matview", when the engine says (Oracle does: a table without a key is read by ROWID)
  */
-kind?: "table" | "view" | "matview", };
+kind?: "table" | "view" | "matview", 
+/**
+ * MySQL/MariaDB: the table's storage engine can't roll back (MyISAM, MEMORY, ARCHIVE…). Left out when false.
+ */
+noRollback?: boolean, };

@@ -119,7 +119,9 @@ export type Modal =
   /** ⌘P quick open (QuickOpen.tsx); actions: opened with ⇧⌘P, on its actions */
   | { kind: "quickopen"; actions?: boolean }
   /** Show DDL on a view or a routine (T28): its statement in a code dialog, read when it opens (DdlDialog.tsx) */
-  | { kind: "ddl"; connId: string; database: string; schema: string; name: string; what: "view" | "routine" };
+  | { kind: "ddl"; connId: string; database: string; schema: string; name: string; what: "view" | "routine" }
+  /** Import a CSV (T32) into a table that's there, from the file at path (CsvImport.tsx); its state stays in the dialog */
+  | { kind: "csvImport"; connId: string; schema: string; table: string; path: string };
 
 /** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
 export type WriteWhat = { help: string; label: string; safe?: boolean };

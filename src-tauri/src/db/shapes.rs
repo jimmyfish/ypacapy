@@ -181,6 +181,11 @@ pub struct TableColumn {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub(in crate::db) mysql: Option<MysqlCol>,
+    /// an identity column (SQL Server's is_identity, PostgreSQL's attidentity): Import sets identity_insert or moves
+    /// its sequence when the file feeds it. Left out when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
+    pub(in crate::db) identity: bool,
 }
 
 /// A MySQL column's attributes beyond type, null and default. MODIFY / CHANGE COLUMN restate the whole column:
@@ -260,6 +265,10 @@ pub struct TableInfo {
     #[cfg_attr(test, ts(optional))]
     #[cfg_attr(test, ts(type = "\"table\" | \"view\" | \"matview\""))]
     pub(in crate::db) kind: Option<String>,
+    /// MySQL/MariaDB: the table's storage engine can't roll back (MyISAM, MEMORY, ARCHIVE…). Left out when false.
+    #[serde(rename = "noRollback", skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(test, ts(rename = "noRollback", as = "Option<bool>", optional))]
+    pub(in crate::db) no_rollback: bool,
 }
 
 /// One column for the editor's autocomplete: name, type and whether it is in the primary key.
@@ -304,9 +313,10 @@ pub(in crate::db) fn build_info(cols: Vec<ColRow>, indexes: Vec<TableIndex>, for
             ty,
             nullable,
             default,
+            identity: false,
         })
         .collect();
-    TableInfo { columns, indexes, foreign_keys, kind: None }
+    TableInfo { columns, indexes, foreign_keys, kind: None, no_rollback: false }
 }
 
 #[derive(Deserialize)]

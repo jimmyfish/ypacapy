@@ -225,6 +225,7 @@ pub fn run() {
             fonts::list_fonts,
             paths::config_path,
             paths::write_text_file,
+            paths::read_text_file,
             paths::write_binary_file,
         ])
         .build(tauri::generate_context!())

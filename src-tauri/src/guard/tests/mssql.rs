@@ -111,3 +111,12 @@ fn go_lines_alone_are_nothing_to_run_on_sql_server() {
         }
     }
 }
+
+/// Import's batch on SQL Server: identity_insert on, the INSERT, identity_insert off, as one statement; only the
+/// INSERT asks
+#[test]
+fn identity_insert_batch_reads_as_insert() {
+    let c = classify("set identity_insert [dbo].[t] on; insert into [dbo].[t] ([id], [a]) values (1, N'x'), (2, N'y'); set identity_insert [dbo].[t] off;", MS);
+    assert_eq!(c.names(), ["INSERT"]);
+    assert!(!c.unreadable);
+}

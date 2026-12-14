@@ -149,7 +149,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &s
         .map(|c| {
             let key = matches!(c.kind.as_str(), "partition_key" | "clustering");
             let ty = if c.kind == "static" { format!("{} static", c.ty) } else { c.ty.clone() };
-            TableColumn { name: c.name.clone(), ty, nullable: !key, default: None, primary: key, references: None, mysql: None }
+            TableColumn { name: c.name.clone(), ty, nullable: !key, default: None, primary: key, references: None, mysql: None, identity: false }
         })
         .collect();
     let mut indexes = vec![];
@@ -169,5 +169,5 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &s
         let class = opts.get("class_name").and_then(Value::as_str).map(|c| c.rsplit('.').next().unwrap_or(c).to_string());
         indexes.push(TableIndex::new(col(&r, 0), vec![target], class.unwrap_or_else(|| col(&r, 1).to_lowercase()), false, false));
     }
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None, no_rollback: false })
 }

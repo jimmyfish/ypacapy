@@ -9,6 +9,7 @@ import { ConnectModal } from "./ConnectModal";
 import { ImportModal } from "./ImportModal";
 import { QuickOpen } from "./QuickOpen";
 import { DdlDialog } from "./DdlDialog";
+import { CsvImport } from "./CsvImport";
 
 /**
  * The store's open dialogs, the last on top (an ask over Settings or the connection dialog). Each is keyed by its seq,
@@ -69,5 +70,7 @@ function One({ m, onClose }: { m: Modal; onClose: () => void }) {
       return <QuickOpen actions={m.actions} onClose={onClose} />;
     case "ddl":
       return <DdlDialog m={m} onClose={onClose} />;
+    case "csvImport":
+      return <CsvImport m={m} onClose={onClose} />;
   }
 }

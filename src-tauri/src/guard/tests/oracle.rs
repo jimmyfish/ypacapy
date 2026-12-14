@@ -446,3 +446,11 @@ fn statement_at_in_the_gap() {
     assert_eq!(statement_at(&text, u16(&format!("{block}\n/\n")), OR), Some((u16(&format!("{block}\n/\n    ")), u16(&text))));
     assert_eq!(statement_at(&text, u16(&format!("{block}\n/")), OR), Some((0, u16(block))));
 }
+
+/// Import's batch on Oracle: INSERT ALL … SELECT 1 FROM DUAL writes rows (INSERT), readable, no query's rows
+#[test]
+fn oracle_insert_all_reads_as_insert() {
+    let c = classify("insert all into \"HR\".\"T\" (\"A\") values (1) into \"HR\".\"T\" (\"A\") values (2) select 1 from dual;", OR);
+    assert_eq!(c.names(), ["INSERT"]);
+    assert!(!c.unreadable);
+}

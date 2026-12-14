@@ -172,6 +172,24 @@ pub async fn write_text_file(path: String, contents: String) -> Result<(), Strin
         .map_err(|e| e.to_string())?
 }
 
+/// Import: the frontend picks the file with the open dialog, Rust reads it as text. Up to 256 MB, UTF-8 only; a BOM
+/// stays in, for the frontend to drop. `async`, so a big file isn't read on the window's thread.
+#[tauri::command(async)]
+pub fn read_text_file(path: String) -> Result<String, String> {
+    read_text(Path::new(&path), 256 << 20)
+}
+
+/// The file at `path` as text: an error naming it when it's bigger than `max_bytes`, can't be read, or isn't UTF-8
+pub(crate) fn read_text(path: &Path, max_bytes: u64) -> Result<String, String> {
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+    let len = std::fs::metadata(path).map_err(|e| format!("Could not read {name}: {e}"))?.len();
+    if len > max_bytes {
+        return Err(format!("{name} is bigger than {} MB.", max_bytes >> 20));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("Could not read {name}: {e}"))?;
+    String::from_utf8(bytes).map_err(|_| format!("{name} isn't UTF-8 text."))
+}
+
 /// Export: an image the frontend drew (PNG or JPG, base64), written where the save dialog said.
 #[tauri::command]
 pub async fn write_binary_file(path: String, base64: String) -> Result<(), String> {
@@ -195,7 +213,7 @@ mod atomic_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::{config_root, decode_base64, dotenv_value, expand_tilde_in, Os};
+    use super::{config_root, decode_base64, dotenv_value, expand_tilde_in, read_text, Os};
     use std::ffi::OsString;
     use std::path::PathBuf;
 
@@ -270,5 +288,25 @@ mod tests {
         assert_eq!(decode_base64("").unwrap(), b"");
         assert_eq!(decode_base64("/+8A").unwrap(), [0xff, 0xef, 0x00]);
         assert!(decode_base64("a b").is_none());
+    }
+
+    /// A temp file of this test's own with `bytes` in it
+    fn temp(name: &str, bytes: &[u8]) -> PathBuf {
+        let p = std::env::temp_dir().join(format!("ypacapy-{}-{name}", std::process::id()));
+        std::fs::write(&p, bytes).unwrap();
+        p
+    }
+
+    #[test]
+    fn read_text_keeps_the_bom_and_refuses_what_isnt_text() {
+        let ok = temp("ok.csv", b"\xEF\xBB\xBFid,name\n1,capy\n");
+        assert_eq!(read_text(&ok, 1 << 20).unwrap(), "\u{FEFF}id,name\n1,capy\n");
+        let latin = temp("latin.csv", b"name\ncaf\xE9\n");
+        assert_eq!(read_text(&latin, 1 << 20).unwrap_err(), format!("ypacapy-{}-latin.csv isn't UTF-8 text.", std::process::id()));
+        let big = temp("big.csv", &[b'a'; 2 << 20]);
+        assert_eq!(read_text(&big, 1 << 20).unwrap_err(), format!("ypacapy-{}-big.csv is bigger than 1 MB.", std::process::id()));
+        for p in [ok, latin, big] {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }

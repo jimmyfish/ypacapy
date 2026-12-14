@@ -392,7 +392,7 @@ async fn oracle_grid_edits() {
                 let cx = cx();
                 async move { done(run(r, c, cx).await.unwrap()) }
             };
-            let save = |stmts: Vec<String>, table: &str| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts, approval: None, ddl: false, table: table.into() };
+            let save = |stmts: Vec<String>, table: &str| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts, approval: None, ddl: false, table: table.into(), ..Default::default() };
             go(format!(
                 "create table {keyed} (id number(10) primary key, mood varchar2(20));\n\
                  create table {plain} (a number(10), b varchar2(20));\n\

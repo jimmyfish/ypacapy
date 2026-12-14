@@ -37,7 +37,7 @@ pub(super) trait EngineDriver: Sync + 'static {
     }
     /// A table's columns, indexes and foreign keys. Empty by default, as table_columns.
     fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> impl Future<Output = Result<TableInfo, String>> + Send {
-        async { Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None }) }
+        async { Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None, no_rollback: false }) }
     }
     /// Sizes on disk from the catalog (T27). `table`: that table and its indexes; None: every table of `schema`
     /// plus the database's total. Err by default: the engine doesn't report sizes.

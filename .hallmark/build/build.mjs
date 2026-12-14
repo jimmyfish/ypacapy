@@ -24,6 +24,7 @@ import { enumacPages } from "./enumac-pages.mjs";
 import { lintPages } from "./lint-pages.mjs";
 import { fkPages } from "./fk-pages.mjs";
 import { comparePages } from "./compare-pages.mjs";
+import { csvPages } from "./csv-pages.mjs";
 import { SCHEMA, createTable, schemaDdl, MY_ORDERS, listing, objDdl, hlSql } from "./ddl-data.mjs";
 const OUT = new URL("../preview", import.meta.url).pathname;
 
@@ -3777,6 +3778,7 @@ Object.assign(pages, enumacPages({ historySide, savedSide }));
 Object.assign(pages, lintPages({ historySide, savedSide }));
 Object.assign(pages, fkPages({ historySide, savedSide }));
 Object.assign(pages, comparePages({ historySide, savedSide }));
+Object.assign(pages, csvPages({ historySide, savedSide }));
 
 // ---------- Engine icons in capy style (approved 2026-12-07) ----------
 // Each engine as one small flat drawing in its brand colours (capy-glyphs.mjs). Capy style or Previous swaps every icon

@@ -437,7 +437,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
         .and_then(|t| t.time_to_live_description().cloned())
         .filter(|d| d.time_to_live_status() == Some(&TimeToLiveStatus::Enabled))
         .and_then(|d| d.attribute_name().map(String::from));
-    let col = |name: String, primary: bool| TableColumn { ty: s.type_of(&name), name, nullable: !primary, default: None, primary, references: None, mysql: None };
+    let col = |name: String, primary: bool| TableColumn { ty: s.type_of(&name), name, nullable: !primary, default: None, primary, references: None, mysql: None, identity: false };
     let mut columns: Vec<TableColumn> = s.keys().into_iter().map(|(n, _)| col(n, true)).collect();
     columns.extend(s.index_keys().into_iter().map(|n| col(n, false)));
     let mut method = match (s.read_units, s.write_units) {
@@ -457,7 +457,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
         m.extend(i.status.clone());
         indexes.push(TableIndex::new(i.name.clone(), typed_keys(&s, &i.partition, i.sort.as_ref()), m.join(", "), false, false));
     }
-    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None })
+    Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None, no_rollback: false })
 }
 
 /// Sizes (T27), a table's only: DescribeTable's TableSizeBytes, and IndexSizeBytes for each index (read fresh, as

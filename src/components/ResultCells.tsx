@@ -3,8 +3,10 @@ import { memo, useLayoutEffect, useRef, type ReactNode } from "react";
 import { boolOf, tsParts, type Kind } from "../lib/cells";
 import { shellTokens } from "../lib/bson";
 import type { CellDone } from "../lib/edit";
-import { isMod } from "../lib/platform";
+import { isMod, keyLabel } from "../lib/platform";
 import { jsonTokens, type JsonKind } from "../lib/jsonTokens";
+import { fkLabel, fkValues, type FkLink } from "../lib/fk";
+import { MoveUpRight, ico } from "./Icon";
 
 /**
  * The result grid's cells (ResultGrid.tsx): a value drawn by its column's kind, a row of them, and the textbox over a
@@ -43,8 +45,20 @@ function jsonHtml(v: unknown): ReactNode {
   );
 }
 
-function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: { v: string | null; kind: Kind; sel: boolean; ci: number; edited: boolean; editor?: ReactNode; pin?: string; missing?: boolean; dy?: boolean; removed?: boolean }) {
-  const s = (sel ? " cell-sel" : "") + (edited ? " cell-edit" : "") + (pin ? ` ${pin}` : "");
+/** a foreign key's arrow (T31): ResultGrid's click handler opens what it points at */
+function FkGo({ label }: { label: string }) {
+  return (
+    <button type="button" className="fk-go" tabIndex={-1} aria-label={`Open ${label}`} title={`Open ${label}  ${keyLabel("⌥↓")}`}>
+      <MoveUpRight {...ico} />
+    </button>
+  );
+}
+
+/** fk: a foreign key's cell, its arrow's label when there's a value to follow, null when there's none (the cell keeps
+ *  the arrow's room so values line up) */
+function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed, fk }: { v: string | null; kind: Kind; sel: boolean; ci: number; edited: boolean; editor?: ReactNode; pin?: string; missing?: boolean; dy?: boolean; removed?: boolean; fk?: string | null }) {
+  const go = fk ? <FkGo label={fk} /> : null;
+  const s = (sel ? " cell-sel" : "") + (edited ? " cell-edit" : "") + (pin ? ` ${pin}` : "") + (fk ? " fk" : fk === null ? " fk-null" : "");
   // DynamoDB: an attribute this item doesn't have (or one marked to remove, green until saved). Not NULL, which is an
   // attribute whose type is NULL: no pill, a hatch apart from it.
   if (dy && (missing || removed) && !editor) {
@@ -72,24 +86,28 @@ function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: {
     return (
       <td className={`null${kind === "num" ? " num" : ""}${s}`} data-c={ci}>
         <span className="null-pill">null</span>
+        {go}
       </td>
     );
   if (kind === "num")
     return (
       <td className={`num${s}`} data-c={ci}>
         {v}
+        {go}
       </td>
     );
   if (kind === "oid")
     return (
       <td className={`oid${s}`} data-c={ci}>
         {v}
+        {go}
       </td>
     );
   if (kind === "doc" || kind === "arr")
     return (
       <td className={`json${s}`} data-c={ci}>
         <ShellText s={v} />
+        {go}
       </td>
     );
   if (kind === "bool") {
@@ -99,6 +117,7 @@ function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: {
         <td className={`bool${s}`} data-c={ci}>
           {/* both as words: an icon for one and a word for the other read as two kinds of value */}
           <span className={b ? "yes" : "no"}>{b ? "True" : "False"}</span>
+          {go}
         </td>
       );
   }
@@ -111,6 +130,7 @@ function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: {
           {p.d && p.t ? " " : ""}
           {p.t && <span className="t">{p.t}</span>}
           {p.tz && <span className="tz">{p.tz}</span>}
+          {go}
         </td>
       );
   }
@@ -119,6 +139,7 @@ function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: {
       return (
         <td className={`json${s}`} data-c={ci}>
           {jsonHtml(JSON.parse(v))}
+          {go}
         </td>
       );
     } catch {
@@ -134,12 +155,14 @@ function Cell({ v, kind, sel, ci, edited, editor, pin, missing, dy, removed }: {
         <span className="more">
           +{more} line{more > 1 ? "s" : ""}
         </span>
+        {go}
       </td>
     );
   }
   return (
     <td className={s.trim() || undefined} data-c={ci}>
       {v}
+      {go}
     </td>
   );
 }
@@ -160,6 +183,7 @@ export const GridRow = memo(function GridRow({
   dy,
   removed,
   added,
+  fk,
 }: {
   row: (string | null)[];
   /** MongoDB: the cells whose document has no such field */
@@ -184,14 +208,21 @@ export const GridRow = memo(function GridRow({
   removed?: Record<number, true>;
   /** DynamoDB: a new item, not yet saved */
   added?: boolean;
+  /** the foreign keys the grid can follow, by column (T31): one object per page, so the row's memo holds */
+  fk?: Record<number, FkLink>;
 }) {
+  /** a cell's value as shown: the edit if there is one */
+  const at = (i: number) => (changed && i in changed ? changed[i] : row[i]);
   const cls = [deleted ? "row-del" : changed || removed ? "row-edit" : "", added ? "row-new" : "", failed ? "row-fail" : ""].join(" ").trim();
   return (
     <tr aria-selected={selCol >= 0 ? true : undefined} data-n={n} className={cls || undefined}>
       {view.map((i) => {
         const ed = !!changed && i in changed;
         // a value set on an attribute the item didn't have is no longer missing
-        return <Cell key={i} v={ed ? changed![i] : row[i]} kind={kinds[i]} sel={i === selCol} ci={i} edited={ed} editor={i === editCol ? editor : undefined} pin={pins[i]} missing={!ed && missing?.[i]} dy={dy} removed={!ed && !!removed?.[i]} />;
+        // a key's cell: the arrow when every one of the key's values is there (a two-column key needs both)
+        const link = fk?.[i];
+        const vals = link && fkValues(link, at);
+        return <Cell key={i} v={ed ? changed![i] : row[i]} kind={kinds[i]} sel={i === selCol} ci={i} edited={ed} editor={i === editCol ? editor : undefined} pin={pins[i]} missing={!ed && missing?.[i]} dy={dy} removed={!ed && !!removed?.[i]} fk={link ? (vals ? fkLabel(link, vals) : null) : undefined} />;
       })}
     </tr>
   );

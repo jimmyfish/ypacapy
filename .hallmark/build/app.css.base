@@ -9,6 +9,7 @@
 /* Hallmark · waive 24b · .tab-add and .side-toggle margin 2.5px is an optical offset, not spacing · it puts their 32px buttons on the centre line of the tab icons, measured 18.5px up from the bar's foot (18.5 - 16); 2.5px is 5 device pixels on a 2x screen */
 /* Hallmark · waive 39b · .seg button is 24px inside the 28px Rows and Structure switch of the results toolbar · the kit's compact view switch, kept the same size here */
 /* Hallmark · dismissed 3 · the 3px rule on the vertical .divider is its drag grip, the side-by-side divider, not a card stripe */
+/* Hallmark · dismissed 62 · .fk-go (T31) shows on row hover and on the picked cell by CSS alone, no script; the value it opens is in the cell, the cell menu and the inspector at rest */
 /* Hallmark · dismissed 23 · .side-resize::after is a 3px line along the sidebar edge while dragged, far under 5% of the window */
 /* Hallmark · dismissed F1 · the straight quotes in table.html sit inside jsonb cells and the SQL, as the database returned them; typographic quotes would change the value */
 @import url("./tokens.css");

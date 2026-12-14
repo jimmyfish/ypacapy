@@ -58,3 +58,16 @@
 .dy-key-note .ico { flex-shrink: 0; margin-top: 2px; color: var(--color-muted); }
 .grid-foot.dy-foot .grid-add { margin-right: auto; min-height: 28px; }
 .grid-foot.dy-foot .edit-what { margin-right: auto; color: var(--color-muted); font-size: var(--text-sm); }
+/* Following a foreign key (T31): a key's cell keeps room for its arrow, so a value doesn't move when the arrow shows
+   (hover, the picked cell). The inspector's link opens the same peek (FkPeek.css). */
+.grid td.fk, .grid td.fk-null { position: relative; padding-right: 26px; }
+.fk-go { position: absolute; top: 50%; right: 3px; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--color-link); opacity: 0; transform: translateY(-50%); transition: opacity var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.fk-go .ico { width: 14px; height: 14px; }
+.grid tbody tr:hover td.fk .fk-go, .grid td.fk.cell-sel .fk-go { opacity: 1; }
+.fk-go:hover { background: var(--color-accent-soft); }
+.fk-go:active { transform: translateY(calc(-50% + 1px)); }
+.fk-go:focus-visible { opacity: 1; outline: 2px solid var(--color-focus); outline-offset: 0; transition: none; }
+.ins-where .ins-fk { display: inline-flex; align-items: center; gap: var(--space-3xs); justify-self: start; color: var(--color-link); font: var(--text-sm)/1.4 var(--font-mono); }
+.ins-where .ins-fk .ico { width: 13px; height: 13px; }
+.ins-where .ins-fk:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 3px; }
+@media (prefers-reduced-motion: reduce) { .fk-go { transition: none; } }

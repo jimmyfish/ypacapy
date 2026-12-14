@@ -337,20 +337,26 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     // the key columns as JSON arrays: exact whatever the names hold
     let cons = o
         .rows(
-            "select constraint_type, coalesce(constraint_name, ''), to_json(constraint_column_names)::varchar, coalesce(referenced_table, ''), array_to_string(referenced_column_names, ', ') \
+            "select constraint_type, coalesce(constraint_name, ''), to_json(constraint_column_names)::varchar, coalesce(referenced_table, ''), to_json(referenced_column_names)::varchar \
              from duckdb_constraints() where database_name = current_database() and schema_name = $1 and table_name = $2 \
              and constraint_type in ('PRIMARY KEY', 'UNIQUE', 'FOREIGN KEY') order by constraint_index",
             &p,
         )
         .await?;
-    let names = |r: &[Option<String>]| serde_json::from_str::<Vec<String>>(&col(r, 2)).unwrap_or_default();
+    let list = |r: &[Option<String>], i: usize| serde_json::from_str::<Vec<String>>(&col(r, i)).unwrap_or_default();
+    let names = |r: &[Option<String>]| list(r, 2);
     let mut idx: Vec<TableIndex> = vec![];
     let mut fks: Vec<TableKey> = vec![];
     for r in &cons {
         match col(r, 0).as_str() {
             "PRIMARY KEY" => idx.insert(0, TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "primary key".into()), names(r), KEY_INDEX, true, true)),
             "UNIQUE" => idx.push(TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unique".into()), names(r), KEY_INDEX, true, false)),
-            _ => fks.push(TableKey::new(col(r, 1), names(r), format!("{}({})", col(r, 3), col(r, 4)), "")),
+            _ => {
+                // a key references a table of its own schema
+                let to = list(r, 4);
+                let target = FkTarget { schema: schema.to_string(), table: col(r, 3), columns: to.clone() };
+                fks.push(TableKey::new(col(r, 1), names(r), format!("{}({})", col(r, 3), to.join(", ")), "", target))
+            }
         }
     }
     let own = o

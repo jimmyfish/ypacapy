@@ -100,7 +100,7 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
          from all_indexes i join all_ind_columns ic on ic.index_owner = i.owner and ic.index_name = i.index_name \
          where i.table_owner = :1 and i.table_name = :2 order by 4 desc, i.index_name, ic.column_position";
     // one row per column pair, in key order
-    let fks = "select k.constraint_name, case when r.owner = :1 then '' else r.owner || '.' end || r.table_name, k.delete_rule, kc.column_name, rc.column_name \
+    let fks = "select k.constraint_name, case when r.owner = :1 then '' else r.owner || '.' end || r.table_name, k.delete_rule, kc.column_name, rc.column_name, r.owner, r.table_name \
          from all_constraints k join all_constraints r on r.owner = k.r_owner and r.constraint_name = k.r_constraint_name \
          join all_cons_columns kc on kc.owner = k.owner and kc.constraint_name = k.constraint_name \
          join all_cons_columns rc on rc.owner = r.owner and rc.constraint_name = r.constraint_name and rc.position = kc.position \
@@ -112,8 +112,10 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     let keys = grouped(&fks, 3, 3)
         .into_iter()
         .map(|(h, c)| {
-            let to: Vec<String> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
-            TableKey::new(col(h, 0), c, format!("{}({})", col(h, 1), to.join(", ")), col(h, 2))
+            let rows: Vec<_> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).collect();
+            let to: Vec<String> = rows.iter().map(|r| col(r, 4)).collect();
+            let target = FkTarget { schema: col(rows[0], 5), table: col(rows[0], 6), columns: to.clone() };
+            TableKey::new(col(h, 0), c, format!("{}({})", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
     let kind = Some(first(&kind)).filter(|k| !k.is_empty());

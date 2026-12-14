@@ -4,7 +4,8 @@ import { caps } from "../lib/caps";
 import { pageLimit } from "../lib/connDefaults";
 import { ES_REST } from "../lib/esTab";
 import { QD_REST } from "../lib/qdTab";
-import type { Family } from "../lib/engines";
+import { family, type Family } from "../lib/engines";
+import { fkSelect, fkWhere } from "../lib/fk";
 import type { InfoSource, Pager, RestSpec, TabUpdate } from "../lib/tabPages";
 import type { ColMeta, ResultSet, Session } from "../types";
 import { askGuard, docCols, failed, isKind, landRun, uid } from "./kit";
@@ -178,7 +179,7 @@ export const forgetInfoReads = (tabIds: string[]) => {
 
 /** A table tab's reads, the same for every family: its page (through the guard where the family's read asks), its
  *  Info, and a read it makes on its own. */
-export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo" | "tabRead"> => {
+export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo" | "tabRead" | "peekRow"> => {
   const { get, sessionOfTab, tabOf, patchTab, patchSession, readsOf, askDiscard, markLost } = ctx;
   /** a read's update, made from the tab as it is when the read lands (each spec keeps what changed meanwhile) */
   const landOnTab = (tabId: string, update: TabUpdate) => {
@@ -261,6 +262,39 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
       })();
       infoReads.set(tabId, read);
       return read;
+    },
+
+    async peekRow(tabId, link, values, types) {
+      const hit = sessionOfTab(tabId);
+      const conn = hit && get().conns.find((c) => c.id === hit[0]);
+      if (!hit || !conn) return { kind: "error", sql: "", message: "The tab's connection is gone.", says: null };
+      const [connId, s] = hit;
+      const { schema, table } = link.key.target;
+      const sql = fkSelect(conn.engine, link, fkWhere(conn.engine, link, values, types));
+      try {
+        // side by side: the row, and the referenced table's Info for its own keys (one that fails just has none)
+        const [outcome, info] = await Promise.all([
+          api.runQuery({ runId: uid(), connId, database: s.database, schema: s.schema, sql, history: false, label: `${table} · Peek` }).catch(failed),
+          api.tableInfo(connId, s.database, schema, table).catch(() => null),
+        ]);
+        markLost(connId, outcome);
+        switch (outcome.kind) {
+          case "done": {
+            const set = outcome.sets[0];
+            return set?.rows.length ? { kind: "row", sql, set: { ...set, rows: [set.rows[0]], rowids: set.rowids?.slice(0, 1) }, info } : { kind: "none", sql };
+          }
+          case "error":
+            return { kind: "error", sql, message: outcome.message || outcome.title, says: outcome.says };
+          case "cancelled":
+            return { kind: "error", sql, message: `Stopped by the ${family(conn.engine).timeout} timeout`, says: null };
+          case "ask":
+            // a select never asks; said rather than run
+            return { kind: "error", sql, message: "The guard stopped the read.", says: null };
+        }
+      } catch (e) {
+        markLost(connId, e);
+        return { kind: "error", sql, message: errText(e), says: null };
+      }
     },
 
     async tabRead(connId, read) {

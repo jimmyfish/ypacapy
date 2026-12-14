@@ -17,6 +17,7 @@ import { SaveFailure, type SaveError } from "./SaveFailure";
 import { Toolbar } from "./ResultTools";
 import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, Check, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
+import { fkLabel, fkValues, type FkLink, type FollowReq } from "../lib/fk";
 
 export interface ColKey {
   primary?: boolean;
@@ -52,7 +53,8 @@ type Cell = { r: number; c: number };
  * toolbar goes on the pane's subtabs line when the pane has one (ResultTools' ToolbarSlot).
  */
 /** formats: the results' own (MongoDB's, whose cells read from its documents); else the table's, from the rows */
-export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void }) {
+/** follow: a table tab's foreign keys by column (T31); a cell with values gets the arrow, open takes it from there */
+export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, foot, edit, orderBy, onOrderBy, formats: own, follow }: { set: ResultSet; formats?: DocFormats; keys?: Record<string, ColKey>; label: string; exportName: string; lead?: ReactNode; pager?: ReactNode; trail?: ReactNode; foot?: ReactNode; edit?: GridEdit; orderBy?: { col: string; desc?: boolean }; onOrderBy?: (col: string) => void; follow?: { links: Record<number, FkLink>; open: (req: FollowReq) => void } }) {
   const kinds = useMemo(() => set.columns.map((c) => kindOf(c.type)), [set]);
   const target = edit?.target && typeof edit.target === "object" ? edit.target : null;
   // how the changes are written and spoken of: the grid's own (a Redis hash's), else the target engine's (lib/edit.ts)
@@ -323,10 +325,39 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
     true,
   );
 
+  // ---- following a foreign key (T31) ----
+  /** the key of display row dr, column c, and its values as shown (an unsaved edit counts); null: nothing to follow */
+  const fkAt = (dr: number, c: number) => {
+    const r = order[dr];
+    const link = follow?.links[c];
+    if (r === undefined || r >= set.rows.length || !link) return null;
+    const values = fkValues(link, (i) => cur(r, i));
+    return values && { r, link, values };
+  };
+  const tdAt = (dr: number, c: number) => wrap.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${dr + 1}) td[data-c="${c}"]`) ?? null;
+  /** opens what the cell points at, under the cell (toTab: its table's tab instead); false when it points at nothing */
+  const followAt = (dr: number, c: number, toTab = false) => {
+    const at = fkAt(dr, c);
+    const td = tdAt(dr, c);
+    if (!at || !td || !follow) return false;
+    const { r, link, values } = at;
+    const ed = edits.cells[r];
+    // where it started: the row by its primary key's values, else its number
+    const from = pk.length ? `${exportName} ${pk.map((i) => cur(r, i) ?? "null").join(", ")}` : `${exportName} row ${r + 1}`;
+    follow.open({ link, values, types: link.at.map((i) => set.columns[i].type), anchor: td.getBoundingClientRect(), edited: !!ed && link.at.some((i) => i in ed), toTab, from });
+    return true;
+  };
+  const selFk = sel && !editing ? fkAt(sel.r, sel.c) : null;
+
   const onKey = (e: React.KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key === "c" && sel && value !== undefined && window.getSelection()?.isCollapsed !== false) {
       e.preventDefault();
       void copyText(value ?? "", "the value");
+      return;
+    }
+    // ⌥↓ opens what the picked cell points at; any other cell moves down as ↓ does
+    if (e.key === "ArrowDown" && e.altKey && !e.metaKey && !e.ctrlKey && sel && !editing && followAt(sel.r, sel.c)) {
+      e.preventDefault();
       return;
     }
     if (edit && sel && !editing) {
@@ -368,11 +399,14 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
   };
   const onClick = (e: React.MouseEvent) => {
     const at = cellAt(e);
-    if (at) setSel({ r: at.r, c: at.c });
+    if (!at) return;
+    setSel({ r: at.r, c: at.c });
+    // a key's arrow: the peek, or with ⌘ the table's tab
+    if ((e.target as HTMLElement).closest(".fk-go")) followAt(at.r, at.c, isMod(e));
   };
   const onDoubleClick = (e: React.MouseEvent) => {
     const at = cellAt(e);
-    if (!at) return;
+    if (!at || (e.target as HTMLElement).closest(".fk-go")) return;
     window.getSelection()?.removeAllRanges();
     startEdit(at.r, at.c);
   };
@@ -484,7 +518,9 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
       );
     }
     const v = cur(r, c);
+    const fk = fkAt(dr, c);
     return [
+      ...(fk ? [{ label: `Open ${fkLabel(fk.link, fk.values)}`, kbd: keyLabel("⌥↓"), run: back(() => followAt(dr, c)) }, SEP] : []),
       ...edits_,
       { label: "Copy value", kbd: keyLabel("⌘C"), disabled: v === null || v === undefined || missingAt(r, c), run: back(() => v !== null && v !== undefined && void copyText(v, "the value")) },
       // a new item isn't in the result yet: nothing to copy as a row
@@ -617,6 +653,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
                   dy={dyLook}
                   removed={edits.removed?.[ri]}
                   added={!!rec}
+                  fk={follow?.links}
                 />
               );
             })}
@@ -630,6 +667,12 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, trail, f
             <span className="ins-col">{col.name}</span>
             <span className="ins-type">{col.key ? `${col.type}, ${col.key} key` : col.type}</span>
             <span className="ins-row">row {order[sel.r] + 1}</span>
+            {selFk && (
+              <button type="button" className="link ins-fk" title={`Open the row  ${keyLabel("⌥↓")}`} onClick={() => followAt(sel.r, sel.c)}>
+                <Link {...ico} />
+                <span>{`${selFk.link.key.target.table}.${selFk.link.key.target.columns.join(", ")}`}</span>
+              </button>
+            )}
             {(order[sel.r] >= set.rows.length ? !selMissing : !!edits.cells[order[sel.r]] && sel.c in edits.cells[order[sel.r]]) && <span className="ins-edited">edited</span>}
             {removedAt(order[sel.r], sel.c) && <span className="ins-edited">to remove</span>}
             {edits.deleted[order[sel.r]] && <span className="ins-deleted">to delete</span>}

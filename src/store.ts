@@ -449,19 +449,28 @@ export const useStore = create<State>()((set, get) => {
       api.saveQueryVars(id, vars).catch((e) => get().showToast(errText(e)));
     },
 
-    openTable(schema, table) {
+    openTable(schema, table, opts = {}) {
       const id = get().currentId;
       if (!id) return;
       const s = get().sessions[id];
       const hit = s.tabs.find((t) => t.kind === "table" && t.schema === schema && t.table === table);
       if (hit) {
         patchSession(id, () => ({ activeTabId: hit.id }));
+        const where = opts.where;
+        if (where === undefined) return;
+        // an FK followed to an open tab: its where, from the first page in the table's own order; the where only
+        // changes once its unsaved edits are dropped, so Keep leaves the tab as it was
+        const go = () => {
+          patchTab(hit.id, "table", { where, offset: 0, order: undefined });
+          void get().readTable(hit.id, { discard: true, order: null });
+        };
+        if (!askDiscard(hit.id, go)) go();
         return;
       }
       // what the tree says it is, where its schema is read: an engine that reads rowids reads them for a table only,
       // so its first page needn't wait for the Info to say
       const treeKind = s.tree[schema]?.data?.tables.find((x) => x.name === table)?.kind;
-      const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: "", offset: 0, view: "rows", run: { status: "idle" } };
+      const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: opts.where ?? "", offset: 0, view: "rows", run: { status: "idle" } };
       patchSession(id, (x) => ({ tabs: [...x.tabs, t], activeTabId: t.id }));
       // side by side: a page that needs the Info first (families.ts) waits on this same read, never a second one
       // keepView: the first page doesn't take the tab back to its rows, so Show sizes and Show DDL can open it on theirs

@@ -2655,3 +2655,65 @@ span.xp-caret { cursor: default; }
 .ea-tip code, .ea-fix code { font-family: var(--font-mono); }
 .ea-fix { justify-self: start; gap: var(--space-2xs); color: var(--color-link); }
 .ea-fix .ico { width: 14px; height: 14px; }
+
+/* ---------- Follow a foreign key (T31, proposal): the FK cell's arrow, the peek of the row it points at ---------- */
+/* the cell keeps room for its arrow, so a value doesn't move when the arrow shows */
+.grid td.fk, .grid td.fk-null { position: relative; padding-right: 26px; }
+.fk-go { position: absolute; top: 50%; right: 3px; display: inline-grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--color-link); opacity: 0; transform: translateY(-50%); transition: opacity var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
+.fk-go .ico { width: 14px; height: 14px; }
+.grid tbody tr:hover td.fk .fk-go, .grid td.fk.cell-sel .fk-go { opacity: 1; }
+.fk-go:hover { background: var(--color-accent-soft); }
+.fk-go:active { transform: translateY(calc(-50% + 1px)); }
+.fk-go:focus-visible { opacity: 1; outline: 2px solid var(--color-focus); outline-offset: 0; transition: none; }
+.ins-fk { display: inline-flex; align-items: center; gap: var(--space-3xs); justify-self: start; color: var(--color-link); font: var(--text-sm)/1.4 var(--font-mono); }
+.ins-fk .ico { width: 13px; height: 13px; }
+.ins-fk[hidden] { display: none; }
+.ins-fk:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; border-radius: 3px; }
+
+.fk-peek { position: fixed; z-index: var(--z-dropdown); width: 420px; max-width: calc(100vw - 16px); max-height: min(520px, var(--fk-max, 520px)); display: flex; flex-direction: column; border-radius: 10px; background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 6px var(--color-shadow), 0 12px 28px var(--color-shadow), 0 28px 64px var(--color-shadow); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
+/* visible by default: it fades in from @starting-style and out through data-closing */
+@starting-style { .fk-peek { opacity: 0; transform: translateY(-4px); } }
+.fk-peek[data-closing] { opacity: 0; transform: translateY(-4px); }
+.fk-peek[hidden] { display: none; }
+.fk-head { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); }
+.fk-head h2 { flex: 1; min-width: 0; max-width: none; display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: break-word; }
+.fk-where { color: var(--color-ink-2); font: 400 var(--text-sm)/1.4 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fk-head .icon-btn[hidden] { display: none; }
+.fk-trail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3xs); padding: var(--space-2xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-3); font: var(--text-sm)/1.5 var(--font-mono); }
+.fk-trail[hidden] { display: none; }
+.fk-crumb { color: var(--color-muted); }
+.fk-crumb.link { color: var(--color-link); }
+.fk-crumb[aria-current] { color: var(--color-ink); }
+.fk-sep { width: 12px; height: 12px; color: var(--color-placeholder); }
+.fk-note { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper)); color: var(--color-ink); font-size: var(--text-sm); }
+.fk-note .ico { width: 14px; height: 1.45em; color: var(--color-ok); }
+.fk-note[hidden] { display: none; }
+.fk-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
+.fk-body::-webkit-scrollbar { display: none; }
+.fk-pane[hidden] { display: none; }
+.fk-pane[data-fk="loading"] { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-lg) var(--space-sm); color: var(--color-muted); }
+.fk-pane[data-fk="loading"] .spinner { width: 14px; height: 14px; }
+.fk-pane--empty { padding: var(--space-md) var(--space-sm); }
+.fk-row { margin: 0; padding: var(--space-3xs) 0; }
+.fk-kv { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: baseline; gap: var(--space-sm); padding: var(--space-3xs) var(--space-sm); }
+.fk-kv:hover { background: var(--color-paper-3); }
+.fk-kv dt { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
+.fk-kv dt > span:not(.col-key) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fk-kv dt .t-ico { width: 13px; height: 13px; color: var(--color-placeholder); }
+.fk-kv dt .k-ico { width: 12px; height: 12px; color: var(--color-muted); }
+.fk-kv dd { display: flex; align-items: baseline; gap: var(--space-2xs); min-width: 0; margin: 0; color: var(--color-ink); font: var(--text-table)/1.5 var(--font-table); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.fk-kv dd.fk-long { display: block; }
+.fk-kv .fk-t { color: var(--color-ink-2); }
+.fk-kv .fk-tz, .fk-kv .fk-json { color: var(--color-muted); }
+.fk-bool { font-weight: 700; }
+.fk-bool.yes { color: var(--color-ok); }
+.fk-bool.no { color: var(--tag-alizarin); }
+.fk-go--in { position: static; opacity: 1; transform: none; }
+.fk-go--in:active { transform: translateY(1px); }
+.fk-foot { display: flex; align-items: baseline; gap: var(--space-sm); margin: 0; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); border-top: 1px solid var(--color-rule); color: var(--color-muted); font-size: var(--text-xs); }
+.fk-foot code { flex: 1; min-width: 0; font: var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.fk-copy { flex-shrink: 0; align-self: center; width: 28px; height: 28px; }
+.fk-copy .ico { width: 14px; height: 14px; }
+.fk-work[hidden] { display: none; }
+.tab[hidden] { display: none; }
+@media (prefers-reduced-motion: reduce) { .fk-peek { transform: none; transition: opacity var(--dur-micro) linear; } .fk-go { transition: none; } }

@@ -222,6 +222,25 @@ pub struct TableKey {
     /// "other.x, y", as the tab shows it
     pub(in crate::db) references: String,
     pub(in crate::db) on_delete: String,
+    /// the referencing columns, in key order, as a list (pairs with target.columns)
+    pub(in crate::db) from: Vec<String>,
+    /// the referenced table and columns, for following the key from a row
+    pub(in crate::db) target: FkTarget,
+}
+
+/// Where a foreign key points, as names the app can query with (the references text differs per engine)
+#[derive(Serialize, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
+#[serde(rename_all = "camelCase")]
+pub struct FkTarget {
+    /// the referenced table's schema, as the app names schemas for this engine (the value a table tab's `schema` holds):
+    /// PostgreSQL/CockroachDB/Supabase the namespace, MySQL/MariaDB the database (REFERENCED_TABLE_SCHEMA),
+    /// SQLite the same schema as the referencing table, DuckDB the same schema, Oracle the owner, SQL Server the schema
+    pub(in crate::db) schema: String,
+    /// the referenced table's own name, unquoted
+    pub(in crate::db) table: String,
+    /// the referenced columns, in key order, unquoted (pairs with TableKey.from)
+    pub(in crate::db) columns: Vec<String>,
 }
 
 /// A list as the app shows it: "a, b"
@@ -266,8 +285,8 @@ impl TableIndex {
 }
 
 impl TableKey {
-    pub(in crate::db) fn new(name: impl Into<String>, column: Vec<String>, references: impl Into<String>, on_delete: impl Into<String>) -> Self {
-        TableKey { name: name.into(), column, references: references.into(), on_delete: on_delete.into() }
+    pub(in crate::db) fn new(name: impl Into<String>, column: Vec<String>, references: impl Into<String>, on_delete: impl Into<String>, target: FkTarget) -> Self {
+        TableKey { name: name.into(), from: column.clone(), column, references: references.into(), on_delete: on_delete.into(), target }
     }
 }
 

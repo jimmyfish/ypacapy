@@ -208,8 +208,11 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
             "select con.conname::text, \
              array_to_json(array(select a.attname::text from unnest(con.conkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.n order by u.o))::text, \
              con.confrelid::regclass::text || '.' || array_to_string(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o), ', '), \
-             case con.confdeltype when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade' when 'n' then 'set null' when 'd' then 'set default' else '' end \
-             from pg_constraint con where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
+             case con.confdeltype when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade' when 'n' then 'set null' when 'd' then 'set default' else '' end, \
+             rn.nspname::text, rc.relname::text, \
+             array_to_json(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o))::text \
+             from pg_constraint con join pg_class rc on rc.oid = con.confrelid join pg_namespace rn on rn.oid = rc.relnamespace \
+             where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
         ),
         &[s, t],
     )
@@ -217,7 +220,9 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
     Ok(build_info(
         cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect(),
         idx.iter().map(|r| TableIndex::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),
-        fks.iter().map(|r| TableKey::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), col(r, 3))).collect(),
+        fks.iter()
+            .map(|r| TableKey::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), col(r, 3), FkTarget { schema: col(r, 4), table: col(r, 5), columns: names_of(&col(r, 6)) }))
+            .collect(),
     ))
 }
 
@@ -243,7 +248,7 @@ pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool)
     let fks = catalog(
         pool,
         "select cast(k.CONSTRAINT_NAME as char), cast(k.REFERENCED_TABLE_NAME as char), cast(lower(r.DELETE_RULE) as char), \
-         cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char) \
+         cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char) \
          from information_schema.KEY_COLUMN_USAGE k join information_schema.REFERENTIAL_CONSTRAINTS r \
          on r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA and r.CONSTRAINT_NAME = k.CONSTRAINT_NAME and r.TABLE_NAME = k.TABLE_NAME \
          where k.TABLE_SCHEMA = ? and k.TABLE_NAME = ? and k.REFERENCED_TABLE_NAME is not null \
@@ -264,8 +269,10 @@ pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool)
     let keys = grouped(&fks, 3, 3)
         .into_iter()
         .map(|(h, c)| {
-            let to: Vec<String> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
-            TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2))
+            let rows: Vec<_> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).collect();
+            let to: Vec<String> = rows.iter().map(|r| col(r, 4)).collect();
+            let target = FkTarget { schema: col(rows[0], 5), table: col(h, 1), columns: to.clone() };
+            TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
     Ok(build_info(columns, indexes, keys))
@@ -291,15 +298,19 @@ pub(in crate::db) async fn lite_info(pool: &Pool, s: &str, t: &str) -> Result<Ta
         idx.insert(0, TableIndex::new("primary key", pk, "rowid", true, true));
     }
     let fk_rows = catalog(pool, "select id, \"table\", on_delete, \"from\", \"to\" from pragma_foreign_key_list(?2, ?1) order by id, seq", &[s, t]).await?;
-    let fks = grouped(&fk_rows, 1, 3)
-        .into_iter()
-        .map(|(h, from)| {
-            let to: Vec<String> = fk_rows.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
-            let first = fk_rows.iter().find(|r| col(r, 0) == col(h, 0));
-            let (table, on_delete) = first.map(|r| (col(r, 1), col(r, 2).to_lowercase())).unwrap_or_default();
-            TableKey::new(format!("fk_{}", col(h, 0)), from, format!("{table}.{}", to.join(", ")), on_delete)
-        })
-        .collect();
+    let mut fks = vec![];
+    for (h, from) in grouped(&fk_rows, 1, 3) {
+        let mut to: Vec<String> = fk_rows.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
+        let first = fk_rows.iter().find(|r| col(r, 0) == col(h, 0));
+        let (table, on_delete) = first.map(|r| (col(r, 1), col(r, 2).to_lowercase())).unwrap_or_default();
+        // `references parent` with no column list: "to" is null, the key is the parent's primary key
+        if to.iter().all(|c| c.is_empty()) {
+            let p = catalog(pool, "select name from pragma_table_info(?2, ?1) where pk > 0 order by pk", &[s, &table]).await?;
+            to = p.iter().map(|r| col(r, 0)).collect();
+        }
+        let target = FkTarget { schema: s.to_string(), table: table.clone(), columns: to.clone() };
+        fks.push(TableKey::new(format!("fk_{}", col(h, 0)), from, format!("{table}.{}", to.join(", ")), on_delete, target));
+    }
     Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1).to_lowercase(), col(r, 2) == "0", r.get(3).cloned().flatten(), None)).collect(), idx, fks))
 }
 

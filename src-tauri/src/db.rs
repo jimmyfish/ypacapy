@@ -568,6 +568,8 @@ pub fn start_heartbeat(app: AppHandle) {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod fk_tests;
+#[cfg(test)]
 mod seed_tests;
 #[cfg(test)]
 mod host_tests;

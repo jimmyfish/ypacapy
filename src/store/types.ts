@@ -3,6 +3,7 @@ import type { Edits } from "../lib/edit";
 import type { ColDraft } from "../lib/alter";
 import type { RestSpec } from "../lib/tabPages";
 import type { VarValue } from "../lib/vars";
+import type { FkLink, PeekResult } from "../lib/fk";
 import type { FamilyReads } from "./families";
 import type { Approval, Ask, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
@@ -247,7 +248,10 @@ export interface State {
   newQueryTab(sql?: string, title?: string, saved?: Saved): string;
   /** query variables (T33): the values a run filled in, kept with the tab and, when it's a saved query, with that */
   keepVars(tabId: string, values: Record<string, VarValue>): void;
-  openTable(schema: string, table: string): void;
+  /** a table's tab, the open one brought forward or a new one read now. where (an FK followed to its tab, T31): the
+   *  tab reads with that where from its first page, in the table's own order; an open tab's unsaved edits are asked
+   *  about first */
+  openTable(schema: string, table: string, opts?: { where?: string }): void;
   /** ER diagram of a schema (origin null) or of a table and its links: a saved one opens as saved, else the picker */
   openDiagram(schema: string, origin: string | null): void;
   /** the picker's Show (the picked tables) or Cancel (null) */
@@ -296,6 +300,9 @@ export interface State {
   /** order: a column head clicked (null: back to the table's own order); set only once unsaved edits are dropped */
   /** keepView: the read leaves the tab's view as it is (a new tab's first page: Show sizes or Show DDL put it on its view) */
   readTable(tabId: string, opts?: { offset?: number; approval?: Approval; discard?: boolean; order?: TableOrder | null; keepView?: boolean }): Promise<void>;
+  /** a table tab's FK peek (T31): the referenced row, one select of one row on the tab's connection, with the referenced
+   *  table's Info beside it (its failure: info null). Out of history; run on a click only */
+  peekRow(tabId: string, link: FkLink, values: string[], types: string[]): Promise<PeekResult>;
   /**
    * MongoDB, a collection tab: one write built from the JSON view (updateOne, deleteOne or insertOne on a document),
    * run as the console runs mongosh, so the write guard asks first. On success the page is read again. Resolves to

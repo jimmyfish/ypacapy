@@ -203,7 +203,7 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
         &open,
         &format!(
             "select fk.name, case when r.schema_id = schema_id(@P1) then '' else schema_name(r.schema_id) + '.' end + r.name, \
-             lower(replace(fk.delete_referential_action_desc, '_', ' ')), pc.name, rc.name \
+             lower(replace(fk.delete_referential_action_desc, '_', ' ')), pc.name, rc.name, schema_name(r.schema_id), r.name \
              from sys.foreign_keys fk join sys.objects r on r.object_id = fk.referenced_object_id \
              join sys.foreign_key_columns fc on fc.constraint_object_id = fk.object_id \
              join sys.columns pc on pc.object_id = fc.parent_object_id and pc.column_id = fc.parent_column_id \
@@ -220,8 +220,10 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
     let keys = grouped(&fks, 3, 3)
         .into_iter()
         .map(|(h, c)| {
-            let to: Vec<String> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).map(|r| col(r, 4)).collect();
-            TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2))
+            let rows: Vec<_> = fks.iter().filter(|r| col(r, 0) == col(h, 0)).collect();
+            let to: Vec<String> = rows.iter().map(|r| col(r, 4)).collect();
+            let target = FkTarget { schema: col(rows[0], 5), table: col(rows[0], 6), columns: to.clone() };
+            TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
     Ok(build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys))

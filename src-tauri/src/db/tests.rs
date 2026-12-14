@@ -584,7 +584,10 @@ fn col_row(name: &str) -> ColRow {
 fn table_info_marks_every_column_of_a_composite_key() {
     let cols = vec![col_row("a"), col_row("b"), col_row("c"), col_row("d")];
     let idx = vec![TableIndex::new("t_pkey", names(&["a", "b"]), "btree", true, true), TableIndex::new("t_d", names(&["d"]), "btree", false, false)];
-    let fks = vec![TableKey::new("fk", names(&["a", "b"]), "other(x, y)", "NO ACTION"), TableKey::new("fk_c", names(&["c"]), "users(id)", "CASCADE")];
+    let fks = vec![
+        TableKey::new("fk", names(&["a", "b"]), "other(x, y)", "NO ACTION", FkTarget { schema: "public".into(), table: "other".into(), columns: names(&["x", "y"]) }),
+        TableKey::new("fk_c", names(&["c"]), "users(id)", "CASCADE", FkTarget { schema: "public".into(), table: "users".into(), columns: names(&["id"]) }),
+    ];
     let info = build_info(cols, idx, fks);
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
     assert_eq!(col("a").references.as_deref(), Some("other(x, y)"));
@@ -614,7 +617,7 @@ fn table_info_single_column_key() {
     let info = build_info(
         vec![col_row("id"), col_row("user_id")],
         vec![TableIndex::new("pk", names(&["id"]), "btree", true, true)],
-        vec![TableKey::new("fk_user", names(&["user_id"]), "users(id)", "NO ACTION")],
+        vec![TableKey::new("fk_user", names(&["user_id"]), "users(id)", "NO ACTION", FkTarget { schema: "public".into(), table: "users".into(), columns: names(&["id"]) })],
     );
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
     assert!(col("id").primary);

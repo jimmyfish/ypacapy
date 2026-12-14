@@ -1,5 +1,5 @@
 import "./TablePane.css";
-import { useEffect, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
 import { estimate } from "../lib/cells";
 import { tableKey, tableSelect } from "../lib/sql";
@@ -22,6 +22,8 @@ import { ChevronRight, CircleAlert, Info, KeyRound, Link, RotateCcw, Rows3, Scan
 import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
+import { fkLinks, fkWhere, type FollowReq } from "../lib/fk";
+import { FkPeek } from "./FkPeek";
 
 const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -47,6 +49,19 @@ export function TablePane({ tab }: { tab: TableTab }) {
 
   // ⌘↵ re-reads the rows
   useRunKey(() => void st.readTable(tab.id));
+
+  // following a foreign key (T31): the page's key columns get an arrow; the peek belongs to the rows it opened from,
+  // so a new read closes it
+  const links = useMemo(() => fkLinks(tab.info, set?.columns ?? []), [tab.info, set?.columns]);
+  const pane = useRef<HTMLDivElement>(null);
+  const [peekAt, setPeekAt] = useState<{ set: ResultSet; req: FollowReq } | null>(null);
+  const peek = set && peekAt?.set === set ? peekAt.req : null;
+  const closePeek = useCallback(() => {
+    setPeekAt(null);
+    // back on the grid, unless the focus went on somewhere else (a click outside)
+    const a = document.activeElement;
+    if (!a || a === document.body || a.closest(".fk-peek")) pane.current?.querySelector<HTMLElement>(".grid-wrap")?.focus({ preventScroll: true });
+  }, []);
 
   // the DDL view (T28) reads the table's DDL when it shows with none; asked: a read is on its way (Try again starts its
   // own), so showing the view again meanwhile doesn't read it twice
@@ -129,6 +144,17 @@ export function TablePane({ tab }: { tab: TableTab }) {
             }}
             label={`${Rows} of ${tab.table}`}
             exportName={tab.table}
+            follow={
+              shownSet === set && Object.keys(links).length
+                ? {
+                    links,
+                    open: (req) => {
+                      if (req.toTab) st.openTable(req.link.key.target.schema, req.link.key.target.table, { where: fkWhere(conn.engine, req.link, req.values, req.types) });
+                      else if (set) setPeekAt({ set, req });
+                    },
+                  }
+                : undefined
+            }
             pager={
               <Pager
                 lead={<RowPick tab={tab} rowLimit={rowLimit} label={Rows} />}
@@ -345,7 +371,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const scans = can.itemReads?.scans;
 
   return (
-    <div className="work-body">
+    <div className="work-body" ref={pane}>
       <div className="request-line">
         <div className="url-field">
           <span className="where-k">where</span>
@@ -424,6 +450,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       >
         <ToolbarSlot at={at}>{view === "rows" ? rowsBody : structure}</ToolbarSlot>
       </TabFrame>
+      <FkPeek tabId={tab.id} engine={conn.engine} req={view === "rows" ? peek : null} onClose={closePeek} />
     </div>
   );
 }

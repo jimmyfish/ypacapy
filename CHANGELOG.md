@@ -4,6 +4,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.7] - 2026-12-14
+
 ### Added
 
 - **SSH tunnel.** The connection dialog has an SSH tab: turn on Connect through an SSH server, and Host and Port on General become the database as that server sees it. Sign in with a key file (its passphrase in the keychain), a password or your SSH agent. Pick a Host from `~/.ssh/config` to fill the fields, or paste the `ssh -L …` command you already use: it fills the SSH tab, and General's Host and Port from `-L`. The host key is checked against `~/.ssh/known_hosts`: a new one shows its fingerprint and asks, and Trust adds it there; a changed one stops before anything is sent, and Remove the old key takes that host's lines out (the file as it was stays in `known_hosts.old`). Every network engine goes through it except DynamoDB; a MongoDB SRV name can't, and through a tunnel MongoDB talks to the one host you gave. TLS still checks the database's real host name, except Oracle's TCPS, which checks the certificate but not its name. Closing the connection closes the tunnel. One SSH server per connection for now, no jump hosts.
@@ -281,7 +283,8 @@ First release.
 - **About dialog.** Shows the version, the update state and, in dev builds, the git commit, branch and tag.
 - **Release pipeline.** GitHub Actions builds Apple silicon and Intel bundles from a version tag into a draft release, with `latest.json` for the updater. The notes are taken from this file.
 
-[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.6...HEAD
+[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.7...HEAD
+[0.1.7]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.7
 [0.1.6]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6
 [0.1.5]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.5
 [0.1.4]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.4

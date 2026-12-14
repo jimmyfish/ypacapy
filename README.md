@@ -28,6 +28,8 @@ Everything's on the [latest release](https://github.com/jimmyfish/ypacapy/releas
 xattr -cr /Applications/ypacapy.app
 ```
 
+Windows and Linux builds are paused for now: 0.1.7 is macOS only, so take those from [0.1.6](https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6).
+
 **Windows** (x64 or Arm64). Run `ypacapy_<version>_x64-setup.exe` (or `_arm64-setup.exe`). It isn't code-signed, so SmartScreen will stop it the first time: click **More info**, then **Run anyway**. It installs for your user only, no admin needed, and fetches WebView2 if Windows doesn't have it already. Passwords go in Credential Manager.
 
 **Linux** (x86_64). Take the `.deb` (Debian, Ubuntu), the `.rpm` (Fedora, openSUSE) or the `.AppImage` (anything else):
@@ -74,6 +76,10 @@ ER diagrams (pick tables, save the layout, export PNG / Mermaid / DBML / drawio)
 
 DDL for a table, view, routine, schema or whole database, read from the catalog (Copy, Save as .sql, Open in a console) on PostgreSQL, Supabase, CockroachDB, MySQL/MariaDB, SQLite, SQL Server, Oracle, DuckDB, ClickHouse and Cassandra. Table and schema sizes from the catalog, only when you ask, on PostgreSQL, Supabase, MySQL/MariaDB, SQL Server, Oracle, ClickHouse, DynamoDB and MongoDB; SQLite and DuckDB show the file's size.
 
+EXPLAIN plans as a tree with each step's cost, rows and share (`⇧⌘E`; Run with ANALYZE rolls writes back) on PostgreSQL, Supabase, CockroachDB, MySQL/MariaDB, SQLite and DuckDB. Query variables (`:name`, `${name}`) ask for their values before Run, and enum columns get their labels in autocomplete. Typos, unknown tables and unknown columns are underlined before you run, judged only from what's already loaded.
+
+Follow a foreign key to the row it points at (`⌥↓`), and import a CSV into a table in one transaction, checked row by row first, on PostgreSQL, Supabase, CockroachDB, MySQL/MariaDB, SQLite, DuckDB, SQL Server and Oracle. Schema compare between two connections of the same engine writes the script that makes one match the other, and never runs it, on every engine with DDL.
+
 ## <img src="docs/assets/icons/shield-check.svg" width="24" height="24" align="top" alt="" /> Write guard
 
 | Level | Before a protected statement |
@@ -93,7 +99,10 @@ DDL for a table, view, routine, schema or whole database, read from the catalog 
 | --- | --- |
 | `⌘↵` / `⇧⌘↵` | Run statement at cursor / whole editor |
 | `⌘T` / `⌘W` | New / close tab |
+| `⇧⌘W` | Close the connection in front |
 | `⌘P` / `⇧⌘P` | Quick open a table, view or tab / run an action |
+| `⇧⌘E` | Explain the statement at cursor |
+| `⌥↓` | Follow the picked cell's foreign key |
 | `⌘S` | Save query, grid edits or diagram layout |
 | `⌘/` | Toggle comment |
 | `⌘J` | Console history |

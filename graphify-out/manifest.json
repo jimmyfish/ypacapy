@@ -12,15 +12,15 @@
     "semantic_hash": ""
   },
   "package.json": {
-    "mtime": 1797012341.2571602,
-    "seen": 1797012412.4896991,
-    "ast_hash": "74ed8c338919c0380d55251621927db4",
+    "mtime": 1797238009.4372199,
+    "seen": 1797238042.468462,
+    "ast_hash": "d2c0dd90d5de5e47e930c504bf9f9075",
     "semantic_hash": ""
   },
   "src-tauri/Cargo.toml": {
-    "mtime": 1797149993.6970024,
-    "seen": 1797150305.769901,
-    "ast_hash": "ae3801b82b7af69efbd5e92fb13590dc",
+    "mtime": 1797238009.4402854,
+    "seen": 1797238042.4684632,
+    "ast_hash": "820526d5180565d7dacf93b6d6ac667c",
     "semantic_hash": ""
   },
   "src-tauri/build.rs": {
@@ -96,9 +96,9 @@
     "semantic_hash": ""
   },
   "src-tauri/tauri.conf.json": {
-    "mtime": 1796895408.0441322,
-    "seen": 1796895482.2261791,
-    "ast_hash": "c832f595cceace60a14f28f756a8212b",
+    "mtime": 1797238009.437776,
+    "seen": 1797238042.472279,
+    "ast_hash": "add1c36143b49a8f0e13e6c3e74a8d17",
     "semantic_hash": ""
   },
   "src/App.tsx": {
@@ -384,15 +384,15 @@
     "semantic_hash": ""
   },
   "CHANGELOG.md": {
-    "mtime": 1797237156.9248352,
-    "seen": 1797237163.702249,
-    "ast_hash": "2fdb7608442a2e8c5f6f7ab9f8d7a705",
+    "mtime": 1797238009.4657924,
+    "seen": 1797238042.4827242,
+    "ast_hash": "5bfb47affcb51a6ce2458305214de378",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797150398.3017893,
-    "seen": 1797150433.099937,
-    "ast_hash": "b6883fefdff21ce5aaa8f284ad4ebc8e",
+    "mtime": 1797238030.6422067,
+    "seen": 1797238042.482754,
+    "ast_hash": "255dc4ff4b0bc1062c3cb455f2af00b4",
     "semantic_hash": ""
   },
   "docs/assets/icons/code-xml.svg": {
@@ -2910,9 +2910,9 @@
     "semantic_hash": ""
   },
   "TODO.md": {
-    "mtime": 1797237156.9251583,
-    "seen": 1797237163.702281,
-    "ast_hash": "45f6bc33bc7dfb0af92bc17b9c5d6259",
+    "mtime": 1797237426.8694637,
+    "seen": 1797238042.4827552,
+    "ast_hash": "4e7c2097d890f77186b4323f9db5ac7b",
     "semantic_hash": ""
   },
   "src/bindings/Target.ts": {
@@ -4815,6 +4815,12 @@
     "mtime": 1797236927.1520457,
     "seen": 1797237163.693969,
     "ast_hash": "22e52954b29a372c358fce86737499dd",
+    "semantic_hash": ""
+  },
+  ".hallmark/preview/compare.html": {
+    "mtime": 1797236172.5126884,
+    "seen": 1797238042.4821131,
+    "ast_hash": "7a4dd598b5c97959cc8094b4f7c4f919",
     "semantic_hash": ""
   }
 }

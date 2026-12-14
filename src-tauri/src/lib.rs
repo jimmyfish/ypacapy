@@ -21,12 +21,13 @@ mod menu {
     use tauri::{AppHandle, Emitter, Manager, Runtime};
 
     pub const CLOSE_TAB: &str = "close_tab";
+    pub const CLOSE_CONN: &str = "close_conn";
     pub const CLOSE_WINDOW: &str = "close_window";
     pub const SETTINGS: &str = "settings";
     pub const ABOUT: &str = "about";
     pub const CHECK_UPDATES: &str = "check_updates";
 
-    /// ⌘W closes the tab (handled by the frontend), "Close Window" moves to ⇧⌘W.
+    /// ⌘W closes the tab, ⇧⌘W the connection in front (both handled by the frontend); "Close Window" has no key.
     pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
         let pkg = app.package_info();
 
@@ -57,7 +58,8 @@ mod menu {
             true,
             &[
                 &MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?,
-                &MenuItem::with_id(app, CLOSE_WINDOW, "Close Window", true, Some("CmdOrCtrl+Shift+W"))?,
+                &MenuItem::with_id(app, CLOSE_CONN, "Close Connection", true, Some("CmdOrCtrl+Shift+W"))?,
+                &MenuItem::with_id(app, CLOSE_WINDOW, "Close Window", true, None::<&str>)?,
             ],
         )?;
 
@@ -87,6 +89,9 @@ mod menu {
         match event.id().as_ref() {
             CLOSE_TAB => {
                 let _ = app.emit("menu:close-tab", ());
+            }
+            CLOSE_CONN => {
+                let _ = app.emit("menu:close-conn", ());
             }
             SETTINGS => {
                 let _ = app.emit("menu:settings", ());

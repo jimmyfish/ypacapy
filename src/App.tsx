@@ -47,6 +47,12 @@ function closeTabOrModal() {
     if (ses?.activeTabId) s.closeTab(ses.activeTabId);
   }
 }
+/** Close connection (⇧⌘W from the native menu on macOS, Ctrl+Shift+W on Windows/Linux): an open dialog closes first. */
+function closeConnOrModal() {
+  const s = useStore.getState();
+  if (topModal(s)) s.closeModal();
+  else if (s.view === "conn" && s.currentId) void s.closeConn(s.currentId);
+}
 /** Settings (⌘, from the native menu on macOS, Ctrl+, on Windows/Linux). */
 const openSettings = () => useStore.getState().openModal({ kind: "settings" });
 
@@ -264,12 +270,17 @@ export default function App() {
     void useUpdates.getState().check({ quiet: true });
   }, [loaded]);
 
-  // app-wide keys: ⌘T new query, ⌘\ sidebar, ⌘S save, ⌘P quick open, ⇧⌘P actions; ⌘W and ⌘, come from the native menu
+  // app-wide keys: ⌘T new query, ⌘\ sidebar, ⌘S save, ⌘P quick open, ⇧⌘P actions; ⌘W, ⇧⌘W and ⌘, come from the native menu
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState();
       if (!isMod(e)) return;
-      // no app menu on Windows/Linux: Ctrl+W and Ctrl+, do what the macOS menu items do
+      // no app menu on Windows/Linux: Ctrl+W, Ctrl+Shift+W and Ctrl+, do what the macOS menu items do
+      if (!isMac && !isOtherMod(e) && !e.altKey && e.shiftKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        closeConnOrModal();
+        return;
+      }
       if (!isMac && !isOtherMod(e) && !e.altKey && !e.shiftKey) {
         const k = e.key.toLowerCase();
         if (k === "w" || k === ",") {
@@ -305,6 +316,7 @@ export default function App() {
   useEffect(() => {
     const offs = [
       listen("menu:close-tab", closeTabOrModal),
+      listen("menu:close-conn", closeConnOrModal),
       listen("menu:settings", openSettings),
       // the heartbeat's word on each open connection: the status on its tab and in the sidebar
       listen<{ id: string; state: Link }>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),

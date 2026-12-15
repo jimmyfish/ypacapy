@@ -10,6 +10,8 @@ import type { TestLine } from "../lib/testLine";
 import type { ConnDraft } from "../lib/connDraft";
 import type { Conn, Engine } from "../types";
 import { Check, CircleAlert, CircleCheck, TriangleAlert, ico } from "./Icon";
+import { BAD_SIGNATURE, driverNeed } from "../lib/driverApi";
+import { jobPct, useDrivers } from "../drivers";
 
 /** The Connect dialog's Test connection: the line under the tabs, and the test it runs. The engines' own words in
  *  the line are reached through connSpec's test (testing, ok and fail). */
@@ -97,12 +99,42 @@ export function useConnTest() {
       else setLine(through(spec.test?.ok?.(c, r) ?? { kind: "ok", text: `Connected to ${r.server} in ${r.ms} ms${r.note ? `. ${r.note}` : ""}` }));
     } catch (err) {
       const raw = errText(err);
-      if (testId.current === id) setLine(spec.test?.fail?.(c, raw) ?? { kind: "fail", text: raw });
+      // DuckDB without its driver (or with an older one): the same words, and Install DuckDB on the line
+      if (testId.current === id) setLine(engine === "duckdb" && driverNeed(raw) ? { kind: "fail", text: raw, install: true } : (spec.test?.fail?.(c, raw) ?? { kind: "fail", text: raw }));
     }
     if (testId.current === id) testId.current = null;
   };
 
   return { line, setLine, testing: line?.kind === "testing", stop, run, pass };
+}
+
+/** The test line's Install DuckDB: the download's percent and Cancel while it runs, then the line says how it went */
+function InstallDriver({ setLine }: { setLine: (l: TestLine) => void }) {
+  const job = useDrivers((s) => s.job);
+  const install = async () => {
+    const ok = await useDrivers.getState().install("conn");
+    const failed = useDrivers.getState().failed;
+    if (ok) setLine({ kind: "ok", text: "DuckDB is installed. Test again to be sure." });
+    else if (failed) setLine({ kind: "fail", text: failed === BAD_SIGNATURE ? failed : `Couldn't download DuckDB. ${failed}`, install: true });
+  };
+  if (job) {
+    const pct = jobPct(job);
+    return (
+      <>
+        <span className="chq-read">{job.phase === "downloading" ? `Downloading DuckDB${pct !== null ? `, ${pct}%` : ""}` : "Checking DuckDB's signature"}</span>
+        {job.phase === "downloading" && (
+          <button type="button" className="link" onClick={() => useDrivers.getState().cancel()}>
+            Cancel
+          </button>
+        )}
+      </>
+    );
+  }
+  return (
+    <button type="button" className="link" onClick={() => void install()}>
+      Install DuckDB
+    </button>
+  );
 }
 
 /** Copy the command: copies it, then says Copied with the check for a moment */
@@ -134,6 +166,7 @@ export function ConnTestLine({ line, setLine, pickEngine, onFix, onGeneral }: { 
           {line.fix.label}
         </button>
       )}
+      {line.install && <InstallDriver setLine={setLine} />}
       {line.kind === "fail" && onGeneral && line.text.includes("sees it") && (
         <button type="button" className="link ssh-link" onClick={onGeneral}>
           Open General

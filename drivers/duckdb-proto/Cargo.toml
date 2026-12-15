@@ -1,0 +1,12 @@
+[package]
+name = "ypacapy-duckdb-proto"
+version = "0.1.8"
+description = "The messages ypacapy and its DuckDB driver (ypacapy-duckdb) send each other"
+edition = "2021"
+publish = false
+
+[lib]
+name = "ypacapy_duckdb_proto"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

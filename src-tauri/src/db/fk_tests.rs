@@ -157,16 +157,16 @@ async fn duckdb_keys_say_where_they_point() {
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("fk.duckdb");
-    {
-        let c = ::duckdb::Connection::open(&path).unwrap();
-        c.execute_batch(
-            "create table parent (id integer primary key, name varchar);\n\
-             create table pair (x integer, y varchar, primary key (x, y));\n\
-             create table child (id integer primary key, parent_id integer references parent(id), a integer, b varchar, \
-               foreign key (a, b) references pair(x, y));",
-        )
-        .unwrap();
-    }
+    // the fixture through the DuckDB driver, on a session of its own
+    super::duckdb::test_exec(
+        &path,
+        "create table parent (id integer primary key, name varchar);\n\
+         create table pair (x integer, y varchar, primary key (x, y));\n\
+         create table child (id integer primary key, parent_id integer references parent(id), a integer, b varchar, \
+           foreign key (a, b) references pair(x, y));",
+    )
+    .await
+    .unwrap();
     let mut c = super::tests::conn(Engine::Duckdb);
     c.id = "dk-fk".into();
     c.file = Some(path.display().to_string());

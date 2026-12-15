@@ -12,7 +12,7 @@ use ::duckdb::core::{LogicalTypeHandle, LogicalTypeId};
 
 /// A column's type as DuckDB writes it, lower case: integer, decimal(18,2), varchar[], struct(a integer, b varchar).
 /// A type with an alias (JSON) goes by the alias.
-pub(super) fn type_name(t: &LogicalTypeHandle) -> String {
+pub(crate) fn type_name(t: &LogicalTypeHandle) -> String {
     use LogicalTypeId as T;
     if let Some(a) = t.get_alias().filter(|a| !a.is_empty()) {
         return a.to_lowercase();
@@ -81,7 +81,7 @@ fn utc(a: &ArrayRef) -> ArrayRef {
 }
 
 /// Up to `room` rows of the batch, appended to `rows`; a NULL is None
-pub(super) fn rows_into(b: &RecordBatch, room: usize, rows: &mut Vec<Vec<Option<String>>>) {
+pub(crate) fn rows_into(b: &RecordBatch, room: usize, rows: &mut Vec<Vec<Option<String>>>) {
     let opts = options();
     let cols: Vec<ArrayRef> = b.columns().iter().map(utc).collect();
     let fmts: Vec<Option<ArrayFormatter<'_>>> = cols.iter().map(|a| ArrayFormatter::try_new(a.as_ref(), &opts).ok()).collect();

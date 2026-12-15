@@ -25,6 +25,9 @@ import { LinkBar, TabLink } from "./components/ConnStatus";
 import { ConsoleHistory } from "./components/ConsoleHistory";
 import { listenConsole, useConsoleLog } from "./lib/consoleLog";
 import { listenProgress } from "./lib/progress";
+import { driverNeed } from "./lib/driverApi";
+import { listenDrivers, updateDriverQuietly } from "./drivers";
+import { DriverInstall } from "./components/DriverInstall";
 import type { Link } from "./types";
 import { family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
@@ -179,6 +182,9 @@ function ConnWork() {
         </div>
       </div>
     );
+  // DuckDB without its driver: Install in place of Could not connect; it opens again once installed (src/drivers.ts)
+  const need = conn?.engine === "duckdb" && session.status === "error" ? driverNeed(session.error) : null;
+  if (need) return <DriverInstall need={need} />;
   if (session.status === "error")
     return (
       <div className="state">
@@ -263,6 +269,8 @@ export default function App() {
   // every statement Rust sends, for the console history bar
   useEffect(() => listenConsole(), []);
   useEffect(() => listenProgress(), []);
+  // Drivers: install progress, and the driver's status for Settings > Drivers and the connections
+  useEffect(() => listenDrivers(), []);
   // Settings > Console history > Statements to keep: a lower number drops the oldest at once
   useEffect(() => useConsoleLog.getState().setCap(settings.consoleKeep), [settings.consoleKeep]);
 
@@ -271,6 +279,10 @@ export default function App() {
   useEffect(() => {
     if (!loaded || useStore.getState().settings.autoUpdateCheck === false) return;
     void useUpdates.getState().check({ quiet: true });
+  }, [loaded]);
+  // Drivers: after ypacapy updated itself, the matching DuckDB driver comes in the background (Update with ypacapy)
+  useEffect(() => {
+    if (loaded) void updateDriverQuietly();
   }, [loaded]);
 
   // app-wide keys: ⌘T new query, ⌘\ sidebar, ⌘S save, ⌘P quick open, ⇧⌘P actions; ⌘W, ⇧⌘W and ⌘, come from the native menu

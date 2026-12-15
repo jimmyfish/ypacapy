@@ -8,7 +8,7 @@ import type { FamilyReads } from "./families";
 import type { Approval, Ask, CompareSide, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
-export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "updates";
+export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "drivers" | "updates";
 export type SideView = "schema" | "history" | "saved";
 
 /** An ask's badge: red when something goes for good, amber when something is lost or risky, none (blue) when nothing is */

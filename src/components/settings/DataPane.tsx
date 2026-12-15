@@ -29,7 +29,7 @@ export function DataPane() {
         <SetItem label="Passwords" desc={COPY.storeNote}>
           {COPY.storeValue}
         </SetItem>
-        <SetItem label="Network">The databases you add, and GitHub for updates</SetItem>
+        <SetItem label="Network">The databases you add, GitHub for updates, and the DuckDB driver</SetItem>
       </div>
       <button type="button" className="btn" disabled={!dir} onClick={() => void revealItemInDir(dir).catch((e) => useStore.getState().showToast(errText(e)))}>
         <FolderOpen {...ico} />

@@ -233,7 +233,7 @@ async fn script(o: &DkOpen, conn: &Conn, schema: Option<&str>) -> Result<Ddl, St
 /// The DDL of a table (its indexes after it; a view the tree lists with the tables is its view), a view, a macro, a
 /// schema or the whole file
 pub(super) async fn ddl(state: &DbState, conn: &Conn, schema: &str, target: &DdlTarget) -> Result<Ddl, String> {
-    let o = state.open::<DkOpen>(conn, "").await?;
+    let o = opened(state, conn).await?;
     let s = Some(schema);
     match target {
         DdlTarget::Table { name } => {

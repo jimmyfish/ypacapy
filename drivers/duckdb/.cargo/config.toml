@@ -1,0 +1,7 @@
+# Builds into the app's target dir, not one of its own: DuckDB's bundled C++ is the bulk of the build (gigabytes of
+# objects), and a second target dir would compile and keep all of it twice. It also leaves the debug binary at
+# src-tauri/target/debug/ypacapy-duckdb, where the app's tests look for it.
+# Cargo reads this file from the directory it runs in: run cargo from drivers/duckdb/, not with --manifest-path from
+# elsewhere, or this is skipped.
+[build]
+target-dir = "../../src-tauri/target"

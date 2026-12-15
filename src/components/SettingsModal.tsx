@@ -4,13 +4,14 @@ import { useStore, type SettingsSection } from "../store";
 import type { Conn } from "../types";
 import { COPY } from "../lib/platform";
 import { Dialog } from "./Dialog";
-import { CircleArrowDown, Lock, Settings2, ShieldCheck, SquareTerminal, Terminal, Type, X, ico } from "./Icon";
+import { CircleArrowDown, Lock, Package, Settings2, ShieldCheck, SquareTerminal, Terminal, Type, X, ico } from "./Icon";
 import { ConnQueriesPane, ConnSecurityPane } from "./settings/ConnPanes";
 import { AppearancePane } from "./settings/AppearancePane";
 import { QueriesPane } from "./settings/QueriesPane";
 import { ConsolePane } from "./settings/ConsolePane";
 import { SecurityPane } from "./settings/SecurityPane";
 import { DataPane } from "./settings/DataPane";
+import { DriversPane } from "./settings/DriversPane";
 import { UpdatesPane } from "./settings/UpdatesPane";
 import { SegThumb } from "./SegThumb";
 import { followHeight } from "../lib/motion";
@@ -29,6 +30,7 @@ const PANES: Pane[] = [
   { key: "console", label: "Console history", icon: SquareTerminal, Pane: ConsolePane },
   { key: "security", label: "Security", icon: ShieldCheck, Pane: SecurityPane },
   { key: "data", label: COPY.dataNav, icon: Lock, Pane: DataPane },
+  { key: "drivers", label: "Drivers", icon: Package, Pane: DriversPane },
   { key: "updates", label: "Updates", icon: CircleArrowDown, Pane: UpdatesPane },
 ];
 

@@ -13,6 +13,7 @@ import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
 import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, FolderInput, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
 import { EmptyState, Obj, QueryChip } from "./EmptyState";
 import { csvImportable, startCsvImport } from "./CsvImport";
+import { driverNeed } from "../lib/driverApi";
 
 type TreeKind = TreeTable["kind"];
 
@@ -189,7 +190,8 @@ export function SchemaSide() {
           count={count}
           loading={node?.state === "loading"}
         />
-        {open && node?.state === "error" && (
+        {open && node?.state === "error" && duck && driverNeed(node.error) && noTree}
+        {open && node?.state === "error" && !(duck && driverNeed(node.error)) && (
           <div className="tree-note err" style={{ "--indent": `${base + 16}px` } as React.CSSProperties}>
             {node.error}
           </div>
@@ -252,6 +254,9 @@ export function SchemaSide() {
     );
   };
   const refreshAll = refreshTreeLabel(engine);
+  // DuckDB without its driver: nothing to read until it's installed and running (the work pane has Install)
+  const duck = engine === "duckdb";
+  const noTree = <EmptyState size="sm" icon={Package} title="No tables yet" line="They show once DuckDB is installed and running." />;
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
   // an engine's own schemas fold in one group under its name and glyph (Supabase's, Oracle's): caps' schemaTree.systemGroup is
@@ -301,6 +306,7 @@ export function SchemaSide() {
       </div>
       <div className="tree">
         {session.status === "opening" && <div className="tree-note">Connecting…</div>}
+        {session.status === "error" && duck && driverNeed(session.error) && noTree}
         {body}
         {q && !anyMatch && (
           <EmptyState

@@ -14,6 +14,7 @@ on:
       - src-tauri/Cargo.lock
       - src-tauri/Cargo.toml
       - vendor/**
+      - drivers/**
       - .github/workflows/cache.yml
   # GitHub evicts a cache nobody has read for 7 days; a weekly run keeps it alive
   # between releases (a cache hit counts as a read).
@@ -89,3 +90,10 @@ jobs:
       # The same cargo build tauri-action runs (release profile, same target and
       # features), without bundling or signing: only the compiled dependencies matter.
       - run: bun tauri build --target ${{ matrix.target }} --no-bundle
+
+      # The DuckDB driver, as release.yml builds it: DuckDB's C++ is most of the build time,
+      # and the app no longer compiles it. Its .cargo/config.toml points its target dir at
+      # src-tauri/target, so the cache above keeps it (cargo reads that file only when run
+      # from drivers/duckdb).
+      - run: cargo build --release --locked --target ${{ matrix.target }}
+        working-directory: drivers/duckdb

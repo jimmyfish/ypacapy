@@ -3,6 +3,7 @@ mod clipboard;
 mod conns;
 mod console;
 mod db;
+mod drivers;
 mod fonts;
 mod guard;
 mod keychain;
@@ -154,6 +155,10 @@ pub fn run() {
             // console history: what each command sends, told to the window as console-entry
             console::init(app.handle().clone());
             db::start_heartbeat(app.handle().clone());
+            // where downloaded drivers (DuckDB's helper) live; without a home folder they just read as not installed
+            if let Some(base) = drivers::default_base() {
+                drivers::init(base);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -227,6 +232,10 @@ pub fn run() {
             paths::write_text_file,
             paths::read_text_file,
             paths::write_binary_file,
+            drivers::driver_status,
+            drivers::driver_install,
+            drivers::driver_cancel,
+            drivers::driver_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while running ypacapy")

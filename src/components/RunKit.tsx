@@ -10,6 +10,7 @@ import { useDismiss } from "../lib/usePopover";
 import { MenuList, type MenuAction } from "./MenuList";
 import { Check, ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
 import { LinkNote } from "./ConnStatus";
+import { driverCrashed } from "../lib/driverApi";
 
 /** The run kit the panes share: Refresh, Run, the elapsed timer, the results bar's chip and the error state. */
 
@@ -98,6 +99,27 @@ export function RunMeta({ run, extra, engine }: { run: RunState; extra?: ReactNo
 /** actions: more buttons under the error (Qdrant: create the index an order needs) */
 export function ErrorState({ o, onReconnect, onFix, onRetry, actions }: { o: Extract<RunOutcome, { kind: "error" }>; onReconnect: () => void; onFix?: (command: string) => void; onRetry?: () => void; actions?: ReactNode }) {
   const { copied, copy } = useCopied();
+  // DuckDB's driver quit under the run: only its connection went, and Reconnect starts it again
+  if (lostRun(o) && driverCrashed(o))
+    return (
+      <div className="state">
+        <div className="error-box">
+          <strong>{o.title}</strong>
+          <span className="hint-line">{o.message}</span>
+          {o.says && (
+            <pre className="db-says">
+              <span className="bad">{o.says}</span>
+            </pre>
+          )}
+          <div className="actions">
+            <button type="button" className="btn btn--primary" onClick={onReconnect}>
+              <RefreshCw {...ico} />
+              Start DuckDB again
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   if (lostRun(o))
     return (
       <div className="state">

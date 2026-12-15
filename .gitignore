@@ -1,6 +1,8 @@
 node_modules
 dist
 src-tauri/target
+# a driver built from the repo root skips its .cargo/config.toml and makes its own target: build from drivers/<name>
+drivers/*/target
 src-tauri/gen/schemas
 .DS_Store
 

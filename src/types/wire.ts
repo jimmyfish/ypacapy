@@ -124,6 +124,8 @@ export interface Settings {
   closedGroups?: string[];
   /** Updates: check GitHub for a new version on launch; missing = on */
   autoUpdateCheck?: boolean;
+  /** Drivers: fetch the matching DuckDB driver along with each ypacapy update; missing = on */
+  driverAutoUpdate?: boolean;
 }
 
 /** A point as Qdrant sends it in a page (scroll, query) or alone (GET points/<id>) */

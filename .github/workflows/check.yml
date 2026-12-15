@@ -1,6 +1,7 @@
 # Checks every push to a release branch (v0.1.5 …):
 # package.json, Cargo.toml and tauri.conf.json agree on the version, the frontend
-# typechecks, passes Biome lint and its tests, Rust passes clippy and its tests on Linux
+# typechecks, passes Biome lint and its tests, Rust (the app and the DuckDB driver in
+# drivers/duckdb) passes clippy and its tests on Linux
 # (src/bindings still matching the Rust types after them),
 # and the Windows and macOS cfg code compiles before release.yml ever builds it.
 
@@ -54,6 +55,14 @@ jobs:
       - run: bun test
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
+      # The DuckDB driver, a workspace of its own: run from its directory, so its
+      # .cargo/config.toml puts it in src-tauri/target. Its tests go first because they leave
+      # the debug binary at src-tauri/target/debug/ypacapy-duckdb, which the app's DuckDB
+      # tests start.
+      - run: cargo clippy --all-targets --locked -- -D warnings
+        working-directory: drivers/duckdb
+      - run: cargo test --locked
+        working-directory: drivers/duckdb
       - run: cargo test
         working-directory: src-tauri
       # cargo test writes src/bindings/ (ts-rs) from the Rust types the window reads: a Rust change whose TypeScript

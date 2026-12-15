@@ -4,6 +4,15 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Settings > Drivers.** A list of the engines that come as a download of their own, DuckDB for now. Each row says where its driver stands: not installed, downloading with a progress bar and Cancel, installed (with DuckDB's version and the ypacapy release it came from), or an update waiting. Open an installed one for where it is on disk with Show in Finder, Update with ypacapy, and Remove, which closes its connections; you can install it again anytime.
+
+### Changed
+
+- **DuckDB is a separate download.** ypacapy no longer carries DuckDB inside it, which halves the download: the Apple Silicon `.dmg` goes from 22 MB to 11 MB, and so does each app update. The first DuckDB connection, in Test, a query tab or the tree, offers to install the DuckDB driver (about 20 MB) from ypacapy's own GitHub release, and checks its signature with the same key as app updates before anything runs. It's downloaded again only when the driver itself changes, never for an update that leaves it alone. Update with ypacapy (on by default) fetches a changed driver right after the app updates; turned off, the next DuckDB connection asks first. The driver runs as its own process, one per `.duckdb` file: if it crashes, only that connection stops, ypacapy stays up, the tab keeps its SQL, and Start DuckDB again reconnects. Everything else about DuckDB works as before, Read only, grid edits, the column editor and ER diagrams included.
+- **New app icon.** A capybara with a database and a magnifier.
+
 ## [0.1.7] - 2026-12-14
 
 ### Added

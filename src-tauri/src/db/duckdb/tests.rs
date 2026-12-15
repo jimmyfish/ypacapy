@@ -189,36 +189,30 @@ async fn duckdb_runs() {
     drop(dir);
 }
 
-/// Holds the write lock on $YPACAPY_DK_HOLD for a few seconds, from a process of its own: `another_program_holds_it`
-/// starts it. Not a test by itself.
-#[test]
-#[ignore]
-fn duckdb_lock_holder() {
-    let Ok(p) = std::env::var("YPACAPY_DK_HOLD") else { return };
-    let _c = Connection::open(&p).unwrap();
-    std::fs::write(format!("{p}.held"), b"").unwrap();
-    std::thread::sleep(Duration::from_secs(8));
-}
-
-/// Another program has the file open to write: Test and Connect name it (this test binary, holding it from a
-/// second process), and Read only can't get in either
+/// Another program has the file open to write: Test and Connect name it (a DuckDB driver of its own, started here
+/// outside the app's file registry and holding the file read-write), and Read only can't get in either
 #[tokio::test]
 async fn another_program_holds_it() {
+    use std::io::{BufRead, BufReader, Write};
     let dir = Scratch::new("duckdb-lock");
     let path = dir.0.join("held.duckdb");
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--ignored", "--exact", "db::duckdb::tests::duckdb_lock_holder", "--nocapture"])
-        .env("YPACAPY_DK_HOLD", &path)
-        .stdout(std::process::Stdio::null())
+    let mut child = std::process::Command::new(crate::drivers::duckdb_path().unwrap())
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
         .spawn()
         .unwrap();
-    let held = dir.0.join("held.duckdb.held");
-    let t0 = Instant::now();
-    while !held.exists() && t0.elapsed() < Duration::from_secs(20) {
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
+    let open = serde_json::json!({ "id": 1, "op": "open", "path": path.display().to_string(), "read_only": false, "extensions": false });
+    let mut stdin = child.stdin.take().unwrap();
+    writeln!(stdin, "{open}").unwrap();
+    stdin.flush().unwrap();
+    // its answer to the open: the lock is held from here on
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).unwrap();
+    assert!(line.contains("\"ok\""), "{line}");
     let rw = test(&dk_conn("dk-held", &path, false)).await.unwrap_err();
     let ro = test(&dk_conn("dk-held-ro", &path, true)).await.unwrap_err();
+    drop(stdin);
     let _ = child.kill();
     let _ = child.wait();
     assert!(rw.contains(&format!("(PID {}) has held.duckdb open to write", child.id())), "{rw}");
@@ -359,4 +353,95 @@ async fn duckdb_edits_and_diagram() {
     drop(open);
     crate::db::kept::close::<DkOpen>(&state, &c.id);
     drop(dir);
+}
+
+// ---------- the driver quitting ----------
+
+/// A helper of the test's own: `sh -c script` wired up the way Db::start wires the real one (its stdin from a task
+/// of its own, its answers, stderr and exit watched), so a crash can be had on cue without pointing
+/// YPACAPY_DUCKDB_DRIVER anywhere (env is the whole test process's, and other tests spawn the real helper meanwhile)
+fn fake_db(script: &str) -> Db {
+    let mut child = Command::new("sh")
+        .args(["-c", script])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let (mut stdin, stdout, stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    let (lines, mut out) = mpsc::unbounded_channel::<String>();
+    tokio::spawn(async move {
+        while let Some(l) = out.recv().await {
+            if stdin.write_all(l.as_bytes()).await.is_err() {
+                break;
+            }
+        }
+    });
+    let waiting = Arc::new(StdMutex::new(Waiting::default()));
+    let (kill, killed) = oneshot::channel();
+    let (done, exited) = watch::channel(false);
+    tokio::spawn(watch_over(child, stdout, stderr, killed, waiting.clone(), done));
+    Db { lines, waiting, next: AtomicU64::new(1), kill: StdMutex::new(Some(kill)), exited, read_only: false }
+}
+
+/// What the fake answers Hello with
+const HELLO: &str = r#"{"id":1,"ok":{"kind":"hello","protocol":1,"driver":"0.1.8","duckdb":"v2.0.1"}}"#;
+
+/// A helper that answers Hello, then dies of a signal while the next request waits: that request, and every one
+/// after, fails with the quit's words and what it said on stderr last
+#[cfg(unix)]
+#[tokio::test]
+async fn a_crash_fails_what_waits_on_it() {
+    let db = fake_db(&format!("read line; printf '%s\\n' '{HELLO}'; read line; echo 'boom on the way out' >&2; kill -SEGV $$"));
+    assert!(matches!(db.call(Op::Hello).await, Ok(Reply::Hello { protocol: 1, .. })));
+    let e = db.call(Op::Read { sql: "select 1".into(), params: vec![] }).await.unwrap_err();
+    assert_eq!(e, "The DuckDB driver quit: signal 11 (SIGSEGV)\nboom on the way out");
+    assert!(e.starts_with(DUCKDB_QUIT));
+    // gone for good: the next call fails at once with the same words
+    let t0 = Instant::now();
+    assert_eq!(db.call(Op::Read { sql: "select 1".into(), params: vec![] }).await.unwrap_err(), e);
+    assert!(t0.elapsed() < Duration::from_secs(1));
+    assert!(!db.alive());
+}
+
+/// An exit with a code says the code; nothing on stderr adds no lines
+#[cfg(unix)]
+#[tokio::test]
+async fn an_exit_says_its_code() {
+    let db = fake_db(&format!("read line; printf '%s\\n' '{HELLO}'; read line; exit 3"));
+    assert!(db.call(Op::Hello).await.is_ok());
+    assert_eq!(db.call(Op::Progress { sid: 1 }).await.unwrap_err(), "The DuckDB driver quit: exit code 3");
+    assert!(!db.alive());
+}
+
+/// The words for each way out, and only the last STDERR_KEEP lines of stderr, blank ones dropped
+#[cfg(unix)]
+#[test]
+fn quit_words_name_the_signal() {
+    use std::os::unix::process::ExitStatusExt;
+    let none = VecDeque::new();
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(11)), &none), "The DuckDB driver quit: signal 11 (SIGSEGV)");
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(6)), &none), "The DuckDB driver quit: signal 6 (SIGABRT)");
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(9)), &none), "The DuckDB driver quit: signal 9 (SIGKILL)");
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(31)), &none), "The DuckDB driver quit: signal 31");
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(1 << 8)), &none), "The DuckDB driver quit: exit code 1");
+    let tail: VecDeque<String> = ["", "  libc++abi: terminating  ", "Assertion failed"].map(String::from).into();
+    assert_eq!(quit_words(Ok(ExitStatus::from_raw(6)), &tail), "The DuckDB driver quit: signal 6 (SIGABRT)\nlibc++abi: terminating\nAssertion failed");
+}
+
+/// A run whose driver quit under it: DuckDB stopped, with Reconnect (the next use starts a fresh helper), and the
+/// quit's words kept for the frontend to tell it from DuckDB's own errors
+#[test]
+fn a_run_that_lost_its_driver_says_duckdb_stopped() {
+    let c = super::super::tests::conn(Engine::Duckdb);
+    let e = DkErr("The DuckDB driver quit: signal 11 (SIGSEGV)".into());
+    let RunOutcome::Error(r) = run_error(&e, &c, 2400, &[]) else { panic!() };
+    assert_eq!(r.title, "DuckDB stopped");
+    assert_eq!(r.recover, Some(Recover::Reconnect));
+    assert!(r.message.starts_with(DUCKDB_QUIT), "{}", r.message);
+    // DuckDB's own errors never read as a crash
+    let RunOutcome::Error(r) = run_error(&DkErr("Catalog Error: Table with name nope does not exist!".into()), &c, 1, &[]) else { panic!() };
+    assert_ne!(r.title, "DuckDB stopped");
+    assert_ne!(r.recover, Some(Recover::Reconnect));
 }

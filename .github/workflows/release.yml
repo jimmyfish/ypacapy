@@ -7,11 +7,16 @@
 #   TAURI_SIGNING_PRIVATE_KEY           contents of ~/.tauri/ypacapy.key
 #   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  the password chosen when generating it
 #
+# Each build also uploads the DuckDB driver for its target (drivers/duckdb), which the app
+# downloads the first time a DuckDB connection needs it: ypacapy-duckdb-<driver id>-<target>.tar.gz
+# and its .sig, signed with the same updater key, which the app checks before unpacking.
+#
 # Nothing is signed by an OS vendor. The macOS app is ad-hoc signed (no Apple Developer
 # ID), so a first install still needs `xattr -cr /Applications/ypacapy.app`; the Windows
 # installer has no code-signing certificate, so SmartScreen warns on its first run
 # ("More info", then "Run anyway"). Updates installed by the app itself need neither:
-# the updater checks them against the key above.
+# the updater checks them against the key above. The DuckDB driver is ad-hoc signed the
+# same way; the app downloads it itself, so it never gets a quarantine flag to clear.
 
 name: release
 
@@ -165,3 +170,61 @@ jobs:
           # Windows only builds NSIS (tauri.windows.conf.json), so this changes nothing
           # today; it keeps windows-{arch} on the setup.exe if an .msi is ever added.
           updaterJsonPreferNsis: true
+
+      # The DuckDB driver, a Cargo workspace of its own (the app never links DuckDB). Run
+      # from its directory so its .cargo/config.toml applies: it builds into src-tauri/target,
+      # next to the app, under the same release profile. --locked: its own Cargo.lock.
+      # YPACAPY_RELEASE: the release it ships in, which its --version reports and Settings
+      # shows ("from ypacapy 0.1.8"), since its id is a hash nobody reads.
+      - name: Build the DuckDB driver
+        working-directory: drivers/duckdb
+        env:
+          YPACAPY_RELEASE: ${{ github.ref_name }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+
+      # One file per target: the binary at the archive's root, then the updater key's
+      # signature of the archive as <file>.sig (`tauri signer sign` reads the same two
+      # secrets tauri-action does). The file is named by the driver's id, a hash of its source
+      # (drivers/fingerprint.rs) that the app built in this run holds too: every release
+      # carries the driver, but the app downloads it again only when that source changed, so
+      # an app-only release costs nobody 20 MB. The id comes from the binary's own --version
+      # (every target here runs on its runner: x86_64 macOS under Rosetta). Uploaded by
+      # release id, as a draft has no tag to look it up by.
+      - name: Pack, sign and upload the DuckDB driver
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          RELEASE_ID: ${{ needs.create-release.outputs.id }}
+          TARGET: ${{ matrix.target }}
+          # macOS tar would add ._ AppleDouble files for extended attributes
+          COPYFILE_DISABLE: "1"
+        run: |
+          set -euo pipefail
+          exe=ypacapy-duckdb
+          if [ "${{ matrix.os }}" = windows ]; then exe=ypacapy-duckdb.exe; fi
+          dir="src-tauri/target/$TARGET/release"
+          # Ad-hoc, as the app is (tauri.conf.json's signingIdentity "-"): Apple Silicon
+          # runs no unsigned code, and the strip after linking can leave the linker's
+          # signature stale. There is no Developer ID, so nothing to notarize with.
+          if [ "${{ matrix.os }}" = macos ]; then
+            codesign --force --sign - "$dir/$exe"
+            codesign --verify --verbose "$dir/$exe"
+          fi
+          # after the signing: Apple Silicon runs no unsigned code
+          id=$("$dir/$exe" --version | sed -n 's/.*"driver":"\([0-9a-f]\{16\}\)".*/\1/p')
+          if [ -z "$id" ]; then
+            echo "::error::the DuckDB driver didn't report its id: $("$dir/$exe" --version 2>&1)"
+            exit 1
+          fi
+          asset="ypacapy-duckdb-$id-$TARGET.tar.gz"
+          tar -czf "$asset" -C "$dir" "$exe"
+          bun tauri signer sign "$asset"
+          for f in "$asset" "$asset.sig"; do
+            curl --fail-with-body -sS -X POST \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$f" \
+              "https://uploads.github.com/repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID/assets?name=$f" > /dev/null
+          done

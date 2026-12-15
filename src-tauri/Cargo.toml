@@ -23,7 +23,7 @@ tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net", "io-util"] }
+tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net", "io-util", "process"] }
 # compat: tiberius speaks futures-io, tokio's TcpStream speaks tokio-io
 tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
@@ -58,12 +58,17 @@ scylla = { version = "1.10", default-features = false, features = ["rustls-023",
 rustls-native-certs = "0.8"
 # the scylla driver's AddressTranslator is an async_trait
 async-trait = "0.1"
-# DuckDB: the engine itself, compiled in (bundled, so nothing to install), with Parquet and JSON built in so reading those
-# files never needs a download. A .duckdb file is opened in-process, like SQLite; extensions install only when asked.
-duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "parquet", "json"] }
+# DuckDB runs in the ypacapy-duckdb helper (drivers/duckdb), downloaded on first use, so its C++ isn't in the app.
+# The app spawns one per .duckdb file and talks to it over stdin and stdout in the messages this crate defines.
+ypacapy-duckdb-proto = { path = "../drivers/duckdb-proto" }
+# The DuckDB driver's download: a .tar.gz, checked with the updater's minisign key before it's unpacked. All three
+# are the versions tauri-plugin-updater already builds.
+minisign-verify = "0.3"
+tar = "0.4"
+flate2 = "1"
 # Oracle: Oracle's own pure-Rust thin driver (github.com/oracle/rust-oracledb), so no Instant Client to install or
 # bundle. Still a beta (26.0.0-beta.6), re-check its API on any upgrade. Blocking calls, run on
-# spawn_blocking like DuckDB's. It has no break call, so Cancel tries ALTER SYSTEM CANCEL SQL from a second session
+# spawn_blocking. It has no break call, so Cancel tries ALTER SYSTEM CANCEL SQL from a second session
 # first, then the breaker. A vendored copy with one patch: a socket breaker for Cancel (../vendor/oracledb/YPACAPY-PATCH.md).
 oracledb = { path = "../vendor/oracledb" }
 # DynamoDB: the AWS SDK for Rust. aws-config reads ~/.aws as the AWS CLI does (profiles, SSO, assume-role,

@@ -1,0 +1,33 @@
+[package]
+name = "ypacapy-duckdb"
+version = "0.1.8"
+description = "ypacapy's DuckDB driver: DuckDB in a program of its own, spoken to over stdin and stdout"
+edition = "2021"
+publish = false
+
+# A workspace of its own, so src-tauri's never takes it in: the app must not link DuckDB.
+[workspace]
+
+[lib]
+name = "ypacapy_duckdb"
+
+[[bin]]
+name = "ypacapy-duckdb"
+path = "src/main.rs"
+
+[dependencies]
+# The same duckdb the app compiled in before it moved here: bundled, with Parquet and JSON built in so reading those
+# files never needs a download. Same version and features as the app had, so its compiled C++ is reused from the
+# shared target dir (.cargo/config.toml) rather than built a second time.
+duckdb = { version = "=1.20001.0", default-features = false, features = ["bundled", "parquet", "json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ypacapy-duckdb-proto = { path = "../duckdb-proto" }
+
+# The app's release profile, so DuckDB is compiled the same way (and for size) here as it was there
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

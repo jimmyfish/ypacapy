@@ -7,6 +7,7 @@ import type { AwsAuth, Conn, OraclePrivilege, ReadPref } from "../types";
 import { OptUnit } from "./ConnFields";
 import { Select } from "./Select";
 import { SegThumb } from "./SegThumb";
+import { useDrivers } from "../drivers";
 
 /** The Connect dialog's blocks of an engine's own fields, as its row in lib/connSpec.ts names them. */
 
@@ -66,9 +67,12 @@ function MongoAuth({ draft, set, mark }: BlockProps) {
 
 /** DuckDB, after the file: a new file, and opening it read only */
 function DuckReadOnly({ draft, set, untest }: BlockProps) {
+  // the driver comes on first use: said here only while it isn't installed
+  const noDriver = useDrivers((s) => !!s.status && !s.status.dev && !s.status.installed);
   return (
     <>
       <span className="help cx-full cx-under">A file that isn't there yet is made when you connect.</span>
+      {noDriver && <span className="help cx-full cx-under">Needs the DuckDB driver, about 20 MB. You can install it when you connect.</span>}
       <span className="cx-label">Read only</span>
       <label className="check cx-full">
         <input

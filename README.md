@@ -132,6 +132,7 @@ bun run typecheck
 ```
 
 - Tests: `cargo test` in `src-tauri`. `cargo test -- --ignored` adds tests that need the keyring or live servers (`YPACAPY_TEST_MONGO`, `YPACAPY_TEST_REDIS`, `YPACAPY_TEST_CRDB`, `YPACAPY_TEST_MARIA`, `YPACAPY_TEST_CH` + `YPACAPY_TEST_CH_PASSWORD`, `YPACAPY_TEST_CASS` + `YPACAPY_TEST_CASS_PASSWORD`, `YPACAPY_TEST_MSSQL` + `YPACAPY_TEST_MSSQL_PW`, `YPACAPY_TEST_ORACLE` (+ `YPACAPY_TEST_ORACLE_NOPRIV` for the cancel tests), `YPACAPY_TEST_DYNAMO` for DynamoDB Local (default `http://localhost:8000`); run SQL Server with `--test-threads=1`). `cargo test` also rewrites `src/bindings/`; commit it with the Rust change, CI fails when they differ. Frontend tests: `bun test`.
+- DuckDB runs in a driver of its own: building it, running dev against it and how it ships are in [drivers/duckdb/README.md](drivers/duckdb/README.md).
 - Seed data for each engine: [dev/seed/README.md](dev/seed/README.md).
 - Agents start at [AGENTS.md](AGENTS.md).
 

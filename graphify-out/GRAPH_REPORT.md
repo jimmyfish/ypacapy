@@ -1,7 +1,7 @@
 # Graph Report - ypacapy  (2026-12-16)
 
 ## Corpus Check
-- 749 files · ~2,023,424 words
+- 749 files · ~2,023,554 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 89 file(s) not represented in the graph (top: .css 81, (none) 3, .toml 3)
 
@@ -405,8 +405,8 @@
 
 ## Import Cycles
 - 1-file cycle: `vendor/tiberius/src/lib.rs -> vendor/tiberius/src/lib.rs`
-- 1-file cycle: `vendor/tiberius/src/client.rs -> vendor/tiberius/src/client.rs`
 - 1-file cycle: `vendor/tiberius/src/tds/stream/token.rs -> vendor/tiberius/src/tds/stream/token.rs`
+- 1-file cycle: `vendor/tiberius/src/client.rs -> vendor/tiberius/src/client.rs`
 - 1-file cycle: `src-tauri/src/auth.rs -> src-tauri/src/auth.rs`
 - 1-file cycle: `vendor/tiberius/src/client/connection.rs -> vendor/tiberius/src/client/connection.rs`
 - 1-file cycle: `vendor/tiberius/src/sql_read_bytes.rs -> vendor/tiberius/src/sql_read_bytes.rs`
@@ -419,9 +419,9 @@
 - 1-file cycle: `vendor/tiberius/src/client/auth.rs -> vendor/tiberius/src/client/auth.rs`
 - 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
 - 1-file cycle: `src-tauri/src/paths.rs -> src-tauri/src/paths.rs`
-- 2-file cycle: `src-tauri/src/ssh/socks5.rs -> src-tauri/src/ssh/tunnel.rs -> src-tauri/src/ssh/socks5.rs`
-- 2-file cycle: `vendor/oracledb/src/pool/contents.rs -> vendor/oracledb/src/pool/manager.rs -> vendor/oracledb/src/pool/contents.rs`
 - 2-file cycle: `src-tauri/src/db/dynamodb.rs -> src-tauri/src/db/dynamodb/errors.rs -> src-tauri/src/db/dynamodb.rs`
+- 2-file cycle: `vendor/oracledb/src/pool/contents.rs -> vendor/oracledb/src/pool/manager.rs -> vendor/oracledb/src/pool/contents.rs`
+- 2-file cycle: `src-tauri/src/ssh/socks5.rs -> src-tauri/src/ssh/tunnel.rs -> src-tauri/src/ssh/socks5.rs`
 - 2-file cycle: `src-tauri/src/guard.rs -> src-tauri/src/guard/dynamodb.rs -> src-tauri/src/guard.rs`
 - 2-file cycle: `src-tauri/src/guard/ast.rs -> src-tauri/src/guard/read.rs -> src-tauri/src/guard/ast.rs`
 
@@ -1629,16 +1629,16 @@ Nodes (3): PoolAcquireResponse, Connection, Wait
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Error` connect `Error` to `certs.rs`, `Parser`, `DbValue`, `token_tab_name.rs`, `CachedStatement`, `data_types.rs`, `tiberius/src/row.rs`, `bind.rs`, `sql_variant.rs`, `rustls_tls_stream.rs`, `token_col_metadata.rs`, `Metadata`, `header.rs`, `token_login_ack.rs`, `super`, `oracle/values.rs`, `tiberius/src/lib.rs`, `SqlParser`, `numeric.rs`, `codec/token.rs`, `arrow/fetch.rs`, `token_env_change.rs`, `column_data.rs`, `PoolManagerRequest`, `Collation`, `money.rs`, `stream/token.rs`, `Client`, `jdbc.rs`, `Connection`, `tnsnames_file_parser.rs`, `pre_login.rs`, `PoolConfig`, `token_session_state.rs`, `DbValue`, `TypeInfo`, `DbType`, `result.rs`, `string.rs`, `AuthMessage`, `Response`, `transport.rs`, `Address`, `bulk_load.rs`, `json.rs`, `ReadBuffer`, `Lob`, `token_error.rs`, `token_fed_auth_info.rs`?**
-  _High betweenness centrality (0.091) - this node is a cross-community bridge._
+  _High betweenness centrality (0.079) - this node is a cross-community bridge._
 - **Are the 156 inferred relationships involving `DbState` (e.g. with `.ddl()` and `.open_info()`) actually correct?**
   _`DbState` has 156 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `Cell<T>`, `Lead<T>`, `CertAndKey` to the rest of the system?**
   _556 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `wire.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.04334104775930991 - nodes in this community are weakly interconnected._
-- **Why does `Response` connect `Response` to `arrow/fetch.rs`, `DbType`, `DbValue`, `CachedStatement`, `AuthMessage`, `data_types.rs`, `ReadBuffer`, `Lob`, `RecordBatchCreator`, `Client`, `Connection`, `Metadata`, `DbValue`?**
-  _High betweenness centrality (0.020) - this node is a cross-community bridge._
+- **Why does `Client` connect `Client` to `DbType`, `Address`, `DbValue`, `CachedStatement`, `AuthMessage`, `Transport`, `Capabilities`, `json.rs`, `data_types.rs`, `Config`, `Description`, `Lob`, `Response`, `Metadata`, `Connection`, `oracle/values.rs`, `DbValue`?**
+  _High betweenness centrality (0.026) - this node is a cross-community bridge._
 - **Should `certs.rs` be split into smaller, more focused modules?**
   _Cohesion score 0.055135135135135134 - nodes in this community are weakly interconnected._
-- **Why does `DbState` connect `DbState` to `pools.rs`, `exec.rs`, `kept.rs`, `db/dynamodb.rs`, `mongo/run.rs`, `compare.rs`, `explain_tests.rs`, `mongo.rs`, `settings.rs`, `SOpen`, `points.rs`, `Classified`, `pools/catalog.rs`, `db/oracle.rs`, `super`, `mssql/schema.rs`, `search.rs`, `OrErr`, `duckdb/ddl.rs`, `OpenErr`, `db/cassandra.rs`, `db/clickhouse.rs`, `mssql/ddl.rs`, `pools/catalog.rs`, `ddl`, `redis.rs`, `cassandra/ddl.rs`, `db.rs`, `oracle/tests.rs`, `PageErr`, `rest.rs`, `db/duckdb.rs`, `cassandra/catalog.rs`, `pools/ddl.rs`?**
-  _High betweenness centrality (0.016) - this node is a cross-community bridge._
+- **Why does `Config` connect `Config` to `transport.rs`, `DbType`, `Address`, `Parser`, `DbValue`, `Transport`, `json.rs`, `sessions.rs`, `Description`, `Client`, `Connection`, `PoolConfig`, `OrErr`?**
+  _High betweenness centrality (0.019) - this node is a cross-community bridge._

@@ -257,8 +257,9 @@ pub(in crate::db) async fn open<K: Kept>(state: &DbState, conn: &Conn, database:
         .of::<K>()
         .open_owed(key.clone(), heartbeat_of(conn), async {
             let secret = password_for(conn).await.map_err(OpenErr::refused)?;
-            // whatever asked for it, opening is part of connecting
-            console::again("Connect", K::connect(conn, &key, secret)).await
+            // whatever asked for it, opening is part of connecting. Boxed: a driver's connect future (MongoDB's TLS,
+            // SRV and auth) is big, and a dev build copies it through every frame above it onto the worker's 2 MiB stack
+            console::again("Connect", Box::pin(K::connect(conn, &key, secret))).await
         })
         .await?;
     if owed {

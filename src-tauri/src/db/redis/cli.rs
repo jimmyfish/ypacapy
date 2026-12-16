@@ -178,11 +178,87 @@ write_kinds! {
     }
 }
 
-const STRINGS: &[&str] = &["SET", "SETNX", "SETEX", "PSETEX", "MSET", "MSETNX", "APPEND", "INCR", "INCRBY", "INCRBYFLOAT", "DECR", "DECRBY", "SETRANGE", "GETSET", "GETDEL", "GETEX", "SETBIT", "BITOP", "PFADD", "PFMERGE"];
-const HASHES: &[&str] = &["HSET", "HSETNX", "HMSET", "HDEL", "HINCRBY", "HINCRBYFLOAT", "HEXPIRE", "HPEXPIRE", "HEXPIREAT", "HPEXPIREAT", "HPERSIST", "HGETDEL", "HGETEX", "HSETEX"];
-const LISTS: &[&str] = &["LPUSH", "RPUSH", "LPUSHX", "RPUSHX", "LPOP", "RPOP", "LREM", "LTRIM", "LSET", "LINSERT", "LMOVE", "BLMOVE", "RPOPLPUSH", "BRPOPLPUSH", "BLPOP", "BRPOP", "LMPOP", "BLMPOP"];
+const STRINGS: &[&str] = &[
+    "SET",
+    "SETNX",
+    "SETEX",
+    "PSETEX",
+    "MSET",
+    "MSETNX",
+    "APPEND",
+    "INCR",
+    "INCRBY",
+    "INCRBYFLOAT",
+    "DECR",
+    "DECRBY",
+    "SETRANGE",
+    "GETSET",
+    "GETDEL",
+    "GETEX",
+    "SETBIT",
+    "BITOP",
+    "PFADD",
+    "PFMERGE",
+];
+const HASHES: &[&str] = &[
+    "HSET",
+    "HSETNX",
+    "HMSET",
+    "HDEL",
+    "HINCRBY",
+    "HINCRBYFLOAT",
+    "HEXPIRE",
+    "HPEXPIRE",
+    "HEXPIREAT",
+    "HPEXPIREAT",
+    "HPERSIST",
+    "HGETDEL",
+    "HGETEX",
+    "HSETEX",
+];
+const LISTS: &[&str] = &[
+    "LPUSH",
+    "RPUSH",
+    "LPUSHX",
+    "RPUSHX",
+    "LPOP",
+    "RPOP",
+    "LREM",
+    "LTRIM",
+    "LSET",
+    "LINSERT",
+    "LMOVE",
+    "BLMOVE",
+    "RPOPLPUSH",
+    "BRPOPLPUSH",
+    "BLPOP",
+    "BRPOP",
+    "LMPOP",
+    "BLMPOP",
+];
 const SETS: &[&str] = &["SADD", "SREM", "SMOVE", "SPOP", "SINTERSTORE", "SUNIONSTORE", "SDIFFSTORE"];
-const ZSETS: &[&str] = &["ZADD", "ZREM", "ZINCRBY", "ZREMRANGEBYSCORE", "ZREMRANGEBYRANK", "ZREMRANGEBYLEX", "ZPOPMIN", "ZPOPMAX", "BZPOPMIN", "BZPOPMAX", "ZMPOP", "BZMPOP", "ZRANGESTORE", "ZINTERSTORE", "ZUNIONSTORE", "ZDIFFSTORE", "GEOADD", "GEORADIUS", "GEORADIUSBYMEMBER", "GEOSEARCHSTORE"];
+const ZSETS: &[&str] = &[
+    "ZADD",
+    "ZREM",
+    "ZINCRBY",
+    "ZREMRANGEBYSCORE",
+    "ZREMRANGEBYRANK",
+    "ZREMRANGEBYLEX",
+    "ZPOPMIN",
+    "ZPOPMAX",
+    "BZPOPMIN",
+    "BZPOPMAX",
+    "ZMPOP",
+    "BZMPOP",
+    "ZRANGESTORE",
+    "ZINTERSTORE",
+    "ZUNIONSTORE",
+    "ZDIFFSTORE",
+    "GEOADD",
+    "GEORADIUS",
+    "GEORADIUSBYMEMBER",
+    "GEOSEARCHSTORE",
+];
 const STREAMS: &[&str] = &["XADD", "XDEL", "XTRIM", "XGROUP", "XACK", "XCLAIM", "XAUTOCLAIM", "XSETID", "XREADGROUP", "XDELEX", "XACKDEL"];
 const KEYS_W: &[&str] = &["DEL", "UNLINK", "RENAME", "RENAMENX", "MOVE", "COPY", "RESTORE", "MIGRATE"];
 const EXPIRE: &[&str] = &["EXPIRE", "PEXPIRE", "EXPIREAT", "PEXPIREAT", "PERSIST"];
@@ -191,13 +267,108 @@ const SCRIPTS: &[&str] = &["EVAL", "EVALSHA", "FCALL"];
 const SERVER: &[&str] = &["SHUTDOWN", "DEBUG", "REPLICAOF", "SLAVEOF", "FAILOVER", "SAVE", "BGSAVE", "BGREWRITEAOF", "MODULE", "CLUSTER"];
 /// Commands that only read, or only touch this connection. They never ask.
 const READS: &[&str] = &[
-    "GET", "MGET", "LCS", "GETRANGE", "SUBSTR", "STRLEN", "GETBIT", "BITCOUNT", "BITPOS", "PFCOUNT", "EXISTS", "TYPE", "TTL", "PTTL", "EXPIRETIME", "PEXPIRETIME", "DUMP", "RANDOMKEY",
-    "SCAN", "DBSIZE", "TOUCH", "HGET", "HMGET", "HGETALL", "HKEYS", "HVALS", "HLEN", "HEXISTS", "HSTRLEN", "HRANDFIELD", "HSCAN", "HTTL", "HPTTL", "HEXPIRETIME", "HPEXPIRETIME",
-    "LRANGE", "LINDEX", "LLEN", "LPOS", "SMEMBERS", "SISMEMBER", "SMISMEMBER", "SCARD", "SRANDMEMBER", "SINTER", "SINTERCARD", "SUNION", "SDIFF", "SSCAN", "ZRANGE", "ZREVRANGE",
-    "ZRANGEBYSCORE", "ZREVRANGEBYSCORE", "ZRANGEBYLEX", "ZREVRANGEBYLEX", "ZSCORE", "ZMSCORE", "ZRANK", "ZREVRANK", "ZCARD", "ZCOUNT", "ZLEXCOUNT", "ZRANDMEMBER", "ZINTER", "ZUNION",
-    "ZDIFF", "ZINTERCARD", "ZSCAN", "GEOPOS", "GEODIST", "GEOHASH", "GEOSEARCH", "GEORADIUS_RO", "GEORADIUSBYMEMBER_RO", "XRANGE", "XREVRANGE", "XLEN", "XREAD", "XINFO", "XPENDING",
-    "PING", "ECHO", "TIME", "INFO", "LASTSAVE", "ROLE", "LOLWUT", "COMMAND", "MEMORY", "OBJECT", "LATENCY", "SLOWLOG", "WAIT", "WAITAOF", "EVAL_RO", "EVALSHA_RO", "FCALL_RO", "PUBLISH",
-    "SPUBLISH", "PUBSUB", "READONLY", "READWRITE",
+    "GET",
+    "MGET",
+    "LCS",
+    "GETRANGE",
+    "SUBSTR",
+    "STRLEN",
+    "GETBIT",
+    "BITCOUNT",
+    "BITPOS",
+    "PFCOUNT",
+    "EXISTS",
+    "TYPE",
+    "TTL",
+    "PTTL",
+    "EXPIRETIME",
+    "PEXPIRETIME",
+    "DUMP",
+    "RANDOMKEY",
+    "SCAN",
+    "DBSIZE",
+    "TOUCH",
+    "HGET",
+    "HMGET",
+    "HGETALL",
+    "HKEYS",
+    "HVALS",
+    "HLEN",
+    "HEXISTS",
+    "HSTRLEN",
+    "HRANDFIELD",
+    "HSCAN",
+    "HTTL",
+    "HPTTL",
+    "HEXPIRETIME",
+    "HPEXPIRETIME",
+    "LRANGE",
+    "LINDEX",
+    "LLEN",
+    "LPOS",
+    "SMEMBERS",
+    "SISMEMBER",
+    "SMISMEMBER",
+    "SCARD",
+    "SRANDMEMBER",
+    "SINTER",
+    "SINTERCARD",
+    "SUNION",
+    "SDIFF",
+    "SSCAN",
+    "ZRANGE",
+    "ZREVRANGE",
+    "ZRANGEBYSCORE",
+    "ZREVRANGEBYSCORE",
+    "ZRANGEBYLEX",
+    "ZREVRANGEBYLEX",
+    "ZSCORE",
+    "ZMSCORE",
+    "ZRANK",
+    "ZREVRANK",
+    "ZCARD",
+    "ZCOUNT",
+    "ZLEXCOUNT",
+    "ZRANDMEMBER",
+    "ZINTER",
+    "ZUNION",
+    "ZDIFF",
+    "ZINTERCARD",
+    "ZSCAN",
+    "GEOPOS",
+    "GEODIST",
+    "GEOHASH",
+    "GEOSEARCH",
+    "GEORADIUS_RO",
+    "GEORADIUSBYMEMBER_RO",
+    "XRANGE",
+    "XREVRANGE",
+    "XLEN",
+    "XREAD",
+    "XINFO",
+    "XPENDING",
+    "PING",
+    "ECHO",
+    "TIME",
+    "INFO",
+    "LASTSAVE",
+    "ROLE",
+    "LOLWUT",
+    "COMMAND",
+    "MEMORY",
+    "OBJECT",
+    "LATENCY",
+    "SLOWLOG",
+    "WAIT",
+    "WAITAOF",
+    "EVAL_RO",
+    "EVALSHA_RO",
+    "FCALL_RO",
+    "PUBLISH",
+    "SPUBLISH",
+    "PUBSUB",
+    "READONLY",
+    "READWRITE",
 ];
 /// Commands that would leave this connection in another state than the one ypacapy keeps it in (another
 /// database, a transaction, a subscription). The console does not send them.
@@ -238,16 +409,64 @@ fn kind(c: &Cmd) -> Class<RedisKind> {
     match n {
         "KEYS" => w(RedisKind::KeysCmd),
         // SORT and the geo radius reads write when they STORE
-        "SORT" | "SORT_RO" => if n == "SORT" && c.has("STORE") { w(RedisKind::Keys) } else { Class::Read },
-        "GEORADIUS" | "GEORADIUSBYMEMBER" => if c.has("STORE") || c.has("STOREDIST") { w(RedisKind::Zsets) } else { Class::Read },
+        "SORT" | "SORT_RO" => {
+            if n == "SORT" && c.has("STORE") {
+                w(RedisKind::Keys)
+            } else {
+                Class::Read
+            }
+        }
+        "GEORADIUS" | "GEORADIUSBYMEMBER" => {
+            if c.has("STORE") || c.has("STOREDIST") {
+                w(RedisKind::Zsets)
+            } else {
+                Class::Read
+            }
+        }
         // BITFIELD writes with SET or INCRBY; BITFIELD_RO never
-        "BITFIELD" => if c.has("SET") || c.has("INCRBY") { w(RedisKind::Strings) } else { Class::Read },
+        "BITFIELD" => {
+            if c.has("SET") || c.has("INCRBY") {
+                w(RedisKind::Strings)
+            } else {
+                Class::Read
+            }
+        }
         "BITFIELD_RO" => Class::Read,
-        "CONFIG" => if sub == "GET" || sub == "HELP" { Class::Read } else { w(RedisKind::Server) },
-        "SCRIPT" => if sub == "FLUSH" || sub == "KILL" { w(RedisKind::Server) } else { Class::Read },
-        "FUNCTION" => if matches!(sub.as_str(), "LIST" | "DUMP" | "STATS" | "HELP") { Class::Read } else { w(RedisKind::Scripts) },
-        "ACL" => if matches!(sub.as_str(), "WHOAMI" | "LIST" | "USERS" | "GETUSER" | "CAT" | "LOG" | "DRYRUN" | "GENPASS" | "HELP") { Class::Read } else { w(RedisKind::Server) },
-        "CLIENT" => if matches!(sub.as_str(), "KILL" | "PAUSE" | "UNPAUSE" | "NO-EVICT" | "NO-TOUCH") { w(RedisKind::Server) } else { Class::Read },
+        "CONFIG" => {
+            if sub == "GET" || sub == "HELP" {
+                Class::Read
+            } else {
+                w(RedisKind::Server)
+            }
+        }
+        "SCRIPT" => {
+            if sub == "FLUSH" || sub == "KILL" {
+                w(RedisKind::Server)
+            } else {
+                Class::Read
+            }
+        }
+        "FUNCTION" => {
+            if matches!(sub.as_str(), "LIST" | "DUMP" | "STATS" | "HELP") {
+                Class::Read
+            } else {
+                w(RedisKind::Scripts)
+            }
+        }
+        "ACL" => {
+            if matches!(sub.as_str(), "WHOAMI" | "LIST" | "USERS" | "GETUSER" | "CAT" | "LOG" | "DRYRUN" | "GENPASS" | "HELP") {
+                Class::Read
+            } else {
+                w(RedisKind::Server)
+            }
+        }
+        "CLIENT" => {
+            if matches!(sub.as_str(), "KILL" | "PAUSE" | "UNPAUSE" | "NO-EVICT" | "NO-TOUCH") {
+                w(RedisKind::Server)
+            } else {
+                Class::Read
+            }
+        }
         _ if STRINGS.contains(&n) => w(RedisKind::Strings),
         _ if HASHES.contains(&n) => w(RedisKind::Hashes),
         _ if LISTS.contains(&n) => w(RedisKind::Lists),
@@ -265,7 +484,32 @@ fn kind(c: &Cmd) -> Class<RedisKind> {
 }
 
 /// Commands whose change can be taken back (an add, a new expiry), so the ask does not say it cannot be undone
-const ONLY_ADDS: &[&str] = &["EXPIRE", "PEXPIRE", "EXPIREAT", "PEXPIREAT", "PERSIST", "LPUSH", "RPUSH", "LPUSHX", "RPUSHX", "SADD", "XADD", "PFADD", "SETNX", "MSETNX", "HSETNX", "RENAMENX", "GEOADD", "CONFIG", "CLIENT", "SCRIPT", "SAVE", "BGSAVE", "BGREWRITEAOF", "KEYS"];
+const ONLY_ADDS: &[&str] = &[
+    "EXPIRE",
+    "PEXPIRE",
+    "EXPIREAT",
+    "PEXPIREAT",
+    "PERSIST",
+    "LPUSH",
+    "RPUSH",
+    "LPUSHX",
+    "RPUSHX",
+    "SADD",
+    "XADD",
+    "PFADD",
+    "SETNX",
+    "MSETNX",
+    "HSETNX",
+    "RENAMENX",
+    "GEOADD",
+    "CONFIG",
+    "CLIENT",
+    "SCRIPT",
+    "SAVE",
+    "BGSAVE",
+    "BGREWRITEAOF",
+    "KEYS",
+];
 
 /// Whether the asked commands include one that deletes or overwrites
 pub fn is_final(ops: &[String]) -> bool {
@@ -283,7 +527,10 @@ impl OpGuard for RedisGuard {
     }
     /// The command (DEL); for a server or scripts write with a subcommand, both (CONFIG SET)
     fn label(c: &Cmd, k: RedisKind) -> String {
-        if matches!(k, RedisKind::Server | RedisKind::Scripts) && c.args.len() > 1 && matches!(c.name().as_str(), "CONFIG" | "SCRIPT" | "FUNCTION" | "ACL" | "CLIENT") {
+        if matches!(k, RedisKind::Server | RedisKind::Scripts)
+            && c.args.len() > 1
+            && matches!(c.name().as_str(), "CONFIG" | "SCRIPT" | "FUNCTION" | "ACL" | "CLIENT")
+        {
             format!("{} {}", c.name(), c.upper(1).unwrap_or_default())
         } else {
             c.name()

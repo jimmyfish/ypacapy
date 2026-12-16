@@ -19,11 +19,11 @@ use crate::conns::TlsMode;
 pub mod req;
 mod run;
 
-use req::{Examples, Req};
-pub use run::{run, Console, Refused, Reply};
 pub(in crate::db) use super::client::test;
+use req::{Examples, Req};
 #[cfg(test)]
 pub(in crate::db) use run::Call;
+pub use run::{run, Console, Refused, Reply};
 
 // ---------- HTTP ----------
 
@@ -120,7 +120,13 @@ async fn through(base: &str, t: &crate::ssh::Tunnel) -> Result<(String, Option<S
 
 /// A transport error in words, with what caused it (the driver's top line alone says "error sending request")
 pub fn err_text(e: &reqwest::Error) -> String {
-    let mut s = if e.is_timeout() { "No answer in time".to_string() } else if e.is_connect() { "Could not connect".to_string() } else { e.to_string() };
+    let mut s = if e.is_timeout() {
+        "No answer in time".to_string()
+    } else if e.is_connect() {
+        "Could not connect".to_string()
+    } else {
+        e.to_string()
+    };
     let mut src = std::error::Error::source(e);
     while let Some(c) = src {
         let t = c.to_string();
@@ -240,7 +246,14 @@ pub(super) async fn open_info<C: Console>(state: &DbState, conn: &Conn) -> Resul
 /// One read a tab (or a tree row) makes, in the console history as "<name> · <what>": the name as a path segment
 /// (`path`: the engine's segment for it, checked before anything opens), then `read` with the connection's client and
 /// the segment (page::tab_read)
-pub(super) async fn tab_read<C, T, F, Fut>(state: &DbState, id: &str, name: &str, path: fn(&str) -> Result<String, PageErr>, what: &str, read: F) -> Result<T, PageErr>
+pub(super) async fn tab_read<C, T, F, Fut>(
+    state: &DbState,
+    id: &str,
+    name: &str,
+    path: fn(&str) -> Result<String, PageErr>,
+    what: &str,
+    read: F,
+) -> Result<T, PageErr>
 where
     C: RestClient,
     F: FnOnce(Arc<C>, String) -> Fut,
@@ -271,7 +284,6 @@ impl<C: Console> EngineDriver for Rest<C> {
         run::<C>(req, &conn, cx).await
     }
 }
-
 
 /// The server's error, as the history and the error box show it ("400 parsing_exception: unknown query [x]"), and
 /// its reason alone ("unknown query [x]"), which the engine reads for a title and a fix
@@ -319,7 +331,11 @@ fn request_text(method: &Method, path: &str, body: Option<&str>) -> String {
 impl PageErr {
     pub fn sent(e: reqwest::Error) -> PageErr {
         let message = err_text(&e);
-        if lost(&e) { PageErr::Lost { message } } else { PageErr::Server { message } }
+        if lost(&e) {
+            PageErr::Lost { message }
+        } else {
+            PageErr::Server { message }
+        }
     }
 }
 
@@ -367,7 +383,9 @@ pub(in crate::db) fn cell(v: &Value) -> Option<String> {
 /// An object's leaves as dotted paths (customer.email), arrays kept whole
 pub fn flatten(prefix: &str, v: &Value) -> Vec<(String, Value)> {
     match v {
-        Value::Object(m) if !m.is_empty() => m.iter().flat_map(|(k, x)| flatten(&if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") }, x)).collect(),
+        Value::Object(m) if !m.is_empty() => {
+            m.iter().flat_map(|(k, x)| flatten(&if prefix.is_empty() { k.clone() } else { format!("{prefix}.{k}") }, x)).collect()
+        }
         v => vec![(prefix.to_string(), v.clone())],
     }
 }

@@ -19,7 +19,8 @@ pub(super) async fn redis_scan_in(open: Arc<ROpen>, conn: Conn, cursor: String, 
     q.arg("COUNT").arg(count);
     line += &format!(" COUNT {count}");
     let res = async {
-        let (next, keys) = console::sent(line).run(q.query_async::<(String, Vec<Vec<u8>>)>(&mut c), |(_, keys)| console::count(keys.len(), "key"), err_text).await?;
+        let (next, keys) =
+            console::sent(line).run(q.query_async::<(String, Vec<Vec<u8>>)>(&mut c), |(_, keys)| console::count(keys.len(), "key"), err_text).await?;
         let mut p = ::redis::pipe();
         p.ignore_errors();
         for k in &keys {
@@ -57,7 +58,9 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
     let key = r.key.as_bytes();
     // console history: each command as sent, the key as redis-cli would take it
     let k = arg_text(key);
-    let (kind, ttl) = console::sent(format!("TYPE {k}; PTTL {k} (pipeline)")).run(::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async::<(String, i64)>(c), |(t, _)| t.clone(), err_text).await?;
+    let (kind, ttl) = console::sent(format!("TYPE {k}; PTTL {k} (pipeline)"))
+        .run(::redis::pipe().cmd("TYPE").arg(key).cmd("PTTL").arg(key).query_async::<(String, i64)>(c), |(t, _)| t.clone(), err_text)
+        .await?;
     let mut p = KeyPage { kind: kind.clone(), ttl_ms: ttl, ..Default::default() };
     let Some(ty) = RedisType::of(&kind) else { return Ok(p) };
     let len_cmd = ty.len_cmd();
@@ -89,14 +92,21 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             q.arg("COUNT").arg(page);
             line += &format!(" COUNT {page}");
             let what = if hash { "field" } else { "member" };
-            let (next, list) = console::sent(line).run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if hash { l.len() / 2 } else { l.len() }, what), err_text).await?;
-            let (cols, rows) = if hash { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
+            let (next, list) = console::sent(line)
+                .run(q.query_async::<(String, Vec<Value>)>(c), |(_, l)| console::count(if hash { l.len() / 2 } else { l.len() }, what), err_text)
+                .await?;
+            let (cols, rows) =
+                if hash { pairs(&list, "field", ("value", "string")) } else { (vec![col("member", "string")], list.iter().map(|x| vec![cell(x)]).collect()) };
             (p.columns, p.rows) = (cols, rows);
             p.next = Some(next).filter(|n| n != "0");
         }
         RedisType::List => {
             let list = console::sent(format!("LRANGE {k} {offset} {}", offset + page - 1))
-                .run(::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async::<Vec<Value>>(c), |l| console::count(l.len(), "element"), err_text)
+                .run(
+                    ::redis::cmd("LRANGE").arg(key).arg(offset).arg(offset + page - 1).query_async::<Vec<Value>>(c),
+                    |l| console::count(l.len(), "element"),
+                    err_text,
+                )
                 .await?;
             p.columns = vec![col("index", "integer"), col("value", "string")];
             p.rows = list.iter().enumerate().map(|(i, x)| vec![Some((offset + i as i64).to_string()), cell(x)]).collect();
@@ -119,7 +129,11 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             let start = r.after.as_deref().map(|id| format!("({id}")).unwrap_or_else(|| "+".into());
             let line = format!("XREVRANGE {k} {} - COUNT {page}", arg_text(start.as_bytes()));
             let list = console::sent(line)
-                .run(::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async::<Vec<Value>>(c), |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }), err_text)
+                .run(
+                    ::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async::<Vec<Value>>(c),
+                    |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }),
+                    err_text,
+                )
                 .await?;
             let (cols, rows) = entries(&list).unwrap_or_default();
             p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
@@ -129,7 +143,14 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
     Ok(p)
 }
 
-pub(super) async fn redis_key_in(open: Arc<ROpen>, conn: Conn, req: KeyRequest, t: Instant, state: &DbState, settings: &SettingsState) -> Result<KeyPage, PageErr> {
+pub(super) async fn redis_key_in(
+    open: Arc<ROpen>,
+    conn: Conn,
+    req: KeyRequest,
+    t: Instant,
+    state: &DbState,
+    settings: &SettingsState,
+) -> Result<KeyPage, PageErr> {
     let page = (conn.row_limit(settings) as i64).clamp(1, 10_000);
     let (token, running) = state.track(&req.run_id);
     let mut c = open.browse();
@@ -149,7 +170,8 @@ pub(super) async fn redis_key_info_in(open: Arc<ROpen>, key: String) -> Result<K
     let mut c = open.browse();
     let k = key.as_bytes();
     let kt = arg_text(k);
-    let kind = console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(page_err)?;
+    let kind =
+        console::sent(format!("TYPE {kt}")).run(::redis::cmd("TYPE").arg(k).query_async::<String>(&mut c), String::short, err_text).await.map_err(page_err)?;
     let len_cmd = RedisType::of(&kind).map(RedisType::len_cmd);
     let mut p = ::redis::pipe();
     p.ignore_errors();

@@ -42,23 +42,49 @@ pub enum Op {
     /// answered at once
     Hello,
     /// the process's one database; must come before any other op but Hello. Error text is DuckDB's own words.
-    Open { path: String, read_only: bool, extensions: bool },
+    Open {
+        path: String,
+        read_only: bool,
+        extensions: bool,
+    },
     /// a connection of its own (try_clone of the database's first one); progress tracking on when `progress`;
     /// `set schema = '<s>'` when schema is Some and not "main"
-    Session { schema: Option<String>, progress: bool },
-    Close { sid: u64 },
+    Session {
+        schema: Option<String>,
+        progress: bool,
+    },
+    Close {
+        sid: u64,
+    },
     /// a catalog read on a fresh session, every row as text, params bound positionally ($1, $2 …)
-    Read { sql: String, params: Vec<String> },
+    Read {
+        sql: String,
+        params: Vec<String>,
+    },
     /// one statement on the session, read to its end or to `cap` rows
-    Query { sid: u64, sql: String, cap: usize },
+    Query {
+        sid: u64,
+        sql: String,
+        cap: usize,
+    },
     /// one statement, rows changed (Connection::execute)
-    Execute { sid: u64, sql: String },
+    Execute {
+        sid: u64,
+        sql: String,
+    },
     /// several statements (execute_batch); used by tests and setup
-    Batch { sid: u64, sql: String },
+    Batch {
+        sid: u64,
+        sql: String,
+    },
     /// answered at once, even while a Query runs on that session
-    Interrupt { sid: u64 },
+    Interrupt {
+        sid: u64,
+    },
     /// answered at once
-    Progress { sid: u64 },
+    Progress {
+        sid: u64,
+    },
 }
 
 /// A result column: its name, and its type as DuckDB writes it, lower case (integer, decimal(18,2), varchar[])
@@ -72,16 +98,34 @@ pub struct Column {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Reply {
     /// driver: the driver's own version (the app's it was built with); duckdb: "v2.0.1"
-    Hello { protocol: u32, driver: String, duckdb: String },
+    Hello {
+        protocol: u32,
+        driver: String,
+        duckdb: String,
+    },
     Done,
-    Session { sid: u64 },
+    Session {
+        sid: u64,
+    },
     /// a Read's rows; a NULL is None
-    Rows { rows: Vec<Vec<Option<String>>> },
+    Rows {
+        rows: Vec<Vec<Option<String>>>,
+    },
     /// a Query's answer, as DuckDB gave it: a write's "Count" column and a SET's "Success" column come as they are
-    Table { columns: Vec<Column>, rows: Vec<Vec<Option<String>>>, truncated: bool },
-    Changed { n: u64 },
+    Table {
+        columns: Vec<Column>,
+        rows: Vec<Vec<Option<String>>>,
+        truncated: bool,
+    },
+    Changed {
+        n: u64,
+    },
     /// DuckDB's estimate of the running statement: percent is None when it has none (or nothing runs)
-    Progress { percent: Option<f64>, rows: u64, total: u64 },
+    Progress {
+        percent: Option<f64>,
+        rows: u64,
+        total: u64,
+    },
 }
 
 /// The answer to the request with this id: `{"id":4,"ok":{…}}` or `{"id":4,"err":"…"}`

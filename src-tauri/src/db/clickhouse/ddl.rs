@@ -11,7 +11,8 @@ const SOURCE: &str = "As ClickHouse keeps it in system.tables.";
 /// materialized view's own `.inner.` / `.inner_id.` table is left out (its CREATE makes it)
 async fn creates(o: &CHOpen, db: &str, name: Option<&str>) -> Result<Vec<(String, String)>, String> {
     let mut p = vec![("db", db)];
-    let mut sql = "select engine, create_table_query from system.tables where database = {db:String} and not is_temporary and not startsWith(name, '.inner')".to_string();
+    let mut sql =
+        "select engine, create_table_query from system.tables where database = {db:String} and not is_temporary and not startsWith(name, '.inner')".to_string();
     if let Some(n) = name {
         p.push(("t", n));
         sql.push_str(" and name = {t:String}");
@@ -57,7 +58,9 @@ pub(super) async fn ddl(state: &DbState, conn: &Conn, db: &str, target: &DdlTarg
         }
         DdlTarget::Routine { name } => {
             // origin and create_query came in ClickHouse 22.x: before them, no SQL functions to show
-            let rows = unless_missing(o.rows("select create_query from system.functions where origin = 'SQLUserDefined' and name = {f:String}", &[("f", name)]).await)?;
+            let rows = unless_missing(
+                o.rows("select create_query from system.functions where origin = 'SQLUserDefined' and name = {f:String}", &[("f", name)]).await,
+            )?;
             let found: Vec<String> = rows.iter().map(|r| with_semicolon(&col(r, 0))).filter(|c| c != ";").collect();
             if found.is_empty() {
                 return Err(format!("There's no SQL function {name} on this server."));

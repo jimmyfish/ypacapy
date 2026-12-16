@@ -51,8 +51,8 @@ use sessions::{call_wait, stop_blocking, Leased, Sessions, Stopping};
 
 pub use edits::apply_edits;
 pub use run::run;
-pub use schema::{schema_objects, sizes, table_columns, table_info};
 pub(in crate::db) use schema::{is_pk, OWN_TABLES, TYPE_OF};
+pub use schema::{schema_objects, sizes, table_columns, table_info};
 
 /// Sessions one connection has signed in at a time (runs, saves and catalog reads); one more waits for one to come back
 const LIVE: usize = 4;
@@ -291,7 +291,11 @@ impl EngineDriver for Oracle {
     fn lost_hint(&self, conn: &Conn) -> String {
         match trimmed(&conn.descriptor) {
             Some(_) => "The database closed the connection while the query ran. Oracle rolls back anything the statement wrote.".into(),
-            None => format!("{}:{} closed the connection while the query ran. Oracle rolls back anything the statement wrote.", trimmed(&conn.host).unwrap_or_default(), port_of(conn)),
+            None => format!(
+                "{}:{} closed the connection while the query ran. Oracle rolls back anything the statement wrote.",
+                trimmed(&conn.host).unwrap_or_default(),
+                port_of(conn)
+            ),
         }
     }
 }

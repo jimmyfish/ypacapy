@@ -13,7 +13,6 @@
 //! console, `find` is a find as both the console and the tab send it, `run` is the console's run and the collection
 //! tab's find.
 
-
 use mongodb::bson::{doc, Bson, Document};
 use mongodb::error::{Error as MError, ErrorKind, WriteFailure};
 use mongodb::options::{AuthMechanism, ClientOptions, Credential, ReadPreference, SelectionCriteria, ServerAddress, Socks5Proxy, Tls, TlsOptions};
@@ -29,11 +28,11 @@ mod run;
 pub(crate) mod shell;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod opts_tests;
 #[cfg(test)]
 mod shell_tests;
+#[cfg(test)]
+mod tests;
 
 pub use run::run;
 
@@ -216,7 +215,11 @@ pub fn err_text(e: &MError) -> String {
         ErrorKind::Command(c) => format!("{}: {}", c.code_name, c.message),
         ErrorKind::Write(WriteFailure::WriteError(w)) => w.message.clone(),
         ErrorKind::Write(WriteFailure::WriteConcernError(w)) => w.message.clone(),
-        ErrorKind::Authentication { message, .. } | ErrorKind::ServerSelection { message, .. } | ErrorKind::DnsResolve { message, .. } | ErrorKind::InvalidArgument { message, .. } | ErrorKind::InvalidTlsConfig { message, .. } => message.clone(),
+        ErrorKind::Authentication { message, .. }
+        | ErrorKind::ServerSelection { message, .. }
+        | ErrorKind::DnsResolve { message, .. }
+        | ErrorKind::InvalidArgument { message, .. }
+        | ErrorKind::InvalidTlsConfig { message, .. } => message.clone(),
         _ => e.to_string(),
     }
 }
@@ -261,7 +264,13 @@ fn said(e: &MError) -> String {
 
 /// mongosh's way of printing a value, on one line: { status: 1, created_at: -1 }
 pub fn shell(b: &Bson) -> String {
-    let key = |k: &str| if k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') && !k.starts_with(|c: char| c.is_ascii_digit()) { k.to_string() } else { format!("\"{k}\"") };
+    let key = |k: &str| {
+        if k.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '$') && !k.starts_with(|c: char| c.is_ascii_digit()) {
+            k.to_string()
+        } else {
+            format!("\"{k}\"")
+        }
+    };
     match b {
         Bson::Document(d) if d.is_empty() => "{}".into(),
         Bson::Document(d) => format!("{{ {} }}", d.iter().map(|(k, v)| format!("{}: {}", key(k), shell(v))).collect::<Vec<_>>().join(", ")),
@@ -330,7 +339,9 @@ pub async fn collections(state: &DbState, conn: &Conn, database: &str) -> Result
 
 async fn collections_in(open: Arc<MOpen>, database: &str) -> Result<SchemaObjects, PageErr> {
     let db = open.client.database(database);
-    let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
+    let listed = console::sent("db.getCollectionInfos()")
+        .run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text)
+        .await;
     let mut specs = listed.map_err(page_err)?;
     specs.retain(|s| !s.name.starts_with("system."));
     specs.sort_by(|a, b| a.name.cmp(&b.name));
@@ -416,7 +427,13 @@ async fn indexes_in(open: Arc<MOpen>, database: &str, collection: &str) -> Resul
             if o.hidden == Some(true) {
                 notes.push("hidden".to_string());
             }
-            TableIndex { primary: name == "_id_", unique: o.unique == Some(true) || name == "_id_", columns: vec![shell(&Bson::Document(m.keys))], method: notes.join(", "), name }
+            TableIndex {
+                primary: name == "_id_",
+                unique: o.unique == Some(true) || name == "_id_",
+                columns: vec![shell(&Bson::Document(m.keys))],
+                method: notes.join(", "),
+                name,
+            }
         })
         .collect();
     Ok(TableInfo { columns: vec![], indexes, foreign_keys: vec![], kind: None, no_rollback: false })
@@ -484,13 +501,23 @@ pub async fn mongo_find(req: FindRequest, state: State<'_, DbState>, settings: S
 /// The documents the collection tab's filter matches: one countDocuments, only when asked. The filter is read as
 /// the tab's find reads it, so a typo never reaches the server.
 #[tauri::command]
-pub async fn mongo_count(id: String, database: String, collection: String, filter: String, state: State<'_, DbState>, settings: State<'_, SettingsState>) -> Result<u64, PageErr> {
+pub async fn mongo_count(
+    id: String,
+    database: String,
+    collection: String,
+    filter: String,
+    state: State<'_, DbState>,
+    settings: State<'_, SettingsState>,
+) -> Result<u64, PageErr> {
     let filter = shell::parse_doc(&filter, "Filter").map_err(|e| PageErr::bad("filter", "The filter is not valid", Some(e.message)))?.unwrap_or_default();
     let settings = settings.inner();
     page::tab_read(&state, &id, format!("{collection} · Count"), |open: Arc<MOpen>, conn| async move {
         let coll = open.client.database(&database_of(&conn, Some(&database))).collection::<Document>(&collection);
         let text = format!("{}.countDocuments({})", coll_text(&collection), shell(&Bson::Document(filter.clone())));
-        console::sent(text).run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(settings))), |n| console::thousands(*n), err_text).await.map_err(page_err)
+        console::sent(text)
+            .run(coll.count_documents(filter).max_time(max_time(conn.timeout_s(settings))), |n| console::thousands(*n), err_text)
+            .await
+            .map_err(page_err)
     })
     .await
 }
@@ -527,7 +554,10 @@ pub struct CollInfo {
 #[tauri::command]
 pub async fn mongo_stats(id: String, database: Option<String>, collection: String, state: State<'_, DbState>) -> Result<CollInfo, String> {
     let what = format!("{collection} · Info");
-    let got = page::tab_read(&state, &id, what, |open: Arc<MOpen>, conn| async move { stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await }).await;
+    let got = page::tab_read(&state, &id, what, |open: Arc<MOpen>, conn| async move {
+        stats(&open.client.database(&database_of(&conn, database.as_deref())), &collection).await
+    })
+    .await;
     // the Info dialog shows the words
     got.map_err(String::from)
 }
@@ -573,7 +603,12 @@ async fn stats(db: &Database, collection: &str) -> Result<CollInfo, PageErr> {
             }
         }
         if info.compression.is_none() {
-            info.compression = s.get_document("wiredTiger").ok().and_then(|w| w.get_str("creationString").ok()).and_then(|c| c.split(',').find_map(|p| p.strip_prefix("block_compressor=").map(String::from))).filter(|c| !c.is_empty());
+            info.compression = s
+                .get_document("wiredTiger")
+                .ok()
+                .and_then(|w| w.get_str("creationString").ok())
+                .and_then(|c| c.split(',').find_map(|p| p.strip_prefix("block_compressor=").map(String::from)))
+                .filter(|c| !c.is_empty());
         }
     }
     info.avg_size = match (info.data_size, info.count) {
@@ -618,7 +653,9 @@ pub async fn sizes(state: &DbState, conn: &Conn, database: &str, table: Option<&
 
 async fn sizes_in(open: Arc<MOpen>, database: &str) -> Result<Sizes, PageErr> {
     let db = open.client.database(database);
-    let listed = console::sent("db.getCollectionInfos()").run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text).await;
+    let listed = console::sent("db.getCollectionInfos()")
+        .run(async { db.list_collections().await?.try_collect::<Vec<_>>().await }, |c| console::count(c.len(), "coll"), err_text)
+        .await;
     let names: Vec<String> = listed
         .map_err(page_err)?
         .into_iter()

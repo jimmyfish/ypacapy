@@ -16,7 +16,10 @@ fn a_column_gets_a_caret_under_it() {
 #[test]
 fn no_column_is_the_line_alone() {
     let src = "# x\n\nfoo bar\nGET a";
-    assert_eq!(TextErr::new("A request starts with a method and a path, such as GET orders/_search", 2, None).says(src), "A request starts with a method and a path, such as GET orders/_search at line 3\nfoo bar");
+    assert_eq!(
+        TextErr::new("A request starts with a method and a path, such as GET orders/_search", 2, None).says(src),
+        "A request starts with a method and a path, such as GET orders/_search at line 3\nfoo bar"
+    );
 }
 
 #[test]

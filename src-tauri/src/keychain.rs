@@ -210,7 +210,8 @@ mod imp {
 
     /// No Secret Service provider, or no session bus to find one on.
     fn no_provider(e: &Error) -> bool {
-        const MISSING: [&str; 3] = ["org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner", "org.freedesktop.DBus.Error.Spawn"];
+        const MISSING: [&str; 3] =
+            ["org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner", "org.freedesktop.DBus.Error.Spawn"];
         match e {
             Error::Unavailable => true,
             Error::Zbus(zbus::Error::MethodError(name, _, _)) => MISSING.iter().any(|m| name.as_str().starts_with(m)),
@@ -245,7 +246,10 @@ mod imp {
 
     pub fn removal_hint() -> Option<String> {
         let (service, pass) = (super::service(), super::PASSPHRASE);
-        Some(format!("Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {service} username {pass}`), then set a new one.", item_label(pass)))
+        Some(format!(
+            "Remove the '{}' item in Seahorse or KWallet Manager (or run `secret-tool clear service {service} username {pass}`), then set a new one.",
+            item_label(pass)
+        ))
     }
 
     const FAILED: &str = "Keyring: the Secret Service call failed unexpectedly";

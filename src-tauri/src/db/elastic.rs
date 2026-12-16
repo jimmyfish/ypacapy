@@ -27,8 +27,10 @@ mod search;
 mod tree;
 
 #[cfg(test)]
+#[path = "elastic/steps_tests.rs"]
+mod steps_tests;
+#[cfg(test)]
 mod tests;
-#[cfg(test)] #[path = "elastic/steps_tests.rs"] mod steps_tests;
 
 pub use search::*;
 pub use tree::*;
@@ -51,7 +53,10 @@ pub fn cloud_url(id: &str) -> Result<String, String> {
     use base64::Engine as _;
     let bad = || "That Cloud ID isn't one Elastic Cloud gives. Copy it again from the deployment's page.".to_string();
     let enc = id.trim().rsplit_once(':').map(|(_, e)| e).unwrap_or(id.trim());
-    let raw = base64::engine::general_purpose::STANDARD.decode(enc.trim()).or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(enc.trim())).map_err(|_| bad())?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(enc.trim())
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(enc.trim()))
+        .map_err(|_| bad())?;
     let text = String::from_utf8(raw).map_err(|_| bad())?;
     let mut parts = text.split('$');
     let (host, es) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""));
@@ -83,7 +88,10 @@ impl RestClient for EOpen {
         let password = password.filter(|p| !p.is_empty());
         let sign = match (conn.auth, trimmed(&conn.user)) {
             (Some(SearchAuth::None), _) => Sign::None,
-            (Some(SearchAuth::Key), _) => Sign::Header("Authorization", format!("ApiKey {}", password.clone().ok_or_else(|| OpenErr::refused("Paste the API key. It's kept in the system keychain."))?)),
+            (Some(SearchAuth::Key), _) => Sign::Header(
+                "Authorization",
+                format!("ApiKey {}", password.clone().ok_or_else(|| OpenErr::refused("Paste the API key. It's kept in the system keychain."))?),
+            ),
             (_, Some(u)) => Sign::Basic(u, password),
             (_, None) => Sign::None,
         };

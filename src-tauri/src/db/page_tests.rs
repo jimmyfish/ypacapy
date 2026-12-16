@@ -24,17 +24,31 @@ fn every_variant_serializes_as_before() {
     );
     assert_eq!(wire(&PageErr::Lost { message: "Connection refused".into() }), json!({ "kind": "lost", "message": "Connection refused" }));
     assert_eq!(
-        wire(&PageErr::NeedsIndex { field: "weight_kg".into(), title: "Order needs an index".into(), hint: "Make a range index on weight_kg".into(), message: "No range index".into() }),
+        wire(&PageErr::NeedsIndex {
+            field: "weight_kg".into(),
+            title: "Order needs an index".into(),
+            hint: "Make a range index on weight_kg".into(),
+            message: "No range index".into()
+        }),
         json!({ "kind": "needsIndex", "field": "weight_kg", "title": "Order needs an index", "hint": "Make a range index on weight_kg", "message": "No range index" })
     );
-    assert_eq!(wire(&PageErr::Server { message: "404 index_not_found_exception".into() }), json!({ "kind": "server", "message": "404 index_not_found_exception" }));
+    assert_eq!(
+        wire(&PageErr::Server { message: "404 index_not_found_exception".into() }),
+        json!({ "kind": "server", "message": "404 index_not_found_exception" })
+    );
 }
 
 #[test]
 fn the_constructors_build_the_same_json() {
     // a box's text with more to say: "Title: more"; without: "Title."
-    assert_eq!(wire(&PageErr::bad("filter", "The filter isn't JSON", Some("expected `:` at line 1".into()))), json!({ "kind": "box", "field": "filter", "title": "The filter isn't JSON", "message": "The filter isn't JSON: expected `:` at line 1" }));
-    assert_eq!(wire(&PageErr::bad("sort", "The sort isn't an array", None)), json!({ "kind": "box", "field": "sort", "title": "The sort isn't an array", "message": "The sort isn't an array." }));
+    assert_eq!(
+        wire(&PageErr::bad("filter", "The filter isn't JSON", Some("expected `:` at line 1".into()))),
+        json!({ "kind": "box", "field": "filter", "title": "The filter isn't JSON", "message": "The filter isn't JSON: expected `:` at line 1" })
+    );
+    assert_eq!(
+        wire(&PageErr::bad("sort", "The sort isn't an array", None)),
+        json!({ "kind": "box", "field": "sort", "title": "The sort isn't an array", "message": "The sort isn't an array." })
+    );
     assert_eq!(wire(&PageErr::server("orders isn't an index")), json!({ "kind": "server", "message": "orders isn't an index" }));
 }
 

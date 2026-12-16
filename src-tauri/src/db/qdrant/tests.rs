@@ -27,7 +27,10 @@ fn errors_and_titles() {
 
 #[test]
 fn points_become_a_table() {
-    let r = resp(200, r#"{"result":{"points":[{"id":"a1","score":0.97,"payload":{"name":"tee","price":24,"dims":{"w":1}},"vector":{"text":[0.1,0.2,0.3]}},{"id":"a2","payload":{"name":"mug"}}],"next_page_offset":null},"status":"ok","time":0.004}"#);
+    let r = resp(
+        200,
+        r#"{"result":{"points":[{"id":"a1","score":0.97,"payload":{"name":"tee","price":24,"dims":{"w":1}},"vector":{"text":[0.1,0.2,0.3]}},{"id":"a2","payload":{"name":"mug"}}],"next_page_offset":null},"status":"ok","time":0.004}"#,
+    );
     let s = shown(&r);
     let names: Vec<&str> = s.columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["id", "score", "name", "price", "dims.w", "vector.text"]);
@@ -66,11 +69,16 @@ fn pages_are_read_before_sending() {
     let (p, b) = points_request(&req(Mode::Similar, Some("7"), None, None)).unwrap();
     assert_eq!(p, "collections/products/points/query");
     assert_eq!((b["query"].clone(), b["using"].clone(), b["offset"].clone()), (json!(7), json!("text"), json!(20)));
-    assert_eq!(points_request(&req(Mode::Similar, Some("0b6f5d2e-1c3a-4e8b-9f0a-2d4c6e8f0a1b"), None, None)).unwrap().1["query"], "0b6f5d2e-1c3a-4e8b-9f0a-2d4c6e8f0a1b");
+    assert_eq!(
+        points_request(&req(Mode::Similar, Some("0b6f5d2e-1c3a-4e8b-9f0a-2d4c6e8f0a1b"), None, None)).unwrap().1["query"],
+        "0b6f5d2e-1c3a-4e8b-9f0a-2d4c6e8f0a1b"
+    );
     assert!(matches!(points_request(&req(Mode::Similar, Some("tee"), None, None)), Err(PageErr::Box { field: "point", .. })));
     assert_eq!(points_request(&req(Mode::Vector, None, Some("0.1, -0.2"), None)).unwrap().1["query"], json!([0.1, -0.2]));
     assert!(matches!(points_request(&req(Mode::Vector, None, Some("[\"a\"]"), None)), Err(PageErr::Box { field: "vector", .. })));
-    assert!(matches!(points_request(&req(Mode::Browse, None, None, Some("{ \"must\" [] }"))), Err(PageErr::Box { field: "filter", title, message }) if title == "The filter isn't JSON" && message.starts_with("The filter isn't JSON: ")));
+    assert!(
+        matches!(points_request(&req(Mode::Browse, None, None, Some("{ \"must\" [] }"))), Err(PageErr::Box { field: "filter", title, message }) if title == "The filter isn't JSON" && message.starts_with("The filter isn't JSON: "))
+    );
     assert_eq!(dim_of("400 Bad Request: Wrong input: Vector dimension error: expected dim: 768, got 4"), Some((768, 4)));
     assert_eq!(no_range_index("Bad request: No range index for `order_by` key: `weight_kg`. Please create one"), Some("weight_kg".into()));
 }
@@ -92,7 +100,8 @@ fn vectors_from_info() {
 #[tokio::test]
 #[ignore]
 async fn qdrant_live() {
-    let conn: Conn = serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "qdrant", "host": "localhost", "port": 6333, "auth": "none" })).unwrap();
+    let conn: Conn =
+        serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "qdrant", "host": "localhost", "port": 6333, "auth": "none" })).unwrap();
     let t = rest::test::<QOpen>(&conn, None).await.expect("test");
     assert!(t.server.starts_with("Qdrant ") && t.note.as_deref().is_some_and(|n| n.contains("collection")), "{}", t.server);
     let o = <QOpen as RestClient>::connect(&conn, None).await.expect("connect");
@@ -135,7 +144,8 @@ async fn qdrant_live() {
     // Similar to: a point's own vector, by name; Qdrant leaves the point itself out
     let first = o.http.read(Method::POST, "collections/capy_capybaras/points/scroll", Some(json!({ "limit": 1 }))).await.unwrap();
     let id = first.pointer("/points/0/id").and_then(Value::as_str).unwrap().to_string();
-    let (path, body) = points_request(&PointsRequest { point: Some(id.clone()), using: Some("text".into()), limit: 5, ..page("capy_capybaras", Mode::Similar) }).unwrap();
+    let (path, body) =
+        points_request(&PointsRequest { point: Some(id.clone()), using: Some("text".into()), limit: 5, ..page("capy_capybaras", Mode::Similar) }).unwrap();
     let (status, v) = send(path, body).await;
     assert_eq!(status, 200, "{v}");
     let pts = v.pointer("/result/points").and_then(Value::as_array).unwrap();
@@ -143,20 +153,27 @@ async fn qdrant_live() {
     assert!(pts.iter().all(|p| p.get("score").is_some() && p.get("id").and_then(Value::as_str) != Some(&id)));
 
     // Vector: the wrong size is Qdrant's 400, and its title says both sizes
-    let (path, body) = points_request(&PointsRequest { vector: Some("0.1, 0.2".into()), using: Some("text".into()), ..page("capy_capybaras", Mode::Vector) }).unwrap();
+    let (path, body) =
+        points_request(&PointsRequest { vector: Some("0.1, 0.2".into()), using: Some("text".into()), ..page("capy_capybaras", Mode::Vector) }).unwrap();
     let r = o.http.send(Method::POST, &path, Some(&body.to_string()), JSON, false).await.unwrap();
     assert_eq!(r.status, 400);
     let s = QOpen::says(&r);
     let (title, hint) = titled(&s.reason);
     assert!(title.starts_with("The vector has 2 numbers"), "{}", s.text);
     assert!(hint.is_some());
-    assert!(matches!(refused_page(&r, "capy_capybaras", Some("text")), PageErr::Rejected { field: "vector", title, .. } if title == "The vector has 2 numbers. text takes 8"));
+    assert!(
+        matches!(refused_page(&r, "capy_capybaras", Some("text")), PageErr::Rejected { field: "vector", title, .. } if title == "The vector has 2 numbers. text takes 8")
+    );
 
     // order_by on a field with no range index: Qdrant says which
     let (path, body) = points_request(&PointsRequest { order: Some("weight_kg".into()), ..page("capy_capybaras", Mode::Browse) }).unwrap();
     let r = o.http.send(Method::POST, &path, Some(&body.to_string()), JSON, false).await.unwrap();
     assert_eq!(r.status, 400);
-    assert!(matches!(refused_page(&r, "capy_capybaras", None), PageErr::NeedsIndex { field, hint, .. } if field == "weight_kg" && hint.contains("capy_capybaras")), "{}", QOpen::says(&r).text);
+    assert!(
+        matches!(refused_page(&r, "capy_capybaras", None), PageErr::NeedsIndex { field, hint, .. } if field == "weight_kg" && hint.contains("capy_capybaras")),
+        "{}",
+        QOpen::says(&r).text
+    );
 
     // a filter, and its estimated count; an alias reads as its collection
     let filter = json!({ "must": [{ "key": "habitat.name", "match": { "value": "river" } }] });
@@ -171,7 +188,8 @@ async fn qdrant_live() {
     assert_eq!(vs.iter().map(|v| (v.name.as_str(), v.sparse)).collect::<Vec<_>>(), [("photo", false), ("text", false), ("tags", true)]);
 
     // the console's view of a scroll: a table with the payload flattened
-    let r = o.http.send(Method::POST, "collections/capy_capybaras/points/scroll", Some(r#"{ "limit": 3, "with_vector": ["text"] }"#), JSON, false).await.unwrap();
+    let r =
+        o.http.send(Method::POST, "collections/capy_capybaras/points/scroll", Some(r#"{ "limit": 3, "with_vector": ["text"] }"#), JSON, false).await.unwrap();
     let set = shown(&r);
     let names: Vec<&str> = set.columns.iter().map(|c| c.name.as_str()).collect();
     assert!(names.contains(&"habitat.name") && names.contains(&"vector.text"), "{names:?}");

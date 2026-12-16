@@ -1,8 +1,8 @@
 //! db.rs's tests: the shared outcome shapes, and live runs on the sqlx engines (ignored without a server)
 
 use super::pools::edits::apply;
-use crate::conns::SslMode;
 use super::*;
+use crate::conns::SslMode;
 
 /// A failed save keeps the outcome's own shape (kind and fields at the top) and adds the statement's index.
 #[test]
@@ -40,7 +40,11 @@ fn a_stop_says_why_and_whether_it_closed() {
 /// Where it ran and how the limit reads go to the app in camelCase, and only when the engine says
 #[test]
 fn run_done_says_where_and_how_only_when_set() {
-    let v = serde_json::to_value(RunOutcome::Done(RunDone { finish: Finish { at: Some("service ERPPDB1, schema FINANCE".into()), limit_says: Some("fetch first 20".into()), ..Default::default() }, ..Default::default() })).unwrap();
+    let v = serde_json::to_value(RunOutcome::Done(RunDone {
+        finish: Finish { at: Some("service ERPPDB1, schema FINANCE".into()), limit_says: Some("fetch first 20".into()), ..Default::default() },
+        ..Default::default()
+    }))
+    .unwrap();
     assert_eq!(v["at"], "service ERPPDB1, schema FINANCE");
     assert_eq!(v["limitSays"], "fetch first 20");
     let v = serde_json::to_value(RunOutcome::Done(RunDone::default())).unwrap();
@@ -54,7 +58,8 @@ fn run_done_says_where_and_how_only_when_set() {
 fn run_request_rowids_default_off() {
     let r: RunRequest = serde_json::from_value(serde_json::json!({ "runId": "r", "connId": "c", "sql": "select 1", "history": false })).unwrap();
     assert!(!r.rowids);
-    let r: RunRequest = serde_json::from_value(serde_json::json!({ "runId": "r", "connId": "c", "sql": "select 1", "history": false, "rowids": true })).unwrap();
+    let r: RunRequest =
+        serde_json::from_value(serde_json::json!({ "runId": "r", "connId": "c", "sql": "select 1", "history": false, "rowids": true })).unwrap();
     assert!(r.rowids);
 }
 
@@ -190,7 +195,10 @@ fn live_conn_reads_host_and_port() {
 #[test]
 fn a_login_reads_user_password_host_port_and_database() {
     let (c, pw) = login_of(Engine::Oracle, "finance/capy@localhost:1522/FREEPDB1", "localhost:1521").unwrap();
-    assert_eq!((c.host.as_deref(), c.port, c.user.as_deref(), c.database.as_deref(), pw.as_str()), (Some("localhost"), Some(1522), Some("finance"), Some("FREEPDB1"), "capy"));
+    assert_eq!(
+        (c.host.as_deref(), c.port, c.user.as_deref(), c.database.as_deref(), pw.as_str()),
+        (Some("localhost"), Some(1522), Some("finance"), Some("FREEPDB1"), "capy")
+    );
     // no port: the default's; a password with an @ in it
     let (c, pw) = login_of(Engine::Oracle, "ops/p@ss@db.internal/ERP", "localhost:1521").unwrap();
     assert_eq!((c.host.as_deref(), c.port, c.user.as_deref(), pw.as_str()), (Some("db.internal"), Some(1521), Some("ops"), "p@ss"));
@@ -229,7 +237,8 @@ async fn postgres_runs() {
     assert_eq!(s.rows[0][4].as_deref(), Some("{\"a\": 1}"));
 
     // writes in a temp table report rows affected
-    let c = done(execute(&o, None, "create temp table t (a int); insert into t select generate_series(1, 5)", 100, CancellationToken::new(), 10).await.unwrap());
+    let c =
+        done(execute(&o, None, "create temp table t (a int); insert into t select generate_series(1, 5)", 100, CancellationToken::new(), 10).await.unwrap());
     assert_eq!(c.affected(), Some(5));
 
     // cut at the cap
@@ -294,7 +303,10 @@ async fn postgres_catalog() {
     assert!(info.columns[0].primary);
     assert_eq!(info.columns[1].references.as_deref(), Some("cust.id"));
     assert_eq!(info.columns[2].default.as_deref(), Some("'pending'::text"));
-    assert_eq!(info.indexes.iter().map(|i| (i.name.as_str(), i.columns.join(", "))).collect::<Vec<_>>(), [("ord_pkey", "id".into()), ("ord_status_at", "status, at desc".into())]);
+    assert_eq!(
+        info.indexes.iter().map(|i| (i.name.as_str(), i.columns.join(", "))).collect::<Vec<_>>(),
+        [("ord_pkey", "id".into()), ("ord_status_at", "status, at desc".into())]
+    );
     assert_eq!(info.foreign_keys[0].on_delete, "restrict");
     assert_eq!(info.foreign_keys[0].column, ["customer_id"]);
 }
@@ -369,10 +381,19 @@ async fn sqlite_runs() {
     assert_eq!(r.affected(), Some(1));
     // grid edits: one transaction, each statement exactly one row, else nothing is kept
     let stmts = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-    assert!(matches!(apply(&o, &req(&stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), false), 10).await.unwrap(), Applied::Done(2, None)));
+    assert!(matches!(
+        apply(&o, &req(&stmts(&["update \"t\" set \"name\" = 'x' where \"id\" = '1'", "delete from \"t\" where \"id\" = '2'"]), false), 10).await.unwrap(),
+        Applied::Done(2, None)
+    ));
     assert_eq!(raw_rows(&o.pool, "select name, (select count(*) from t) from t").await.unwrap(), vec![vec![Some("x".into()), Some("1".into())]]);
-    assert!(matches!(apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), false), 10).await.unwrap(), Applied::Miss { index: 1, n: 0 }));
-    assert!(matches!(apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), false), 10).await.unwrap(), Applied::Failed { index: 1, .. }));
+    assert!(matches!(
+        apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set name = 'z' where id = 9"]), false), 10).await.unwrap(),
+        Applied::Miss { index: 1, n: 0 }
+    ));
+    assert!(matches!(
+        apply(&o, &req(&stmts(&["update t set name = 'y' where id = 1", "update t set nope = 1 where id = 1"]), false), 10).await.unwrap(),
+        Applied::Failed { index: 1, .. }
+    ));
     assert_eq!(first(&raw_rows(&o.pool, "select name from t").await.unwrap()), "x");
     raw_rows(&o.pool, "insert into t (id, name) values (2, 'b')").await.unwrap();
     raw_rows(&o.pool, "create table c (id integer primary key); create table o (id integer primary key, c_id integer references c (id) on delete cascade, s text); create index o_s on o (s desc)").await.unwrap();
@@ -384,7 +405,8 @@ async fn sqlite_runs() {
     assert_eq!(info.foreign_keys[0].on_delete, "cascade");
     assert!(info.indexes.iter().any(|i| i.name == "o_s" && i.columns == ["s"]));
     // the column editor: DDL changes no rows; one that fails rolls the ones before it back
-    let ddl = stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
+    let ddl =
+        stmts(&["ALTER TABLE t RENAME COLUMN name TO label", "ALTER TABLE t ADD COLUMN region TEXT NOT NULL DEFAULT 'eu'", "ALTER TABLE t DROP COLUMN blob"]);
     assert!(matches!(apply(&o, &req(&ddl, true), 10).await.unwrap(), Applied::Done(3, None)));
     let cols = |info: TableInfo| info.columns.into_iter().map(|c| c.name).collect::<Vec<_>>();
     assert_eq!(cols(table_catalog(&o, "main", "t").await.unwrap()), ["id", "label", "price", "ok", "region"]);
@@ -590,7 +612,13 @@ fn table_info_marks_every_column_of_a_composite_key() {
     let cols = vec![col_row("a"), col_row("b"), col_row("c"), col_row("d")];
     let idx = vec![TableIndex::new("t_pkey", names(&["a", "b"]), "btree", true, true), TableIndex::new("t_d", names(&["d"]), "btree", false, false)];
     let fks = vec![
-        TableKey::new("fk", names(&["a", "b"]), "other(x, y)", "NO ACTION", FkTarget { schema: "public".into(), table: "other".into(), columns: names(&["x", "y"]) }),
+        TableKey::new(
+            "fk",
+            names(&["a", "b"]),
+            "other(x, y)",
+            "NO ACTION",
+            FkTarget { schema: "public".into(), table: "other".into(), columns: names(&["x", "y"]) },
+        ),
         TableKey::new("fk_c", names(&["c"]), "users(id)", "CASCADE", FkTarget { schema: "public".into(), table: "users".into(), columns: names(&["id"]) }),
     ];
     let info = build_info(cols, idx, fks);
@@ -606,7 +634,10 @@ fn table_info_marks_every_column_of_a_composite_key() {
     // the columns keep their order; the indexes and keys stay as read, one row each
     assert_eq!(info.columns.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a", "b", "c", "d"]);
     assert_eq!(info.indexes.len(), 2);
-    assert_eq!(info.foreign_keys.iter().map(|k| (k.column.join(", "), k.references.as_str())).collect::<Vec<_>>(), [("a, b".into(), "other(x, y)"), ("c".into(), "users(id)")]);
+    assert_eq!(
+        info.foreign_keys.iter().map(|k| (k.column.join(", "), k.references.as_str())).collect::<Vec<_>>(),
+        [("a, b".into(), "other(x, y)"), ("c".into(), "users(id)")]
+    );
     // the app reads an index's or key's columns as one string
     let json = serde_json::to_value(&info).unwrap();
     assert_eq!(json["indexes"][0]["columns"], "a, b");
@@ -622,7 +653,13 @@ fn table_info_single_column_key() {
     let info = build_info(
         vec![col_row("id"), col_row("user_id")],
         vec![TableIndex::new("pk", names(&["id"]), "btree", true, true)],
-        vec![TableKey::new("fk_user", names(&["user_id"]), "users(id)", "NO ACTION", FkTarget { schema: "public".into(), table: "users".into(), columns: names(&["id"]) })],
+        vec![TableKey::new(
+            "fk_user",
+            names(&["user_id"]),
+            "users(id)",
+            "NO ACTION",
+            FkTarget { schema: "public".into(), table: "users".into(), columns: names(&["id"]) },
+        )],
     );
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));
     assert!(col("id").primary);

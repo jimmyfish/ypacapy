@@ -37,7 +37,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
+          components: clippy, rustfmt
 
       # Saves on pushes only: a pull request's cache is invisible to every other ref
       - uses: swatinem/rust-cache@v2
@@ -53,6 +53,13 @@ jobs:
       # typecheck, then dist/, which tauri::generate_context! wants to exist
       - run: bun run build
       - run: bun test
+      # rustfmt.toml at the root sets the style for every crate here; vendor/ isn't formatted
+      - run: cargo fmt --check
+        working-directory: src-tauri
+      - run: cargo fmt --check
+        working-directory: drivers/duckdb
+      - run: cargo fmt --check
+        working-directory: drivers/duckdb-proto
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: src-tauri
       # The DuckDB driver, a workspace of its own: run from its directory, so its

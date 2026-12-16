@@ -26,7 +26,8 @@ pub(super) fn read_output(c: &Connection, notes: &mut Vec<Note>) -> Result<(), o
     // room for a whole line: an OUT bind is as big as the value it's given
     let room = " ".repeat(32767);
     for _ in 0..OUTPUT_ROUNDS {
-        let mut r = c.execute_named(READ_OUTPUT, &[("spill", &room), ("spilled", &oracledb::DB_TYPE_NUMBER), ("buf", &room), ("n", &oracledb::DB_TYPE_NUMBER)])?;
+        let mut r =
+            c.execute_named(READ_OUTPUT, &[("spill", &room), ("spilled", &oracledb::DB_TYPE_NUMBER), ("buf", &room), ("n", &oracledb::DB_TYPE_NUMBER)])?;
         let row = r.out_bind_data();
         let n = row.get::<Option<i64>>("n")?.unwrap_or(0).max(0) as usize;
         if n > 0 {

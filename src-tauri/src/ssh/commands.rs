@@ -7,9 +7,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 
+pub use super::config::SshConfigHost;
 use super::known_hosts::{self, Lookup};
 use super::session;
-pub use super::config::SshConfigHost;
 
 /// ~/.ssh/config's Host entries (no wildcard patterns), for the Host entry picker. Missing file = empty list.
 #[tauri::command]

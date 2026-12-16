@@ -46,7 +46,10 @@ impl<'a> Scope<'a> {
     }
     /// every schema but SQL Server's own
     fn database() -> Self {
-        Scope { cond: "{id} in (select object_id from sys.objects where is_ms_shipped = 0 and schema_name(schema_id) not in ('sys', 'INFORMATION_SCHEMA'))", binds: vec![] }
+        Scope {
+            cond: "{id} in (select object_id from sys.objects where is_ms_shipped = 0 and schema_name(schema_id) not in ('sys', 'INFORMATION_SCHEMA'))",
+            binds: vec![],
+        }
     }
     fn on(&self, id: &str) -> String {
         self.cond.replace("{id}", id)
@@ -95,8 +98,17 @@ impl Table {
 /// reads, whatever the number of tables
 async fn tables(open: &SOpen, scope: &Scope<'_>) -> Result<Vec<Table>, String> {
     let b = &scope.binds;
-    let list = catalog(open, &format!("select t.object_id, schema_name(t.schema_id), t.name from sys.tables t where {} and t.is_ms_shipped = 0 order by 2, 3", scope.on("t.object_id")), b).await?;
-    let mut out: Vec<Table> = list.iter().map(|r| Table { id: col(r, 0), schema: col(r, 1), name: col(r, 2), lines: vec![], fks: vec![], indexes: vec![] }).collect();
+    let list = catalog(
+        open,
+        &format!(
+            "select t.object_id, schema_name(t.schema_id), t.name from sys.tables t where {} and t.is_ms_shipped = 0 order by 2, 3",
+            scope.on("t.object_id")
+        ),
+        b,
+    )
+    .await?;
+    let mut out: Vec<Table> =
+        list.iter().map(|r| Table { id: col(r, 0), schema: col(r, 1), name: col(r, 2), lines: vec![], fks: vec![], indexes: vec![] }).collect();
     if out.is_empty() {
         return Ok(out);
     }
@@ -182,7 +194,12 @@ async fn tables(open: &SOpen, scope: &Scope<'_>) -> Result<Vec<Table>, String> {
         out[i].lines.push(format!("    constraint {} {kind} {} ({})", q(&col(h, 1)), col(h, 3), c.join(", ")));
     }
 
-    let checks = catalog(open, &format!("select parent_object_id, name, definition from sys.check_constraints where {} order by parent_object_id, name", scope.on("parent_object_id")), b).await?;
+    let checks = catalog(
+        open,
+        &format!("select parent_object_id, name, definition from sys.check_constraints where {} order by parent_object_id, name", scope.on("parent_object_id")),
+        b,
+    )
+    .await?;
     for r in &checks {
         let Some(i) = of(r) else { continue };
         out[i].lines.push(format!("    constraint {} check {}", q(&col(r, 1)), paren(&col(r, 2))));
@@ -330,7 +347,12 @@ pub(super) async fn ddl(state: &DbState, conn: &Conn, database: &str, schema: &s
         }
         DdlTarget::Database => {
             let schemas = first_col(
-                catalog(&open, "select name from sys.schemas where schema_id < 16384 and name not in ('sys', 'INFORMATION_SCHEMA', 'guest') order by name", &[]).await?,
+                catalog(
+                    &open,
+                    "select name from sys.schemas where schema_id < 16384 and name not in ('sys', 'INFORMATION_SCHEMA', 'guest') order by name",
+                    &[],
+                )
+                .await?,
             );
             let which = if schemas.len() > 4 { format!("{} schemas", schemas.len()) } else { format!("schemas {}", schemas.join(", ")) };
             let made: Vec<String> = schemas.iter().filter(|s| !BUILT_IN.contains(&s.as_str())).map(|s| format!("create schema {};\nGO", q(s))).collect();

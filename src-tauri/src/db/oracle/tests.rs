@@ -9,13 +9,13 @@ use super::connect::connect_string;
 use super::quoted::drop_quotes_fix;
 use super::run::limited;
 use super::*;
-use std::time::{Duration, Instant};
 use crate::conns::{Conn, Engine, OraclePrivilege, SecurityLevel, TlsMode};
 use crate::db::edits::EditRequest;
-use crate::db::{Ctx, DbState, NoteKind, Recover, RunDone, RunOutcome, RunRequest, Rows};
+use crate::db::{Ctx, DbState, NoteKind, Recover, Rows, RunDone, RunOutcome, RunRequest};
 use crate::guard::GuardState;
 use crate::settings::SettingsState;
 use crate::store::LocalStore;
+use std::time::{Duration, Instant};
 
 /// A connection to service ERPPDB1 on erp-db.internal.shop.id:1521, by service name, no TLS
 fn or_conn() -> Conn {
@@ -114,10 +114,7 @@ fn a_tunnel_dials_its_local_end_tcps_included() {
     assert_eq!(connect_string(&c, via).unwrap(), "tcps://127.0.0.1:49152/ERPPDB1");
     c.oracle_sid = true;
     c.database = Some("ORCL".into());
-    assert_eq!(
-        connect_string(&c, via).unwrap(),
-        "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=127.0.0.1)(PORT=49152))(CONNECT_DATA=(SID=ORCL)))"
-    );
+    assert_eq!(connect_string(&c, via).unwrap(), "(DESCRIPTION=(ADDRESS=(PROTOCOL=TCPS)(HOST=127.0.0.1)(PORT=49152))(CONNECT_DATA=(SID=ORCL)))");
 }
 
 #[test]
@@ -161,7 +158,10 @@ fn the_row_limit_goes_in_as_fetch_first() {
 #[test]
 fn a_quoted_lower_case_name_offers_its_unquoted_self() {
     // the caller already knows it's ORA-00942: only the text decides
-    assert_eq!(drop_quotes_fix("select id, invoice_no, amount\nfrom \"invoices\"\nwhere status = 'OVERDUE'").as_deref(), Some("select id, invoice_no, amount\nfrom invoices\nwhere status = 'OVERDUE'"));
+    assert_eq!(
+        drop_quotes_fix("select id, invoice_no, amount\nfrom \"invoices\"\nwhere status = 'OVERDUE'").as_deref(),
+        Some("select id, invoice_no, amount\nfrom invoices\nwhere status = 'OVERDUE'")
+    );
     // a schema before it, other quoted lower-case names with it
     assert_eq!(drop_quotes_fix("select * from finance.\"invoices\"").as_deref(), Some("select * from finance.invoices"));
     assert_eq!(drop_quotes_fix("select \"id\" from \"invoices\"").as_deref(), Some("select id from invoices"));
@@ -203,7 +203,19 @@ async fn opened(c: &Conn, pw: &str) -> Result<DbState, OpenErr> {
 }
 
 fn req(c: &Conn, run_id: &str, sql: &str, rows: Rows) -> RunRequest {
-    RunRequest { run_id: run_id.into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None, rowids: false }
+    RunRequest {
+        run_id: run_id.into(),
+        conn_id: c.id.clone(),
+        database: None,
+        schema: None,
+        sql: sql.into(),
+        rows,
+        approval: None,
+        history: false,
+        label: None,
+        strong: None,
+        rowids: false,
+    }
 }
 
 /// As `req`, a table tab's page read: its first column is the hidden ROWID
@@ -317,7 +329,9 @@ async fn oracle_quoted_name_fix() {
             done(go(format!("create table {table} (id number(10) primary key, status varchar2(10))")).await);
             done(go(format!("insert into {table} values (1, 'OVERDUE');\ncommit")).await);
             let lower = table.to_lowercase();
-            let RunOutcome::Error(e) = go(format!("select id, status from \"{lower}\" where status = 'OVERDUE'")).await else { panic!("the quoted lower-case name should fail") };
+            let RunOutcome::Error(e) = go(format!("select id, status from \"{lower}\" where status = 'OVERDUE'")).await else {
+                panic!("the quoted lower-case name should fail")
+            };
             assert!(e.says.as_deref().unwrap_or(&e.message).contains("ORA-00942"), "{e:?}");
             let Some(Recover::Fix { command, label }) = e.recover else { panic!("no fix offered: {e:?}") };
             assert_eq!(label, "Drop the quotes and run");
@@ -355,7 +369,8 @@ async fn oracle_cancel() {
         }
         panic!("the run never showed in DbState.runs");
     };
-    let (out, cancelled_at) = tokio::join!(run(req(&c, "or-cancel", "begin dbms_session.sleep(5); end;", Rows::Console { offset: 0 }), c.clone(), cx()), cancel);
+    let (out, cancelled_at) =
+        tokio::join!(run(req(&c, "or-cancel", "begin dbms_session.sleep(5); end;", Rows::Console { offset: 0 }), c.clone(), cx()), cancel);
     let out = out.unwrap();
     assert!(matches!(out, RunOutcome::Cancelled { timeout: false, .. }), "{}", serde_json::to_value(&out).unwrap());
     assert!(cancelled_at.elapsed() < Duration::from_secs(3), "stopped {:?} after Cancel", cancelled_at.elapsed());
@@ -392,7 +407,15 @@ async fn oracle_grid_edits() {
                 let cx = cx();
                 async move { done(run(r, c, cx).await.unwrap()) }
             };
-            let save = |stmts: Vec<String>, table: &str| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts, approval: None, ddl: false, table: table.into(), ..Default::default() };
+            let save = |stmts: Vec<String>, table: &str| EditRequest {
+                conn_id: c.id.clone(),
+                database: None,
+                statements: stmts,
+                approval: None,
+                ddl: false,
+                table: table.into(),
+                ..Default::default()
+            };
             go(format!(
                 "create table {keyed} (id number(10) primary key, mood varchar2(20));\n\
                  create table {plain} (a number(10), b varchar2(20));\n\
@@ -406,7 +429,13 @@ async fn oracle_grid_edits() {
 
             // by primary key, as the grid writes it: quoted names, string literals
             let out = apply_edits(
-                save(vec![format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'sleepy' where \"ID\" = '1'"), format!("delete from \"{me}\".\"{keyed}\" where \"ID\" = '2'")], keyed),
+                save(
+                    vec![
+                        format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'sleepy' where \"ID\" = '1'"),
+                        format!("delete from \"{me}\".\"{keyed}\" where \"ID\" = '2'"),
+                    ],
+                    keyed,
+                ),
                 &c,
                 cx(),
             )
@@ -419,7 +448,13 @@ async fn oracle_grid_edits() {
 
             // a statement that changes no row rolls back the ones before it
             let out = apply_edits(
-                save(vec![format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'wet' where \"ID\" = '1'"), format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'wet' where \"ID\" = '99'")], keyed),
+                save(
+                    vec![
+                        format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'wet' where \"ID\" = '1'"),
+                        format!("update \"{me}\".\"{keyed}\" set \"MOOD\" = 'wet' where \"ID\" = '99'"),
+                    ],
+                    keyed,
+                ),
                 &c,
                 cx(),
             )
@@ -629,7 +664,11 @@ async fn oracle_alter_session_doesnt_leak() {
     done(run(req(&c, "or-nls", "alter session set nls_date_format = 'YYYY'", Rows::AsWritten), c.clone(), cx()).await.unwrap());
 
     // the next default run: the full date, and the session's own format back as it was
-    let d = done(run(req(&c, "or-nls", &format!("select sysdate as d, to_char(sysdate) as t, ({nls}) as f from dual"), Rows::Console { offset: 0 }), c.clone(), cx()).await.unwrap());
+    let d = done(
+        run(req(&c, "or-nls", &format!("select sysdate as d, to_char(sysdate) as t, ({nls}) as f from dual"), Rows::Console { offset: 0 }), c.clone(), cx())
+            .await
+            .unwrap(),
+    );
     let row = &d.sets[0].rows[0];
     let day = row[0].clone().unwrap_or_default();
     let shape: String = day.chars().map(|ch| if ch.is_ascii_digit() { '9' } else { ch }).collect();
@@ -697,7 +736,20 @@ async fn oracle_table_info_kind() {
             let state = opened(&c, &pw).await.unwrap();
             let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
             let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
-            done(run(req(&c, "or-kind", &format!("create table {table} (id number(10) primary key, note varchar2(20));\ncreate view {view} as select id from {table}"), Rows::AsWritten), c.clone(), cx).await.unwrap());
+            done(
+                run(
+                    req(
+                        &c,
+                        "or-kind",
+                        &format!("create table {table} (id number(10) primary key, note varchar2(20));\ncreate view {view} as select id from {table}"),
+                        Rows::AsWritten,
+                    ),
+                    c.clone(),
+                    cx,
+                )
+                .await
+                .unwrap(),
+            );
             fn kind(info: &impl serde::Serialize) -> Option<String> {
                 serde_json::to_value(info).unwrap()["kind"].as_str().map(str::to_string)
             }
@@ -744,7 +796,8 @@ async fn oracle_cancel_without_alter_system() {
         }
         panic!("the run never showed in DbState.runs");
     };
-    let (out, cancelled_at) = tokio::join!(run(req(&c, "or-cancel-np", "begin dbms_session.sleep(20); end;", Rows::Console { offset: 0 }), c.clone(), cx()), cancel);
+    let (out, cancelled_at) =
+        tokio::join!(run(req(&c, "or-cancel-np", "begin dbms_session.sleep(20); end;", Rows::Console { offset: 0 }), c.clone(), cx()), cancel);
     let out = out.unwrap();
     let back = cancelled_at.elapsed();
     let RunOutcome::Cancelled { timeout: false, closed, .. } = &out else { panic!("{}", serde_json::to_value(&out).unwrap()) };
@@ -779,7 +832,9 @@ async fn cancel_breaker_works_on_every_session() {
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     let ids: Vec<String> = (0..4).map(|i| format!("or-brk-{i}")).collect();
     let started = Instant::now();
-    let runs = futures_util::future::join_all(ids.iter().map(|id| run(req(&c, id, "begin dbms_session.sleep(20); end;", Rows::Console { offset: 0 }), c.clone(), cx())));
+    let runs = futures_util::future::join_all(
+        ids.iter().map(|id| run(req(&c, id, "begin dbms_session.sleep(20); end;", Rows::Console { offset: 0 }), c.clone(), cx())),
+    );
     // once every run shows in DbState.runs, a few seconds more so each signed in and sleeps, then Cancel on all of them
     let cancel = async {
         let mut all_in: Option<Instant> = None;
@@ -808,7 +863,10 @@ async fn cancel_breaker_works_on_every_session() {
     }
     // every session slot came back: four quick runs at once go through
     let quick = Instant::now();
-    let after = futures_util::future::join_all((0..4).map(|i| run(req(&c, &format!("or-brk-after-{i}"), "select 1 from dual", Rows::Console { offset: 0 }), c.clone(), cx()))).await;
+    let after = futures_util::future::join_all(
+        (0..4).map(|i| run(req(&c, &format!("or-brk-after-{i}"), "select 1 from dual", Rows::Console { offset: 0 }), c.clone(), cx())),
+    )
+    .await;
     for (i, out) in after.into_iter().enumerate() {
         assert_eq!(done(out.unwrap()).sets[0].rows[0][0].as_deref(), Some("1"), "{i}");
     }

@@ -189,11 +189,7 @@ const MYSQL: Dialect = Dialect {
 };
 
 /// MariaDB, on the MySQL driver, once the server's version says so: its catalog writes defaults its own way
-const MARIADB: Dialect = Dialect {
-    engine: Engine::Mariadb,
-    info: |p, s, t| Box::pin(catalog::my_info(p, s, t, true)),
-    ..MYSQL
-};
+const MARIADB: Dialect = Dialect { engine: Engine::Mariadb, info: |p, s, t| Box::pin(catalog::my_info(p, s, t, true)), ..MYSQL };
 
 const SQLITE: Dialect = Dialect {
     engine: Engine::Sqlite,
@@ -205,8 +201,14 @@ const SQLITE: Dialect = Dialect {
     cancel: None,
     client_cert: false,
     retry: None,
-    places: |o, _| Box::pin(async move { Ok(OpenInfo { server: o.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() }) }),
-    tables: Tables::Written("select name, type, null from {s}.sqlite_master where type in ('table', 'view') and name not like 'sqlite\\_%' escape '\\' order by name"),
+    places: |o, _| {
+        Box::pin(async move {
+            Ok(OpenInfo { server: o.server.clone(), databases: vec![], database: String::new(), schemas: vec!["main".into()], default_schema: "main".into() })
+        })
+    },
+    tables: Tables::Written(
+        "select name, type, null from {s}.sqlite_master where type in ('table', 'view') and name not like 'sqlite\\_%' escape '\\' order by name",
+    ),
     routines: None,
     columns: "select name, lower(type), cast(pk > 0 as text) from pragma_table_info(?2, ?1) order by cid",
     info: |p, s, t| Box::pin(catalog::lite_info(p, s, t)),

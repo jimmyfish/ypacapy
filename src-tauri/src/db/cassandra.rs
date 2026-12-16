@@ -48,10 +48,10 @@ mod tests;
 use catalog::{open_info, schema_objects, table_columns, table_info};
 use run::run;
 
-use catalog::query_rows;
-use errors::{connect_err, CErr};
 use super::page_memo::PageMemo;
 use super::sql_run::RunErr;
+use catalog::query_rows;
+use errors::{connect_err, CErr};
 
 /// A keyspace Cassandra keeps for itself: system and every system_* (src/lib/caps.ts lists them for the tree)
 fn is_system(ks: &str) -> bool {
@@ -196,15 +196,7 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize)
     s.get_default_execution_profile_handle().clone().map_to_another_profile(profile(conn, Some(&dc)));
     let n = members.iter().filter(|x| x.datacenter.as_deref() == Some(dc.as_str())).count();
     let server = version(&s, &release).await;
-    let open = COpen {
-        template,
-        dc,
-        cluster,
-        server,
-        sessions: Keep::holding(home.clone(), s),
-        home,
-        pages: Default::default(),
-    };
+    let open = COpen { template, dc, cluster, server, sessions: Keep::holding(home.clone(), s), home, pages: Default::default() };
     Ok((open, n))
 }
 

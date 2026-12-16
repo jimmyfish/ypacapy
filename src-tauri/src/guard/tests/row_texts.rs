@@ -8,7 +8,18 @@ fn texts(sql: &str, e: Engine) -> Vec<String> {
 
 #[test]
 fn one_select_is_its_own_text_on_every_sql_engine() {
-    for e in [Engine::Postgres, Engine::Mysql, Engine::Sqlite, Engine::Mssql, Engine::Oracle, Engine::Duckdb, Engine::Cockroach, Engine::Mariadb, Engine::Clickhouse, Engine::Cassandra] {
+    for e in [
+        Engine::Postgres,
+        Engine::Mysql,
+        Engine::Sqlite,
+        Engine::Mssql,
+        Engine::Oracle,
+        Engine::Duckdb,
+        Engine::Cockroach,
+        Engine::Mariadb,
+        Engine::Clickhouse,
+        Engine::Cassandra,
+    ] {
         assert_eq!(texts("select * from orders", e), ["select * from orders"], "{e:?}");
     }
 }

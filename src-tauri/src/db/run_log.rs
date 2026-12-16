@@ -11,7 +11,10 @@ use crate::guard;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Outcome {
     /// a result set; `more`: rows were left unread
-    Rows { n: usize, more: bool },
+    Rows {
+        n: usize,
+        more: bool,
+    },
     Affected(u64),
     /// a write the server doesn't count rows for (Cassandra): it finished, that's all
     Done,
@@ -80,7 +83,9 @@ pub enum End {
     Done,
     /// the error's text, as the console history shows it
     Failed(String),
-    Cancelled { timeout: bool },
+    Cancelled {
+        timeout: bool,
+    },
 }
 
 /// The run's console history entries: one per statement when the statements written match what the server
@@ -170,12 +175,18 @@ mod tests {
         assert_eq!(ran(&[Outcome::Rows { n: 1, more: true }]).affected(), None);
         // stopped on the second statement
         let c = ran(&[Outcome::Rows { n: 20, more: false }]);
-        assert_eq!(peek(entries(pg, sql, &read(sql), None, &c, End::Cancelled { timeout: true }))[1], (s("update t set a = 1 where id = 2"), s("timed out"), Some(Flag::Cancel)));
+        assert_eq!(
+            peek(entries(pg, sql, &read(sql), None, &c, End::Cancelled { timeout: true }))[1],
+            (s("update t set a = 1 where id = 2"), s("timed out"), Some(Flag::Cancel))
+        );
         // the server finished more than were written: one entry for the whole text
         let c = ran(&[Outcome::Rows { n: 1, more: false }, Outcome::Rows { n: 1, more: false }]);
         assert_eq!(peek(entries(pg, "select 1", &read("select 1"), None, &c, End::Done)), vec![(s("select 1"), s("2 statements, last 1 row"), None)]);
         // what was sent differs from the text: that is what the entries show, read once
         let c = ran(&[Outcome::Affected(1)]);
-        assert_eq!(peek(entries(pg, "select 1", &read("select 1"), Some("delete from t where id = 1"), &c, End::Done)), vec![(s("delete from t where id = 1"), s("1 affected"), Some(Flag::Write))]);
+        assert_eq!(
+            peek(entries(pg, "select 1", &read("select 1"), Some("delete from t where id = 1"), &c, End::Done)),
+            vec![(s("delete from t where id = 1"), s("1 affected"), Some(Flag::Write))]
+        );
     }
 }

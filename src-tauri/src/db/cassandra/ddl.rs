@@ -17,9 +17,64 @@ const SOURCE: &str = "Rebuilt from system_schema.";
 
 /// The words CQL keeps for itself: a name that's one of them goes in double quotes
 const RESERVED: &[&str] = &[
-    "add", "allow", "alter", "and", "apply", "asc", "authorize", "batch", "begin", "by", "columnfamily", "create", "delete", "desc", "describe", "drop", "entries", "execute", "from", "full",
-    "grant", "if", "in", "index", "infinity", "insert", "into", "is", "keyspace", "limit", "materialized", "modify", "nan", "norecursive", "not", "null", "of", "on", "or", "order", "primary",
-    "rename", "replace", "revoke", "schema", "select", "set", "table", "to", "token", "truncate", "unlogged", "update", "use", "using", "view", "where", "with",
+    "add",
+    "allow",
+    "alter",
+    "and",
+    "apply",
+    "asc",
+    "authorize",
+    "batch",
+    "begin",
+    "by",
+    "columnfamily",
+    "create",
+    "delete",
+    "desc",
+    "describe",
+    "drop",
+    "entries",
+    "execute",
+    "from",
+    "full",
+    "grant",
+    "if",
+    "in",
+    "index",
+    "infinity",
+    "insert",
+    "into",
+    "is",
+    "keyspace",
+    "limit",
+    "materialized",
+    "modify",
+    "nan",
+    "norecursive",
+    "not",
+    "null",
+    "of",
+    "on",
+    "or",
+    "order",
+    "primary",
+    "rename",
+    "replace",
+    "revoke",
+    "schema",
+    "select",
+    "set",
+    "table",
+    "to",
+    "token",
+    "truncate",
+    "unlogged",
+    "update",
+    "use",
+    "using",
+    "view",
+    "where",
+    "with",
 ];
 
 /// A name as CQL takes it: as it is when it's plain lowercase, double-quoted when it has capitals, other characters
@@ -84,7 +139,8 @@ async fn columns(s: &Session, ks: &str, table: Option<&str>) -> Result<HashMap<S
     let rows = query_rows(s, &format!("select table_name, column_name, type, kind, position, clustering_order from system_schema.columns{w}"), &p).await?;
     let mut by: HashMap<String, Vec<CqlCol>> = HashMap::new();
     for r in &rows {
-        let c = CqlCol { name: col(r, 1), ty: col(r, 2), kind: col(r, 3), position: col(r, 4).parse().unwrap_or(-1), desc: col(r, 5).eq_ignore_ascii_case("desc") };
+        let c =
+            CqlCol { name: col(r, 1), ty: col(r, 2), kind: col(r, 3), position: col(r, 4).parse().unwrap_or(-1), desc: col(r, 5).eq_ignore_ascii_case("desc") };
         by.entry(col(r, 0)).or_default().push(c);
     }
     let rank = |k: &str| match k {
@@ -93,7 +149,13 @@ async fn columns(s: &Session, ks: &str, table: Option<&str>) -> Result<HashMap<S
         _ => 2,
     };
     for cols in by.values_mut() {
-        cols.sort_by(|a, b| (rank(&a.kind), if rank(&a.kind) < 2 { a.position } else { 0 }, &a.name).cmp(&(rank(&b.kind), if rank(&b.kind) < 2 { b.position } else { 0 }, &b.name)));
+        cols.sort_by(|a, b| {
+            (rank(&a.kind), if rank(&a.kind) < 2 { a.position } else { 0 }, &a.name).cmp(&(
+                rank(&b.kind),
+                if rank(&b.kind) < 2 { b.position } else { 0 },
+                &b.name,
+            ))
+        });
     }
     Ok(by)
 }
@@ -105,10 +167,12 @@ fn key_and_order(cols: &[CqlCol]) -> (String, Option<String>) {
     let p = if part.len() == 1 { part[0].clone() } else { format!("({})", part.join(", ")) };
     let mut key = vec![p];
     key.extend(clus.iter().map(|c| q(&c.name)));
-    let order = clus
-        .iter()
-        .any(|c| c.desc)
-        .then(|| format!("CLUSTERING ORDER BY ({})", clus.iter().map(|c| format!("{} {}", q(&c.name), if c.desc { "DESC" } else { "ASC" })).collect::<Vec<_>>().join(", ")));
+    let order = clus.iter().any(|c| c.desc).then(|| {
+        format!(
+            "CLUSTERING ORDER BY ({})",
+            clus.iter().map(|c| format!("{} {}", q(&c.name), if c.desc { "DESC" } else { "ASC" })).collect::<Vec<_>>().join(", ")
+        )
+    });
     (format!("PRIMARY KEY ({})", key.join(", ")), order)
 }
 
@@ -239,7 +303,10 @@ async fn types(s: &Session, ks: &str) -> Result<Vec<String>, String> {
     let names: HashSet<String> = left.iter().map(|t| t.0.clone()).collect();
     // the type names a field's type mentions: frozen<address> uses address
     let uses = |tys: &[String]| -> HashSet<String> {
-        tys.iter().flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '"')).map(|w| w.trim_matches('"').to_string()).collect::<Vec<_>>()).filter(|w| names.contains(w)).collect()
+        tys.iter()
+            .flat_map(|t| t.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '"')).map(|w| w.trim_matches('"').to_string()).collect::<Vec<_>>())
+            .filter(|w| names.contains(w))
+            .collect()
     };
     let mut done: HashSet<String> = HashSet::new();
     let mut out = vec![];
@@ -266,7 +333,12 @@ fn body(b: &str) -> String {
 /// The keyspace's functions (or every overload of one), by name
 async fn functions(s: &Session, ks: &str, name: Option<&str>) -> Result<Vec<String>, String> {
     let (w, p) = narrow("function_name", ks, name);
-    let mut rows = maybe(s, &format!("select function_name, argument_names, argument_types, return_type, language, body, called_on_null_input from system_schema.functions{w}"), &p).await?;
+    let mut rows = maybe(
+        s,
+        &format!("select function_name, argument_names, argument_types, return_type, language, body, called_on_null_input from system_schema.functions{w}"),
+        &p,
+    )
+    .await?;
     rows.sort_by_key(|r| (col(r, 0), col(r, 2)));
     Ok(rows
         .iter()
@@ -289,12 +361,20 @@ async fn functions(s: &Session, ks: &str, name: Option<&str>) -> Result<Vec<Stri
 /// The keyspace's aggregates (or every overload of one), by name
 async fn aggregates(s: &Session, ks: &str, name: Option<&str>) -> Result<Vec<String>, String> {
     let (w, p) = narrow("aggregate_name", ks, name);
-    let mut rows = maybe(s, &format!("select aggregate_name, argument_types, state_func, state_type, final_func, initcond from system_schema.aggregates{w}"), &p).await?;
+    let mut rows =
+        maybe(s, &format!("select aggregate_name, argument_types, state_func, state_type, final_func, initcond from system_schema.aggregates{w}"), &p).await?;
     rows.sort_by_key(|r| (col(r, 0), col(r, 1)));
     Ok(rows
         .iter()
         .map(|r| {
-            let mut stmt = format!("CREATE AGGREGATE {}.{} ({})\n    SFUNC {}\n    STYPE {}", q(ks), q(&col(r, 0)), strings(&col(r, 1)).join(", "), q(&col(r, 2)), col(r, 3));
+            let mut stmt = format!(
+                "CREATE AGGREGATE {}.{} ({})\n    SFUNC {}\n    STYPE {}",
+                q(ks),
+                q(&col(r, 0)),
+                strings(&col(r, 1)).join(", "),
+                q(&col(r, 2)),
+                col(r, 3)
+            );
             if !col(r, 4).is_empty() {
                 stmt.push_str(&format!("\n    FINALFUNC {}", q(&col(r, 4))));
             }

@@ -47,4 +47,3 @@ pub(super) fn limit(s: &[Token]) -> Option<Bound> {
 pub(super) fn veto(s: &[Token]) -> bool {
     has_words(s, &["INTO", "OUTFILE"])
 }
-

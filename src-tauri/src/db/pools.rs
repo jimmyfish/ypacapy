@@ -375,7 +375,10 @@ pub(in crate::db) fn err_text(e: &sqlx::Error) -> String {
 
 /// The connection is gone, or never answered: the wire, TLS, the pool
 pub(in crate::db) fn is_lost(e: &sqlx::Error) -> bool {
-    matches!(e, sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed)
+    matches!(
+        e,
+        sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed
+    )
 }
 
 /// One pool's check: `select 1` on each idle connection. One that doesn't answer is closed, and a fresh one is

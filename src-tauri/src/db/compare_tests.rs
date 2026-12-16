@@ -75,12 +75,8 @@ fn procedures_and_packages_join_the_routines() {
 /// each name is there once
 #[test]
 fn a_routine_name_is_there_once() {
-    let objs = SchemaObjects {
-        tables: vec![],
-        functions: strs(&["add_tax", "add_tax", "round_up"]),
-        procedures: Some(strs(&["round_up"])),
-        ..Default::default()
-    };
+    let objs =
+        SchemaObjects { tables: vec![], functions: strs(&["add_tax", "add_tax", "round_up"]), procedures: Some(strs(&["round_up"])), ..Default::default() };
     assert_eq!(plan(&objs).routines, ["add_tax", "round_up"]);
 }
 

@@ -285,7 +285,8 @@ pub fn page_note(offset: usize, row_limit: usize, how: &str) -> String {
 /// The note for a run that would take the row limit but limits itself: "It has a limit of its own, …". `word`: the
 /// engine's name for it (limit, top).
 fn as_written(adds: bool, c: &Classified, word: &str) -> Option<Note> {
-    (adds && c.count == 1 && c.last_is_query && !c.limits.is_empty()).then(|| Note::new(NoteKind::Note, format!("It has a {word} of its own, so ypacapy sent it as written.")))
+    (adds && c.count == 1 && c.last_is_query && !c.limits.is_empty())
+        .then(|| Note::new(NoteKind::Note, format!("It has a {word} of its own, so ypacapy sent it as written.")))
 }
 
 /// What the row limit does to a run: whether ypacapy adds it (a console or page run, `add_limit`, of one query it can
@@ -310,7 +311,13 @@ pub(in crate::db) struct NoNextPage(pub &'static str);
 
 impl From<NoNextPage> for RunOutcome {
     fn from(NoNextPage(why): NoNextPage) -> Self {
-        RunOutcome::Error(RunError { title: "No next page without an order by".into(), message: format!("{why}."), hint: Some("Add an order by to page past the first rows.".into()), ms: 0, ..Default::default() })
+        RunOutcome::Error(RunError {
+            title: "No next page without an order by".into(),
+            message: format!("{why}."),
+            hint: Some("Add an order by to page past the first rows.".into()),
+            ms: 0,
+            ..Default::default()
+        })
     }
 }
 
@@ -349,7 +356,15 @@ pub(in crate::db) struct OffsetLimit {
 /// an engine that writes it in itself (`how`): whether it applies and as_written's note (plan_limit, in `how.word`);
 /// the first page writes the engine's limit, with no next page without an order by; a later page runs it again with
 /// offset … fetch next after the query's own order by (without one: Err, there's no next page).
-pub(in crate::db) fn plan_offset_page(c: &Classified, text: &mut String, end: usize, add_limit: bool, offset: u64, row_limit: usize, how: &OffsetLimit) -> Result<Page, NoNextPage> {
+pub(in crate::db) fn plan_offset_page(
+    c: &Classified,
+    text: &mut String,
+    end: usize,
+    add_limit: bool,
+    offset: u64,
+    row_limit: usize,
+    how: &OffsetLimit,
+) -> Result<Page, NoNextPage> {
     let (adds, mut notes) = plan_limit(c, add_limit, offset, row_limit, how.word, None);
     if !adds {
         return Ok(Page { notes, ..Default::default() });
@@ -504,7 +519,15 @@ impl<'a> SqlRun<'a> {
     /// opened, the engine's name). A failed connect and a lost connection are worded here, and Messages gets the
     /// lines the run gave before an error; `word` words the server's errors.
     #[allow(clippy::too_many_arguments)]
-    pub async fn finish<E: RunErr, X>(self, sent: Option<&str>, ran: Ran<Failed<E>>, g: Gathered<X>, f: Finish, server: Option<String>, word: impl FnOnce(&E::Server, &X) -> RunError) -> RunOutcome {
+    pub async fn finish<E: RunErr, X>(
+        self,
+        sent: Option<&str>,
+        ran: Ran<Failed<E>>,
+        g: Gathered<X>,
+        f: Finish,
+        server: Option<String>,
+        word: impl FnOnce(&E::Server, &X) -> RunError,
+    ) -> RunOutcome {
         let ms = self.t.elapsed().as_millis() as u64;
         let Gathered { col, notes, own } = g;
         if console::on() {

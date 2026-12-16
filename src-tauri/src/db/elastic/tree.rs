@@ -92,7 +92,11 @@ pub async fn es_tree(id: String, state: State<'_, DbState>) -> Result<EsTree, Pa
                     a.iter()
                         .filter_map(|s| {
                             let name = s.get("name")?.as_str()?.to_string();
-                            let backing: Vec<String> = s.get("indices").and_then(Value::as_array).map(|i| i.iter().filter_map(|x| x.get("index_name").and_then(Value::as_str).map(String::from)).collect()).unwrap_or_default();
+                            let backing: Vec<String> = s
+                                .get("indices")
+                                .and_then(Value::as_array)
+                                .map(|i| i.iter().filter_map(|x| x.get("index_name").and_then(Value::as_str).map(String::from)).collect())
+                                .unwrap_or_default();
                             let docs = backing.iter().map(|b| indices.iter().find(|i| &i.name == b).and_then(|i| i.docs)).sum::<Option<u64>>();
                             let hidden = name.starts_with('.') || s.get("hidden").and_then(Value::as_bool) == Some(true);
                             Some(EsStream { name, indices: backing, docs, hidden })

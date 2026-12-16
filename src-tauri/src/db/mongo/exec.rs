@@ -5,8 +5,8 @@ use mongodb::options::{Hint, IndexOptions, ReturnDocument, UpdateModifications};
 use mongodb::Collection;
 
 use super::find::Find;
-use super::*;
 use super::shell::{self, Command, DbCall, Ddl, Method, Modify, MongoGuard, Read, Target, Write};
+use super::*;
 use crate::db::kinds::{Class, OpGuard};
 
 /// What one statement gave back
@@ -89,7 +89,11 @@ impl Args<'_> {
 fn modifications(a: &Args, i: usize) -> Result<UpdateModifications, String> {
     match a.args.get(i) {
         Some(Bson::Document(d)) => Ok(UpdateModifications::Document(d.clone())),
-        Some(Bson::Array(p)) => p.iter().map(|s| s.as_document().cloned().ok_or_else(|| "An update pipeline holds stages, { … }".to_string())).collect::<Result<Vec<_>, _>>().map(UpdateModifications::Pipeline),
+        Some(Bson::Array(p)) => p
+            .iter()
+            .map(|s| s.as_document().cloned().ok_or_else(|| "An update pipeline holds stages, { … }".to_string()))
+            .collect::<Result<Vec<_>, _>>()
+            .map(UpdateModifications::Pipeline),
         _ => Err(format!("{}() needs the update, {{ $set: {{ … }} }}", a.method)),
     }
 }
@@ -299,10 +303,14 @@ async fn aggregate(on: &On<'_>) -> Result<Out, ExecErr> {
     if writes {
         let target = pipeline.iter().filter_map(Bson::as_document).find_map(|d| d.get("$out").or_else(|| d.get("$merge")).cloned()).map(|t| match t {
             Bson::String(s) => s,
-            Bson::Document(d) => d.get("into").or_else(|| d.get("coll")).map(|x| match x {
-                Bson::String(s) => s.clone(),
-                other => shell(other),
-            }).unwrap_or_default(),
+            Bson::Document(d) => d
+                .get("into")
+                .or_else(|| d.get("coll"))
+                .map(|x| match x {
+                    Bson::String(s) => s.clone(),
+                    other => shell(other),
+                })
+                .unwrap_or_default(),
             other => shell(&other),
         });
         return Ok(Out { docs: None, messages: vec![format!("The pipeline wrote to {}", target.unwrap_or_default())], affected: None, limit: None, ddl: true });
@@ -341,7 +349,11 @@ async fn read(on: &On<'_>, r: Read) -> Result<Out, ExecErr> {
             let (field, filter) = (a.string(0, "the field name")?, a.doc(1, "the filter")?);
             let vals = coll.distinct(&field, filter).max_time(max_time).await?;
             let n = vals.len();
-            Out::docs(vals.into_iter().map(|v| doc! { field.clone(): v }).collect(), false, vec![format!("{n} distinct value{}", if n == 1 { "" } else { "s" })])
+            Out::docs(
+                vals.into_iter().map(|v| doc! { field.clone(): v }).collect(),
+                false,
+                vec![format!("{n} distinct value{}", if n == 1 { "" } else { "s" })],
+            )
         }
         Read::GetIndexes => {
             let list: Vec<IndexModel> = coll.list_indexes().await?.try_collect().await?;
@@ -413,7 +425,11 @@ async fn write(on: &On<'_>, w: Write) -> Result<Out, ExecErr> {
         Write::DeleteOne | Write::DeleteMany => {
             let filter = a.need_doc(0, "the filter ({} deletes every document)")?;
             let r = if w == Write::DeleteOne { coll.delete_one(filter).await? } else { coll.delete_many(filter).await? };
-            Out::write(format!("Deleted {} from {name}", plural_docs(r.deleted_count)), r.deleted_count, doc! { "acknowledged": true, "deletedCount": r.deleted_count as i64 })
+            Out::write(
+                format!("Deleted {} from {name}", plural_docs(r.deleted_count)),
+                r.deleted_count,
+                doc! { "acknowledged": true, "deletedCount": r.deleted_count as i64 },
+            )
         }
     })
 }
@@ -462,7 +478,13 @@ async fn find_and_modify(on: &On<'_>, m: Modify) -> Result<Out, ExecErr> {
         }
     };
     let n = got.is_some() as u64;
-    Ok(Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("{verb} {} in {}", plural_docs(n), on.name)], affected: Some(n), limit: None, ddl: false })
+    Ok(Out {
+        docs: Some((got.into_iter().collect(), false)),
+        messages: vec![format!("{verb} {} in {}", plural_docs(n), on.name)],
+        affected: Some(n),
+        limit: None,
+        ddl: false,
+    })
 }
 
 /// What changes the tree: drop, createIndex, dropIndex, renameCollection
@@ -497,7 +519,10 @@ async fn ddl(on: &On<'_>, d: Ddl) -> Result<Out, ExecErr> {
             let to = a.string(0, "the new name")?;
             let drop_target = matches!(a.args.get(1), Some(Bson::Boolean(true)));
             let dbn = on.db.name();
-            on.client.database("admin").run_command(doc! { "renameCollection": format!("{dbn}.{name}"), "to": format!("{dbn}.{to}"), "dropTarget": drop_target }).await?;
+            on.client
+                .database("admin")
+                .run_command(doc! { "renameCollection": format!("{dbn}.{name}"), "to": format!("{dbn}.{to}"), "dropTarget": drop_target })
+                .await?;
             Out::ddl(format!("Renamed {name} to {to}"), doc! { "ok": 1 })
         }
     })

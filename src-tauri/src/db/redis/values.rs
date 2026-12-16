@@ -1,8 +1,8 @@
 //! Values, as redis-cli shows them: text, quoted strings and nested replies, and a reply as a table shaped by the
 //! command that asked.
 
-use super::*;
 use super::cli::Cmd;
+use super::*;
 
 /// A value as text: itself when it is UTF-8, else redis-cli's escapes (\x00)
 pub fn text(b: &[u8]) -> String {
@@ -76,7 +76,19 @@ fn raw_lines(v: &Value) -> Vec<String> {
         Value::ServerError(e) => vec![format!("(error) {} {}", e.code(), e.details().unwrap_or(""))],
         Value::Attribute { data, .. } => raw_lines(data),
         Value::Array(a) | Value::Set(a) | Value::Push { data: a, .. } => numbered(a.iter().map(raw_lines).collect(), ")"),
-        Value::Map(m) => numbered(m.iter().map(|(k, v)| { let mut l = raw_lines(k); let r = raw_lines(v); let last = l.pop().unwrap_or_default(); l.push(format!("{last} => {}", r.first().cloned().unwrap_or_default())); l.extend(r.into_iter().skip(1)); l }).collect(), "#"),
+        Value::Map(m) => numbered(
+            m.iter()
+                .map(|(k, v)| {
+                    let mut l = raw_lines(k);
+                    let r = raw_lines(v);
+                    let last = l.pop().unwrap_or_default();
+                    l.push(format!("{last} => {}", r.first().cloned().unwrap_or_default()));
+                    l.extend(r.into_iter().skip(1));
+                    l
+                })
+                .collect(),
+            "#",
+        ),
         other => vec![format!("{other:?}")],
     }
 }
@@ -111,7 +123,16 @@ pub(super) fn cell(v: &Value) -> Option<String> {
         Value::Double(d) => Some(d.to_string()),
         Value::Boolean(b) => Some(b.to_string()),
         Value::VerbatimString { text, .. } => Some(text.clone()),
-        Value::Array(a) | Value::Set(a) => Some(format!("[{}]", a.iter().map(|x| match x { Value::BulkString(b) => quoted(b), o => cell(o).unwrap_or_else(|| "nil".into()) }).collect::<Vec<_>>().join(", "))),
+        Value::Array(a) | Value::Set(a) => Some(format!(
+            "[{}]",
+            a.iter()
+                .map(|x| match x {
+                    Value::BulkString(b) => quoted(b),
+                    o => cell(o).unwrap_or_else(|| "nil".into()),
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
+        )),
         other => Some(raw(other).replace('\n', " ")),
     }
 }
@@ -152,7 +173,10 @@ pub(super) fn entries(a: &[Value]) -> Option<Table> {
     }
     let mut cols = vec![col("id", "stream id")];
     cols.extend(fields.iter().map(|f| col(f, "string")));
-    let rows = parsed.into_iter().map(|(id, kv)| std::iter::once(Some(id)).chain(fields.iter().map(|f| kv.iter().find(|(k, _)| k == f).and_then(|(_, v)| v.clone()))).collect()).collect();
+    let rows = parsed
+        .into_iter()
+        .map(|(id, kv)| std::iter::once(Some(id)).chain(fields.iter().map(|f| kv.iter().find(|(k, _)| k == f).and_then(|(_, v)| v.clone()))).collect())
+        .collect();
     Some((cols, rows))
 }
 
@@ -180,7 +204,11 @@ pub(super) fn table(c: &Cmd, v: &Value) -> (Vec<ColMeta>, Vec<Vec<Option<String>
     // SCAN family: [cursor, [items]]
     if matches!(n, "SCAN" | "HSCAN" | "SSCAN" | "ZSCAN") && a.len() == 2 {
         let cursor = cell(&a[0]).unwrap_or_default();
-        let note = Some(if cursor == "0" { "Cursor 0, so the scan is done".to_string() } else { format!("Next cursor {cursor}. Run again with it for the next batch") });
+        let note = Some(if cursor == "0" {
+            "Cursor 0, so the scan is done".to_string()
+        } else {
+            format!("Next cursor {cursor}. Run again with it for the next batch")
+        });
         let list = items(&a[1]).cloned().unwrap_or_default();
         let (cols, rows) = match n {
             "HSCAN" if !c.has("NOVALUES") => pairs(&list, "field", ("value", "string")),
@@ -206,7 +234,8 @@ pub(super) fn table(c: &Cmd, v: &Value) -> (Vec<ColMeta>, Vec<Vec<Option<String>
     }
     let head = match n {
         "KEYS" => "key",
-        "SMEMBERS" | "SRANDMEMBER" | "SINTER" | "SUNION" | "SDIFF" | "ZRANGE" | "ZREVRANGE" | "ZRANGEBYSCORE" | "ZREVRANGEBYSCORE" | "ZRANGEBYLEX" | "ZREVRANGEBYLEX" => "member",
+        "SMEMBERS" | "SRANDMEMBER" | "SINTER" | "SUNION" | "SDIFF" | "ZRANGE" | "ZREVRANGE" | "ZRANGEBYSCORE" | "ZREVRANGEBYSCORE" | "ZRANGEBYLEX"
+        | "ZREVRANGEBYLEX" => "member",
         "HKEYS" => "field",
         _ => "value",
     };

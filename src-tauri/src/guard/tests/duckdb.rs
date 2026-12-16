@@ -8,7 +8,18 @@ const DK: Engine = Engine::Duckdb;
 #[test]
 fn duckdb_statements() {
     // reads: FROM-first, SUMMARIZE, DESCRIBE, PIVOT, files queried in place
-    for q in ["from t", "from t select id where id > 2", "summarize t", "describe t", "show tables", "pivot t on country using sum(n)", "select * from read_parquet('x/*.parquet')", "select * from 'events.csv'", "pragma table_info('t')", "call duckdb_tables()"] {
+    for q in [
+        "from t",
+        "from t select id where id > 2",
+        "summarize t",
+        "describe t",
+        "show tables",
+        "pivot t on country using sum(n)",
+        "select * from read_parquet('x/*.parquet')",
+        "select * from 'events.csv'",
+        "pragma table_info('t')",
+        "call duckdb_tables()",
+    ] {
         assert!(kinds(q, DK).is_empty(), "{q}: {:?}", kinds(q, DK));
         assert!(classify(q, DK).last_is_query, "{q}");
     }

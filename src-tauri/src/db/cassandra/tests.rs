@@ -47,7 +47,11 @@ fn collections_are_json() {
     assert_eq!(cell(&m), r#"{"CAPY-MUG":2,"CAPY-SOCKS":1}"#);
     let by_list = CqlValue::Map(vec![(CqlValue::List(vec![CqlValue::Int(1)]), CqlValue::Boolean(true))]);
     assert_eq!(cell(&by_list), "[[[1],true]]");
-    let udt = CqlValue::UserDefinedType { keyspace: "shop".into(), name: "address".into(), fields: vec![("city".into(), Some(CqlValue::Text("Bandung".into()))), ("postcode".into(), None)] };
+    let udt = CqlValue::UserDefinedType {
+        keyspace: "shop".into(),
+        name: "address".into(),
+        fields: vec![("city".into(), Some(CqlValue::Text("Bandung".into()))), ("postcode".into(), None)],
+    };
     assert_eq!(cell(&udt), r#"{"city":"Bandung","postcode":null}"#);
     assert_eq!(cell(&CqlValue::Set(vec![CqlValue::Text("gift".into())])), r#"["gift"]"#);
     assert_eq!(cell(&CqlValue::Blob(vec![0xca, 0xfe])), "0xcafe");
@@ -75,17 +79,29 @@ fn use_and_allow_filtering() {
     assert_eq!(use_of("select * from used"), None);
     assert_eq!(use_of("use"), None);
     assert_eq!(with_allow_filtering("select * from orders where status = 'unpaid';\n"), "select * from orders where status = 'unpaid' allow filtering;");
-    assert_eq!(with_allow_filtering("select * from orders where status = 'unpaid' limit 5"), "select * from orders where status = 'unpaid' limit 5 allow filtering");
+    assert_eq!(
+        with_allow_filtering("select * from orders where status = 'unpaid' limit 5"),
+        "select * from orders where status = 'unpaid' limit 5 allow filtering"
+    );
 }
 
 #[test]
 fn errors_read_as_cqlsh_prints_them() {
-    assert_eq!(says(&DbError::Invalid, "Undefined column name nope"), "InvalidRequest: Error from server: code=2200 [Invalid query] message=\"Undefined column name nope\"");
+    assert_eq!(
+        says(&DbError::Invalid, "Undefined column name nope"),
+        "InvalidRequest: Error from server: code=2200 [Invalid query] message=\"Undefined column name nope\""
+    );
     let c = super::super::tests::conn(Engine::Cassandra);
     let e = CErr::Server(CDb { e: DbError::Invalid, msg: "Cannot execute this query as it might involve data filtering and thus may have unpredictable performance. If you want to execute this query despite the performance unpredictability, use ALLOW FILTERING".into() });
     let re = sql_run::error_of(&e, &c, 4, &[], |d| words(d, "select * from orders where status = 'unpaid'", true));
-    assert_eq!(re.recover, Some(Recover::Fix { command: "select * from orders where status = 'unpaid' allow filtering".into(), label: "Add allow filtering and run".into() }));
-    let e = CErr::Server(CDb { e: DbError::Unavailable { consistency: Consistency::LocalQuorum, required: 2, alive: 1 }, msg: "Cannot achieve consistency level LOCAL_QUORUM".into() });
+    assert_eq!(
+        re.recover,
+        Some(Recover::Fix { command: "select * from orders where status = 'unpaid' allow filtering".into(), label: "Add allow filtering and run".into() })
+    );
+    let e = CErr::Server(CDb {
+        e: DbError::Unavailable { consistency: Consistency::LocalQuorum, required: 2, alive: 1 },
+        msg: "Cannot achieve consistency level LOCAL_QUORUM".into(),
+    });
     let re = sql_run::error_of(&e, &c, 3, &[], |d| words(d, "select 1", true));
     assert_eq!(re.title, "Not enough replicas up for LOCAL_QUORUM");
     assert!(re.says.unwrap().contains("code=1000"));
@@ -154,9 +170,14 @@ async fn cassandra_runs() {
 
     // the session in a keyspace reads its tables unqualified; values as the grid shows them
     let ks = o.session("ypacapy_test").await.unwrap();
-    let (r, _) = page(&ks, "select total, items, tags, ship_to, big, d, t, took, placed_at, note from orders_by_customer limit 1", 10, PagingState::start()).await.unwrap();
+    let (r, _) = page(&ks, "select total, items, tags, ship_to, big, d, t, took, placed_at, note from orders_by_customer limit 1", 10, PagingState::start())
+        .await
+        .unwrap();
     let (cols, rows) = rows_of(r).unwrap().unwrap();
-    assert_eq!(cols.iter().map(|c| c.ty.as_str()).collect::<Vec<_>>(), ["decimal", "map<text, int>", "set<text>", "address", "varint", "date", "time", "duration", "timestamp", "text"]);
+    assert_eq!(
+        cols.iter().map(|c| c.ty.as_str()).collect::<Vec<_>>(),
+        ["decimal", "map<text, int>", "set<text>", "address", "varint", "date", "time", "duration", "timestamp", "text"]
+    );
     assert_eq!(
         rows[0],
         vec![
@@ -232,7 +253,11 @@ async fn cassandra_runs() {
     assert_eq!(info.columns.iter().take(2).map(|c| (c.name.as_str(), c.primary)).collect::<Vec<_>>(), [("customer_id", true), ("order_id", true)]);
     assert_eq!(info.columns[2].ty, "text static");
     assert_eq!(info.indexes[0].columns, ["(customer_id, order_id DESC)"]);
-    assert!(info.indexes.iter().any(|i| i.name == "orders_status" && i.columns == ["status"]), "{:?}", info.indexes.iter().map(|i| (&i.name, &i.columns)).collect::<Vec<_>>());
+    assert!(
+        info.indexes.iter().any(|i| i.name == "orders_status" && i.columns == ["status"]),
+        "{:?}",
+        info.indexes.iter().map(|i| (&i.name, &i.columns)).collect::<Vec<_>>()
+    );
     assert_eq!(table_columns(&state, &c, "ypacapy_test", "orders_by_customer").await.unwrap().len(), 13);
 
     // the console's whole run: guard, pages by paging state, USE, a write, an error with its fix
@@ -263,7 +288,10 @@ async fn cassandra_runs() {
     assert_eq!((d.affected, d.last_is_query), (None, false));
     assert_eq!(d.messages.last().map(|m| m.text.as_str()), Some("Done."));
     let RunOutcome::Error(e) = go(req("select * from orders_by_customer where total > 1;", 0)).await.unwrap() else { panic!() };
-    assert_eq!(e.recover, Some(Recover::Fix { command: "select * from orders_by_customer where total > 1 allow filtering;".into(), label: "Add allow filtering and run".into() }));
+    assert_eq!(
+        e.recover,
+        Some(Recover::Fix { command: "select * from orders_by_customer where total > 1 allow filtering;".into(), label: "Add allow filtering and run".into() })
+    );
     let RunOutcome::Done(d) = go(req("begin batch\n  update orders_by_customer set status = 'x' where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21 and order_id = 50554d6e-29bb-11e5-b345-feff819cdc9f;\n  delete tags from orders_by_customer where customer_id = 5b6962dd-3f90-4b8f-a5f8-7d2cd2c43f21 and order_id = 50554d6e-29bb-11e5-b345-feff819cdc9f;\napply batch;", 0)).await.unwrap() else { panic!() };
     assert!(d.messages.iter().any(|m| m.text.starts_with("A logged batch")), "{:?}", d.messages);
 

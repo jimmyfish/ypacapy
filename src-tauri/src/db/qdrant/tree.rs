@@ -69,7 +69,14 @@ pub(super) fn vectors_of(info: &Value) -> Vec<QdVector> {
         if let Some(d) = v.get("datatype").and_then(Value::as_str).filter(|d| *d != "float32") {
             notes.push(d.to_string());
         }
-        QdVector { name, size: v.get("size").and_then(Value::as_u64), distance: v.get("distance").and_then(Value::as_str).map(String::from), sparse: false, multi, note: notes.join(", ") }
+        QdVector {
+            name,
+            size: v.get("size").and_then(Value::as_u64),
+            distance: v.get("distance").and_then(Value::as_str).map(String::from),
+            sparse: false,
+            multi,
+            note: notes.join(", "),
+        }
     };
     let mut out = vec![];
     match params.and_then(|p| p.get("vectors")) {
@@ -94,14 +101,24 @@ pub async fn qd_tree(id: String, state: State<'_, DbState>) -> Result<QdTree, Pa
         // two reads, neither waits on the other
         let (list, aliases) = tokio::join!(open.http.read(Method::GET, "collections", None), open.http.read(Method::GET, "aliases", None));
         let list = list?;
-        let mut names: Vec<String> = list.get("collections").and_then(Value::as_array).map(|a| a.iter().filter_map(|c| c.get("name").and_then(Value::as_str).map(String::from)).collect()).unwrap_or_default();
+        let mut names: Vec<String> = list
+            .get("collections")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|c| c.get("name").and_then(Value::as_str).map(String::from)).collect())
+            .unwrap_or_default();
         names.sort();
         let collections = names.into_iter().map(|name| QdCollection { name, status: None, points: None, vectors: vec![], error: None }).collect();
         // a wrong key already failed at connect: an error here is the server's, and the tree says it
         let mut aliases: Vec<QdAlias> = aliases?
             .get("aliases")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| Some(QdAlias { name: x.get("alias_name")?.as_str()?.to_string(), collection: x.get("collection_name")?.as_str()?.to_string() })).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| {
+                        Some(QdAlias { name: x.get("alias_name")?.as_str()?.to_string(), collection: x.get("collection_name")?.as_str()?.to_string() })
+                    })
+                    .collect()
+            })
             .unwrap_or_default();
         aliases.sort_by(|a, b| a.name.cmp(&b.name));
         Ok(QdTree { collections, aliases, server: open.server.clone(), peers: open.peers })

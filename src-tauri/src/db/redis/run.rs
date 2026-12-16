@@ -1,10 +1,10 @@
 //! The console's run: each command in turn on the console's connection, through the shared runner (step_run).
 //! Here: the parse, the WRONGTYPE fix and how a reply shows; the guard's kinds are cli.rs's.
 
+use super::cli::{self, Cmd, RedisGuard};
 use super::types::RedisType;
 use super::values::{query, summary, table};
 use super::*;
-use super::cli::{self, Cmd, RedisGuard};
 use crate::db::step_run::{self, Begun, Ended, Fault, Shown, Steps};
 
 /// Redis's part of the shared run
@@ -12,7 +12,11 @@ struct RedisSteps;
 
 /// A lost connection, or the server's error
 fn fault(e: RedisError) -> Fault<RedisError> {
-    if lost(&e) { Fault::Lost(err_text(&e)) } else { Fault::Server(e) }
+    if lost(&e) {
+        Fault::Lost(err_text(&e))
+    } else {
+        Fault::Server(e)
+    }
 }
 
 impl Steps for RedisSteps {
@@ -34,7 +38,11 @@ impl Steps for RedisSteps {
         open.console().await.map_err(fault)
     }
     async fn send(_open: &ROpen, con: &mut MultiplexedConnection, c: &Cmd, write: bool) -> Result<Value, Fault<RedisError>> {
-        console::sent(line_text(&c.args)).flag_if(write, console::Flag::Write).run(query(c).query_async::<Value>(con), Value::short, err_text).await.map_err(fault)
+        console::sent(line_text(&c.args))
+            .flag_if(write, console::Flag::Write)
+            .run(query(c).query_async::<Value>(con), Value::short, err_text)
+            .await
+            .map_err(fault)
     }
     /// the command may still be running on the server; this connection is not used again
     async fn given_up(open: &ROpen) {
@@ -55,11 +63,22 @@ impl Steps for RedisSteps {
                 let words = ty.words();
                 title = format!("{key} is {words}, and {} does not read {}", c.name(), if ty == RedisType::String { "strings" } else { "that type" });
                 let reader = ty.reader(&c.args[1]);
-                hint = Some(format!("Redis checked the key's type and read nothing. {} reads {words} whole.{}", reader.split(' ').next().unwrap_or(""), ran.map(|r| format!(" {r}")).unwrap_or_default()));
+                hint = Some(format!(
+                    "Redis checked the key's type and read nothing. {} reads {words} whole.{}",
+                    reader.split(' ').next().unwrap_or(""),
+                    ran.map(|r| format!(" {r}")).unwrap_or_default()
+                ));
                 fix = Some(reader);
             }
         }
-        Ended::Error(RunError { title, says: Some(format!("(error) {msg}")), message: msg, hint, recover: fix.map(|command| Recover::use_and_run(command, None)), ..Default::default() })
+        Ended::Error(RunError {
+            title,
+            says: Some(format!("(error) {msg}")),
+            message: msg,
+            hint,
+            recover: fix.map(|command| Recover::use_and_run(command, None)),
+            ..Default::default()
+        })
     }
     fn shown(_open: &ROpen, _conn: &Conn, c: &Cmd, _write: bool, v: &Value, ms: u64) -> Shown {
         let mut messages = vec![format!("{} replied {} in {ms} ms", c.name(), summary(v))];

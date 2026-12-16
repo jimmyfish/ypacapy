@@ -52,10 +52,13 @@ impl OrErr {
             ErrorKind::InvalidServiceName(_, svc, host, port) => {
                 listener(12514, format!("ORA-12514: the listener at {host}:{port} doesn't know a service called {svc}. If {svc} is a SID, connect by SID."))
             }
-            ErrorKind::InvalidSid(_, sid, host, port) => {
-                listener(12505, format!("ORA-12505: the listener at {host}:{port} doesn't know a SID called {sid}. If it's a service name, connect by service name."))
+            ErrorKind::InvalidSid(_, sid, host, port) => listener(
+                12505,
+                format!("ORA-12505: the listener at {host}:{port} doesn't know a SID called {sid}. If it's a service name, connect by service name."),
+            ),
+            ErrorKind::ListenerRefusedConnection(_, host, port, n) => {
+                listener(*n, format!("ORA-{n:05}: the listener at {host}:{port} refused the connection."))
             }
-            ErrorKind::ListenerRefusedConnection(_, host, port, n) => listener(*n, format!("ORA-{n:05}: the listener at {host}:{port} refused the connection.")),
             ErrorKind::DeadConnection | ErrorKind::NotConnected | ErrorKind::UnableToRecover => OrErr::Lost(capitalise(&e.to_string())),
             ErrorKind::StreamOperation => OrErr::Lost(cause().map(|c| capitalise(&c)).unwrap_or_else(|| "The network connection failed.".into())),
             ErrorKind::CallTimeoutExceeded => OrErr::Timeout,
@@ -166,7 +169,11 @@ pub(in crate::db) fn run_error(e: &OrErr, conn: &Conn, ms: u64, before: &[Note])
 /// A sentence ends with its stop
 fn stopped(s: &str) -> String {
     let s = s.trim_end();
-    if s.ends_with(['.', '!', '?']) { s.to_string() } else { format!("{s}.") }
+    if s.ends_with(['.', '!', '?']) {
+        s.to_string()
+    } else {
+        format!("{s}.")
+    }
 }
 
 /// Signing in or testing went wrong: what Oracle said, and what to try for the usual suspects

@@ -35,7 +35,14 @@ pub(in crate::db) enum Exec {
 
 /// `execute_into` with a Gathered of its own, for the tests
 #[cfg(test)]
-pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64) -> Result<Exec, sqlx::Error> {
+pub(in crate::db) async fn execute(
+    open: &Open,
+    schema: Option<&str>,
+    sql: &str,
+    cap: usize,
+    token: CancellationToken,
+    timeout_s: u64,
+) -> Result<Exec, sqlx::Error> {
     let mut g = Gathered::new(vec![]);
     Ok(match execute_into(open, schema, sql, cap, token, timeout_s, &mut g).await? {
         Some(stop) => Exec::Cancelled { timeout: stop.timed_out() },
@@ -52,7 +59,15 @@ pub(in crate::db) async fn execute(open: &Open, schema: Option<&str>, sql: &str,
 /// run's error reads too); the tab's schema is set in the run's own text (TxSent::wrap), its SET kept out of
 /// `g.col`; there's no session id to ask for, since the backend behind the pooler changes, so Cancel and the timeout
 /// only close the connection.
-pub(in crate::db) async fn execute_into(open: &Open, schema: Option<&str>, sql: &str, cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered<Option<TxSent>>) -> Ran<sqlx::Error> {
+pub(in crate::db) async fn execute_into(
+    open: &Open,
+    schema: Option<&str>,
+    sql: &str,
+    cap: usize,
+    token: CancellationToken,
+    timeout_s: u64,
+    g: &mut Gathered<Option<TxSent>>,
+) -> Ran<sqlx::Error> {
     let d = open.dialect;
     // PostgreSQL and CockroachDB run in the schema picked for the tab
     let pg_schema = schema.filter(|s| open.pool.pg() && !s.is_empty());
@@ -211,7 +226,14 @@ fn words(db: &(dyn sqlx::error::DatabaseError + 'static), sql: &str, d: &Dialect
     } else {
         db.try_downcast_ref::<SqliteError>().map(|_| format!("Error: {}", db.message()))
     };
-    let mut out = RunError { title: capitalise(db.message().lines().next().unwrap_or("")), says, message: db.message().to_string(), hint, at: at.map(|p| p - 1), ..Default::default() };
+    let mut out = RunError {
+        title: capitalise(db.message().lines().next().unwrap_or("")),
+        says,
+        message: db.message().to_string(),
+        hint,
+        at: at.map(|p| p - 1),
+        ..Default::default()
+    };
     if d.retry.is_some() && db.code().as_deref() == d.retry {
         crdb::retry(&mut out);
     }

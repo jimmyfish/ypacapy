@@ -10,7 +10,18 @@ pub(super) fn buckets(v: &Value) -> Option<(String, Vec<Value>)> {
     aggs.iter().find_map(|(name, a)| match a.get("buckets") {
         Some(Value::Array(b)) => Some((name.clone(), b.clone())),
         // filters aggregations keyed by name
-        Some(Value::Object(m)) => Some((name.clone(), m.iter().map(|(k, b)| { let mut b = b.clone(); if let Some(o) = b.as_object_mut() { o.insert("key".into(), json!(k)); } b }).collect())),
+        Some(Value::Object(m)) => Some((
+            name.clone(),
+            m.iter()
+                .map(|(k, b)| {
+                    let mut b = b.clone();
+                    if let Some(o) = b.as_object_mut() {
+                        o.insert("key".into(), json!(k));
+                    }
+                    b
+                })
+                .collect(),
+        )),
         _ => None,
     })
 }
@@ -21,8 +32,21 @@ pub(super) fn cat_table(text: &str, header: bool) -> (Vec<ColMeta>, Vec<Vec<Opti
     let head: Vec<String> = if header { lines.next().map(|l| l.split_whitespace().map(String::from).collect()).unwrap_or_default() } else { vec![] };
     let rows: Vec<Vec<Option<String>>> = lines.map(|l| l.split_whitespace().map(|w| Some(w.to_string())).collect()).collect();
     let n = rows.iter().map(Vec::len).max().unwrap_or(0).max(head.len());
-    let cols = (0..n).map(|i| ColMeta::new(head.get(i).cloned().unwrap_or_else(|| format!("column {}", i + 1)), if rows.iter().all(|r| r.get(i).and_then(|c| c.as_deref()).is_none_or(|c| c.parse::<f64>().is_ok())) { "number" } else { "string" })).collect();
-    let rows = rows.into_iter().map(|mut r| { r.resize(n, None); r }).collect();
+    let cols = (0..n)
+        .map(|i| {
+            ColMeta::new(
+                head.get(i).cloned().unwrap_or_else(|| format!("column {}", i + 1)),
+                if rows.iter().all(|r| r.get(i).and_then(|c| c.as_deref()).is_none_or(|c| c.parse::<f64>().is_ok())) { "number" } else { "string" },
+            )
+        })
+        .collect();
+    let rows = rows
+        .into_iter()
+        .map(|mut r| {
+            r.resize(n, None);
+            r
+        })
+        .collect();
     (cols, rows)
 }
 
@@ -30,14 +54,24 @@ pub(super) fn cat_table(text: &str, header: bool) -> (Vec<ColMeta>, Vec<Vec<Opti
 /// table; and the body as sent for Response. The note says which, when it isn't plain.
 pub(super) fn shown(req: &Req, r: &Resp) -> (ResultSet, Option<String>) {
     let raw = r.pretty();
-    let set = |docs: Vec<Value>, (columns, rows): (Vec<ColMeta>, Vec<Vec<Option<String>>>)| ResultSet { columns, rows, truncated: false, docs: Some(docs), raw: Some(raw.clone()), ..Default::default() };
+    let set = |docs: Vec<Value>, (columns, rows): (Vec<ColMeta>, Vec<Vec<Option<String>>>)| ResultSet {
+        columns,
+        rows,
+        truncated: false,
+        docs: Some(docs),
+        raw: Some(raw.clone()),
+        ..Default::default()
+    };
     let Some(v) = r.value() else {
         if r.body.trim().is_empty() {
             return (ResultSet { raw: Some(raw), ..Default::default() }, None);
         }
         let header = req.path.split_once('?').is_some_and(|(_, q)| q.split('&').any(|p| p == "v" || p.starts_with("v=")));
         let t = cat_table(&r.body, header);
-        return (ResultSet { columns: t.0, rows: t.1, truncated: false, docs: None, raw: Some(raw), ..Default::default() }, (!header && req.bare().starts_with("_cat")).then(|| "Without ?v, _cat sends no header row, so the columns are numbered.".to_string()));
+        return (
+            ResultSet { columns: t.0, rows: t.1, truncated: false, docs: None, raw: Some(raw), ..Default::default() },
+            (!header && req.bare().starts_with("_cat")).then(|| "Without ?v, _cat sends no header row, so the columns are numbered.".to_string()),
+        );
     };
     if let Some(hits) = v.pointer("/hits/hits").and_then(Value::as_array) {
         if hits.is_empty() {
@@ -100,7 +134,11 @@ impl Console for EOpen {
         self.cluster.clone()
     }
     fn body_type(r: &Req) -> &'static str {
-        if r.ndjson() { NDJSON } else { JSON }
+        if r.ndjson() {
+            NDJSON
+        } else {
+            JSON
+        }
     }
     /// The server's error, as Dev Tools would show it: 400 parsing_exception: unknown query [x]. The reason is what
     /// follows the type, or the server's own words when it sent no error object.
@@ -183,13 +221,21 @@ impl Console for EOpen {
     fn refused(&self, src: &str, reason: &str) -> Refused {
         let product = self.product;
         let fix = suggested(src, reason);
-        Refused { title: titled(reason.lines().next().unwrap_or(""), product), hint: fix.as_ref().map(|_| format!("{product} read the request and ran nothing.")), fix }
+        Refused {
+            title: titled(reason.lines().next().unwrap_or(""), product),
+            hint: fix.as_ref().map(|_| format!("{product} read the request and ran nothing.")),
+            fix,
+        }
     }
     fn reply(r: &Req, _write: bool, resp: &Resp, ms: u64) -> Reply {
         let (mut set, note) = shown(r, resp);
         set.note = note.clone();
         let took = resp.value().and_then(|v| v.get("took").and_then(Value::as_u64));
-        Reply { set, line: format!("{} in {}", Self::short(resp), took.map(|t| format!("{t} ms (took)")).unwrap_or(format!("{ms} ms"))), notes: note.into_iter().collect() }
+        Reply {
+            set,
+            line: format!("{} in {}", Self::short(resp), took.map(|t| format!("{t} ms (took)")).unwrap_or(format!("{ms} ms"))),
+            notes: note.into_iter().collect(),
+        }
     }
     fn affected(resp: &Resp) -> Option<u64> {
         let v = resp.value()?;

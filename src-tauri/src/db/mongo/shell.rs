@@ -107,7 +107,9 @@ impl<'a> Lexer<'a> {
             let b = rest.as_bytes();
             let hex = rest.trim_start_matches('-').starts_with("0x");
             let mut j = 1;
-            while j < b.len() && (b[j].is_ascii_alphanumeric() || b[j] == b'.' || b[j] == b'_' || ((b[j] == b'-' || b[j] == b'+') && !hex && matches!(b[j - 1], b'e' | b'E'))) {
+            while j < b.len()
+                && (b[j].is_ascii_alphanumeric() || b[j] == b'.' || b[j] == b'_' || ((b[j] == b'-' || b[j] == b'+') && !hex && matches!(b[j - 1], b'e' | b'E')))
+            {
                 j += 1;
             }
             self.i += j;
@@ -362,7 +364,9 @@ impl<'a> Parser<'a> {
             }
             "ISODate" | "Date" => match args.as_slice() {
                 [] => Ok(Bson::DateTime(DateTime::now())),
-                [Bson::String(s)] => date(s).map(Bson::DateTime).ok_or_else(|| ParseError { message: format!("{s} isn't a date Capy reads, such as 2026-10-19 or 2026-10-19T10:00:00Z"), pos: at }),
+                [Bson::String(s)] => date(s)
+                    .map(Bson::DateTime)
+                    .ok_or_else(|| ParseError { message: format!("{s} isn't a date Capy reads, such as 2026-10-19 or 2026-10-19T10:00:00Z"), pos: at }),
                 [Bson::Int32(n)] => Ok(Bson::DateTime(DateTime::from_millis(*n as i64))),
                 [Bson::Int64(n)] => Ok(Bson::DateTime(DateTime::from_millis(*n))),
                 [Bson::Double(n)] => Ok(Bson::DateTime(DateTime::from_millis(*n as i64))),
@@ -387,7 +391,9 @@ impl<'a> Parser<'a> {
             "Timestamp" => {
                 let (t, i) = match args.as_slice() {
                     [a, b] => (a.as_i64().or(a.as_i32().map(i64::from)), b.as_i64().or(b.as_i32().map(i64::from))),
-                    [Bson::Document(d)] => (d.get("t").and_then(|v| v.as_i64().or(v.as_i32().map(i64::from))), d.get("i").and_then(|v| v.as_i64().or(v.as_i32().map(i64::from)))),
+                    [Bson::Document(d)] => {
+                        (d.get("t").and_then(|v| v.as_i64().or(v.as_i32().map(i64::from))), d.get("i").and_then(|v| v.as_i64().or(v.as_i32().map(i64::from))))
+                    }
                     _ => (None, None),
                 };
                 match (t, i) {
@@ -398,7 +404,8 @@ impl<'a> Parser<'a> {
             "UUID" => {
                 let s = one_str("a UUID in quotes")?;
                 let hex: String = s.chars().filter(|c| *c != '-').collect();
-                let bytes = (hex.len() == 32).then(|| (0..16).map(|k| u8::from_str_radix(&hex[k * 2..k * 2 + 2], 16).ok()).collect::<Option<Vec<u8>>>()).flatten();
+                let bytes =
+                    (hex.len() == 32).then(|| (0..16).map(|k| u8::from_str_radix(&hex[k * 2..k * 2 + 2], 16).ok()).collect::<Option<Vec<u8>>>()).flatten();
                 match bytes {
                     Some(bytes) => Ok(Bson::Binary(Binary { subtype: BinarySubtype::Uuid, bytes })),
                     None => err(format!("{s} is not a UUID"), at),
@@ -456,7 +463,11 @@ fn date(s: &str) -> Option<DateTime> {
         }
     };
     // seconds are optional in mongosh: 2026-10-19T10:00
-    let full = if full.len() >= 16 && full.as_bytes().get(16).is_some_and(|b| !b.is_ascii_digit() && *b != b':') { format!("{}:00{}", &full[..16], &full[16..]) } else { full };
+    let full = if full.len() >= 16 && full.as_bytes().get(16).is_some_and(|b| !b.is_ascii_digit() && *b != b':') {
+        format!("{}:00{}", &full[..16], &full[16..])
+    } else {
+        full
+    };
     DateTime::parse_rfc3339_str(&full).ok()
 }
 
@@ -499,7 +510,9 @@ fn command_of(src: &str) -> R<Command> {
     match &p.tok {
         Tok::Ident(d) if d == "db" => {}
         Tok::End => return err("Nothing to run", 0),
-        Tok::Ident(w) if w == "use" || w == "show" => return err(format!("Capy doesn't run {w}. Pick the database in the query line, and see collections in the sidebar"), p.at),
+        Tok::Ident(w) if w == "use" || w == "show" => {
+            return err(format!("Capy doesn't run {w}. Pick the database in the query line, and see collections in the sidebar"), p.at)
+        }
         t => return err(format!("A query starts with db, as in db.orders.find(), not {}", describe(t)), p.at),
     }
     p.bump()?;
@@ -703,7 +716,9 @@ fn method(name: &str, coll: bool) -> (Method, Asks) {
         "findAndModify" => (Method::Unknown, K(FindAndModify)),
         "dropIndexes" => (Method::Unknown, K(Drop)),
         "createIndexes" | "createView" => (Method::Unknown, K(Create)),
-        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" => (Method::Unknown, K(Users)),
+        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" => {
+            (Method::Unknown, K(Users))
+        }
         _ => (Method::Unknown, Nothing),
     };
     let on_db = matches!(m, Method::Db(_));
@@ -714,9 +729,36 @@ fn method(name: &str, coll: bool) -> (Method, Asks) {
 fn command_kind(name: &str, cmd: &Document) -> Result<Option<MongoKind>, ()> {
     use MongoKind::*;
     const READS: [&str; 30] = [
-        "find", "count", "distinct", "listCollections", "listIndexes", "listDatabases", "collStats", "dbStats", "ping", "hello", "isMaster", "ismaster", "buildInfo", "buildinfo",
-        "serverStatus", "connectionStatus", "hostInfo", "getParameter", "getCmdLineOpts", "replSetGetStatus", "currentOp", "top", "validate", "dataSize", "explain", "usersInfo", "rolesInfo",
-        "getMore", "killCursors", "profile",
+        "find",
+        "count",
+        "distinct",
+        "listCollections",
+        "listIndexes",
+        "listDatabases",
+        "collStats",
+        "dbStats",
+        "ping",
+        "hello",
+        "isMaster",
+        "ismaster",
+        "buildInfo",
+        "buildinfo",
+        "serverStatus",
+        "connectionStatus",
+        "hostInfo",
+        "getParameter",
+        "getCmdLineOpts",
+        "replSetGetStatus",
+        "currentOp",
+        "top",
+        "validate",
+        "dataSize",
+        "explain",
+        "usersInfo",
+        "rolesInfo",
+        "getMore",
+        "killCursors",
+        "profile",
     ];
     if name == "aggregate" {
         return Ok(cmd.get_array("pipeline").ok().filter(|p| writes_out(p)).map(|_| OutMerge));
@@ -734,7 +776,16 @@ fn command_kind(name: &str, cmd: &Document) -> Result<Option<MongoKind>, ()> {
         "drop" | "dropDatabase" | "dropIndexes" | "deleteIndexes" => Drop,
         "create" | "createIndexes" => Create,
         "renameCollection" | "collMod" => Rename,
-        "createUser" | "dropUser" | "updateUser" | "grantRolesToUser" | "revokeRolesFromUser" | "dropAllUsersFromDatabase" | "createRole" | "dropRole" | "grantPrivilegesToRole" | "revokePrivilegesFromRole" => Users,
+        "createUser"
+        | "dropUser"
+        | "updateUser"
+        | "grantRolesToUser"
+        | "revokeRolesFromUser"
+        | "dropAllUsersFromDatabase"
+        | "createRole"
+        | "dropRole"
+        | "grantPrivilegesToRole"
+        | "revokePrivilegesFromRole" => Users,
         _ => return Err(()),
     }))
 }

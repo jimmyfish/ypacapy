@@ -10,7 +10,10 @@ use crate::conns::Engine;
 /// that doesn't tokenize is one statement nobody can read
 pub(super) fn plain(sql: &str, g: &EngineGuard) -> Cuts {
     match pieces(sql, g.dialect) {
-        Some(p) => Cuts { pieces: p.into_iter().map(|p| p.tagged(Read::Sql { group: 0, adds: &[], words: None })).collect(), groups: std::iter::once(0..sql.len()).collect() },
+        Some(p) => Cuts {
+            pieces: p.into_iter().map(|p| p.tagged(Read::Sql { group: 0, adds: &[], words: None })).collect(),
+            groups: std::iter::once(0..sql.len()).collect(),
+        },
         None => Cuts::unreadable(sql),
     }
 }

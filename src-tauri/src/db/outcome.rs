@@ -315,7 +315,14 @@ impl RunError {
 
     /// The text couldn't be read: Capy reads it before sending, so nothing was sent
     pub fn unread(conn: &Conn, title: impl Into<String>, says: Option<String>, message: String, ms: u64) -> RunError {
-        RunError { title: title.into(), says, message, hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)), ms, ..Default::default() }
+        RunError {
+            title: title.into(),
+            says,
+            message,
+            hint: Some(format!("Capy reads it before sending, so nothing was sent to {}.", conn.name)),
+            ms,
+            ..Default::default()
+        }
     }
 
     /// The connection is gone, or never opened: the session drops what it had and the app offers Reconnect

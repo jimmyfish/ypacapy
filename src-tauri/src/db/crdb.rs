@@ -34,7 +34,10 @@ pub(super) fn cancel(id: &str) -> Option<String> {
 /// one back. The server's own words stay; the title and hint say what happened, and the app offers Run again.
 pub(super) fn retry(e: &mut RunError) {
     e.title = "Another transaction got to these rows first".into();
-    e.hint = Some("CockroachDB rolled this one back, so nothing from it was kept. Running it again usually goes through. ypacapy never re-runs a write on its own.".into());
+    e.hint = Some(
+        "CockroachDB rolled this one back, so nothing from it was kept. Running it again usually goes through. ypacapy never re-runs a write on its own."
+            .into(),
+    );
     if let Some(says) = &mut e.says {
         says.push_str("\nSQLSTATE: 40001");
     }
@@ -59,7 +62,8 @@ mod tests {
 
     #[test]
     fn retry_keeps_the_server_words() {
-        let mut e = RunError { title: "Restart transaction".into(), says: Some("ERROR:  restart transaction".into()), hint: Some("x".into()), ..Default::default() };
+        let mut e =
+            RunError { title: "Restart transaction".into(), says: Some("ERROR:  restart transaction".into()), hint: Some("x".into()), ..Default::default() };
         super::retry(&mut e);
         assert_eq!(e.says.as_deref(), Some("ERROR:  restart transaction\nSQLSTATE: 40001"));
         assert_eq!(e.recover, Some(Recover::RunAgain));
@@ -141,7 +145,18 @@ mod tests {
         assert!(erd::links(&o, "public").await.unwrap().contains(&["capy_items".to_string(), "capy_orders".to_string()]));
 
         // an enum sqlx doesn't know is named from pg_type
-        done(execute(&o, None, "drop table if exists capy_moods; drop type if exists capy_mood; create type capy_mood as enum ('sleepy', 'hungry')", 10, CancellationToken::new(), 60).await.unwrap());
+        done(
+            execute(
+                &o,
+                None,
+                "drop table if exists capy_moods; drop type if exists capy_mood; create type capy_mood as enum ('sleepy', 'hungry')",
+                10,
+                CancellationToken::new(),
+                60,
+            )
+            .await
+            .unwrap(),
+        );
         let c = done(execute(&o, None, "select 'hungry'::capy_mood as m", 10, CancellationToken::new(), 10).await.unwrap());
         assert_eq!(c.sets[0].columns[0].ty, "capy_mood");
 

@@ -169,12 +169,26 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
         match shell::parse_doc(text, label) {
             Ok(d) => parsed.push(d),
             Err(e) => {
-                return Ok(RunOutcome::Error(RunError::unread(&conn, format!("The {} is not valid", label.to_lowercase()), Some(e.says(text)), e.message.clone(), t.elapsed().as_millis() as u64)))
+                return Ok(RunOutcome::Error(RunError::unread(
+                    &conn,
+                    format!("The {} is not valid", label.to_lowercase()),
+                    Some(e.says(text)),
+                    e.message.clone(),
+                    t.elapsed().as_millis() as u64,
+                )))
             }
         }
     }
     let limit = req.limit.filter(|l| *l > 0).unwrap_or_else(|| conn.row_limit(&settings) as i64);
-    let find = Find { filter: parsed[0].take().unwrap_or_default(), projection: parsed[1].take(), sort: parsed[2].take(), skip: req.skip.filter(|s| *s > 0), limit: Some(limit), hint: None, max_time: None };
+    let find = Find {
+        filter: parsed[0].take().unwrap_or_default(),
+        projection: parsed[1].take(),
+        sort: parsed[2].take(),
+        skip: req.skip.filter(|s| *s > 0),
+        limit: Some(limit),
+        hint: None,
+        max_time: None,
+    };
     let timeout_s = conn.timeout_s(&settings);
     let (token, running) = state.track(&req.run_id);
     // console history: the find as sent, in mongosh's words

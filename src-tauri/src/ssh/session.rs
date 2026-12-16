@@ -112,7 +112,9 @@ pub(super) async fn open(s: &SshTunnel, secret: Option<String>, wait: Duration) 
         r => {
             let seen = seen.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take();
             return Err(match seen.map(|s| s.verdict) {
-                Some(Ok(Lookup::Changed { .. })) => format!("{host}'s host key changed, so ypacapy stopped. Nothing was sent. Test the connection to see the new key."),
+                Some(Ok(Lookup::Changed { .. })) => {
+                    format!("{host}'s host key changed, so ypacapy stopped. Nothing was sent. Test the connection to see the new key.")
+                }
                 Some(Ok(_)) => format!("{host} isn't in ~/.ssh/known_hosts yet. Test the connection to check its fingerprint and trust it."),
                 Some(Err(e)) => e,
                 None => unreachable(host, port, wait, r),
@@ -159,7 +161,9 @@ async fn sign_in(handle: &mut Handle<Client>, s: &SshTunnel, host: &str, user: &
             let hash = handle.best_supported_rsa_hash().await.ok().flatten().flatten();
             let r = handle.authenticate_publickey(user, PrivateKeyWithHashAlg::new(Arc::new(key), hash)).await.map_err(|e| dropped(host, e))?;
             let file = s.key_file.as_deref().unwrap_or("").trim();
-            r.success().then_some(()).ok_or_else(|| format!("{host} turned down the key {file} for {user}. Check that its public key is in ~/.ssh/authorized_keys for {user} there."))
+            r.success().then_some(()).ok_or_else(|| {
+                format!("{host} turned down the key {file} for {user}. Check that its public key is in ~/.ssh/authorized_keys for {user} there.")
+            })
         }
         (SshAuth::Password, _) => {
             let r = handle.authenticate_password(user, secret.unwrap_or_default()).await.map_err(|e| dropped(host, e))?;

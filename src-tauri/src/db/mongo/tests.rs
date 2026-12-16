@@ -22,7 +22,10 @@ async fn console_against_a_server() {
     assert!(open.server.starts_with("MongoDB "));
     open.client.database("ypacapy_test").drop().await.unwrap();
 
-    let w = run(&state, &c, r#"db.orders.insertMany([{ n: 1, s: "paid", at: ISODate("2026-11-01") }, { n: 2, s: "paid" }, { n: 3, s: "lost", tags: ["a"] }])"#, 0).await.unwrap();
+    let w =
+        run(&state, &c, r#"db.orders.insertMany([{ n: 1, s: "paid", at: ISODate("2026-11-01") }, { n: 2, s: "paid" }, { n: 3, s: "lost", tags: ["a"] }])"#, 0)
+            .await
+            .unwrap();
     assert_eq!(w.affected, Some(3));
 
     // a find without a limit gets the row limit, and says so

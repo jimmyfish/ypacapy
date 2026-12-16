@@ -162,8 +162,14 @@ pub(in crate::db) enum Applied<E> {
     /// the rows changed (DDL: the statements run), and after_commit's error
     Done(u64, Option<String>),
     /// statement `index` changed `n` rows, not the count it must: rolled back
-    Miss { index: usize, n: u64 },
-    Failed { index: usize, err: E },
+    Miss {
+        index: usize,
+        n: u64,
+    },
+    Failed {
+        index: usize,
+        err: E,
+    },
     /// Stop or the statement timeout stopped it (Stop.ended: whether ypacapy closed the connection to stop it)
     Stopped(Stop),
 }
@@ -215,7 +221,8 @@ pub(in crate::db) fn import_entry(req: &EditRequest) -> String {
     let first = req.statements.first().map(String::as_str).unwrap_or_default();
     let head = first.to_ascii_lowercase().find(" values ").map_or(first, |i| &first[..i]);
     let rows: u64 = req.counts.iter().flatten().flatten().sum();
-    let mut out = format!("{head} values …;\n-- {} in {}, one transaction", console::count(rows as usize, "row"), console::count(req.statements.len(), "statement"));
+    let mut out =
+        format!("{head} values …;\n-- {} in {}, one transaction", console::count(rows as usize, "row"), console::count(req.statements.len(), "statement"));
     if let Some(a) = &req.after_commit {
         out.push_str(&format!("\n{a};"));
     }
@@ -265,7 +272,12 @@ pub(in crate::db) async fn save<K: Kept, E>(
     let ended = match res {
         Ok((Applied::Done(n, _), server)) => Ok(RunOutcome::Done(RunDone {
             sets: vec![],
-            messages: vec![if req.ddl { format!("{} ran", console::count(n as usize, "statement")) } else { format!("{} changed", console::count(n as usize, "row")) }.into()],
+            messages: vec![if req.ddl {
+                format!("{} ran", console::count(n as usize, "statement"))
+            } else {
+                format!("{} changed", console::count(n as usize, "row"))
+            }
+            .into()],
             ms,
             affected: if req.ddl { None } else { Some(n) },
             ddl: req.ddl,
@@ -285,7 +297,11 @@ pub(in crate::db) async fn save<K: Kept, E>(
             title: if n == 0 { "A row to change was not found".into() } else { format!("A change matched {n} rows, not one") },
             says: Some(req.statements[index].clone()),
             message: "The transaction was rolled back, so nothing was saved.".into(),
-            hint: Some(if n == 0 { "The row may have been changed or deleted since it was read. Refresh, then edit again.".into() } else { "Its key does not pick out a single row.".into() }),
+            hint: Some(if n == 0 {
+                "The row may have been changed or deleted since it was read. Refresh, then edit again.".into()
+            } else {
+                "Its key does not pick out a single row.".into()
+            }),
             ms,
             ..Default::default()
         })),

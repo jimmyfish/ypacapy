@@ -88,9 +88,13 @@ fn tokens(u: &PartiqlUnit) -> Vec<Tok> {
             let (kind, text) = match t {
                 Token::Word(w) if w.quote_style.is_none() => (Kind::Word, w.value.clone()),
                 Token::Word(w) => (Kind::Quoted, w.value.clone()),
-                Token::SingleQuotedString(s) | Token::DoubleQuotedString(s) | Token::NationalStringLiteral(s) | Token::EscapedStringLiteral(s) => (Kind::Str, s.clone()),
+                Token::SingleQuotedString(s) | Token::DoubleQuotedString(s) | Token::NationalStringLiteral(s) | Token::EscapedStringLiteral(s) => {
+                    (Kind::Str, s.clone())
+                }
                 Token::Number(n, _) => (Kind::Num, n.clone()),
-                Token::Eq | Token::DoubleEq | Token::Neq | Token::Lt | Token::Gt | Token::LtEq | Token::GtEq | Token::ShiftLeft | Token::ShiftRight => (Kind::Op, t.to_string()),
+                Token::Eq | Token::DoubleEq | Token::Neq | Token::Lt | Token::Gt | Token::LtEq | Token::GtEq | Token::ShiftLeft | Token::ShiftRight => {
+                    (Kind::Op, t.to_string())
+                }
                 Token::LParen | Token::LBracket | Token::LBrace => (Kind::Open, t.to_string()),
                 Token::RParen | Token::RBracket | Token::RBrace => (Kind::Close, t.to_string()),
                 _ => (Kind::Punct, t.to_string()),
@@ -174,9 +178,15 @@ fn read_where(w: &[Tok], base: usize) -> (Vec<String>, Vec<String>) {
     let mut eq: Vec<String> = vec![];
     for p in parts {
         let attr = match p {
-            [a, op, ..] if a.name() && !(a.kind == Kind::Word && WHERE_WORDS.iter().any(|k| a.is(k))) && ((op.kind == Kind::Op && op.text == "=") || op.is("IN")) => Some(&a.text),
+            [a, op, ..]
+                if a.name() && !(a.kind == Kind::Word && WHERE_WORDS.iter().any(|k| a.is(k))) && ((op.kind == Kind::Op && op.text == "=") || op.is("IN")) =>
+            {
+                Some(&a.text)
+            }
             // 'C#1' = "customer_id"
-            [v, op, a] if matches!(v.kind, Kind::Str | Kind::Num) || v.punct("?") => (op.kind == Kind::Op && op.text == "=" && a.kind == Kind::Quoted).then_some(&a.text),
+            [v, op, a] if matches!(v.kind, Kind::Str | Kind::Num) || v.punct("?") => {
+                (op.kind == Kind::Op && op.text == "=" && a.kind == Kind::Quoted).then_some(&a.text)
+            }
             _ => None,
         };
         if let Some(a) = attr.filter(|a| !eq.contains(a)) {

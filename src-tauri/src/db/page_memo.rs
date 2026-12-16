@@ -92,7 +92,15 @@ impl<K: Eq + Hash + Clone, T: Clone> PageMemo<K, T> {
     /// from a token (None: the start) and gives the token of the page after it (None when there is none) and what
     /// the engine wants to know of the page. Also: those, one per page walked, none when it didn't walk. `fail`
     /// makes the engine's error of the words.
-    pub async fn walk_to<A, E, F>(&self, place: &K, size: usize, offset: u64, words: &Words, fail: impl Fn(String) -> E, read: impl Fn(Option<T>) -> F) -> Result<(Option<T>, Vec<A>), E>
+    pub async fn walk_to<A, E, F>(
+        &self,
+        place: &K,
+        size: usize,
+        offset: u64,
+        words: &Words,
+        fail: impl Fn(String) -> E,
+        read: impl Fn(Option<T>) -> F,
+    ) -> Result<(Option<T>, Vec<A>), E>
     where
         F: Future<Output = Result<(Option<T>, A), E>>,
     {
@@ -124,4 +132,6 @@ impl<K: Eq + Hash + Clone, T: Clone> PageMemo<K, T> {
     }
 }
 
-#[cfg(test)] #[path = "page_memo_tests.rs"] mod page_memo_tests;
+#[cfg(test)]
+#[path = "page_memo_tests.rs"]
+mod page_memo_tests;

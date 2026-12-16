@@ -30,7 +30,11 @@ pub(super) fn point_id(text: &str) -> Result<Value, PageErr> {
     if hex.len() == 32 && hex.chars().all(|c| c.is_ascii_hexdigit()) {
         return Ok(json!(t));
     }
-    Err(if t.is_empty() { PageErr::bad("point", "Type a point's id", Some("a whole number or a UUID.".into())) } else { PageErr::bad("point", format!("{t} isn't a point id. Qdrant's ids are whole numbers or UUIDs"), None) })
+    Err(if t.is_empty() {
+        PageErr::bad("point", "Type a point's id", Some("a whole number or a UUID.".into()))
+    } else {
+        PageErr::bad("point", format!("{t} isn't a point id. Qdrant's ids are whole numbers or UUIDs"), None)
+    })
 }
 
 /// The pasted vector: a JSON array of numbers (the brackets can be left out), or a sparse one as
@@ -272,7 +276,15 @@ pub(super) fn info_of(info: &Value, aliases: Vec<String>) -> QdInfo {
     let payload_index = info
         .get("payload_schema")
         .and_then(Value::as_object)
-        .map(|m| m.iter().map(|(f, v)| QdIndexed { field: f.clone(), kind: v.get("data_type").and_then(Value::as_str).unwrap_or("").to_string(), points: v.get("points").and_then(Value::as_u64) }).collect())
+        .map(|m| {
+            m.iter()
+                .map(|(f, v)| QdIndexed {
+                    field: f.clone(),
+                    kind: v.get("data_type").and_then(Value::as_str).unwrap_or("").to_string(),
+                    points: v.get("points").and_then(Value::as_u64),
+                })
+                .collect()
+        })
         .unwrap_or_default();
     QdInfo {
         status: info.get("status").and_then(Value::as_str).map(String::from),
@@ -303,7 +315,11 @@ pub async fn qd_info(id: String, collection: String, state: State<'_, DbState>) 
         let (info_path, aliases_path) = (format!("collections/{coll}"), format!("collections/{coll}/aliases"));
         let (info, aliases) = tokio::join!(open.http.read(Method::GET, &info_path, None), open.http.read(Method::GET, &aliases_path, None));
         let info = info?;
-        let aliases = aliases?.get("aliases").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.get("alias_name").and_then(Value::as_str).map(String::from)).collect()).unwrap_or_default();
+        let aliases = aliases?
+            .get("aliases")
+            .and_then(Value::as_array)
+            .map(|a| a.iter().filter_map(|x| x.get("alias_name").and_then(Value::as_str).map(String::from)).collect())
+            .unwrap_or_default();
         Ok(info_of(&info, aliases))
     })
     .await

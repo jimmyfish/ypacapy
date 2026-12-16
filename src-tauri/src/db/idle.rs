@@ -180,7 +180,12 @@ impl<C: Send + 'static> Idle<C> {
     /// back idle; one that didn't is dropped, which closes it); when none was idle or it didn't answer, `fresh` opens a
     /// new one and checks it, to tell a stale connection from a server that's gone (Ok(Some): it goes idle). Err: the
     /// new one's.
-    pub async fn beat<E>(&self, permit: Permit, check: impl AsyncFnOnce(C) -> Option<C>, fresh: impl AsyncFnOnce(Permit) -> Result<(Option<C>, Permit), E>) -> Result<(), E> {
+    pub async fn beat<E>(
+        &self,
+        permit: Permit,
+        check: impl AsyncFnOnce(C) -> Option<C>,
+        fresh: impl AsyncFnOnce(Permit) -> Result<(Option<C>, Permit), E>,
+    ) -> Result<(), E> {
         if let Some((c, _)) = self.take() {
             if let Some(c) = check(c).await {
                 // back idle as the lease ends

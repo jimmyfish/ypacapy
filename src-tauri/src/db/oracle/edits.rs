@@ -22,9 +22,7 @@ async fn exec(s: Arc<Leased>, stop: Arc<AtomicBool>, sql: String) -> Result<u64,
     if stop.load(Ordering::SeqCst) && sql != TX.rollback {
         return Err(OrErr::Other("The save was stopped, so ypacapy didn't send it.".into()));
     }
-    tokio::task::spawn_blocking(move || s.spoil_lost(s.conn.execute(&sql, &[]).map(|r| r.rows_affected()).map_err(OrErr::from)))
-    .await
-    .map_err(joined)?
+    tokio::task::spawn_blocking(move || s.spoil_lost(s.conn.execute(&sql, &[]).map(|r| r.rows_affected()).map_err(OrErr::from))).await.map_err(joined)?
 }
 
 /// The grid's changes (or the column editor's ALTERs) in one transaction: each change must hit exactly one row, or
@@ -52,7 +50,14 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
 /// the statement running gets the cancel (Sessions::interrupt, which spoils the session), and the save gets STOP_WAIT
 /// to come back (stop_blocking): one that committed meanwhile is saved; anything else is the stop, and rolls back
 /// as its session closes.
-async fn timed(open: &OrOpen, s: &Arc<Leased>, stop: &AtomicBool, token: &CancellationToken, timeout_s: u64, work: impl Future<Output = Result<Applied<OrErr>, OrErr>>) -> Result<Applied<OrErr>, OrErr> {
+async fn timed(
+    open: &OrOpen,
+    s: &Arc<Leased>,
+    stop: &AtomicBool,
+    token: &CancellationToken,
+    timeout_s: u64,
+    work: impl Future<Output = Result<Applied<OrErr>, OrErr>>,
+) -> Result<Applied<OrErr>, OrErr> {
     match stop_blocking(&open.sessions, s, work, stop, token, timeout_s).await {
         Ok(r) => r,
         Err((_, _, Some(Ok(done @ Applied::Done(..))))) => Ok(done),

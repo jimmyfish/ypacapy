@@ -72,11 +72,19 @@ const FKS_LIST: &str = "select k.table_name grp, 'REF_CONSTRAINT' typ, k.constra
 /// no storage, tablespace or segment clauses. `refs`: a table's foreign keys inside it (one table alone) or not (a
 /// schema's script puts them after every table).
 fn transforms(refs: bool) -> String {
-    let set = [("SQLTERMINATOR", true), ("PRETTY", true), ("SEGMENT_ATTRIBUTES", false), ("STORAGE", false), ("TABLESPACE", false), ("EMIT_SCHEMA", true), ("REF_CONSTRAINTS", refs)]
-        .iter()
-        .map(|(p, v)| format!("dbms_metadata.set_transform_param(dbms_metadata.session_transform, '{p}', {v});"))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let set = [
+        ("SQLTERMINATOR", true),
+        ("PRETTY", true),
+        ("SEGMENT_ATTRIBUTES", false),
+        ("STORAGE", false),
+        ("TABLESPACE", false),
+        ("EMIT_SCHEMA", true),
+        ("REF_CONSTRAINTS", refs),
+    ]
+    .iter()
+    .map(|(p, v)| format!("dbms_metadata.set_transform_param(dbms_metadata.session_transform, '{p}', {v});"))
+    .collect::<Vec<_>>()
+    .join(" ");
     format!("begin {set} end;")
 }
 

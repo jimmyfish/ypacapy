@@ -51,10 +51,7 @@ fn ends_batch(tokens: &[Token]) -> bool {
 
 /// CQL's own statements by their first words: a batch, read inside, and the reads that answer with rows. The writes
 /// read the shared way (as SQL's, but CQL has no MERGE); any other statement (USE) writes nothing and answers with none.
-pub(super) const LEAD: &[Lead] = &[
-    lead(&["BEGIN", "UNLOGGED|COUNTER*", "BATCH"], &[], Rows::No).then(batch),
-    lead(&["DESCRIBE|DESC|LIST"], &[], Rows::Yes),
-];
+pub(super) const LEAD: &[Lead] = &[lead(&["BEGIN", "UNLOGGED|COUNTER*", "BATCH"], &[], Rows::No).then(batch), lead(&["DESCRIBE|DESC|LIST"], &[], Rows::Yes)];
 
 /// The statements in a batch, read the shared way: their kinds are the batch's. The first one follows the batch's
 /// head, BEGIN [UNLOGGED | COUNTER] BATCH [USING TIMESTAMP n]; the last one ends with APPLY BATCH.

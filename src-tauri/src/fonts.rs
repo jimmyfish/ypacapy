@@ -16,9 +16,7 @@ pub struct FontList {
 #[tauri::command]
 pub async fn list_fonts() -> FontList {
     // Scanning reads every font file header; keep it off the main thread.
-    tauri::async_runtime::spawn_blocking(scan)
-        .await
-        .unwrap_or_else(|_| FontList { all: vec![], mono: vec![] })
+    tauri::async_runtime::spawn_blocking(scan).await.unwrap_or_else(|_| FontList { all: vec![], mono: vec![] })
 }
 
 fn scan() -> FontList {
@@ -39,10 +37,7 @@ fn scan() -> FontList {
         }
         all.insert(name.clone());
     }
-    FontList {
-        all: all.into_iter().collect(),
-        mono: mono.into_iter().collect(),
-    }
+    FontList { all: all.into_iter().collect(), mono: mono.into_iter().collect() }
 }
 
 /// Some monospaced fonts (ligature fonts, many Nerd Font builds) do not set the
@@ -53,8 +48,7 @@ fn named_mono(name: &str) -> bool {
     if lower.contains("inconsolata") || lower.contains("consolas") {
         return true;
     }
-    name.match_indices("Mono")
-        .any(|(i, m)| !name[i + m.len()..].starts_with(|c: char| c.is_ascii_lowercase()))
+    name.match_indices("Mono").any(|(i, m)| !name[i + m.len()..].starts_with(|c: char| c.is_ascii_lowercase()))
 }
 
 #[cfg(test)]

@@ -167,7 +167,15 @@ pub fn warnings(c: &Classified, conn: &Conn, settings: &crate::settings::Setting
 /// check() plus the connection's warnings, for the SQL console. The guard asks as before, with the warnings
 /// added to its ask. When it would not ask (None, statements it leaves alone, Strict still unlocked), the
 /// warnings still ask to confirm; any approval answers them.
-pub async fn check_sql(c: &Classified, conn: &Conn, settings: &crate::settings::SettingsState, console: bool, added: Option<u64>, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+pub async fn check_sql(
+    c: &Classified,
+    conn: &Conn,
+    settings: &crate::settings::SettingsState,
+    console: bool,
+    added: Option<u64>,
+    approval: Option<Approval>,
+    guard: &GuardState,
+) -> Result<Option<Ask>, String> {
     let warns = warnings(c, conn, settings, console, added);
     let approved = approval.is_some();
     if let Some(mut ask) = check(c, conn, approval, guard).await? {
@@ -194,7 +202,14 @@ pub async fn check(c: &Classified, conn: &Conn, approval: Option<Approval>, guar
 /// check() for a run read as ops, (kind, what asks), each kind one of the connection's engine's: MongoDB's methods,
 /// Redis's commands, the HTTP engines' requests. The ask shows the ops behind the kinds it asks about.
 /// `targets`: what the ops that name one act on (op, target), for the ask's words when it asks about one op.
-pub(crate) async fn check_ops<K: WriteKind>(ops: Ops<K>, targets: &[(String, Target)], unreadable: bool, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+pub(crate) async fn check_ops<K: WriteKind>(
+    ops: Ops<K>,
+    targets: &[(String, Target)],
+    unreadable: bool,
+    conn: &Conn,
+    approval: Option<Approval>,
+    guard: &GuardState,
+) -> Result<Option<Ask>, String> {
     let writes = ops.iter().map(|&(k, _)| k).collect();
     let ask = ask_about(writes, unreadable, Some(ops), conn, approval, guard).await?;
     Ok(ask.map(|a| Ask { target: target_of(a.ops.as_deref().unwrap_or_default(), targets), ..a }))
@@ -212,7 +227,14 @@ pub(super) fn asked<K: WriteKind>(writes: impl IntoIterator<Item = K>, conn: &Co
 
 /// check() for any engine: `writes` are kinds of the engine's; `ops` what's behind them, as (kind, what asks), shown
 /// in the ask for the kinds it asks about.
-async fn ask_about<K: WriteKind>(writes: Vec<K>, unreadable: bool, ops: Option<Ops<K>>, conn: &Conn, approval: Option<Approval>, guard: &GuardState) -> Result<Option<Ask>, String> {
+async fn ask_about<K: WriteKind>(
+    writes: Vec<K>,
+    unreadable: bool,
+    ops: Option<Ops<K>>,
+    conn: &Conn,
+    approval: Option<Approval>,
+    guard: &GuardState,
+) -> Result<Option<Ask>, String> {
     if conn.level == SecurityLevel::None || (writes.is_empty() && !unreadable) {
         return Ok(None);
     }

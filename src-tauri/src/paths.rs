@@ -48,10 +48,7 @@ fn dotenv_value(text: &str, key: &str) -> Option<String> {
             return None;
         }
         let v = v.trim();
-        let v = [('"', '"'), ('\'', '\'')]
-            .iter()
-            .find_map(|(a, b)| v.strip_prefix(*a)?.strip_suffix(*b))
-            .unwrap_or(v);
+        let v = [('"', '"'), ('\'', '\'')].iter().find_map(|(a, b)| v.strip_prefix(*a)?.strip_suffix(*b)).unwrap_or(v);
         (!v.is_empty()).then(|| v.to_string())
     })
 }
@@ -167,9 +164,7 @@ pub fn config_path() -> Result<String, String> {
 /// Export: the frontend picks the path with the save dialog, Rust writes the text.
 #[tauri::command]
 pub async fn write_text_file(path: String, contents: String) -> Result<(), String> {
-    tokio::task::spawn_blocking(move || std::fs::write(&path, contents).map_err(|e| format!("Could not write {path}: {e}")))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || std::fs::write(&path, contents).map_err(|e| format!("Could not write {path}: {e}"))).await.map_err(|e| e.to_string())?
 }
 
 /// Import: the frontend picks the file with the open dialog, Rust reads it as text. Up to 256 MB, UTF-8 only; a BOM
@@ -194,9 +189,7 @@ pub(crate) fn read_text(path: &Path, max_bytes: u64) -> Result<String, String> {
 #[tauri::command]
 pub async fn write_binary_file(path: String, base64: String) -> Result<(), String> {
     let bytes = decode_base64(&base64).ok_or("The image data is not valid base64")?;
-    tokio::task::spawn_blocking(move || std::fs::write(&path, bytes).map_err(|e| format!("Could not write {path}: {e}")))
-        .await
-        .map_err(|e| e.to_string())?
+    tokio::task::spawn_blocking(move || std::fs::write(&path, bytes).map_err(|e| format!("Could not write {path}: {e}"))).await.map_err(|e| e.to_string())?
 }
 
 /// Standard base64 (RFC 4648, padding optional, leftover bits ignored); None on any other character.

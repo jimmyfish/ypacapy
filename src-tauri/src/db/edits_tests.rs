@@ -101,7 +101,10 @@ fn an_import_batch_is_shown_cut_but_a_grid_save_whole() {
 #[test]
 fn an_import_keeps_its_head_and_counts_in_history_not_its_values() {
     let req = EditRequest {
-        statements: vec!["insert into \"public\".\"orders\" (\"id\") values ('1'), ('2')".into(), "insert into \"public\".\"orders\" (\"id\") values ('3')".into()],
+        statements: vec![
+            "insert into \"public\".\"orders\" (\"id\") values ('1'), ('2')".into(),
+            "insert into \"public\".\"orders\" (\"id\") values ('3')".into(),
+        ],
         counts: Some(vec![Some(2), Some(1)]),
         after_commit: Some("select setval(s, m) from x".into()),
         ..Default::default()

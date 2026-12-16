@@ -77,15 +77,8 @@ pub struct EngineSpec {
 }
 
 /// A server engine on SQL with standard quoting and nothing pinned: the fields most rows share
-const SERVER: EngineSpec = EngineSpec {
-    label: "",
-    file_based: false,
-    port: 0,
-    sqlx: None,
-    pins_database: false,
-    quote: Quote::Double,
-    default_ssl: SslMode::Prefer,
-};
+const SERVER: EngineSpec =
+    EngineSpec { label: "", file_based: false, port: 0, sqlx: None, pins_database: false, quote: Quote::Double, default_ssl: SslMode::Prefer };
 
 static POSTGRES: EngineSpec = EngineSpec { label: "PostgreSQL", port: 5432, sqlx: Some(Sqlx::Postgres), pins_database: true, ..SERVER };
 static MYSQL: EngineSpec = EngineSpec { label: "MySQL", port: 3306, sqlx: Some(Sqlx::Mysql), pins_database: true, quote: Quote::Backtick, ..SERVER };

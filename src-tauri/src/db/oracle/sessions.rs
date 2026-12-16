@@ -143,7 +143,10 @@ impl Sessions {
 
     /// Every session staying out for the whole wait, in words (a checkout's Busy)
     pub(super) fn busy(&self) -> String {
-        format!("All {LIVE} of this connection's sessions stayed busy for {} s. A statement Oracle wouldn't cancel keeps its session until it ends.", self.wait.as_secs())
+        format!(
+            "All {LIVE} of this connection's sessions stayed busy for {} s. A statement Oracle wouldn't cancel keeps its session until it ends.",
+            self.wait.as_secs()
+        )
     }
 
     /// The heartbeat under `permit`: `select 1 from dual` on an idle session; one that doesn't answer closes, and a
@@ -239,7 +242,9 @@ impl Sessions {
         let said = console::sent(cancel_text(sid, serial)).flag(Flag::Cancel).run_with(call, |l, r| match r {
             Ok(()) => l,
             Err((e, true)) => l.err(format!("{}. ypacapy closed the query's connection instead.", e.trim_end_matches('.'))),
-            Err((e, false)) => l.err(format!("{}. ypacapy couldn't close the query's connection either: the statement runs until it ends.", e.trim_end_matches('.'))),
+            Err((e, false)) => {
+                l.err(format!("{}. ypacapy couldn't close the query's connection either: the statement runs until it ends.", e.trim_end_matches('.')))
+            }
         });
         match console::again("Cancel", said).await {
             Ok(()) => Stopping::Cancelled,
@@ -263,7 +268,14 @@ impl Drop for Sessions {
 /// finish). When Oracle took the cancel but the job isn't back in time (a long rollback), the socket is shut too, so
 /// the session gives back its slot now: that counts as Shut. When the statement runs on (Stuck), only a job that's
 /// back already counts.
-pub(super) async fn stop_blocking<T>(sessions: &Arc<Sessions>, s: &Arc<Leased>, job: impl Future<Output = T>, stop: &AtomicBool, token: &CancellationToken, timeout_s: u64) -> Result<T, (Stop, Stopping, Option<T>)> {
+pub(super) async fn stop_blocking<T>(
+    sessions: &Arc<Sessions>,
+    s: &Arc<Leased>,
+    job: impl Future<Output = T>,
+    stop: &AtomicBool,
+    token: &CancellationToken,
+    timeout_s: u64,
+) -> Result<T, (Stop, Stopping, Option<T>)> {
     let interrupt = async || {
         let how = sessions.interrupt(s).await;
         (how, (how != Stopping::Stuck).then_some(STOP_WAIT))

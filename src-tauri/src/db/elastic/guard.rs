@@ -26,8 +26,30 @@ write_kinds! {
 
 /// POST endpoints that only read
 const READ_POST: &[&str] = &[
-    "_search", "_msearch", "_count", "_explain", "_field_caps", "_mget", "_termvectors", "_mtermvectors", "_rank_eval", "_analyze", "_validate", "_render", "_eql", "_sql", "_query", "_async_search",
-    "_pit", "_search_shards", "_knn_search", "_terms_enum", "_semantic_search", "_ppl", "_plugins/_sql", "_plugins/_ppl",
+    "_search",
+    "_msearch",
+    "_count",
+    "_explain",
+    "_field_caps",
+    "_mget",
+    "_termvectors",
+    "_mtermvectors",
+    "_rank_eval",
+    "_analyze",
+    "_validate",
+    "_render",
+    "_eql",
+    "_sql",
+    "_query",
+    "_async_search",
+    "_pit",
+    "_search_shards",
+    "_knn_search",
+    "_terms_enum",
+    "_semantic_search",
+    "_ppl",
+    "_plugins/_sql",
+    "_plugins/_ppl",
 ];
 
 /// What one request does
@@ -69,13 +91,28 @@ fn kind(r: &Req) -> Class<EsKind> {
     if has("_doc") || has("_create") {
         return if m == "DELETE" { w(EsKind::Delete) } else { w(EsKind::Index) };
     }
-    if ["_mapping", "_mappings", "_settings", "_aliases", "_alias", "_close", "_open", "_forcemerge", "_refresh", "_flush", "_cache", "_block"].iter().any(|e| has(e)) || (first == "_cluster" && has("settings")) {
+    if ["_mapping", "_mappings", "_settings", "_aliases", "_alias", "_close", "_open", "_forcemerge", "_refresh", "_flush", "_cache", "_block"]
+        .iter()
+        .any(|e| has(e))
+        || (first == "_cluster" && has("settings"))
+    {
         return w(EsKind::Settings);
     }
-    if m == "DELETE" && (first == "_data_stream" || first == "_index_template" || first == "_component_template" || first == "_template" || (first == "_ingest" && has("pipeline")) || !first.starts_with('_')) {
+    if m == "DELETE"
+        && (first == "_data_stream"
+            || first == "_index_template"
+            || first == "_component_template"
+            || first == "_template"
+            || (first == "_ingest" && has("pipeline"))
+            || !first.starts_with('_'))
+    {
         return w(EsKind::Drop);
     }
-    if m == "PUT" && (!first.starts_with('_') && segs.len() == 1 || ["_index_template", "_component_template", "_template", "_data_stream"].contains(&first) || (first == "_ingest" && has("pipeline"))) {
+    if m == "PUT"
+        && (!first.starts_with('_') && segs.len() == 1
+            || ["_index_template", "_component_template", "_template", "_data_stream"].contains(&first)
+            || (first == "_ingest" && has("pipeline")))
+    {
         return w(EsKind::Create);
     }
     if ["_rollover", "_shrink", "_split", "_clone"].iter().any(|e| has(e)) {
@@ -188,7 +225,14 @@ mod tests {
     fn ops_name_the_endpoint_or_the_request() {
         let reqs = parse("POST orders/_delete_by_query\n{}\nDELETE customers\nPOST _transform/x/_reset").unwrap();
         let (ops, unknown) = kinds::ops_of::<EsGuard>(&reqs);
-        assert_eq!(ops, vec![(EsKind::Delete, "_delete_by_query".to_string()), (EsKind::Drop, "DELETE customers".to_string()), (EsKind::Other, "POST _transform/x/_reset".to_string())]);
+        assert_eq!(
+            ops,
+            vec![
+                (EsKind::Delete, "_delete_by_query".to_string()),
+                (EsKind::Drop, "DELETE customers".to_string()),
+                (EsKind::Other, "POST _transform/x/_reset".to_string())
+            ]
+        );
         assert!(!unknown);
         assert!(EsKind::any_final(&[EsKind::Delete], &[]));
         assert!(!EsKind::any_final(&[EsKind::Index, EsKind::Other], &[]));

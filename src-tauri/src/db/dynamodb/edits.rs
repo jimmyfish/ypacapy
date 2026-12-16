@@ -6,8 +6,8 @@ use aws_sdk_dynamodb::operation::execute_transaction::ExecuteTransactionError;
 use aws_sdk_dynamodb::types::{ParameterizedStatement, ReturnConsumedCapacity};
 
 use super::super::edits::{save, timed, Applied, EditOutcome, EditRequest};
-use super::super::Capacity;
 use super::super::sql_run::{self, Failed};
+use super::super::Capacity;
 use super::errors::{cancel_index, words, Code, Said};
 use super::run::units_text;
 use super::*;
@@ -18,10 +18,8 @@ const MAX_CHANGES: usize = 100;
 /// The statements as one transaction, in the console history as one entry. Ok: Done, or the change a cancelled
 /// transaction blames; Err: the transaction failed as a whole. `used`: the write units it took, once it's done.
 async fn transact(o: &DyOpen, stmts: &[String], used: &mut Option<f64>) -> Result<Applied<DErr>, DErr> {
-    let items = stmts
-        .iter()
-        .map(|s| ParameterizedStatement::builder().statement(s).build().map_err(|e| DErr::Other(e.to_string())))
-        .collect::<Result<Vec<_>, _>>()?;
+    let items =
+        stmts.iter().map(|s| ParameterizedStatement::builder().statement(s).build().map_err(|e| DErr::Other(e.to_string()))).collect::<Result<Vec<_>, _>>()?;
     let n = stmts.len();
     let call = o.client.execute_transaction().set_transact_statements(Some(items)).return_consumed_capacity(ReturnConsumedCapacity::Total).send();
     let text = stmts.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n");
@@ -43,7 +41,8 @@ async fn transact(o: &DyOpen, stmts: &[String], used: &mut Option<f64>) -> Resul
                 if let Some(index) = cancel_index(&codes) {
                     let r = &reasons[index];
                     let code = r.code().unwrap_or_default();
-                    let err = DErr::Server(DyDb::Cancelled { code: code.to_string(), kind: Code::of(code), message: r.message().unwrap_or_default().to_string() });
+                    let err =
+                        DErr::Server(DyDb::Cancelled { code: code.to_string(), kind: Code::of(code), message: r.message().unwrap_or_default().to_string() });
                     return Ok(Applied::Failed { index, err });
                 }
             }

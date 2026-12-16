@@ -178,7 +178,9 @@ async fn dial(cfg: &Config, named: bool, tunnel: Option<&Tunnel>, wait: Duration
         }
     };
     let through = tunnel.map(|t| format!(" through {}", t.label())).unwrap_or_default();
-    tokio::time::timeout(wait, go).await.map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("{} didn't answer{through} in {} s.", cfg.get_addr(), wait.as_secs())))?
+    tokio::time::timeout(wait, go)
+        .await
+        .map_err(|_| io_err(std::io::ErrorKind::TimedOut, format!("{} didn't answer{through} in {} s.", cfg.get_addr(), wait.as_secs())))?
 }
 
 /// A named instance without a port asks SQL Server Browser for it
@@ -241,7 +243,20 @@ impl Kept for SOpen {
         // None after close, too
         let slot = self.idle.try_permit()?;
         let check = |mut c: MsClient| async move {
-            let ok = console::ping("select 1", BEAT_WAIT, async { if ping(&mut c, BEAT_WAIT).await { Ok(()) } else { Err(()) } }, |_| "1 row".into(), |_| "no answer".into()).await;
+            let ok = console::ping(
+                "select 1",
+                BEAT_WAIT,
+                async {
+                    if ping(&mut c, BEAT_WAIT).await {
+                        Ok(())
+                    } else {
+                        Err(())
+                    }
+                },
+                |_| "1 row".into(),
+                |_| "no answer".into(),
+            )
+            .await;
             ok.then_some(c)
         };
         // tried under the same slot; it closes again after (only an idle one that answered goes back)
@@ -252,7 +267,11 @@ impl Kept for SOpen {
                 s.into_results().await?;
                 Ok::<_, TError>(c)
             };
-            if console::ping("select 1", BEAT_WAIT, open, |_| "1 row".into(), ms_err).await { Ok((None, slot)) } else { Err(()) }
+            if console::ping("select 1", BEAT_WAIT, open, |_| "1 row".into(), ms_err).await {
+                Ok((None, slot))
+            } else {
+                Err(())
+            }
         };
         Some(self.idle.beat(slot, check, fresh).await.is_ok())
     }
@@ -323,10 +342,18 @@ pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestRe
 pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     // the person's databases first, then master, model, msdb and tempdb
-    let databases = first_col(catalog(&open, "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name", &[]).await?);
+    let databases = first_col(
+        catalog(
+            &open,
+            "select name from sys.databases where state = 0 and has_dbaccess(name) = 1 order by case when database_id <= 4 then 1 else 0 end, name",
+            &[],
+        )
+        .await?,
+    );
     let cur = catalog(&open, "select db_name(), schema_name()", &[]).await?;
     let schemas = first_col(
-        catalog(&open, "select name from sys.schemas where schema_id < 16384 and name not in ('sys', 'INFORMATION_SCHEMA', 'guest') order by name", &[]).await?,
+        catalog(&open, "select name from sys.schemas where schema_id < 16384 and name not in ('sys', 'INFORMATION_SCHEMA', 'guest') order by name", &[])
+            .await?,
     );
     let row = cur.first().cloned().unwrap_or_default();
     Ok(OpenInfo { server: open.server.clone(), databases, database: col(&row, 0), schemas, default_schema: r_or(col(&row, 1), "dbo") })
@@ -381,17 +408,17 @@ impl EngineDriver for Mssql {
     }
 }
 
+#[cfg(test)]
+mod busy_tests;
 mod ddl;
 mod edits;
 mod run;
 mod schema;
 #[cfg(test)]
 mod tests;
-#[cfg(test)]
-mod busy_tests;
 
 use edits::apply_edits;
 use run::run;
-pub(in crate::db) use schema::{catalog, is_pk, TYPE_OF};
 use schema::query_rows;
+pub(in crate::db) use schema::{catalog, is_pk, TYPE_OF};
 use schema::{schema_objects, sizes, table_columns, table_info};

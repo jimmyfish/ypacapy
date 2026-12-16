@@ -65,7 +65,10 @@ fn a_script_is_cut_as_sqlplus_cuts_it() {
         ("select 1 from dual\n   /   \nselect 2 from dual".into(), vec!["select 1 from dual", "select 2 from dual"]),
         ("select 1 from dual\n/\n".into(), vec!["select 1 from dual"]),
         // a block keeps its inner ; and its end;, and runs to the next / line or the text's end
-        (format!("{block}\n/\nselect account, debit, credit from month_end_preview order by account"), vec![block, "select account, debit, credit from month_end_preview order by account"]),
+        (
+            format!("{block}\n/\nselect account, debit, credit from month_end_preview order by account"),
+            vec![block, "select account, debit, credit from month_end_preview order by account"],
+        ),
         (declare.into(), vec![declare]),
         ("begin null; end;\nselect 1 from dual".into(), vec!["begin null; end;\nselect 1 from dual"]),
         // stored units keep their body whole
@@ -75,7 +78,10 @@ fn a_script_is_cut_as_sqlplus_cuts_it() {
         ("select q'[a;b]' from dual; select 2 from dual".into(), vec!["select q'[a;b]' from dual", "select 2 from dual"]),
         ("select q'{it's; here}' as x from dual".into(), vec!["select q'{it's; here}' as x from dual"]),
         ("select \"a;b\" from t; select 2 from dual".into(), vec!["select \"a;b\" from t", "select 2 from dual"]),
-        ("select 1 -- not; here\n from dual; select 2 /* nor; here */ from dual".into(), vec!["select 1 -- not; here\n from dual", "select 2 /* nor; here */ from dual"]),
+        (
+            "select 1 -- not; here\n from dual; select 2 /* nor; here */ from dual".into(),
+            vec!["select 1 -- not; here\n from dual", "select 2 /* nor; here */ from dual"],
+        ),
         (format!("{quoted_block}\n/\nselect 1 from dual"), vec![quoted_block, "select 1 from dual"]),
         // a / in an expression is division
         ("select 10 / 2 from dual".into(), vec!["select 10 / 2 from dual"]),
@@ -336,7 +342,8 @@ fn where_each_unit_ends() {
     assert!(c.last_is_query && !c.limitable);
     let text = "with function f(x number) return number is begin return x; end;\nselect f(1) from dual;";
     assert_eq!(&text[units(text)[0].range.clone()], text.trim_end_matches(';'));
-    for text in ["with function (a, b) as (select 1, 2 from dual) select * from function", "with function as (select 1 as a from dual) select a from function"] {
+    for text in ["with function (a, b) as (select 1, 2 from dual) select * from function", "with function as (select 1 as a from dual) select a from function"]
+    {
         let us = units(text);
         assert_eq!((us.len(), &us[0].flavor, us[0].state), (1, &OraFlavor::Sql, false), "{text}");
     }

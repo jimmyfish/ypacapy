@@ -56,7 +56,11 @@ impl PageErr {
     }
     pub fn message(&self) -> &str {
         match self {
-            PageErr::Box { message, .. } | PageErr::Rejected { message, .. } | PageErr::Lost { message } | PageErr::NeedsIndex { message, .. } | PageErr::Server { message } => message,
+            PageErr::Box { message, .. }
+            | PageErr::Rejected { message, .. }
+            | PageErr::Lost { message }
+            | PageErr::NeedsIndex { message, .. }
+            | PageErr::Server { message } => message,
         }
     }
 }

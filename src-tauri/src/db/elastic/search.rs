@@ -60,7 +60,10 @@ pub(super) fn search_body(req: &SearchRequest) -> Result<Value, PageErr> {
         }
         _ => {
             if req.from + size > MAX_WINDOW {
-                return Err(PageErr::server(format!("from {} and size {size} go past {MAX_WINDOW}, the most Elasticsearch pages through. Sort on a field to read further with search_after.", req.from)));
+                return Err(PageErr::server(format!(
+                    "from {} and size {size} go past {MAX_WINDOW}, the most Elasticsearch pages through. Sort on a field to read further with search_after.",
+                    req.from
+                )));
             }
             if req.from > 0 {
                 body.insert("from".into(), json!(req.from));

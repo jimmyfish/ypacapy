@@ -59,7 +59,8 @@ fn words(e: &DkErr, conn: &Conn) -> RunError {
     let text = e.0.clone();
     if e.lost() {
         // lost, so the run's end drops the connection and the next use starts a fresh helper
-        let hint = "The DuckDB driver quit while this query ran. ypacapy is fine and the query is still in the editor. Nothing this query changed was committed.";
+        let hint =
+            "The DuckDB driver quit while this query ran. ypacapy is fine and the query is still in the editor. Nothing this query changed was committed.";
         let mut out = RunError::connection_lost(conn, text.clone(), hint.into(), 0);
         out.title = "DuckDB stopped".into();
         out.says = Some(text);

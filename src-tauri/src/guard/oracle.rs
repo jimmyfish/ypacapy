@@ -129,7 +129,8 @@ pub(super) fn cut_run(sql: &str, _: &EngineGuard) -> Cuts {
 fn cut(sql: &str) -> (Cuts, Vec<OraUnit>) {
     let Some(t) = tokenize(sql, &OracleDialect {}) else {
         let cuts = Cuts::unreadable(sql);
-        let units = cuts.pieces.iter().map(|p| OraUnit { range: p.text.clone(), flavor: OraFlavor::Sql, by_slash: false, end: p.text.len(), state: true }).collect();
+        let units =
+            cuts.pieces.iter().map(|p| OraUnit { range: p.text.clone(), flavor: OraFlavor::Sql, by_slash: false, end: p.text.len(), state: true }).collect();
         return (cuts, units);
     };
     let mut cuts = Cuts { pieces: vec![], groups: vec![] };
@@ -224,7 +225,8 @@ const FLAVORS: &[Lead<Flavor>] = &[
     lead(&["PROMPT|DEFINE|UNDEFINE|WHENEVER|SPOOL"], &[], Rows::No).tag(line(OraFlavor::Client)),
     lead(&["BEGIN|DECLARE"], &[], Rows::No).tag(unit(OraFlavor::Block)),
     // CREATE [OR REPLACE] [EDITIONABLE | NONEDITIONABLE] …, CREATE [OR REPLACE] [AND RESOLVE | AND COMPILE] [NOFORCE] JAVA
-    lead(&["CREATE", "OR|REPLACE|EDITIONABLE|NONEDITIONABLE|AND|RESOLVE|COMPILE|NOFORCE*", "PROCEDURE|FUNCTION|PACKAGE|TRIGGER|JAVA"], &[], Rows::No).tag(unit(OraFlavor::Module)),
+    lead(&["CREATE", "OR|REPLACE|EDITIONABLE|NONEDITIONABLE|AND|RESOLVE|COMPILE|NOFORCE*", "PROCEDURE|FUNCTION|PACKAGE|TRIGGER|JAVA"], &[], Rows::No)
+        .tag(unit(OraFlavor::Module)),
     lead(&["CREATE", "OR|REPLACE|EDITIONABLE|NONEDITIONABLE|AND|RESOLVE|COMPILE|NOFORCE*", "TYPE", "BODY"], &[], Rows::No).tag(unit(OraFlavor::Module)),
     lead(&["CALL"], &[], Rows::No).tag(unit(OraFlavor::Call)),
 ];
@@ -246,7 +248,10 @@ fn flavor(tokens: &[Token]) -> Flavor {
 /// WITH FUNCTION f … / WITH PROCEDURE p …, read from the tokens themselves: the unquoted word FUNCTION or PROCEDURE
 /// right after WITH, then a name. A CTE named function is no PL/SQL: `with function as (…)`, `with function (a) as (…)`.
 fn with_plsql(tokens: &[Token]) -> bool {
-    is_word(tokens.first(), "WITH") && is_word(tokens.get(1), "FUNCTION|PROCEDURE") && matches!(tokens.get(2), Some(Token::Word(_))) && !is_word(tokens.get(2), "AS")
+    is_word(tokens.first(), "WITH")
+        && is_word(tokens.get(1), "FUNCTION|PROCEDURE")
+        && matches!(tokens.get(2), Some(Token::Word(_)))
+        && !is_word(tokens.get(2), "AS")
 }
 
 // ---------- the row limit ----------

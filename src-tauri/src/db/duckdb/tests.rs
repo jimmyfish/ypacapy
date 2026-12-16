@@ -76,7 +76,19 @@ async fn duckdb_runs() {
 
     let state = DbState::default();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
-    let req = |sql: &str, rows: Rows| RunRequest { run_id: "dk-run".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None, rowids: false };
+    let req = |sql: &str, rows: Rows| RunRequest {
+        run_id: "dk-run".into(),
+        conn_id: c.id.clone(),
+        database: None,
+        schema: None,
+        sql: sql.into(),
+        rows,
+        approval: None,
+        history: false,
+        label: None,
+        strong: None,
+        rowids: false,
+    };
     let console = Rows::Console { offset: 0 };
     let go = |r: RunRequest, c: Conn| {
         let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
@@ -111,11 +123,40 @@ async fn duckdb_runs() {
     assert!(d.messages[0].text.starts_with("No limit of its own"), "{:?}", d.messages);
     let s = &d.sets[0];
     let types: Vec<&str> = s.columns.iter().map(|c| c.ty.as_str()).collect();
-    assert_eq!(types, ["integer", "varchar", "varchar[]", "struct(a integer, b varchar)", "decimal(18,2)", "hugeint", "timestamp", "timestamp with time zone", "map(varchar, integer)", "blob", "date", "varchar"]);
+    assert_eq!(
+        types,
+        [
+            "integer",
+            "varchar",
+            "varchar[]",
+            "struct(a integer, b varchar)",
+            "decimal(18,2)",
+            "hugeint",
+            "timestamp",
+            "timestamp with time zone",
+            "map(varchar, integer)",
+            "blob",
+            "date",
+            "varchar"
+        ]
+    );
     let row: Vec<Option<&str>> = s.rows[0].iter().map(|v| v.as_deref()).collect();
     assert_eq!(
         row,
-        [Some("1"), Some("x"), Some("[a, b]"), Some("{a: 1, b: q}"), Some("1.50"), Some("170141183460469231731687303715884105727"), Some("2026-12-05 14:02:11.123"), Some("2026-12-05 07:02:11+00:00"), Some("{k: 1}"), Some("aa"), Some("2026-12-05"), Some("ID")]
+        [
+            Some("1"),
+            Some("x"),
+            Some("[a, b]"),
+            Some("{a: 1, b: q}"),
+            Some("1.50"),
+            Some("170141183460469231731687303715884105727"),
+            Some("2026-12-05 14:02:11.123"),
+            Some("2026-12-05 07:02:11+00:00"),
+            Some("{k: 1}"),
+            Some("aa"),
+            Some("2026-12-05"),
+            Some("ID")
+        ]
     );
     assert_eq!(s.rows[1][1], None);
     // a page: offset and limit
@@ -131,7 +172,10 @@ async fn duckdb_runs() {
 
     // COPY … TO writes a file; SET has nothing to count
     let csv = dir.0.join("t.csv");
-    let RunOutcome::Done(d) = go(req(&format!("copy (select id from t) to '{}' (header);\nset threads = 2", csv.display()), Rows::AsWritten), c.clone()).await else { panic!() };
+    let RunOutcome::Done(d) = go(req(&format!("copy (select id from t) to '{}' (header);\nset threads = 2", csv.display()), Rows::AsWritten), c.clone()).await
+    else {
+        panic!()
+    };
     let texts: Vec<&str> = d.messages.iter().map(|m| m.text.as_str()).collect();
     assert_eq!(texts, ["2 rows copied", "Done", "Done"]);
     assert_eq!(std::fs::read_to_string(&csv).unwrap(), "id\n1\n2\n");
@@ -232,10 +276,21 @@ async fn duckdb_edits_and_diagram() {
     let state = DbState::default();
     let (settings, guard, store) = (SettingsState::default(), GuardState::default(), LocalStore::default());
     let cx = || Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
-    let req = |sql: &str| RunRequest { run_id: "dk-ed".into(), conn_id: c.id.clone(), database: None, schema: None, sql: sql.into(), rows: Rows::AsWritten, approval: None, history: false, label: None, strong: None, rowids: false };
+    let req = |sql: &str| RunRequest {
+        run_id: "dk-ed".into(),
+        conn_id: c.id.clone(),
+        database: None,
+        schema: None,
+        sql: sql.into(),
+        rows: Rows::AsWritten,
+        approval: None,
+        history: false,
+        label: None,
+        strong: None,
+        rowids: false,
+    };
     let RunOutcome::Done(_) = run(
-        req(
-            "create table habitats (code varchar primary key, name varchar);\n\
+        req("create table habitats (code varchar primary key, name varchar);\n\
              create table capys (id integer primary key, name varchar, mood varchar, habitat varchar references habitats(code), tag varchar unique);\n\
              create table plain (a integer, b varchar);\n\
              create table indexed (a integer, b varchar);\n\
@@ -243,8 +298,7 @@ async fn duckdb_edits_and_diagram() {
              insert into habitats values ('river', 'River'), ('marsh', 'Marsh');\n\
              insert into capys values (1, 'Bo', 'chill', 'river', 't1'), (2, 'Pip', null, 'marsh', 't2');\n\
              insert into plain values (1, 'x'), (2, null);\n\
-             insert into indexed values (1, 'x')",
-        ),
+             insert into indexed values (1, 'x')"),
         c.clone(),
         cx(),
     )
@@ -252,7 +306,15 @@ async fn duckdb_edits_and_diagram() {
     .unwrap() else {
         panic!()
     };
-    let save = |stmts: &[&str], ddl: bool| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl, table: "capys".into(), ..Default::default() };
+    let save = |stmts: &[&str], ddl: bool| EditRequest {
+        conn_id: c.id.clone(),
+        database: None,
+        statements: stmts.iter().map(|s| s.to_string()).collect(),
+        approval: None,
+        ddl,
+        table: "capys".into(),
+        ..Default::default()
+    };
     let one = |sql: &str| {
         let state = &state;
         let c = c.clone();
@@ -261,7 +323,19 @@ async fn duckdb_edits_and_diagram() {
     };
 
     // the grid's save, as editPlan writes it: string literals for every value, keyed by the primary key
-    let out = apply_edits(save(&["update \"main\".\"capys\" set \"mood\" = 'zoomy' where \"id\" = '1'", "update \"main\".\"capys\" set \"id\" = '20', \"mood\" = null where \"id\" = '2'"], false), &c, cx()).await.unwrap();
+    let out = apply_edits(
+        save(
+            &[
+                "update \"main\".\"capys\" set \"mood\" = 'zoomy' where \"id\" = '1'",
+                "update \"main\".\"capys\" set \"id\" = '20', \"mood\" = null where \"id\" = '2'",
+            ],
+            false,
+        ),
+        &c,
+        cx(),
+    )
+    .await
+    .unwrap();
     let RunOutcome::Done(d) = out.outcome else { panic!("{:?}", serde_json::to_value(&out.outcome).unwrap()) };
     assert_eq!(d.affected, Some(2));
     assert_eq!(one("select id::varchar, mood from capys order by id").await, [vec![Some("1".into()), Some("zoomy".into())], vec![Some("20".into()), None]]);
@@ -272,7 +346,20 @@ async fn duckdb_edits_and_diagram() {
     assert_eq!((e.title.as_str(), out.statement), ("A row to change was not found", Some(1)));
     assert_eq!(one("select mood from capys where id = 1").await, [vec![Some("zoomy".into())]]);
     // one that fails in the middle rolls back the one before it, and the one after never runs
-    let out = apply_edits(save(&["update capys set mood = 'sleepy' where id = '1'", "update capys set no_such_column = 1 where id = '20'", "update capys set mood = 'wet' where id = '20'"], false), &c, cx()).await.unwrap();
+    let out = apply_edits(
+        save(
+            &[
+                "update capys set mood = 'sleepy' where id = '1'",
+                "update capys set no_such_column = 1 where id = '20'",
+                "update capys set mood = 'wet' where id = '20'",
+            ],
+            false,
+        ),
+        &c,
+        cx(),
+    )
+    .await
+    .unwrap();
     assert!(matches!(out.outcome, RunOutcome::Error(_)), "{:?}", serde_json::to_value(&out.outcome).unwrap());
     assert_eq!(out.statement, Some(1));
     assert_eq!(one("select id::varchar, mood from capys order by id").await, [vec![Some("1".into()), Some("zoomy".into())], vec![Some("20".into()), None]]);
@@ -295,9 +382,23 @@ async fn duckdb_edits_and_diagram() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|x| (x["name"].as_str().unwrap().into(), x["type"].as_str().unwrap().into(), x["nullable"].as_bool().unwrap(), x["default"].as_str().unwrap_or("").into()))
+        .map(|x| {
+            (
+                x["name"].as_str().unwrap().into(),
+                x["type"].as_str().unwrap().into(),
+                x["nullable"].as_bool().unwrap(),
+                x["default"].as_str().unwrap_or("").into(),
+            )
+        })
         .collect();
-    assert_eq!(cols, [("a".into(), "bigint".into(), false, "".into()), ("label".into(), "varchar".into(), true, "'none'".into()), ("kind".into(), "varchar".into(), false, "'wild'".into())]);
+    assert_eq!(
+        cols,
+        [
+            ("a".into(), "bigint".into(), false, "".into()),
+            ("label".into(), "varchar".into(), true, "'none'".into()),
+            ("kind".into(), "varchar".into(), false, "'wild'".into())
+        ]
+    );
 
     // a table with an index CREATE INDEX made takes new columns only; what ran before the refusal rolls back
     let out = apply_edits(save(&["ALTER TABLE indexed ADD COLUMN z integer", "ALTER TABLE indexed RENAME COLUMN a TO aa"], true), &c, cx()).await.unwrap();
@@ -361,14 +462,8 @@ async fn duckdb_edits_and_diagram() {
 /// of its own, its answers, stderr and exit watched), so a crash can be had on cue without pointing
 /// YPACAPY_DUCKDB_DRIVER anywhere (env is the whole test process's, and other tests spawn the real helper meanwhile)
 fn fake_db(script: &str) -> Db {
-    let mut child = Command::new("sh")
-        .args(["-c", script])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .unwrap();
+    let mut child =
+        Command::new("sh").args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
     let (mut stdin, stdout, stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
     let (lines, mut out) = mpsc::unbounded_channel::<String>();
     tokio::spawn(async move {

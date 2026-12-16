@@ -128,7 +128,9 @@ impl OffsetLimit {
 /// offset, rownum) goes as written; so does a run of several queries.
 fn plan_page(run: &SqlRun<'_>, taker: Option<usize>, units: &[OraUnit], stmts: &mut [Stmt]) -> Result<Page, NoNextPage> {
     match taker {
-        Some(i) => sql_run::plan_offset_page(&run.c, &mut stmts[i].text, units[i].end, run.rows.adds(), run.rows.offset(), run.row_limit, &OffsetLimit::FETCH_FIRST),
+        Some(i) => {
+            sql_run::plan_offset_page(&run.c, &mut stmts[i].text, units[i].end, run.rows.adds(), run.rows.offset(), run.row_limit, &OffsetLimit::FETCH_FIRST)
+        }
         None => Ok(Page { notes: run.limit_notes(OffsetLimit::FETCH_FIRST.word, None), ..Default::default() }),
     }
 }
@@ -140,7 +142,8 @@ fn split_note(units: &[OraUnit]) -> Option<String> {
         return None;
     }
     Some(if units.iter().any(|u| u.by_slash) {
-        let blocks = if units.iter().any(|u| matches!(u.flavor, OraFlavor::Block | OraFlavor::Module)) { " A ; inside begin … end doesn't split." } else { "" };
+        let blocks =
+            if units.iter().any(|u| matches!(u.flavor, OraFlavor::Block | OraFlavor::Module)) { " A ; inside begin … end doesn't split." } else { "" };
         format!("Split at / into {n} statements.{blocks}")
     } else {
         format!("Split at ; into {n} statements.")
@@ -232,7 +235,8 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 
 /// "service ERPPDB1, schema FINANCE": where the run ran, beside the server
 fn at_line(o: &OrOpen, schema: &str) -> Option<String> {
-    let parts: Vec<String> = [("service", o.service.as_str()), ("schema", schema)].into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k} {v}")).collect();
+    let parts: Vec<String> =
+        [("service", o.service.as_str()), ("schema", schema)].into_iter().filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!("{k} {v}")).collect();
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
@@ -368,7 +372,10 @@ fn statements(c: &Connection, w: &Work, stop: &AtomicBool, g: &mut Gathered, out
         }
         g.own.stmt = i;
         if n > 1 {
-            g.notes.push(Note::new(NoteKind::Note, format!("Statement {} of {n}{}", i + 1, if matches!(st.flavor, OraFlavor::Block) { ": a PL/SQL block" } else { "" })));
+            g.notes.push(Note::new(
+                NoteKind::Note,
+                format!("Statement {} of {n}{}", i + 1, if matches!(st.flavor, OraFlavor::Block) { ": a PL/SQL block" } else { "" }),
+            ));
         }
         if st.client() {
             g.notes.push(Note::new(NoteKind::Note, "That's SQL*Plus's own command, not Oracle's: ypacapy doesn't send it."));

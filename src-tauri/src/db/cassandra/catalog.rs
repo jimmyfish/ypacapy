@@ -87,7 +87,8 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, ks: &str) -> Re
         let views = first_col(query_rows(&s, "select view_name from system_schema.views where keyspace_name = ?", &[ks]).await.unwrap_or_default());
         tables.extend(views.into_iter().map(|name| TreeTable { name, kind: "matview".into(), estimate: None }));
         functions = first_col(query_rows(&s, "select function_name from system_schema.functions where keyspace_name = ?", &[ks]).await.unwrap_or_default());
-        functions.extend(first_col(query_rows(&s, "select aggregate_name from system_schema.aggregates where keyspace_name = ?", &[ks]).await.unwrap_or_default()));
+        functions
+            .extend(first_col(query_rows(&s, "select aggregate_name from system_schema.aggregates where keyspace_name = ?", &[ks]).await.unwrap_or_default()));
         functions.sort();
         functions.dedup();
     }
@@ -111,7 +112,8 @@ async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, Str
     let s = o.any().await?;
     let sql = format!("select column_name, type, kind, position, clustering_order from {}.columns where keyspace_name = ? and table_name = ?", schema_of(ks));
     let rows = query_rows(&s, &sql, &[ks, table]).await?;
-    let mut cols: Vec<CqlCol> = rows.iter().map(|r| CqlCol { name: col(r, 0), ty: col(r, 1), kind: col(r, 2), position: col(r, 3).parse().unwrap_or(-1), order: col(r, 4) }).collect();
+    let mut cols: Vec<CqlCol> =
+        rows.iter().map(|r| CqlCol { name: col(r, 0), ty: col(r, 1), kind: col(r, 2), position: col(r, 3).parse().unwrap_or(-1), order: col(r, 4) }).collect();
     let rank = |k: &str| match k {
         "partition_key" => 0,
         "clustering" => 1,
@@ -124,13 +126,21 @@ async fn columns_of(o: &COpen, ks: &str, table: &str) -> Result<Vec<CqlCol>, Str
 
 pub(super) async fn table_columns(state: &DbState, conn: &Conn, ks: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<COpen>(conn, "").await?;
-    Ok(columns_of(&o, ks, table).await?.into_iter().map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty, enum_values: None }).collect())
+    Ok(columns_of(&o, ks, table)
+        .await?
+        .into_iter()
+        .map(|c| ColumnBrief { primary: matches!(c.kind.as_str(), "partition_key" | "clustering"), name: c.name, ty: c.ty, enum_values: None })
+        .collect())
 }
 
 /// The primary key as CQL writes it: ((a, b), c DESC)
 fn primary_key(cols: &[CqlCol]) -> String {
     let part: Vec<&str> = cols.iter().filter(|c| c.kind == "partition_key").map(|c| c.name.as_str()).collect();
-    let clus: Vec<String> = cols.iter().filter(|c| c.kind == "clustering").map(|c| if c.order.eq_ignore_ascii_case("desc") { format!("{} DESC", c.name) } else { c.name.clone() }).collect();
+    let clus: Vec<String> = cols
+        .iter()
+        .filter(|c| c.kind == "clustering")
+        .map(|c| if c.order.eq_ignore_ascii_case("desc") { format!("{} DESC", c.name) } else { c.name.clone() })
+        .collect();
     let p = if part.len() == 1 { part[0].to_string() } else { format!("({})", part.join(", ")) };
     if clus.is_empty() {
         format!("({p})")
@@ -159,10 +169,11 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, ks: &str, table: &s
     let s = o.any().await?;
     // options is a map<text, text>: its target is the column, or keys(col), values(col) …
     // the virtual keyspaces have no system_schema.indexes rows; a cluster without the table says Invalid: none
-    let rows = match query_rows(&s, "select index_name, kind, options from system_schema.indexes where keyspace_name = ? and table_name = ?", &[ks, table]).await {
-        Err(CErr::Server(CDb { e: DbError::Invalid, .. })) => vec![],
-        r => r?,
-    };
+    let rows =
+        match query_rows(&s, "select index_name, kind, options from system_schema.indexes where keyspace_name = ? and table_name = ?", &[ks, table]).await {
+            Err(CErr::Server(CDb { e: DbError::Invalid, .. })) => vec![],
+            r => r?,
+        };
     for r in rows {
         let opts: Value = serde_json::from_str(&col(&r, 2)).unwrap_or(Value::Null);
         let target = opts.get("target").and_then(Value::as_str).unwrap_or("").to_string();

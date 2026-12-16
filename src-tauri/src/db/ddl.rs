@@ -11,9 +11,15 @@ use serde::{Deserialize, Serialize};
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DdlTarget {
-    Table { name: String },
-    View { name: String },
-    Routine { name: String },
+    Table {
+        name: String,
+    },
+    View {
+        name: String,
+    },
+    Routine {
+        name: String,
+    },
     /// every object of the schema
     Schema,
     /// every schema of the database, the system's left out (engines whose database holds several schemas)

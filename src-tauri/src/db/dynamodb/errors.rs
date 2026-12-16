@@ -51,7 +51,9 @@ impl Code {
             "ValidationException" | "ValidationError" => Code::Validation,
             "DuplicateItemException" | "DuplicateItem" => Code::DuplicateItem,
             "ConditionalCheckFailedException" | "ConditionalCheckFailed" => Code::ConditionFailed,
-            "ProvisionedThroughputExceededException" | "ProvisionedThroughputExceeded" | "ThrottlingException" | "ThrottlingError" | "RequestLimitExceeded" => Code::Throttled,
+            "ProvisionedThroughputExceededException" | "ProvisionedThroughputExceeded" | "ThrottlingException" | "ThrottlingError" | "RequestLimitExceeded" => {
+                Code::Throttled
+            }
             "TransactionConflictException" | "TransactionConflict" => Code::TransactionConflict,
             "ResourceNotFoundException" => Code::NoTable,
             "AccessDeniedException" => Code::AccessDenied,
@@ -224,7 +226,10 @@ pub(in crate::db) fn words(e: &DyDb, s: &Said<'_>) -> RunError {
                 title: format!("The SSO sign-in for {p} has expired"),
                 says: Some(command.clone()),
                 message: text.clone(),
-                hint: Some("Sign in again in a terminal, then run this again. ypacapy reads the profile from ~/.aws each time, so there's nothing to change here.".into()),
+                hint: Some(
+                    "Sign in again in a terminal, then run this again. ypacapy reads the profile from ~/.aws each time, so there's nothing to change here."
+                        .into(),
+                ),
                 recover: Some(Recover::SignIn { command }),
                 ..Default::default()
             };
@@ -241,7 +246,10 @@ pub(in crate::db) fn words(e: &DyDb, s: &Said<'_>) -> RunError {
         ),
         DyDb::Cancelled { kind: Code::ConditionFailed, .. } => (
             "Item changed since this page was read".into(),
-            Some("DynamoDB refused the change, so nothing in this save was written: it all goes as one transaction. Read the page again to see it as it is.".into()),
+            Some(
+                "DynamoDB refused the change, so nothing in this save was written: it all goes as one transaction. Read the page again to see it as it is."
+                    .into(),
+            ),
         ),
         DyDb::Service { code, kind, .. } | DyDb::Cancelled { code, kind, .. } => match kind {
             Code::Validation if msg.contains("mandatory equality on all key attributes") || msg.contains("Where clause does not contain") => {
@@ -271,7 +279,10 @@ pub(in crate::db) fn words(e: &DyDb, s: &Said<'_>) -> RunError {
                     None => format!("{} took more than DynamoDB lets it have right now.", s.table()),
                 };
                 let tail = if reads { " Run it again in a moment, or Query by a key so it reads less." } else { " Run it again in a moment." };
-                (format!("DynamoDB is throttling {what} on {}", s.table()), Some(format!("{why} ypacapy tried 3 times, waiting longer each time, then stopped.{tail}")))
+                (
+                    format!("DynamoDB is throttling {what} on {}", s.table()),
+                    Some(format!("{why} ypacapy tried 3 times, waiting longer each time, then stopped.{tail}")),
+                )
             }
             Code::TransactionConflict => {
                 recover = Some(Recover::RunAgain);

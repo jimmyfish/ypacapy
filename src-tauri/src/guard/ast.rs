@@ -150,7 +150,12 @@ fn classify_stmt(s: &Statement, g: &SqlGuard, out: &mut BTreeSet<Kind>, update_a
         _ => {}
     }
     // defining a procedure, function or trigger runs none of its body (T-SQL's is parsed, not a string)
-    if let Statement::CreateProcedure { .. } | Statement::CreateFunction(_) | Statement::CreateTrigger(_) | Statement::AlterTrigger(_) | Statement::AlterFunction(_) = s {
+    if let Statement::CreateProcedure { .. }
+    | Statement::CreateFunction(_)
+    | Statement::CreateTrigger(_)
+    | Statement::AlterTrigger(_)
+    | Statement::AlterFunction(_) = s
+    {
         kind_of(s, out);
         return;
     }

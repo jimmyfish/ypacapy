@@ -213,10 +213,14 @@ impl Driver {
                     return;
                 }
                 let r = guarded(|| on_session(&c, op));
-                send(&out, id, match r {
-                    Ok(r) => Answer::Ok(r),
-                    Err(e) => Answer::Err(e),
-                });
+                send(
+                    &out,
+                    id,
+                    match r {
+                        Ok(r) => Answer::Ok(r),
+                        Err(e) => Answer::Err(e),
+                    },
+                );
             }
         });
         self.last_sid += 1;

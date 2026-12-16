@@ -32,7 +32,9 @@ pub(super) fn shown(r: &Resp) -> ResultSet {
     let res = v.get("result").unwrap_or(v);
     // { "collections": [ … ] }: the list is the table
     let res = match res {
-        Value::Object(o) if o.len() == 1 && o.values().next().is_some_and(|x| x.as_array().is_some_and(|a| a.iter().all(Value::is_object))) => o.values().next().unwrap_or(res),
+        Value::Object(o) if o.len() == 1 && o.values().next().is_some_and(|x| x.as_array().is_some_and(|a| a.iter().all(Value::is_object))) => {
+            o.values().next().unwrap_or(res)
+        }
         r => r,
     };
     let (_, (columns, rows)) = rows_or_one(res, "result");
@@ -71,7 +73,9 @@ impl Console for QOpen {
         let v = r.value();
         let what = v
             .as_ref()
-            .and_then(|v| v.pointer("/status/error").and_then(Value::as_str).map(String::from).or_else(|| v.get("error").and_then(Value::as_str).map(String::from)))
+            .and_then(|v| {
+                v.pointer("/status/error").and_then(Value::as_str).map(String::from).or_else(|| v.get("error").and_then(Value::as_str).map(String::from))
+            })
             .unwrap_or_else(|| r.body.lines().next().unwrap_or("").chars().take(300).collect());
         let text = if what.is_empty() { r.line() } else { format!("{}: {what}", r.line()) };
         Said::new(text, what)
@@ -121,7 +125,11 @@ impl Console for QOpen {
         let mut set = shown(resp);
         let mut notes: Vec<String> = set.note.iter().cloned().collect();
         let v = resp.value();
-        let took = v.as_ref().and_then(|v| v.get("time").and_then(Value::as_f64)).map(|s| format!(" ({} ms Qdrant's own time)", (s * 1000.0).round())).unwrap_or_default();
+        let took = v
+            .as_ref()
+            .and_then(|v| v.get("time").and_then(Value::as_f64))
+            .map(|s| format!(" ({} ms Qdrant's own time)", (s * 1000.0).round()))
+            .unwrap_or_default();
         if let (true, Some(v)) = (write, &v) {
             notes.extend(wrote_line(v));
         }

@@ -118,7 +118,9 @@ fn read(p: &Path) -> Result<(Vec<Conn>, bool), String> {
     if legacy {
         let has_pass = keychain::has_passphrase_blocking().unwrap_or(false);
         // the oldest files kept What to protect app-wide, in settings.toml
-        let app_list = crate::settings::read_file().ok().and_then(|v| v.get("protect").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()));
+        let app_list = crate::settings::read_file()
+            .ok()
+            .and_then(|v| v.get("protect").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect::<Vec<_>>()));
         for c in all.iter_mut().filter(|c| c.guard.is_some() || c.pass_protect) {
             to_level(c, has_pass, &app_list);
         }

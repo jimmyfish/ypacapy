@@ -294,7 +294,13 @@ impl TableIndex {
 }
 
 impl TableKey {
-    pub(in crate::db) fn new(name: impl Into<String>, column: Vec<String>, references: impl Into<String>, on_delete: impl Into<String>, target: FkTarget) -> Self {
+    pub(in crate::db) fn new(
+        name: impl Into<String>,
+        column: Vec<String>,
+        references: impl Into<String>,
+        on_delete: impl Into<String>,
+        target: FkTarget,
+    ) -> Self {
         TableKey { name: name.into(), from: column.clone(), column, references: references.into(), on_delete: on_delete.into(), target }
     }
 }

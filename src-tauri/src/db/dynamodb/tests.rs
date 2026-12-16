@@ -47,10 +47,10 @@ fn unit(text: &str) -> PartiqlUnit {
 #[test]
 fn statements_split_at_top_level_semicolons() {
     assert_eq!(split(r#"select * from "orders"; select * from "items""#), [r#"select * from "orders""#, r#"select * from "items""#]);
-    assert_eq!(split("select * from \"orders\";\nupdate \"orders\" set \"status\" = 'paid' where \"customer_id\" = 'C1' and \"order_id\" = 'O1';\n"), [
-        "select * from \"orders\"",
-        "update \"orders\" set \"status\" = 'paid' where \"customer_id\" = 'C1' and \"order_id\" = 'O1'",
-    ]);
+    assert_eq!(
+        split("select * from \"orders\";\nupdate \"orders\" set \"status\" = 'paid' where \"customer_id\" = 'C1' and \"order_id\" = 'O1';\n"),
+        ["select * from \"orders\"", "update \"orders\" set \"status\" = 'paid' where \"customer_id\" = 'C1' and \"order_id\" = 'O1'",]
+    );
     // one statement, no semicolon: as it is
     assert_eq!(split(r#"select * from "orders""#), [r#"select * from "orders""#]);
 }
@@ -192,7 +192,12 @@ fn with_index_rewrites_only_the_from_table() {
         "SELECT  \"status\",\"total\"\nFROM   \"orders\".\"by_status\"  WHERE \"status\" = 'unpaid' -- late ones;"
     );
     assert_eq!(
-        with_index("select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';", &guard::script::<PartiqlUnit>("select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';").0[1], "orders", "by_status"),
+        with_index(
+            "select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';",
+            &guard::script::<PartiqlUnit>("select 1 from \"items\";\nselect * from \"orders\" where \"status\" = 'unpaid';").0[1],
+            "orders",
+            "by_status"
+        ),
         "select * from \"orders\".\"by_status\" where \"status\" = 'unpaid'"
     );
     // the table's name elsewhere (a string, an attribute) stays
@@ -287,7 +292,10 @@ fn keys() -> Vec<(String, &'static str)> {
 }
 
 fn col_at(set: &ResultSet, name: &str) -> usize {
-    set.columns.iter().position(|c| c.name == name).unwrap_or_else(|| panic!("no column {name} in {:?}", set.columns.iter().map(|c| &c.name).collect::<Vec<_>>()))
+    set.columns
+        .iter()
+        .position(|c| c.name == name)
+        .unwrap_or_else(|| panic!("no column {name} in {:?}", set.columns.iter().map(|c| &c.name).collect::<Vec<_>>()))
 }
 
 #[test]
@@ -341,7 +349,10 @@ fn items_become_a_result_set() {
 
 #[test]
 fn a_select_list_orders_the_columns() {
-    let items = [item(&[("customer_id", s("C1")), ("order_id", s("O1")), ("status", s("paid")), ("total", n("5"))]), item(&[("customer_id", s("C2")), ("order_id", s("O1"))])];
+    let items = [
+        item(&[("customer_id", s("C1")), ("order_id", s("O1")), ("status", s("paid")), ("total", n("5"))]),
+        item(&[("customer_id", s("C2")), ("order_id", s("O1"))]),
+    ];
     let select = ["status".to_string(), "customer_id".to_string(), "nope".to_string()];
     let set = to_set(&items, &keys(), Some(&select[..]));
     let names: Vec<&str> = set.columns.iter().map(|c| c.name.as_str()).collect();
@@ -417,8 +428,14 @@ fn a_refused_key_reads_the_same_in_test_and_a_run() {
 fn an_expired_sign_in_names_the_step_to_take_again() {
     let c: Conn = toml::from_str("id = \"\"\nname = \"test\"\nengine = \"dynamodb\"\nawsProfile = \"shop-prod\"\n").unwrap();
     let e = DErr::Server(DyDb::SignIn("the SSO token has expired and cannot be refreshed".into()));
-    assert_eq!(test_words(&e, &c, "us-east-1", None, "test"), "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then test again.");
-    assert_eq!(test_words(&e, &c, "us-east-1", None, "connect"), "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then connect again.");
+    assert_eq!(
+        test_words(&e, &c, "us-east-1", None, "test"),
+        "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then test again."
+    );
+    assert_eq!(
+        test_words(&e, &c, "us-east-1", None, "connect"),
+        "The SSO sign-in for shop-prod has expired. Run aws sso login --profile shop-prod in a terminal, then connect again."
+    );
 }
 
 #[test]
@@ -475,7 +492,9 @@ const TABLE: &str = "capy_orders";
 
 /// capy_orders: customer_id (S, partition), order_id (S, sort), on demand, a global index by_status on status
 async fn make_table(db: &aws_sdk_dynamodb::Client) {
-    use aws_sdk_dynamodb::types::{AttributeDefinition, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection, ProjectionType, ScalarAttributeType};
+    use aws_sdk_dynamodb::types::{
+        AttributeDefinition, BillingMode, GlobalSecondaryIndex, KeySchemaElement, KeyType, Projection, ProjectionType, ScalarAttributeType,
+    };
     let _ = db.delete_table().table_name(TABLE).send().await;
     let attr = |n: &str| AttributeDefinition::builder().attribute_name(n).attribute_type(ScalarAttributeType::S).build().unwrap();
     let key = |n: &str, k: KeyType| KeySchemaElement::builder().attribute_name(n).key_type(k).build().unwrap();
@@ -501,7 +520,12 @@ async fn make_table(db: &aws_sdk_dynamodb::Client) {
 }
 
 async fn put(db: &aws_sdk_dynamodb::Client, pairs: &[(&str, AttributeValue)]) {
-    db.put_item().table_name(TABLE).set_item(Some(item(pairs))).send().await.unwrap_or_else(|e| panic!("put: {}", aws_sdk_dynamodb::error::DisplayErrorContext(&e)));
+    db.put_item()
+        .table_name(TABLE)
+        .set_item(Some(item(pairs)))
+        .send()
+        .await
+        .unwrap_or_else(|e| panic!("put: {}", aws_sdk_dynamodb::error::DisplayErrorContext(&e)));
 }
 
 /// What a run or a save said, title and message, for the checks on its words
@@ -646,7 +670,15 @@ async fn dynamodb_runs() {
     assert!(words_of(&e).contains("No table"), "{}", words_of(&e));
 
     // the grid's save: one transaction, every change conditioned on what the page read
-    let save = |stmts: &[&str]| EditRequest { conn_id: c.id.clone(), database: None, statements: stmts.iter().map(|s| s.to_string()).collect(), approval: None, ddl: false, table: TABLE.into(), ..Default::default() };
+    let save = |stmts: &[&str]| EditRequest {
+        conn_id: c.id.clone(),
+        database: None,
+        statements: stmts.iter().map(|s| s.to_string()).collect(),
+        approval: None,
+        ddl: false,
+        table: TABLE.into(),
+        ..Default::default()
+    };
     let read_one = |o: &str| format!(r#"select * from "capy_orders" where "customer_id" = 'C1' and "order_id" = '{o}'"#);
     let out = apply_edits(
         save(&[

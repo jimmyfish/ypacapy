@@ -137,7 +137,8 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, database: &str,
     )
     .await?;
     let procedures = catalog(&open, "select name from sys.procedures where schema_id = schema_id(@P1) order by name", &[s]).await?;
-    let functions = catalog(&open, "select name from sys.objects where schema_id = schema_id(@P1) and type in ('FN', 'IF', 'TF', 'FS', 'FT') order by name", &[s]).await?;
+    let functions =
+        catalog(&open, "select name from sys.objects where schema_id = schema_id(@P1) and type in ('FN', 'IF', 'TF', 'FS', 'FT') order by name", &[s]).await?;
     Ok(SchemaObjects {
         tables: tables
             .iter()
@@ -227,7 +228,8 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, database: &str, s: 
             TableKey::new(col(h, 0), c, format!("{}.{}", col(h, 1), to.join(", ")), col(h, 2), target)
         })
         .collect();
-    let mut info = build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys);
+    let mut info =
+        build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys);
     for (c, r) in info.columns.iter_mut().zip(&cols) {
         c.identity = truthy(&col(r, 4));
     }

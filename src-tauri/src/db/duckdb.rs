@@ -466,7 +466,8 @@ impl Kept for DkOpen {
 async fn contents(db: &Db) -> Result<String, String> {
     let n = async |sql: &str| read(db, sql, &[]).await.map(|r| first(&r).parse::<usize>().unwrap_or(0));
     let tables = n("select count(*) from duckdb_tables() where database_name = current_database() and schema_name = 'main' and not temporary").await?;
-    let views = n("select count(*) from duckdb_views() where database_name = current_database() and schema_name = 'main' and not internal and not temporary").await?;
+    let views =
+        n("select count(*) from duckdb_views() where database_name = current_database() and schema_name = 'main' and not internal and not temporary").await?;
     Ok(format!("{} and {} in main", console::count(tables, "table"), console::count(views, "view")))
 }
 
@@ -602,8 +603,11 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
     let mut fks: Vec<TableKey> = vec![];
     for r in &cons {
         match col(r, 0).as_str() {
-            "PRIMARY KEY" => idx.insert(0, TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "primary key".into()), names(r), KEY_INDEX, true, true)),
-            "UNIQUE" => idx.push(TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unique".into()), names(r), KEY_INDEX, true, false)),
+            "PRIMARY KEY" => idx
+                .insert(0, TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "primary key".into()), names(r), KEY_INDEX, true, true)),
+            "UNIQUE" => {
+                idx.push(TableIndex::new(Some(col(r, 1)).filter(|n| !n.is_empty()).unwrap_or_else(|| "unique".into()), names(r), KEY_INDEX, true, false))
+            }
             _ => {
                 // a key references a table of its own schema
                 let to = list(r, 4);

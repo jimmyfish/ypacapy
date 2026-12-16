@@ -148,7 +148,8 @@ fn projection_words(p: Option<&aws_sdk_dynamodb::types::Projection>) -> String {
 
 /// A table's shape from its description
 fn shape_of(d: &TableDescription) -> Shape {
-    let types: Vec<(String, String)> = d.attribute_definitions().iter().map(|a| (a.attribute_name().to_string(), a.attribute_type().as_str().to_string())).collect();
+    let types: Vec<(String, String)> =
+        d.attribute_definitions().iter().map(|a| (a.attribute_name().to_string(), a.attribute_type().as_str().to_string())).collect();
     let ty = |n: &str| types.iter().find(|(x, _)| x == n).map(|(_, t)| t.clone()).unwrap_or_default();
     let (pk, sk) = key_pair(d.key_schema());
     let mut indexes: Vec<Index> = d
@@ -170,7 +171,16 @@ fn shape_of(d: &TableDescription) -> Shape {
         .collect();
     indexes.extend(d.local_secondary_indexes().iter().map(|l| {
         let (partition, sort) = key_pair(l.key_schema());
-        Index { name: l.index_name().unwrap_or_default().to_string(), global: false, partition, sort, projection: projection_words(l.projection()), items: l.item_count(), status: None, bytes: l.index_size_bytes() }
+        Index {
+            name: l.index_name().unwrap_or_default().to_string(),
+            global: false,
+            partition,
+            sort,
+            projection: projection_words(l.projection()),
+            items: l.item_count(),
+            status: None,
+            bytes: l.index_size_bytes(),
+        }
     }));
     let on_demand = d.billing_mode_summary().and_then(|b| b.billing_mode()).is_some_and(|m| *m == BillingMode::PayPerRequest);
     let units = d.provisioned_throughput().filter(|_| !on_demand);
@@ -186,7 +196,10 @@ fn shape_of(d: &TableDescription) -> Shape {
         bytes: d.table_size_bytes(),
         read_units: units.and_then(|u| units_of(u.read_capacity_units())),
         write_units: units.and_then(|u| units_of(u.write_capacity_units())),
-        stream: d.stream_specification().filter(|s| s.stream_enabled()).map(|s| s.stream_view_type().map(|v| spoken(v.as_str())).unwrap_or_else(|| "on".into())),
+        stream: d
+            .stream_specification()
+            .filter(|s| s.stream_enabled())
+            .map(|s| s.stream_view_type().map(|v| spoken(v.as_str())).unwrap_or_else(|| "on".into())),
     }
 }
 
@@ -271,13 +284,7 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<DyOpen, OpenEr
             return Err(OpenErr::new(test_words(&DErr::Server(DyDb::SignIn(text)), conn, &region, None, "connect"), false));
         }
     }
-    Ok(DyOpen {
-        client: Client::new(&cfg),
-        server: server_of(conn, &region),
-        region,
-        shapes: Default::default(),
-        pages: Default::default(),
-    })
+    Ok(DyOpen { client: Client::new(&cfg), server: server_of(conn, &region), region, shapes: Default::default(), pages: Default::default() })
 }
 
 /// Every table name in the region, ListTables page by page
@@ -398,7 +405,8 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, _schema: &str) 
 pub(super) async fn table_columns(state: &DbState, conn: &Conn, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<DyOpen>(conn, "").await?;
     let s = o.shape(table).await.map_err(|e| e.text())?;
-    let mut out: Vec<ColumnBrief> = s.keys().into_iter().map(|(name, _)| ColumnBrief { ty: s.type_of(&name), name, primary: true, enum_values: None }).collect();
+    let mut out: Vec<ColumnBrief> =
+        s.keys().into_iter().map(|(name, _)| ColumnBrief { ty: s.type_of(&name), name, primary: true, enum_values: None }).collect();
     out.extend(s.index_keys().into_iter().map(|name| ColumnBrief { ty: s.type_of(&name), name, primary: false, enum_values: None }));
     Ok(out)
 }
@@ -437,7 +445,16 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, table: &str) -> Res
         .and_then(|t| t.time_to_live_description().cloned())
         .filter(|d| d.time_to_live_status() == Some(&TimeToLiveStatus::Enabled))
         .and_then(|d| d.attribute_name().map(String::from));
-    let col = |name: String, primary: bool| TableColumn { ty: s.type_of(&name), name, nullable: !primary, default: None, primary, references: None, mysql: None, identity: false };
+    let col = |name: String, primary: bool| TableColumn {
+        ty: s.type_of(&name),
+        name,
+        nullable: !primary,
+        default: None,
+        primary,
+        references: None,
+        mysql: None,
+        identity: false,
+    };
     let mut columns: Vec<TableColumn> = s.keys().into_iter().map(|(n, _)| col(n, true)).collect();
     columns.extend(s.index_keys().into_iter().map(|n| col(n, false)));
     let mut method = match (s.read_units, s.write_units) {

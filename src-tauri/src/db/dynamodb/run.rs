@@ -4,10 +4,10 @@
 
 use aws_sdk_dynamodb::types::{AttributeValue, ConsumedCapacity, ReturnConsumedCapacity};
 
-use super::super::{Capacity, ScanNote};
 use super::super::page_memo;
 use super::super::run_log::Outcome;
 use super::super::sql_run::{Failed, Gathered, Ran};
+use super::super::{Capacity, ScanNote};
 use super::errors::{words, Said};
 use super::partiql::{self, Target, Verb};
 use super::*;
@@ -163,13 +163,23 @@ pub(in crate::db) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Resu
         scan: g.own.scan.take(),
         ..Default::default()
     };
-    let word = |d: &DyDb, own: &Own| words(d, &Said { conn: &conn, region: own.region.as_deref(), table: own.table.as_deref(), verb: own.verb, shape: own.shape.as_deref() });
+    let word = |d: &DyDb, own: &Own| {
+        words(d, &Said { conn: &conn, region: own.region.as_deref(), table: own.table.as_deref(), verb: own.verb, shape: own.shape.as_deref() })
+    };
     run.execute(None, Gathered::new(vec![]), "", run_on, then, word).await
 }
 
 /// The statements in turn. The paged one (the run's only statement, a select) reads the page at the run's offset;
 /// every other select reads what DynamoDB answers in one call (1 MB at most).
-async fn run_on(o: &DyOpen, run: &SqlRun<'_>, units: &[PartiqlUnit], paged: bool, strong: bool, token: CancellationToken, g: &mut Gathered<Own>) -> Ran<Failed<DErr>> {
+async fn run_on(
+    o: &DyOpen,
+    run: &SqlRun<'_>,
+    units: &[PartiqlUnit],
+    paged: bool,
+    strong: bool,
+    token: CancellationToken,
+    g: &mut Gathered<Own>,
+) -> Ran<Failed<DErr>> {
     g.own.region = Some(o.region.clone());
     for u in units {
         let sql = &run.text[u.range.clone()];
@@ -249,7 +259,10 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, units: &[PartiqlUnit], paged: bool
         match read {
             Read::Query(s) => {
                 let mut text = match &index {
-                    Some(i) => format!("A Query on {i}. Consumed {ru} RCU.{}", if global { " A global index is always read eventually consistent, whatever the query line says." } else { "" }),
+                    Some(i) => format!(
+                        "A Query on {i}. Consumed {ru} RCU.{}",
+                        if global { " A global index is always read eventually consistent, whatever the query line says." } else { "" }
+                    ),
                     None => format!("A Query: {} is the partition key, so DynamoDB read only the items under the one given. Consumed {ru} RCU.", s.partition.0),
                 };
                 if more && matches!(page, Some((1, _))) {
@@ -281,7 +294,10 @@ async fn run_on(o: &DyOpen, run: &SqlRun<'_>, units: &[PartiqlUnit], paged: bool
             }
         }
         if set.missing.as_ref().is_some_and(|m| m.iter().flatten().any(|x| *x)) {
-            g.notes.push(Note::new(NoteKind::Note, "Not every item carries every attribute: an empty, hatched cell is one the item doesn't have. NULL is a value of its own."));
+            g.notes.push(Note::new(
+                NoteKind::Note,
+                "Not every item carries every attribute: an empty, hatched cell is one the item doesn't have. NULL is a value of its own.",
+            ));
         }
         if paged && page.is_some() {
             g.own.more = more;

@@ -82,13 +82,7 @@ pub(in crate::db) fn plan(objs: &SchemaObjects) -> Plan {
         objs.tables.iter().map(|t| (t.name.clone(), t.kind.clone())).partition(|(_, k)| k == "view" || k == "matview");
     tables.sort();
     views.sort();
-    let mut routines: Vec<String> = objs
-        .functions
-        .iter()
-        .chain(objs.procedures.iter().flatten())
-        .chain(objs.packages.iter().flatten())
-        .cloned()
-        .collect();
+    let mut routines: Vec<String> = objs.functions.iter().chain(objs.procedures.iter().flatten()).chain(objs.packages.iter().flatten()).cloned().collect();
     routines.sort();
     routines.dedup();
     Plan { tables, views, routines }
@@ -185,8 +179,7 @@ const PG_ENUMS: &str = "select quote_ident(n.nspname) || '.' || quote_ident(t.ty
 async fn pg_enums(state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<Vec<SnapEnum>, String> {
     let open = state.open::<Open>(conn, database).await?;
     let rows = catalog(&open.pool, PG_ENUMS, &[schema]).await.map_err(|e| format!("Couldn't read the enums: {}", err_text(&e)))?;
-    let mut enums: Vec<SnapEnum> =
-        rows.iter().map(|r| SnapEnum { name: col(r, 0), values: serde_json::from_str(&col(r, 1)).unwrap_or_default() }).collect();
+    let mut enums: Vec<SnapEnum> = rows.iter().map(|r| SnapEnum { name: col(r, 0), values: serde_json::from_str(&col(r, 1)).unwrap_or_default() }).collect();
     enums.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(enums)
 }

@@ -18,7 +18,8 @@ pub(in crate::db) async fn links(open: &mssql::SOpen, s: &str) -> Result<Vec<[St
 /// SQL Server: like PostgreSQL, the picked tables and the tables of other schemas their keys reach, either way
 pub(in crate::db) async fn diagram(open: &mssql::SOpen, s: &str, picked: Option<&[String]>) -> Result<SchemaDiagram, String> {
     let binds = with_names(s, picked);
-    const KEY_FROM: &str = "from sys.foreign_keys fk join sys.objects p on p.object_id = fk.parent_object_id join sys.objects r on r.object_id = fk.referenced_object_id";
+    const KEY_FROM: &str =
+        "from sys.foreign_keys fk join sys.objects p on p.object_id = fk.parent_object_id join sys.objects r on r.object_id = fk.referenced_object_id";
     let key_where = format!(
         "((p.schema_id = schema_id(@P1) and {}) or (r.schema_id = schema_id(@P1) and p.schema_id <> schema_id(@P1) and {}))",
         among(Marks::AtP, "p.name", picked, 2),

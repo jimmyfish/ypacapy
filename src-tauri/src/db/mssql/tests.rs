@@ -1,5 +1,5 @@
-use super::run::*;
 use super::run::run_error;
+use super::run::*;
 use super::schema::*;
 use super::*;
 
@@ -43,11 +43,24 @@ fn use_keeps_the_client_out_of_the_pool() {
 /// plan_page on one text: the first batch as it would be sent, the limit, whether paging stops, the notes
 fn plan(sql: &str, add_limit: bool, offset: u64) -> Result<(String, Option<usize>, bool, Vec<String>), String> {
     let conn = super::super::tests::conn(Engine::Mssql);
-    let (state, settings, guard, store) = (DbState::default(), crate::settings::SettingsState::default(), crate::guard::GuardState::default(), crate::store::LocalStore::default());
+    let (state, settings, guard, store) =
+        (DbState::default(), crate::settings::SettingsState::default(), crate::guard::GuardState::default(), crate::store::LocalStore::default());
     let cx = Ctx { db: &state, settings: &settings, guard: &guard, store: &store };
     // a page of 100 rows from `offset`; as written adds none
     let rows = if add_limit { Rows::Page { offset, size: 100 } } else { Rows::AsWritten };
-    let req = RunRequest { run_id: "ms-plan".into(), conn_id: conn.id.clone(), database: None, schema: None, sql: sql.into(), rows, approval: None, history: false, label: None, strong: None, rowids: false };
+    let req = RunRequest {
+        run_id: "ms-plan".into(),
+        conn_id: conn.id.clone(),
+        database: None,
+        schema: None,
+        sql: sql.into(),
+        rows,
+        approval: None,
+        history: false,
+        label: None,
+        strong: None,
+        rowids: false,
+    };
     let run = SqlRun::new(req, Engine::Mssql, &conn, cx)?;
     let mut b = guard::go_batches(sql);
     match plan_page(&run, &mut b) {
@@ -123,7 +136,9 @@ async fn runs_against_a_server() {
     let mut g = Gathered::new(vec![]);
     let bad = guard::go_batches("select 1\ngo\n\nselect * from dbo.no_such_table");
     let e = run_batches(&mut cl, &bad, 10, &mut g).await.unwrap_err();
-    let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.own.batch).map(|b| (g.own.batch, b)), bad.len()) else { panic!() };
+    let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.own.batch).map(|b| (g.own.batch, b)), bad.len()) else {
+        panic!()
+    };
     assert!(says.unwrap().contains("Msg 208, Level 16, State 1, Line 1"));
     assert_eq!(hint.as_deref(), Some("SQL Server stopped at line 4 of the script, in batch 2."));
 }
@@ -221,7 +236,8 @@ async fn catalog_checks() {
     assert!(items["foreignKeys"].as_array().unwrap().iter().any(|k| k["onDelete"] == "cascade"));
 
     let d = serde_json::to_value(super::erd::sqlserver::diagram(&open, "shop", Some(&["adoptions".into()])).await.unwrap()).unwrap();
-    let names: Vec<String> = d["tables"].as_array().unwrap().iter().map(|t| format!("{}.{}", t["schema"].as_str().unwrap(), t["name"].as_str().unwrap())).collect();
+    let names: Vec<String> =
+        d["tables"].as_array().unwrap().iter().map(|t| format!("{}.{}", t["schema"].as_str().unwrap(), t["name"].as_str().unwrap())).collect();
     assert!(names.contains(&"shop.adoptions".into()) && names.contains(&"sanctuary.capybaras".into()), "{names:?}");
     assert!(d["tables"].as_array().unwrap().iter().any(|t| t["name"] == "adoptions" && t["uniques"][0][0] == "capybara_id"));
     let whole = serde_json::to_value(super::erd::sqlserver::diagram(&open, "sanctuary", None).await.unwrap()).unwrap();

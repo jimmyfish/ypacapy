@@ -53,7 +53,9 @@ impl Shared {
                 let reason = match e {
                     russh::Error::ChannelOpenFailure(f) => match f {
                         russh::ChannelOpenFailure::ConnectFailed => "connection refused or unreachable".to_string(),
-                        russh::ChannelOpenFailure::AdministrativelyProhibited => "the SSH server doesn't allow forwarding there (AllowTcpForwarding)".to_string(),
+                        russh::ChannelOpenFailure::AdministrativelyProhibited => {
+                            "the SSH server doesn't allow forwarding there (AllowTcpForwarding)".to_string()
+                        }
                         russh::ChannelOpenFailure::Other { reason, .. } => reason,
                         f => format!("{f:?}"),
                     },
@@ -100,12 +102,7 @@ pub struct Tunnel {
 impl Tunnel {
     /// A tunnel over a signed-in session, with its listener for the database's own host:port already up
     pub(super) async fn new(session: Handle<Client>, ssh: &SshTunnel, db_host: String, db_port: u16) -> Result<Tunnel, String> {
-        let shared = Shared {
-            session: Arc::new(session),
-            ssh_host: ssh.host.trim().to_string(),
-            stop: CancellationToken::new(),
-            refused: Arc::default(),
-        };
+        let shared = Shared { session: Arc::new(session), ssh_host: ssh.host.trim().to_string(), stop: CancellationToken::new(), refused: Arc::default() };
         let local = listen_tcp(&shared, db_host.clone(), db_port).await?;
         Ok(Tunnel {
             shared,

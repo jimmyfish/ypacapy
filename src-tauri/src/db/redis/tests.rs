@@ -1,7 +1,7 @@
+use super::cli::{self, Cmd};
 use super::keys::read_key;
 use super::values::{quoted, table};
 use super::*;
-use super::cli::{self, Cmd};
 
 fn c(s: &str) -> Cmd {
     cli::parse(s).unwrap().remove(0)
@@ -71,13 +71,45 @@ fn reads_the_database_number() {
 async fn against_a_server() {
     let host = std::env::var("YPACAPY_TEST_REDIS").unwrap_or_else(|_| "localhost:6379".into());
     let (h, p) = host.split_once(':').unwrap_or((&host, "6379"));
-    let conn: Conn = toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"redis\"\nhost = \"{h}\"\nport = {p}\ndatabase = \"15\"\nconnectTimeout = 5\n")).unwrap();
+    let conn: Conn =
+        toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"redis\"\nhost = \"{h}\"\nport = {p}\ndatabase = \"15\"\nconnectTimeout = 5\n"))
+            .unwrap();
     let open = connect(&conn, None).await.expect("a Redis at YPACAPY_TEST_REDIS");
     assert!(open.server.starts_with("Redis ") || open.server.starts_with("Valkey "));
     let mut con = open.browse();
     let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
-    let _: () = ::redis::pipe().cmd("HSET").arg("user:1").arg("email").arg("a@b").arg("city").arg("Osaka").ignore().cmd("SET").arg("s:1").arg("{\"a\":1}").arg("EX").arg(600).ignore().cmd("RPUSH").arg("q").arg("x").arg("y").ignore().query_async(&mut con).await.unwrap();
-    let req = |key: &str| KeyRequest { run_id: String::new(), conn_id: String::new(), key: key.into(), cursor: None, offset: None, after: None, pattern: None, ascending: false };
+    let _: () = ::redis::pipe()
+        .cmd("HSET")
+        .arg("user:1")
+        .arg("email")
+        .arg("a@b")
+        .arg("city")
+        .arg("Osaka")
+        .ignore()
+        .cmd("SET")
+        .arg("s:1")
+        .arg("{\"a\":1}")
+        .arg("EX")
+        .arg(600)
+        .ignore()
+        .cmd("RPUSH")
+        .arg("q")
+        .arg("x")
+        .arg("y")
+        .ignore()
+        .query_async(&mut con)
+        .await
+        .unwrap();
+    let req = |key: &str| KeyRequest {
+        run_id: String::new(),
+        conn_id: String::new(),
+        key: key.into(),
+        cursor: None,
+        offset: None,
+        after: None,
+        pattern: None,
+        ascending: false,
+    };
     let h = read_key(&mut con, &req("user:1"), 20).await.unwrap();
     assert_eq!((h.kind.as_str(), h.len, h.rows.len(), h.ttl_ms), ("hash", Some(2), 2, -1));
     let s = read_key(&mut con, &req("s:1"), 20).await.unwrap();

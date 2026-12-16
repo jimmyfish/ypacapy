@@ -41,7 +41,10 @@ fn base_dir_per_os() {
     assert_eq!(base_dir_in("macos", env_of(&home)), Some(PathBuf::from("/Users/rina/Library/Application Support/ypacapy/drivers")));
     assert_eq!(base_dir_in("linux", env_of(&home)), Some(PathBuf::from("/Users/rina/.local/share/ypacapy/drivers")));
     assert_eq!(base_dir_in("linux", env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "/data/rina")])), Some(PathBuf::from("/data/rina/ypacapy/drivers")));
-    assert_eq!(base_dir_in("windows", env_of(&[("LOCALAPPDATA", "C:\\Users\\rina\\AppData\\Local")])), Some(PathBuf::from("C:\\Users\\rina\\AppData\\Local").join("ypacapy").join("drivers")));
+    assert_eq!(
+        base_dir_in("windows", env_of(&[("LOCALAPPDATA", "C:\\Users\\rina\\AppData\\Local")])),
+        Some(PathBuf::from("C:\\Users\\rina\\AppData\\Local").join("ypacapy").join("drivers"))
+    );
 }
 
 /// Unset, empty or relative variables don't count, as in paths.rs
@@ -51,7 +54,10 @@ fn base_dir_ignores_what_isnt_absolute() {
     assert_eq!(base_dir_in("macos", env_of(&[("HOME", "")])), None);
     assert_eq!(base_dir_in("macos", env_of(&[("HOME", "rina")])), None);
     // a relative XDG_DATA_HOME falls back to HOME
-    assert_eq!(base_dir_in("linux", env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "data")])), Some(PathBuf::from("/home/rina/.local/share/ypacapy/drivers")));
+    assert_eq!(
+        base_dir_in("linux", env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "data")])),
+        Some(PathBuf::from("/home/rina/.local/share/ypacapy/drivers"))
+    );
     assert_eq!(base_dir_in("windows", env_of(&[("LOCALAPPDATA", "AppData\\Local")])), None);
 }
 
@@ -80,8 +86,14 @@ fn target_triples() {
 #[test]
 fn asset_url_names_version_and_target() {
     // the app's release, the driver's own id
-    assert_eq!(asset_url("0.1.9", "3f2a9c1e00d4b7a8", "aarch64-apple-darwin"), "https://github.com/jimmyfish/ypacapy/releases/download/v0.1.9/ypacapy-duckdb-3f2a9c1e00d4b7a8-aarch64-apple-darwin.tar.gz");
-    assert_eq!(asset_url("1.0.0", "00000000000000b2", "x86_64-pc-windows-msvc"), "https://github.com/jimmyfish/ypacapy/releases/download/v1.0.0/ypacapy-duckdb-00000000000000b2-x86_64-pc-windows-msvc.tar.gz");
+    assert_eq!(
+        asset_url("0.1.9", "3f2a9c1e00d4b7a8", "aarch64-apple-darwin"),
+        "https://github.com/jimmyfish/ypacapy/releases/download/v0.1.9/ypacapy-duckdb-3f2a9c1e00d4b7a8-aarch64-apple-darwin.tar.gz"
+    );
+    assert_eq!(
+        asset_url("1.0.0", "00000000000000b2", "x86_64-pc-windows-msvc"),
+        "https://github.com/jimmyfish/ypacapy/releases/download/v1.0.0/ypacapy-duckdb-00000000000000b2-x86_64-pc-windows-msvc.tar.gz"
+    );
 }
 
 /// DRIVER is the driver's source id: 16 hex digits, the shape the folder scan counts

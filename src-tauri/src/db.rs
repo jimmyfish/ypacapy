@@ -20,90 +20,90 @@ use crate::guard::{self, Approval, GuardState};
 use crate::settings::SettingsState;
 use crate::store::LocalStore;
 
-/// MongoDB: the driver, the console's runs, the collection tab and Info (a child module, so it shares
-/// this module's result types)
-pub mod mongo;
-/// Redis: the tree's SCAN, key tabs, Info and the console's runs
-pub mod redis;
-/// What Elasticsearch, OpenSearch and Qdrant share: the HTTP client, JSON as a table, the console run
-pub mod rest;
-/// Elasticsearch and OpenSearch
-pub mod elastic;
-/// Qdrant, over its REST API on the same HTTP client as Elasticsearch
-pub mod qdrant;
-/// SQL Server, through tiberius: its own clients, GO batches, top/offset paging and attention for Cancel
-pub mod mssql;
-/// ClickHouse, over its HTTP interface: progress while it reads, the row limit as settings, KILL QUERY for Cancel
-pub mod clickhouse;
 /// Cassandra and ScyllaDB, over CQL through the scylla driver: a session per keyspace, paging states, read-only grids
 pub mod cassandra;
+/// ClickHouse, over its HTTP interface: progress while it reads, the row limit as settings, KILL QUERY for Cancel
+pub mod clickhouse;
+/// Schema compare (T34): one schema's tables, views, routines and enums read off the catalog for the app to compare
+mod compare;
+mod crdb;
+/// DDL, from the catalog: a table, view or routine, a schema or the whole database, and the script they're laid out in (T28)
+mod ddl;
+/// Each engine's module behind one trait, so the commands never match on engines
+mod driver;
 /// DuckDB, a .duckdb file opened in-process: one database per file, progress from DuckDB's estimate, interrupt for Cancel
 pub mod duckdb;
 /// Amazon DynamoDB, through the AWS SDK: one client per connection, PartiQL paged by NextToken, capacity and scan notes
 pub mod dynamodb;
-/// Oracle, through Oracle's pure-Rust thin driver (oracledb): one service per connection, a schema per run, fetch first
-/// for the row limit, scripts split at /, DBMS_OUTPUT in Messages, ALTER SYSTEM CANCEL SQL for Cancel
-pub mod oracle;
-/// Each engine's module behind one trait, so the commands never match on engines
-mod driver;
+/// Elasticsearch and OpenSearch
+pub mod elastic;
 /// ER diagrams: one schema's tables, columns and foreign keys, from the catalog
 pub mod erd;
-mod crdb;
+/// Explain (T30): the plan of the statement at the cursor, EXPLAIN ANALYZE of a write rolled back after
+mod explain;
 mod history;
 /// The idle connections an engine keeps between runs, under a cap on the live ones (SQL Server, Oracle)
 mod idle;
 /// What a driver keeps open per connection: one open per key, closing, the heartbeat
 mod kept;
+/// MongoDB: the driver, the console's runs, the collection tab and Info (a child module, so it shares
+/// this module's result types)
+pub mod mongo;
+/// SQL Server, through tiberius: its own clients, GO batches, top/offset paging and attention for Cancel
+pub mod mssql;
+/// Oracle, through Oracle's pure-Rust thin driver (oracledb): one service per connection, a schema per run, fetch first
+/// for the row limit, scripts split at /, DBMS_OUTPUT in Messages, ALTER SYSTEM CANCEL SQL for Cancel
+pub mod oracle;
 mod outcome;
 /// Paging tokens kept per connection, and the walk back to a page whose token wasn't (Cassandra, DynamoDB)
 mod page_memo;
 mod pg_types;
+/// Qdrant, over its REST API on the same HTTP client as Elasticsearch
+pub mod qdrant;
+/// Redis: the tree's SCAN, key tabs, Info and the console's runs
+pub mod redis;
+/// What Elasticsearch, OpenSearch and Qdrant share: the HTTP client, JSON as a table, the console run
+pub mod rest;
 mod run_log;
 /// What the commands hand the app and take from it: result sets, the tree, a table's info, a run's request
 mod shapes;
-/// DDL, from the catalog: a table, view or routine, a schema or the whole database, and the script they're laid out in (T28)
-mod ddl;
 /// Sizes on disk, from the catalog: a table and its indexes, or a schema's tables and the database (T27)
 mod sizes;
-/// Explain (T30): the plan of the statement at the cursor, EXPLAIN ANALYZE of a write rolled back after
-mod explain;
-/// Schema compare (T34): one schema's tables, views, routines and enums read off the catalog for the app to compare
-mod compare;
 mod sql_run;
+/// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
+mod step_run;
 /// Supabase's Transaction pooler: what a run reads off its text and its error to word the SET that didn't carry over
 mod supabase;
 #[cfg(test)]
 mod supabase_tests;
-/// The console's run shared by Redis and the REST engines: a list of requests or commands, one after another
-mod step_run;
 /// The kinds of write of the engines whose guard reads a list (Redis, the REST engines, MongoDB), typed: the guard's
 /// own framework (guard/ops.rs), named here where those engines' runs use it
 pub(crate) use crate::guard::ops as kinds;
-/// Why console text didn't parse, and where: one error for every console that reads its own text
-pub(crate) mod text_err;
-/// A tab's own reads: why one didn't come (PageErr), and the one way each runs
-mod page;
 /// The engines that keep one client per connection (Redis, the REST clients): keeping it, Test, opening it
 mod client;
+/// A tab's own reads: why one didn't come (PageErr), and the one way each runs
+mod page;
+/// Why console text didn't parse, and where: one error for every console that reads its own text
+pub(crate) mod text_err;
 /// The TLS files a connection names, read for the engines that build their own TLS
 mod tls;
 
 use client::KeptClient;
+pub use compare::SchemaSnapshot;
+pub use ddl::{Ddl, DdlTarget};
 use history::{remember, sql_rows};
 use kept::{Keep, Kept, OpenErr, PerConn};
-use page::PageErr;
-pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
 use outcome::{infos, Stop, Why};
+pub use outcome::{Capacity, Note, NoteKind, ReadStats, Recover, RunDone, RunError, RunOutcome, ScanNote};
+use page::PageErr;
 use run_log::{Collected, End, Outcome};
 pub use shapes::*;
 pub use sizes::{IndexSize, Sizes, TableSize};
-pub use ddl::{Ddl, DdlTarget};
-pub use compare::SchemaSnapshot;
 // the command with the two macros #[tauri::command] makes beside it, so generate_handler! finds db::explain_query
-pub use explain::{__cmd__explain_query, __tauri_command_name_explain_query, explain_query};
-use sql_run::{Finish, SqlRun};
 use driver::{driver, EngineDriver};
 use edits::{Applied, EditOutcome, EditRequest};
+pub use explain::{__cmd__explain_query, __tauri_command_name_explain_query, explain_query};
+use sql_run::{Finish, SqlRun};
 
 /// Rows kept from one result set when no row limit could be added to the query itself.
 const HARD_CAP: usize = 10_000;
@@ -308,7 +308,13 @@ impl DbState {
 /// With the SSH tab's tunnel on, the test goes through a tunnel of its own, signed in with `ssh_secret` (empty or
 /// None = the keychain's, like the password), closed with it.
 #[tauri::command]
-pub async fn test_connection(conn: Conn, password: Option<String>, ssh_secret: Option<String>, test_id: Option<String>, state: State<'_, DbState>) -> Result<TestResult, String> {
+pub async fn test_connection(
+    conn: Conn,
+    password: Option<String>,
+    ssh_secret: Option<String>,
+    test_id: Option<String>,
+    state: State<'_, DbState>,
+) -> Result<TestResult, String> {
     let password = match password.filter(|p| !p.is_empty()) {
         Some(p) => Some(p),
         None => password_for(&conn).await?,
@@ -375,13 +381,7 @@ fn truthy(s: &str) -> bool {
 /// A table's columns only, for autocomplete: one catalog read, no indexes or keys. The editor asks once per
 /// table, the first time a statement names it, and keeps the answer until Refresh.
 #[tauri::command]
-pub async fn table_columns(
-    id: String,
-    database: Option<String>,
-    schema: String,
-    table: String,
-    state: State<'_, DbState>,
-) -> Result<Vec<ColumnBrief>, String> {
+pub async fn table_columns(id: String, database: Option<String>, schema: String, table: String, state: State<'_, DbState>) -> Result<Vec<ColumnBrief>, String> {
     let conn = conns::find(&id)?;
     let database = database.unwrap_or_default();
     console::scope(&id, Who::App, format!("Autocomplete · {table}"), driver(conn.engine).table_columns(&state, &conn, &database, &schema, &table)).await
@@ -389,13 +389,7 @@ pub async fn table_columns(
 
 /// A table's columns, indexes and foreign keys, from the catalog.
 #[tauri::command]
-pub async fn table_info(
-    id: String,
-    database: Option<String>,
-    schema: String,
-    table: String,
-    state: State<'_, DbState>,
-) -> Result<TableInfo, String> {
+pub async fn table_info(id: String, database: Option<String>, schema: String, table: String, state: State<'_, DbState>) -> Result<TableInfo, String> {
     let conn = conns::find(&id)?;
     let database = database.unwrap_or_default();
     let d = driver(conn.engine);
@@ -578,10 +572,10 @@ pub fn start_heartbeat(app: AppHandle) {
 }
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod fk_tests;
+#[cfg(test)]
+mod host_tests;
 #[cfg(test)]
 mod seed_tests;
 #[cfg(test)]
-mod host_tests;
+mod tests;

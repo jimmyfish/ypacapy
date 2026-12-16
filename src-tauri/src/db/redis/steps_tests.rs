@@ -45,7 +45,19 @@ fn op(k: &'static str, o: &str) -> (&'static str, String) {
 fn ops_come_in_commands_to_ask_abouts_order() {
     // written in another order: sorted by RedisKind's rows (strings, hashes, …, server, KEYS), stable within a kind
     let (o, unknown) = ops("EXPIRE c 10\nSET a 1\nFLUSHDB\nHSET h f v\nKEYS *\nCONFIG SET maxmemory 1gb\nZADD z 1 m\nAPPEND a x");
-    assert_eq!(o, vec![op("strings", "SET"), op("strings", "APPEND"), op("hashes", "HSET"), op("zsets", "ZADD"), op("expire", "EXPIRE"), op("flush", "FLUSHDB"), op("server", "CONFIG SET"), op("KEYS", "KEYS")]);
+    assert_eq!(
+        o,
+        vec![
+            op("strings", "SET"),
+            op("strings", "APPEND"),
+            op("hashes", "HSET"),
+            op("zsets", "ZADD"),
+            op("expire", "EXPIRE"),
+            op("flush", "FLUSHDB"),
+            op("server", "CONFIG SET"),
+            op("KEYS", "KEYS")
+        ]
+    );
     assert!(!unknown);
 }
 
@@ -77,7 +89,10 @@ fn an_unknown_command_asks_as_unreadable() {
 fn a_refused_command_is_never_sent() {
     // the run's box reads "Capy won't send SELECT" with this reason, and "Nothing was sent to …"
     let c = &cmds("GET a\nselect 1")[1];
-    assert_eq!(RedisGuard::classify(c), Class::Refused("Capy stays on this connection's database. To work in another, add a connection with that database number."));
+    assert_eq!(
+        RedisGuard::classify(c),
+        Class::Refused("Capy stays on this connection's database. To work in another, add a connection with that database number.")
+    );
     assert_eq!(RedisGuard::name(c), "SELECT");
     assert_eq!(RedisGuard::classify(&cmds("CLIENT REPLY OFF")[0]), Class::Refused("CLIENT REPLY would stop the replies the console shows."));
     assert_eq!(RedisGuard::classify(&cmds("MULTI")[0]), Class::Refused("Transactions are not available in the console yet. Each command runs on its own."));
@@ -142,7 +157,10 @@ fn the_caret_counts_characters_on_the_line_it_is_on() {
     let e = parsed(src).expect_err("no space after the closing quote");
     assert_eq!(e.says.as_deref(), Some("A closing quote must be followed by a space at line 2, column 10\nSET é \"a\"b\n         ^"));
     let src = "SET k 'it";
-    assert_eq!(parsed(src).expect_err("an unclosed single quote").says.as_deref(), Some("A single quote is not closed at line 1, column 7\nSET k 'it\n      ^"));
+    assert_eq!(
+        parsed(src).expect_err("an unclosed single quote").says.as_deref(),
+        Some("A single quote is not closed at line 1, column 7\nSET k 'it\n      ^")
+    );
 }
 
 #[test]

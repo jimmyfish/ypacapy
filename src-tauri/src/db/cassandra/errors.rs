@@ -28,7 +28,9 @@ impl From<ExecutionError> for CErr {
         match e {
             ExecutionError::LastAttemptError(RequestAttemptError::DbError(e, msg)) => CErr::Server(CDb { e, msg }),
             ExecutionError::LastAttemptError(RequestAttemptError::BrokenConnectionError(b)) => CErr::Lost(b.to_string()),
-            ExecutionError::LastAttemptError(RequestAttemptError::UnableToAllocStreamId) => CErr::Lost("The connection has no room for another request.".into()),
+            ExecutionError::LastAttemptError(RequestAttemptError::UnableToAllocStreamId) => {
+                CErr::Lost("The connection has no room for another request.".into())
+            }
             ExecutionError::ConnectionPoolError(p) => CErr::Lost(p.to_string()),
             ExecutionError::EmptyPlan => CErr::Other("No node in this connection's datacenter answers. Check Datacenter in its settings.".into()),
             e => CErr::Other(e.to_string()),

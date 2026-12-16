@@ -59,7 +59,13 @@ async fn put_back(held: Vec<Held>) {
 /// The keychain and the file change together, under the lock: when the file can't be written, the keychain gets back
 /// what it had, and no other Save of the connection runs in between.
 #[tauri::command]
-pub async fn save_connection(mut conn: Conn, password: Option<String>, ssh_secret: Option<String>, lock: State<'_, ConnLock>, guard: State<'_, crate::guard::GuardState>) -> Result<Conn, String> {
+pub async fn save_connection(
+    mut conn: Conn,
+    password: Option<String>,
+    ssh_secret: Option<String>,
+    lock: State<'_, ConnLock>,
+    guard: State<'_, crate::guard::GuardState>,
+) -> Result<Conn, String> {
     conn.name = conn.name.trim().to_string();
     conn.group = clean_group(conn.group.take());
     if conn.name.is_empty() {

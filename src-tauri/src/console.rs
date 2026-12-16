@@ -294,7 +294,13 @@ pub fn stopped(timeout: bool) {
 
 /// A heartbeat check: flag ping when it answers in `wait`, else the error or "No answer in N s". True when it
 /// answered.
-pub async fn ping<T, E>(text: &str, wait: Duration, call: impl IntoFuture<Output = Result<T, E>>, ok: impl FnOnce(&T) -> String, err: impl FnOnce(&E) -> String) -> bool {
+pub async fn ping<T, E>(
+    text: &str,
+    wait: Duration,
+    call: impl IntoFuture<Output = Result<T, E>>,
+    ok: impl FnOnce(&T) -> String,
+    err: impl FnOnce(&E) -> String,
+) -> bool {
     let l = sent(text).flag(Flag::Ping);
     match tokio::time::timeout(wait, call.into_future()).await {
         Ok(r) => {
@@ -325,7 +331,11 @@ pub fn thousands(n: impl Into<i128>) -> String {
         }
         out.push(ch);
     }
-    if n < 0 { format!("-{out}") } else { out }
+    if n < 0 {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// How a driver numbers the binds of a statement

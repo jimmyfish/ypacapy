@@ -64,7 +64,10 @@ pub async fn schema_objects(state: &DbState, conn: &Conn, schema: &str) -> Resul
 pub async fn table_columns(state: &DbState, conn: &Conn, schema: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<OrOpen>(conn, "").await?;
     let rows = o
-        .rows(&format!("select c.column_name, {TYPE_OF}, {} from all_tab_columns c where c.owner = :1 and c.table_name = :2 order by c.column_id", is_pk("c")), &[schema, table])
+        .rows(
+            &format!("select c.column_name, {TYPE_OF}, {} from all_tab_columns c where c.owner = :1 and c.table_name = :2 order by c.column_id", is_pk("c")),
+            &[schema, table],
+        )
         .await?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)), enum_values: None }).collect())
 }
@@ -106,8 +109,11 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
          join all_cons_columns rc on rc.owner = r.owner and rc.constraint_name = r.constraint_name and rc.position = kc.position \
          where k.owner = :1 and k.table_name = :2 and k.constraint_type = 'R' order by k.constraint_name, kc.position";
     // the four on one session, in one trip
-    let [cols, idx, fks, kind]: [TextRows; 4] =
-        o.rows_many(&[(cols.as_str(), p), (idx, p), (fks, p), (KIND, p)]).await?.try_into().map_err(|_| "Oracle's catalog didn't answer all four reads.".to_string())?;
+    let [cols, idx, fks, kind]: [TextRows; 4] = o
+        .rows_many(&[(cols.as_str(), p), (idx, p), (fks, p), (KIND, p)])
+        .await?
+        .try_into()
+        .map_err(|_| "Oracle's catalog didn't answer all four reads.".to_string())?;
     let indexes = grouped(&idx, 4, 4).into_iter().map(|(h, c)| TableIndex::new(col(h, 0), c, col(h, 1), truthy(&col(h, 2)), truthy(&col(h, 3)))).collect();
     let keys = grouped(&fks, 3, 3)
         .into_iter()
@@ -119,7 +125,10 @@ pub async fn table_info(state: &DbState, conn: &Conn, schema: &str, table: &str)
         })
         .collect();
     let kind = Some(first(&kind)).filter(|k| !k.is_empty());
-    Ok(TableInfo { kind, ..build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys) })
+    Ok(TableInfo {
+        kind,
+        ..build_info(cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), default_sql(r.get(3).cloned().flatten()), None)).collect(), indexes, keys)
+    })
 }
 
 /// Sizes on disk (T27), from the segments: TABLE (and its partitions) as the data, the table's indexes' INDEX
@@ -164,7 +173,11 @@ pub async fn sizes(state: &DbState, conn: &Conn, schema: &str, table: Option<&st
     for r in &rows {
         let b = n(r, 3);
         let part = col(r, 1);
-        by.entry(col(r, 0)).or_default()[match part.as_str() { "data" => 0, "index" => 1, _ => 2 }] += b;
+        by.entry(col(r, 0)).or_default()[match part.as_str() {
+            "data" => 0,
+            "index" => 1,
+            _ => 2,
+        }] += b;
         if table.is_some() && part == "index" {
             indexes.push(IndexSize { name: col(r, 2), bytes: b });
         }

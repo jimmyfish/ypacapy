@@ -86,8 +86,22 @@ const PG_IN_JSON: &str = "n.nspname in (select json_array_elements_text($1::json
 /// The schemas Supabase makes and manages, left out of a whole-database script (the tree folds the same list into its
 /// Supabase group: src/lib/engine/supabase.ts)
 const SUPABASE_SCHEMAS: &[&str] = &[
-    "auth", "extensions", "graphql", "graphql_public", "pgbouncer", "realtime", "storage", "vault", "supabase_functions", "supabase_migrations", "net",
-    "cron", "pgsodium", "pgsodium_masks", "_realtime", "_analytics",
+    "auth",
+    "extensions",
+    "graphql",
+    "graphql_public",
+    "pgbouncer",
+    "realtime",
+    "storage",
+    "vault",
+    "supabase_functions",
+    "supabase_migrations",
+    "net",
+    "cron",
+    "pgsodium",
+    "pgsodium_masks",
+    "_realtime",
+    "_analytics",
 ];
 
 /// Not made by an extension (pg_depend's 'e'): CREATE EXTENSION makes it again
@@ -424,7 +438,10 @@ async fn pg_parts(c: &mut sqlx::PgConnection, cond: &str, bind: &str) -> Result<
         .into_iter()
         .flat_map(|r| {
             let (oid, q) = (col(r, 0), col(r, 2));
-            cat.cons.iter().filter(move |k| col(k, 0) == oid && col(k, 2) == "f").map(move |k| format!("alter table {q} add constraint {}\n    {};", col(k, 1), col(k, 3)))
+            cat.cons
+                .iter()
+                .filter(move |k| col(k, 0) == oid && col(k, 2) == "f")
+                .map(move |k| format!("alter table {q} add constraint {}\n    {};", col(k, 1), col(k, 3)))
         })
         .collect();
     let views: Vec<String> = of(&["v"]).into_iter().chain(of(&["m"])).map(|r| pg_relation(&cat, r, false).join("\n")).collect();
@@ -610,17 +627,24 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
     };
     match target {
         DdlTarget::Table { name } => {
-            let create = my_show(pool, &format!("SHOW CREATE TABLE {}.{}", q(s), q(name)), 1).await.map_err(|e| my_err(e, s, name))?.ok_or_else(|| gone(s, name))?;
+            let create =
+                my_show(pool, &format!("SHOW CREATE TABLE {}.{}", q(s), q(name)), 1).await.map_err(|e| my_err(e, s, name))?.ok_or_else(|| gone(s, name))?;
             Ok(head(name, vec![with_semicolon(&strip_auto_increment(&create))], "As SHOW CREATE TABLE gives it, without the next AUTO_INCREMENT value."))
         }
         DdlTarget::View { name } => {
-            let create = my_show(pool, &format!("SHOW CREATE VIEW {}.{}", q(s), q(name)), 1).await.map_err(|e| my_err(e, s, name))?.ok_or_else(|| gone(s, name))?;
+            let create =
+                my_show(pool, &format!("SHOW CREATE VIEW {}.{}", q(s), q(name)), 1).await.map_err(|e| my_err(e, s, name))?.ok_or_else(|| gone(s, name))?;
             Ok(head(name, vec![with_semicolon(&strip_definer(&create))], "As SHOW CREATE VIEW gives it, without its DEFINER."))
         }
         DdlTarget::Routine { name } => {
             // one name can be a function and a procedure both
             let kinds = first_col(
-                cat(pool, "select cast(ROUTINE_TYPE as char) from information_schema.ROUTINES where ROUTINE_SCHEMA = ? and ROUTINE_NAME = ? order by ROUTINE_TYPE", &[s, name]).await?,
+                cat(
+                    pool,
+                    "select cast(ROUTINE_TYPE as char) from information_schema.ROUTINES where ROUTINE_SCHEMA = ? and ROUTINE_NAME = ? order by ROUTINE_TYPE",
+                    &[s, name],
+                )
+                .await?,
             );
             let mut stmts = vec![];
             for ty in &kinds {
@@ -632,7 +656,12 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
             Ok(head(name, stmts, "As SHOW CREATE gives it, without its DEFINER."))
         }
         DdlTarget::Schema | DdlTarget::Database => {
-            let objects = cat(pool, "select cast(TABLE_NAME as char), cast(TABLE_TYPE as char) from information_schema.TABLES where TABLE_SCHEMA = ? order by TABLE_NAME", &[s]).await?;
+            let objects = cat(
+                pool,
+                "select cast(TABLE_NAME as char), cast(TABLE_TYPE as char) from information_schema.TABLES where TABLE_SCHEMA = ? order by TABLE_NAME",
+                &[s],
+            )
+            .await?;
             let (mut tables, mut views) = (vec![], vec![]);
             for r in &objects {
                 let name = col(r, 0);
@@ -659,10 +688,19 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
             for r in &routines {
                 let (name, ty) = (col(r, 0), col(r, 1));
                 let stmt = my_routine(pool, conn, s, &ty, &name).await?;
-                if ty == "FUNCTION" { functions.push(stmt) } else { procedures.push(stmt) }
+                if ty == "FUNCTION" {
+                    functions.push(stmt)
+                } else {
+                    procedures.push(stmt)
+                }
             }
             let names = first_col(
-                cat(pool, "select cast(TRIGGER_NAME as char) from information_schema.TRIGGERS where TRIGGER_SCHEMA = ? order by EVENT_OBJECT_TABLE, ACTION_ORDER", &[s]).await?,
+                cat(
+                    pool,
+                    "select cast(TRIGGER_NAME as char) from information_schema.TRIGGERS where TRIGGER_SCHEMA = ? order by EVENT_OBJECT_TABLE, ACTION_ORDER",
+                    &[s],
+                )
+                .await?,
             );
             let mut triggers = vec![];
             for name in &names {

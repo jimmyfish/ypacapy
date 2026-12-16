@@ -223,7 +223,8 @@ fn open_query_and_types() {
     assert!(!truncated);
 
     // a sum is a hugeint, every digit kept
-    let (cols, r, _) = table(h.ok(Op::Query { sid, sql: "select sum(id) as n, 170141183460469231731687303715884105727::hugeint as big from t".into(), cap: 100 }));
+    let (cols, r, _) =
+        table(h.ok(Op::Query { sid, sql: "select sum(id) as n, 170141183460469231731687303715884105727::hugeint as big from t".into(), cap: 100 }));
     assert_eq!(cols, [("n".to_string(), "hugeint".to_string()), ("big".to_string(), "hugeint".to_string())]);
     assert_eq!(r, [vec![s("3"), s("170141183460469231731687303715884105727")]]);
 
@@ -240,7 +241,8 @@ fn open_query_and_types() {
     assert_eq!(n, 0);
 
     // Read: the catalog, its $1 bound, rows as text
-    let r = rows(h.ok(Op::Read { sql: "select table_name from duckdb_tables() where schema_name = $1 order by table_name".into(), params: vec!["main".into()] }));
+    let r =
+        rows(h.ok(Op::Read { sql: "select table_name from duckdb_tables() where schema_name = $1 order by table_name".into(), params: vec!["main".into()] }));
     assert_eq!(r, [vec![s("t")]]);
     let r = rows(h.ok(Op::Read { sql: "select s from t where id = $1::integer".into(), params: vec!["1".into()] }));
     assert_eq!(r, [vec![s("y")]]);

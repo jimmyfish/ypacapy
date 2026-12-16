@@ -127,11 +127,21 @@ fn words(t: &TokenError, batch: Option<(usize, &Batch)>, batches: usize) -> RunE
         _ if !t.procedure().is_empty() => Some(format!("SQL Server stopped at line {} of {}.", t.line(), t.procedure())),
         Some((i, b)) if t.line() > 0 => {
             let line = b.line + t.line() as usize - 1;
-            Some(if batches > 1 { format!("SQL Server stopped at line {line} of the script, in batch {}.", i + 1) } else { format!("SQL Server stopped at line {line}.") })
+            Some(if batches > 1 {
+                format!("SQL Server stopped at line {line} of the script, in batch {}.", i + 1)
+            } else {
+                format!("SQL Server stopped at line {line}.")
+            })
         }
         _ => None,
     };
-    RunError { title: capitalise(t.message().lines().next().unwrap_or("")), says: Some(format!("{}\n{}", msg_head(t), t.message())), message: t.message().to_string(), hint, ..Default::default() }
+    RunError {
+        title: capitalise(t.message().lines().next().unwrap_or("")),
+        says: Some(format!("{}\n{}", msg_head(t), t.message())),
+        message: t.message().to_string(),
+        hint,
+        ..Default::default()
+    }
 }
 
 /// The run's error, in SQL Server's words: "Msg 208, Level 16, State 1, Line 2" and the message. Messages keeps
@@ -166,7 +176,13 @@ pub(super) fn plan_page(run: &SqlRun<'_>, batches: &mut [Batch]) -> Result<Page,
     let end = c.end.saturating_sub(b.start).min(b.text.len());
     let mut p = sql_run::plan_offset_page(c, &mut b.text, end, add_limit, run.rows.offset(), run.row_limit, &OffsetLimit::TOP)?;
     if !p.adds && p.notes.is_empty() && add_limit && c.kinds.contains(&guard::Kind::Exec) {
-        p.notes.push(Note::new(NoteKind::Note, format!("An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.", console::thousands(HARD_CAP as u64))));
+        p.notes.push(Note::new(
+            NoteKind::Note,
+            format!(
+                "An exec runs as written: ypacapy adds no top to a procedure. It keeps up to {} rows of each result set.",
+                console::thousands(HARD_CAP as u64)
+            ),
+        ));
     }
     Ok(p)
 }
@@ -217,7 +233,17 @@ async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: Cancellation
             Err(Failed::Run(e))
         }
         Err(stop) => {
-            let stopped = console::again("Cancel", console::sent("-- attention (TDS cancel)").flag(Flag::Cancel).run_with(attention(&mut lease), |l, ok| if *ok { l } else { l.err("No answer: closed the connection, which ends the batch") })).await;
+            let stopped = console::again(
+                "Cancel",
+                console::sent("-- attention (TDS cancel)").flag(Flag::Cancel).run_with(attention(&mut lease), |l, ok| {
+                    if *ok {
+                        l
+                    } else {
+                        l.err("No answer: closed the connection, which ends the batch")
+                    }
+                }),
+            )
+            .await;
             if !stopped {
                 lease.spoil();
             }

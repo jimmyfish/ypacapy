@@ -156,9 +156,8 @@ async fn referenced_first(o: &DkOpen, schema: Option<&str>, tables: Vec<Obj>) ->
     let (mut out, mut left) = (vec![], tables);
     loop {
         let before = left.len();
-        let (ready, rest): (Vec<Obj>, Vec<Obj>) = left.into_iter().partition(|t| {
-            needs.get(&key(&t.schema, &t.name)).is_none_or(|n| n.iter().all(|d| placed.contains(d) || !known.contains(d)))
-        });
+        let (ready, rest): (Vec<Obj>, Vec<Obj>) =
+            left.into_iter().partition(|t| needs.get(&key(&t.schema, &t.name)).is_none_or(|n| n.iter().all(|d| placed.contains(d) || !known.contains(d))));
         placed.extend(ready.iter().map(|t| key(&t.schema, &t.name)));
         out.extend(ready);
         left = rest;

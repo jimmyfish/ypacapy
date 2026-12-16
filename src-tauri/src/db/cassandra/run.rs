@@ -9,8 +9,8 @@ use scylla::statement::Statement;
 
 use super::super::page_memo;
 use super::super::sql_run::{self, Answer, Failed, Ran};
-use super::errors::CDb;
 use super::errors::says;
+use super::errors::CDb;
 use super::values::rows_of;
 use super::*;
 
@@ -101,7 +101,8 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
     let (text, one) = (run.text.clone(), stmts.len() == 1);
     let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, paged, token, g).await;
     // a next page only while Cassandra gave back a paging state for one
-    let then = |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit, more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
+    let then =
+        |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit, more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
     let word = |d: &CDb, _: &()| words(d, &text, one);
     run.execute(None, Gathered::new(notes), "", run_on, then, word).await
 }

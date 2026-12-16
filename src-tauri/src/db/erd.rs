@@ -12,12 +12,12 @@
 
 use super::*;
 
-/// SQL Server's catalog reads for a diagram
-pub(in crate::db) mod sqlserver;
 /// DuckDB's catalog reads for a diagram
 pub(in crate::db) mod duckdb;
 /// Oracle's catalog reads for a diagram (all_constraints, all_cons_columns)
 pub(in crate::db) mod oracle;
+/// SQL Server's catalog reads for a diagram
+pub(in crate::db) mod sqlserver;
 
 #[derive(Serialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -67,7 +67,13 @@ pub struct SchemaDiagram {
 
 /// The diagram of `tables` (picked in the diagram's table picker) in `schema`; `None` reads every table.
 #[tauri::command]
-pub async fn schema_diagram(id: String, database: Option<String>, schema: String, tables: Option<Vec<String>>, state: State<'_, DbState>) -> Result<SchemaDiagram, String> {
+pub async fn schema_diagram(
+    id: String,
+    database: Option<String>,
+    schema: String,
+    tables: Option<Vec<String>>,
+    state: State<'_, DbState>,
+) -> Result<SchemaDiagram, String> {
     // console history: every catalog read below is one "Diagram" entry
     console::scope(&id, Who::App, "Diagram", async {
         if tables.as_ref().is_some_and(Vec::is_empty) {
@@ -209,8 +215,14 @@ pub(in crate::db) async fn my_links(pool: &Pool, s: &str) -> Result<Vec<[String;
 
 pub(in crate::db) async fn lite_links(pool: &Pool, s: &str) -> Result<Vec<[String; 2]>, sqlx::Error> {
     let master = format!("{}.sqlite_master", quote_ident(Engine::Sqlite, s));
-    let names: Vec<String> = catalog(pool, &format!("select name from {master} m where m.type = 'table' and {SQLITE_OWN}"), &[]).await?.iter().map(|r| col(r, 0)).collect();
-    let rows = catalog(pool, &format!("select distinct m.name, p.\"table\" from {master} m join pragma_foreign_key_list(m.name, ?1) p where m.type = 'table' and {SQLITE_OWN}"), &[s]).await?;
+    let names: Vec<String> =
+        catalog(pool, &format!("select name from {master} m where m.type = 'table' and {SQLITE_OWN}"), &[]).await?.iter().map(|r| col(r, 0)).collect();
+    let rows = catalog(
+        pool,
+        &format!("select distinct m.name, p.\"table\" from {master} m join pragma_foreign_key_list(m.name, ?1) p where m.type = 'table' and {SQLITE_OWN}"),
+        &[s],
+    )
+    .await?;
     // SQLite matches the referenced table's name without regard to case
     Ok(rows.iter().filter_map(|r| names.iter().find(|n| n.eq_ignore_ascii_case(&col(r, 1))).map(|n| [col(r, 0), n.clone()])).collect())
 }
@@ -290,7 +302,9 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
     let in_cols = among(Marks::Question, "c.TABLE_NAME", picked, 0);
     let mut cols = catalog(
         pool,
-        &format!("{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and t.TABLE_TYPE = 'BASE TABLE' and {in_cols} order by c.TABLE_NAME, c.ORDINAL_POSITION"),
+        &format!(
+            "{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and t.TABLE_TYPE = 'BASE TABLE' and {in_cols} order by c.TABLE_NAME, c.ORDINAL_POSITION"
+        ),
         &[&[s][..], &binds].concat(),
     )
     .await?;
@@ -378,8 +392,11 @@ pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]
         let Some(target) = d.tables.iter().find(|t| t.name.eq_ignore_ascii_case(&k.ref_table)) else { continue };
         k.ref_table = target.name.clone();
         if k.ref_columns.iter().any(String::is_empty) {
-            let mut pk: Vec<(i64, String)> =
-                cols.iter().filter(|r| col(r, 1) == target.name).filter_map(|r| col(r, 7).parse::<i64>().ok().filter(|n| *n > 0).map(|n| (n, col(r, 3)))).collect();
+            let mut pk: Vec<(i64, String)> = cols
+                .iter()
+                .filter(|r| col(r, 1) == target.name)
+                .filter_map(|r| col(r, 7).parse::<i64>().ok().filter(|n| *n > 0).map(|n| (n, col(r, 3))))
+                .collect();
             pk.sort();
             if pk.len() == k.columns.len() {
                 k.ref_columns = pk.into_iter().map(|(_, n)| n).collect();
@@ -407,7 +424,8 @@ mod tests {
         .execute(&p)
         .await
         .unwrap();
-        let open = Open { pool: Pool::Lite(p), dialect: Dialect::of(Engine::Sqlite).unwrap(), server: String::new(), backend: Backend::Pinned { cancel: None } };
+        let open =
+            Open { pool: Pool::Lite(p), dialect: Dialect::of(Engine::Sqlite).unwrap(), server: String::new(), backend: Backend::Pinned { cancel: None } };
         let d = diagram(&open, "main", None, true).await.unwrap();
         // views are left out
         let names: Vec<&str> = d.tables.iter().map(|t| t.name.as_str()).collect();

@@ -40,7 +40,16 @@ fn ops_come_in_the_order_written() {
     let sql = "DELETE customers\nPOST orders/_doc\n{}\nPOST _bulk\n{\"index\":{}}\n{\"a\":1}\nPUT orders/_mapping\n{}\nPOST orders/_update/1\n{}";
     let (o, unknown) = ops(sql);
     // not in Requests to ask about's order (index, update, _bulk, …, drop, …, settings): as they come
-    assert_eq!(o, vec![op("drop", "DELETE customers"), op("index", "POST orders/_doc"), op("_bulk", "_bulk"), op("settings", "_mapping"), op("update", "POST orders/_update/1")]);
+    assert_eq!(
+        o,
+        vec![
+            op("drop", "DELETE customers"),
+            op("index", "POST orders/_doc"),
+            op("_bulk", "_bulk"),
+            op("settings", "_mapping"),
+            op("update", "POST orders/_update/1")
+        ]
+    );
     assert!(!unknown, "every request has a kind: Elasticsearch never asks as unreadable");
 }
 

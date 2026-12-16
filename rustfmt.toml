@@ -1,0 +1,4 @@
+# One style for every crate here (src-tauri, drivers/*): wide lines, as the code was written before rustfmt ran on it.
+# vendor/ keeps its upstream formatting: nothing formats it.
+max_width = 160
+use_small_heuristics = "Max"

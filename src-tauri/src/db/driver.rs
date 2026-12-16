@@ -32,11 +32,25 @@ pub(super) trait EngineDriver: Sync + 'static {
         async { Ok(SchemaObjects::default()) }
     }
     /// Autocomplete's columns. None by default: keys and documents have no declared columns.
-    fn table_columns(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> impl Future<Output = Result<Vec<ColumnBrief>, String>> + Send {
+    fn table_columns(
+        &self,
+        _state: &DbState,
+        _conn: &Conn,
+        _database: &str,
+        _schema: &str,
+        _table: &str,
+    ) -> impl Future<Output = Result<Vec<ColumnBrief>, String>> + Send {
         async { Ok(vec![]) }
     }
     /// A table's columns, indexes and foreign keys. Empty by default, as table_columns.
-    fn table_info(&self, _state: &DbState, _conn: &Conn, _database: &str, _schema: &str, _table: &str) -> impl Future<Output = Result<TableInfo, String>> + Send {
+    fn table_info(
+        &self,
+        _state: &DbState,
+        _conn: &Conn,
+        _database: &str,
+        _schema: &str,
+        _table: &str,
+    ) -> impl Future<Output = Result<TableInfo, String>> + Send {
         async { Ok(TableInfo { columns: vec![], indexes: vec![], foreign_keys: vec![], kind: None, no_rollback: false }) }
     }
     /// Sizes on disk from the catalog (T27). `table`: that table and its indexes; None: every table of `schema`
@@ -83,7 +97,13 @@ pub(super) trait EngineDriver: Sync + 'static {
     }
     /// The diagram of the `picked` tables of one schema (None: every table), on the connection's open one for the
     /// database asked for
-    fn diagram(&self, _open: &Self::Open, conn: &Conn, _schema: &str, _picked: Option<&[String]>) -> impl Future<Output = Result<erd::SchemaDiagram, String>> + Send {
+    fn diagram(
+        &self,
+        _open: &Self::Open,
+        conn: &Conn,
+        _schema: &str,
+        _picked: Option<&[String]>,
+    ) -> impl Future<Output = Result<erd::SchemaDiagram, String>> + Send {
         async move { Err(no_keys(conn)) }
     }
     /// Which tables of one schema reference which, for the diagram's picker

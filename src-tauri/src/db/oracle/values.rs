@@ -6,9 +6,9 @@ use std::io::Read;
 
 use oracledb::{DbType, JsonValue, Lob, Metadata, OracleIntervalDS, OracleIntervalYM, OracleNumber, OracleTimestamp, Row, Vector, VectorData};
 use oracledb::{
-    DB_TYPE_BFILE, DB_TYPE_BINARY_DOUBLE, DB_TYPE_BINARY_FLOAT, DB_TYPE_BINARY_INTEGER, DB_TYPE_BLOB, DB_TYPE_BOOLEAN, DB_TYPE_CLOB, DB_TYPE_CURSOR, DB_TYPE_DATE,
-    DB_TYPE_INTERVAL_DS, DB_TYPE_INTERVAL_YM, DB_TYPE_JSON, DB_TYPE_LONG_RAW, DB_TYPE_NCLOB, DB_TYPE_NUMBER, DB_TYPE_OBJECT, DB_TYPE_RAW, DB_TYPE_ROWID, DB_TYPE_TIMESTAMP,
-    DB_TYPE_TIMESTAMP_LTZ, DB_TYPE_TIMESTAMP_TZ, DB_TYPE_UNKNOWN, DB_TYPE_VECTOR,
+    DB_TYPE_BFILE, DB_TYPE_BINARY_DOUBLE, DB_TYPE_BINARY_FLOAT, DB_TYPE_BINARY_INTEGER, DB_TYPE_BLOB, DB_TYPE_BOOLEAN, DB_TYPE_CLOB, DB_TYPE_CURSOR,
+    DB_TYPE_DATE, DB_TYPE_INTERVAL_DS, DB_TYPE_INTERVAL_YM, DB_TYPE_JSON, DB_TYPE_LONG_RAW, DB_TYPE_NCLOB, DB_TYPE_NUMBER, DB_TYPE_OBJECT, DB_TYPE_RAW,
+    DB_TYPE_ROWID, DB_TYPE_TIMESTAMP, DB_TYPE_TIMESTAMP_LTZ, DB_TYPE_TIMESTAMP_TZ, DB_TYPE_UNKNOWN, DB_TYPE_VECTOR,
 };
 
 use crate::db::hex_upper;
@@ -68,7 +68,14 @@ fn interval_ym(v: &OracleIntervalYM) -> String {
 /// INTERVAL DAY TO SECOND as Oracle prints it: +05 04:03:02.000000, the fraction to `digits` places
 fn interval_ds(v: &OracleIntervalDS, digits: u8) -> String {
     let neg = v.days() < 0 || v.hours() < 0 || v.minutes() < 0 || v.seconds() < 0 || v.nanoseconds() < 0;
-    let mut s = format!("{}{:02} {:02}:{:02}:{:02}", if neg { '-' } else { '+' }, v.days().unsigned_abs(), v.hours().unsigned_abs(), v.minutes().unsigned_abs(), v.seconds().unsigned_abs());
+    let mut s = format!(
+        "{}{:02} {:02}:{:02}:{:02}",
+        if neg { '-' } else { '+' },
+        v.days().unsigned_abs(),
+        v.hours().unsigned_abs(),
+        v.minutes().unsigned_abs(),
+        v.seconds().unsigned_abs()
+    );
     let digits = digits.min(9) as usize;
     if digits > 0 {
         let frac = format!("{:09}", v.nanoseconds().unsigned_abs());
@@ -83,7 +90,11 @@ fn float(v: f64, text: String) -> String {
     if v.is_nan() {
         "Nan".into()
     } else if v.is_infinite() {
-        if v < 0.0 { "-Inf".into() } else { "Inf".into() }
+        if v < 0.0 {
+            "-Inf".into()
+        } else {
+            "Inf".into()
+        }
     } else {
         text
     }

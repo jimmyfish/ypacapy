@@ -98,7 +98,10 @@ pub(super) fn timestamp(ms: i64) -> String {
 /// Days centred on 2^31 = 1970-01-01
 pub(super) fn date(d: u32) -> String {
     let days = d as i64 - (1i64 << 31);
-    NaiveDate::from_ymd_opt(1970, 1, 1).and_then(|e| e.checked_add_signed(TimeDelta::try_days(days)?)).map(|x| x.format("%Y-%m-%d").to_string()).unwrap_or_else(|| days.to_string())
+    NaiveDate::from_ymd_opt(1970, 1, 1)
+        .and_then(|e| e.checked_add_signed(TimeDelta::try_days(days)?))
+        .map(|x| x.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| days.to_string())
 }
 
 /// Nanoseconds since midnight: 07:08:31.204000000
@@ -128,7 +131,9 @@ fn json(v: &CqlValue) -> Value {
                 None => Value::Array(pairs.iter().map(|(k, v)| Value::Array(vec![json(k), json(v)])).collect()),
             }
         }
-        CqlValue::UserDefinedType { fields, .. } => Value::Object(fields.iter().map(|(k, v)| (k.clone(), v.as_ref().map(json).unwrap_or(Value::Null))).collect()),
+        CqlValue::UserDefinedType { fields, .. } => {
+            Value::Object(fields.iter().map(|(k, v)| (k.clone(), v.as_ref().map(json).unwrap_or(Value::Null))).collect())
+        }
         CqlValue::Empty => Value::Null,
         v => Value::String(cell(v)),
     }
@@ -169,7 +174,9 @@ pub(super) fn cell(v: &CqlValue) -> String {
         CqlValue::Uuid(u) => u.to_string(),
         CqlValue::Timeuuid(u) => u.to_string(),
         CqlValue::Empty => String::new(),
-        v @ (CqlValue::List(_) | CqlValue::Set(_) | CqlValue::Map(_) | CqlValue::Tuple(_) | CqlValue::UserDefinedType { .. } | CqlValue::Vector(_)) => json(v).to_string(),
+        v @ (CqlValue::List(_) | CqlValue::Set(_) | CqlValue::Map(_) | CqlValue::Tuple(_) | CqlValue::UserDefinedType { .. } | CqlValue::Vector(_)) => {
+            json(v).to_string()
+        }
         v => format!("{v:?}"),
     }
 }

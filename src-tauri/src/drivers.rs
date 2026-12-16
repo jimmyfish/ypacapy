@@ -58,16 +58,17 @@ pub fn default_base() -> Option<PathBuf> {
 /// Unset, empty or relative variables don't count, as in paths.rs.
 pub(crate) fn base_dir_in(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     let abs = |key: &str| {
-        env(key).filter(|v| {
-            let s = v.to_string_lossy();
-            if os == "windows" {
-                let b = s.as_bytes();
-                s.starts_with("\\\\") || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
-            } else {
-                s.starts_with('/')
-            }
-        })
-        .map(PathBuf::from)
+        env(key)
+            .filter(|v| {
+                let s = v.to_string_lossy();
+                if os == "windows" {
+                    let b = s.as_bytes();
+                    s.starts_with("\\\\") || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
+                } else {
+                    s.starts_with('/')
+                }
+            })
+            .map(PathBuf::from)
     };
     let root = match os {
         "macos" => abs("HOME")?.join("Library").join("Application Support"),
@@ -430,11 +431,7 @@ async fn install(app: &AppHandle, base: &Path, url: &str, archive: &Path, partia
     std::fs::create_dir_all(duckdb_dir(base)).map_err(|e| format!("Could not create {}: {e}", duckdb_dir(base).display()))?;
 
     crate::tls_provider();
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(15))
-        .user_agent(format!("ypacapy/{APP}"))
-        .build()
-        .map_err(|e| e.to_string())?;
+    let client = reqwest::Client::builder().connect_timeout(Duration::from_secs(15)).user_agent(format!("ypacapy/{APP}")).build().map_err(|e| e.to_string())?;
     let fetch = |u: String| {
         let client = client.clone();
         async move { client.get(u).send().await.and_then(|r| r.error_for_status()).map_err(|e| e.to_string()) }

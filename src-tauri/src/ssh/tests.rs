@@ -23,7 +23,8 @@ const ED25519_B_FP: &str = "SHA256:86g0aQHKfKZJj8KSX54CgeiPiu/uxfi568IxthZJGrc";
 const RSA: &str = "AAAAB3NzaC1yc2EAAAADAQABAAAAgQDMAM/h7BFMFFIG8Aghyeko1tezmmKTWro6xndrRdLZ9ABsLGRt4wbPK8ud24cFLs40rFWWCnLJlVhGSaZOi+40H8elbigz0GTthF5vyMmdcDbA0b0HZgiFwTR21ce2KfVJY5T16mU4i1Vs9Jf58EPcZMm0r+/FTQ+1EO3w5fZ/0Q==";
 const RSA_FP: &str = "SHA256:NbEX+I909ldv6NYPdI/NYicUFEvvAQPE5XAUgtSRFXU";
 const RSA_B: &str = "AAAAB3NzaC1yc2EAAAADAQABAAAAgQCcIQKUtD+pg8jiewF2sS8Y8HRZit09peazWrpAAEvzmRL252TKo3uRxUoVNCd8tI454ZqryELRmdj4jHGIYyxGvrFdmmq2fHlwlhRWSbhCfdl8gKQk35vd8lKivHvS0JpOghOUmAMxQvnq7jx/FyFNIL8+mOsOzgFzPHeFGtoUFQ==";
-const ECDSA: &str = "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLsGmob676iBczHbCnJAPWdUOjZjCbRCCSOQgFkDHBezbGENIIKjboiMXQZ2jKrx+4Nn9Dbbwubf0dGFp01KIf8=";
+const ECDSA: &str =
+    "AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBLsGmob676iBczHbCnJAPWdUOjZjCbRCCSOQgFkDHBezbGENIIKjboiMXQZ2jKrx+4Nn9Dbbwubf0dGFp01KIf8=";
 
 /// "bastion.example.com" hashed (port 22)
 const HASHED_22: &str = "|1|g26wam/T83NUNnT65SC0+Ppj8SI=|0WnTnZ0MrmYKiugHKU9gs+IDQqM=";
@@ -167,9 +168,7 @@ fn lookup_comma_lists() {
 fn lookup_ignores_comments_blank_lines_and_marker_lines() {
     // a @cert-authority or @revoked line naming this host isn't a saved host key: the contract has lookup ignore
     // every line starting with "@", so neither makes a different key look changed
-    let text = format!(
-        "# {HOST} {ED} {ED25519_B}\n\n   \n@cert-authority {HOST} {ED} {ED25519_B}\n@revoked {HOST} {ED} {ED25519_B}\n"
-    );
+    let text = format!("# {HOST} {ED} {ED25519_B}\n\n   \n@cert-authority {HOST} {ED} {ED25519_B}\n@revoked {HOST} {ED} {ED25519_B}\n");
     assert_unknown(lookup(&text, HOST, 22, ED, ED25519_A));
     // and with the real line after them, the line number still counts them
     let text = format!("{text}{HOST} {ED} {ED25519_A}\n");
@@ -365,9 +364,7 @@ use super::config::parse;
 
 #[test]
 fn config_a_host_with_its_fields() {
-    let hosts = parse(
-        "Host bastion\n    HostName bastion.shop.id\n    Port 2222\n    User ops\n    IdentityFile ~/.ssh/id_ed25519\n",
-    );
+    let hosts = parse("Host bastion\n    HostName bastion.shop.id\n    Port 2222\n    User ops\n    IdentityFile ~/.ssh/id_ed25519\n");
     assert_eq!(hosts.len(), 1);
     let h = &hosts[0];
     assert_eq!(h.alias, "bastion");
@@ -551,9 +548,7 @@ fn first_key_none_when_the_host_isnt_there() {
 
 #[test]
 fn first_key_skips_comments_and_marker_lines() {
-    let text = format!(
-        "# {HOST} {RS} {RSA}\n@cert-authority {HOST} {ED} {ED25519_B}\n@revoked {HOST} {ED} {ED25519_B}\n{HOST} {ED} {ED25519_A}\n"
-    );
+    let text = format!("# {HOST} {RS} {RSA}\n@cert-authority {HOST} {ED} {ED25519_B}\n@revoked {HOST} {ED} {ED25519_B}\n{HOST} {ED} {ED25519_A}\n");
     assert_eq!(first(&text, HOST, 22), some(4, ED, ED25519_A));
     // markers and comments alone are no key
     let text = format!("# {HOST} {ED} {ED25519_A}\n@cert-authority {HOST} {ED} {ED25519_B}\n@revoked {HOST} {ED} {ED25519_B}\n");

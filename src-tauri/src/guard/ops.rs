@@ -130,7 +130,10 @@ pub(crate) fn targets_by<'a, G: OpGuard>(items: impl IntoIterator<Item = (&'a G:
 where
     G::Item: 'a,
 {
-    items.into_iter().filter_map(|(item, class)| if let Class::Write(k) = class { G::target(item, *k).map(|t| (G::label(item, *k), t)) } else { None }).collect()
+    items
+        .into_iter()
+        .filter_map(|(item, class)| if let Class::Write(k) = class { G::target(item, *k).map(|t| (G::label(item, *k), t)) } else { None })
+        .collect()
 }
 
 /// Each write's kind and its op as the guard labels it, each op once, in the order they come; in the rows' order when

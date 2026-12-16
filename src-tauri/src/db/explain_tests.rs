@@ -37,10 +37,7 @@ fn err(engine: Engine, stmt: &str, analyze: bool) -> String {
 fn postgres_and_supabase_plan_as_json() {
     for e in [Engine::Postgres, Engine::Supabase] {
         assert_eq!(ok(e, "select * from orders", false), ("EXPLAIN (FORMAT JSON) select * from orders".into(), PlanForm::PgJson));
-        assert_eq!(
-            ok(e, "select * from orders", true),
-            ("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) select * from orders".into(), PlanForm::PgJson)
-        );
+        assert_eq!(ok(e, "select * from orders", true), ("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) select * from orders".into(), PlanForm::PgJson));
     }
 }
 

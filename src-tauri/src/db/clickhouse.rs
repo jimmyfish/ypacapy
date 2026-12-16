@@ -104,7 +104,8 @@ fn server_err(body: &str) -> ChErr {
     if text.starts_with("Port ") && text.contains("clickhouse-client") {
         return ChErr::Other(NATIVE_PORT.into());
     }
-    let text = serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("exception").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| text.to_string());
+    let text =
+        serde_json::from_str::<Value>(text).ok().and_then(|v| v.get("exception").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| text.to_string());
     ChErr::server(code_of(&text).unwrap_or(0), text)
 }
 
@@ -306,11 +307,16 @@ fn take_line(line: &[u8], a: &mut Answer, set: &mut Option<ResultSet>, cap: usiz
         return Err(server_err(text));
     };
     if let Some(p) = v.get("progress") {
-        let (read, total, bytes) = (p.get("read_rows").and_then(num).unwrap_or(0), p.get("total_rows_to_read").and_then(num).unwrap_or(0), p.get("read_bytes").and_then(num).unwrap_or(0));
+        let (read, total, bytes) = (
+            p.get("read_rows").and_then(num).unwrap_or(0),
+            p.get("total_rows_to_read").and_then(num).unwrap_or(0),
+            p.get("read_bytes").and_then(num).unwrap_or(0),
+        );
         a.read = Some(ReadStats { rows: read, bytes });
         progress(read, total, bytes);
     } else if let Some(m) = v.get("meta").and_then(Value::as_array) {
-        let columns = m.iter().map(|c| ColMeta::new(c.get("name").and_then(Value::as_str).unwrap_or(""), c.get("type").and_then(Value::as_str).unwrap_or(""))).collect();
+        let columns =
+            m.iter().map(|c| ColMeta::new(c.get("name").and_then(Value::as_str).unwrap_or(""), c.get("type").and_then(Value::as_str).unwrap_or(""))).collect();
         *set = Some(ResultSet { columns, ..Default::default() });
     } else if let Some(r) = v.get("row").and_then(Value::as_array) {
         let s = set.get_or_insert_with(ResultSet::default);
@@ -348,7 +354,13 @@ impl RestClient for CHOpen {
     async fn connect(conn: &Conn, secret: Option<String>) -> Result<Self, OpenErr> {
         let tls = conn.tls_mode() != crate::conns::TlsMode::Off;
         let user = trimmed(&conn.user).unwrap_or_else(|| "default".into());
-        let http = Http::new(conn, rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }), Sign::Basic(user, secret.filter(|p| !p.is_empty()))).await.map_err(OpenErr::refused)?;
+        let http = Http::new(
+            conn,
+            rest::address(conn, if tls { 8443 } else { Engine::Clickhouse.default_port() }),
+            Sign::Basic(user, secret.filter(|p| !p.is_empty())),
+        )
+        .await
+        .map_err(OpenErr::refused)?;
         let mut open = CHOpen { http, database: trimmed(&conn.database).unwrap_or_default(), server: "ClickHouse".into() };
         open.server = version(&open).await.map_err(|e| OpenErr::new(connect_err(&e), matches!(e, ChErr::Lost(_))))?;
         Ok(open)
@@ -369,9 +381,7 @@ impl RestClient for CHOpen {
 /// The databases, as the tree's schemas: the person's first, then system and the information schemas
 pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
-    let rows = o
-        .rows("select name from system.databases order by name in ('system', 'INFORMATION_SCHEMA', 'information_schema'), name", &[])
-        .await?;
+    let rows = o.rows("select name from system.databases order by name in ('system', 'INFORMATION_SCHEMA', 'information_schema'), name", &[]).await?;
     let dbs = first_col(rows);
     // the database picked in the query line, else the connection's own, else the user's default
     let cur = match Some(database.trim()).filter(|d| !d.is_empty()).map(String::from).or_else(|| trimmed(&conn.database)) {
@@ -399,7 +409,11 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Re
                 "Dictionary" => "dictionary",
                 _ => "table",
             };
-            TreeTable { name: col(&r, 0), kind: kind.into(), estimate: if kind == "table" { r.get(2).cloned().flatten().and_then(|v| v.parse().ok()) } else { None } }
+            TreeTable {
+                name: col(&r, 0),
+                kind: kind.into(),
+                estimate: if kind == "table" { r.get(2).cloned().flatten().and_then(|v| v.parse().ok()) } else { None },
+            }
         })
         .collect();
     // origin came in ClickHouse 22.x: before it, no UDFs to list
@@ -410,7 +424,10 @@ pub(super) async fn schema_objects(state: &DbState, conn: &Conn, db: &str) -> Re
 pub(super) async fn table_columns(state: &DbState, conn: &Conn, db: &str, table: &str) -> Result<Vec<ColumnBrief>, String> {
     let o = state.open::<CHOpen>(conn, "").await?;
     let rows = o
-        .rows("select name, type, toString(is_in_primary_key) from system.columns where database = {db:String} and table = {t:String} order by position", &[("db", db), ("t", table)])
+        .rows(
+            "select name, type, toString(is_in_primary_key) from system.columns where database = {db:String} and table = {t:String} order by position",
+            &[("db", db), ("t", table)],
+        )
         .await?;
     Ok(rows.iter().map(|r| ColumnBrief { name: col(r, 0), ty: col(r, 1), primary: truthy(&col(r, 2)), enum_values: None }).collect())
 }
@@ -459,7 +476,16 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &s
                 ("DEFAULT", e) => Some(e),
                 (k, e) => Some(format!("{k} {e}")),
             };
-            TableColumn { name: col(r, 0), nullable: ty.starts_with("Nullable("), ty, default, primary: truthy(&col(r, 4)), references: None, mysql: None, identity: false }
+            TableColumn {
+                name: col(r, 0),
+                nullable: ty.starts_with("Nullable("),
+                ty,
+                default,
+                primary: truthy(&col(r, 4)),
+                references: None,
+                mysql: None,
+                identity: false,
+            }
         })
         .collect();
     let mut indexes = vec![];
@@ -473,7 +499,9 @@ pub(super) async fn table_info(state: &DbState, conn: &Conn, db: &str, table: &s
         }
     }
     // system.data_skipping_indices came in ClickHouse 21.x: before it, none to list
-    let skips = unless_missing(o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await)?;
+    let skips = unless_missing(
+        o.rows("select name, expr, type from system.data_skipping_indices where database = {db:String} and table = {t:String} order by name", &p).await,
+    )?;
     indexes.extend(skips.iter().map(|r| TableIndex::new(col(r, 0), vec![col(r, 1)], col(r, 2), false, false)));
     Ok(TableInfo { columns, indexes, foreign_keys: vec![], kind: None, no_rollback: false })
 }
@@ -484,13 +512,17 @@ pub(super) async fn sizes(state: &DbState, conn: &Conn, db: &str, table: Option<
     let o = state.open::<CHOpen>(conn, "").await?;
     let bytes = |r: &[Option<String>], i: usize| col(r, i).parse::<i64>().unwrap_or(0);
     if let Some(t) = table {
-        let rows = o.rows("select toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} and table = {t:String}", &[("db", db), ("t", t)]).await?;
+        let rows = o
+            .rows(
+                "select toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} and table = {t:String}",
+                &[("db", db), ("t", t)],
+            )
+            .await?;
         let data = rows.first().map_or(0, |r| bytes(r, 0));
         return Ok(Sizes { tables: vec![TableSize::new(t, data, None, None)], ..Default::default() }.biggest_first());
     }
-    let rows = o
-        .rows("select table, toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} group by table", &[("db", db)])
-        .await?;
+    let rows =
+        o.rows("select table, toString(sum(bytes_on_disk)) from system.parts where active and database = {db:String} group by table", &[("db", db)]).await?;
     let tables: Vec<TableSize> = rows.iter().map(|r| TableSize::new(col(r, 0), bytes(r, 1), None, None)).collect();
     // the database is its tables: every part belongs to one
     let database = Some(tables.iter().map(|t| t.total).sum());
@@ -614,7 +646,14 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], token: Cancellat
     for (i, sql) in stmts.iter().enumerate() {
         let query_id = fresh_id();
         // the row limit is the last statement's: the query the person runs
-        let opts = Opts { database: &run.database, query_id: Some(&query_id), session: Some(&session), limit: if i == last { limit } else { None }, timeout_s: run.timeout_s, params: &[] };
+        let opts = Opts {
+            database: &run.database,
+            query_id: Some(&query_id),
+            session: Some(&session),
+            limit: if i == last { limit } else { None },
+            timeout_s: run.timeout_s,
+            params: &[],
+        };
         let a = match race(o.send(sql, &opts, cap, &progress), &token, backstop).await {
             Ok(a) => a?,
             Err(stop) => {
@@ -634,7 +673,9 @@ async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], token: Cancellat
         }
         g.answer(match a.set {
             Some(set) => sql_run::Answer::Rows(set),
-            None => sql_run::Answer::Wrote(a.written, if a.written > 0 { format!("{} written", console::count(a.written as usize, "row")) } else { "Ok.".into() }),
+            None => {
+                sql_run::Answer::Wrote(a.written, if a.written > 0 { format!("{} written", console::count(a.written as usize, "row")) } else { "Ok.".into() })
+            }
         });
     }
     Ok(None)

@@ -89,10 +89,17 @@ pub(in crate::db) fn mysql_default(raw: Option<String>, data_type: &str, extra: 
     }
     if extra.to_lowercase().contains("default_generated") {
         let l = v.to_lowercase();
-        let bare = l.starts_with("current_timestamp") || l.starts_with("now(") || l.starts_with("localtime") || l.starts_with("current_date") || l.starts_with("current_time");
+        let bare = l.starts_with("current_timestamp")
+            || l.starts_with("now(")
+            || l.starts_with("localtime")
+            || l.starts_with("current_date")
+            || l.starts_with("current_time");
         return Some(if bare || v.starts_with('(') { v } else { format!("({v})") });
     }
-    let numeric = matches!(data_type.to_lowercase().as_str(), "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "decimal" | "numeric" | "float" | "double" | "real" | "bit" | "year");
+    let numeric = matches!(
+        data_type.to_lowercase().as_str(),
+        "tinyint" | "smallint" | "mediumint" | "int" | "integer" | "bigint" | "decimal" | "numeric" | "float" | "double" | "real" | "bit" | "year"
+    );
     if numeric || v.starts_with("b'") {
         return Some(v);
     }
@@ -222,7 +229,15 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
         cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect(),
         idx.iter().map(|r| TableIndex::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),
         fks.iter()
-            .map(|r| TableKey::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), col(r, 3), FkTarget { schema: col(r, 4), table: col(r, 5), columns: names_of(&col(r, 6)) }))
+            .map(|r| {
+                TableKey::new(
+                    col(r, 0),
+                    names_of(&col(r, 1)),
+                    col(r, 2),
+                    col(r, 3),
+                    FkTarget { schema: col(r, 4), table: col(r, 5), columns: names_of(&col(r, 6)) },
+                )
+            })
             .collect(),
     );
     for (c, r) in info.columns.iter_mut().zip(&cols) {
@@ -271,7 +286,10 @@ pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool)
             (col(r, 0), col(r, 1), col(r, 2) == "YES", default, Some(my))
         })
         .collect();
-    let indexes = grouped(&idx, 3, 3).into_iter().map(|(h, c)| TableIndex::new(col(h, 0), c, col(h, 1).to_lowercase(), col(h, 2) == "0", col(h, 0) == "PRIMARY")).collect();
+    let indexes = grouped(&idx, 3, 3)
+        .into_iter()
+        .map(|(h, c)| TableIndex::new(col(h, 0), c, col(h, 1).to_lowercase(), col(h, 2) == "0", col(h, 0) == "PRIMARY"))
+        .collect();
     let keys = grouped(&fks, 3, 3)
         .into_iter()
         .map(|(h, c)| {

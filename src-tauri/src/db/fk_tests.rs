@@ -80,7 +80,13 @@ fn build_info_a_column_in_two_keys_takes_the_first() {
         vec![],
         vec![
             TableKey::new("fk_order", strs(&["order_id"]), "orders(id)", "NO ACTION", target("public", "orders", &["id"])),
-            TableKey::new("fk_item", strs(&["order_id", "line_no"]), "order_items(order_id, line_no)", "NO ACTION", target("public", "order_items", &["order_id", "line_no"])),
+            TableKey::new(
+                "fk_item",
+                strs(&["order_id", "line_no"]),
+                "order_items(order_id, line_no)",
+                "NO ACTION",
+                target("public", "order_items", &["order_id", "line_no"]),
+            ),
         ],
     );
     let col = |n: &str| info.columns.iter().find(|c| c.name == n).unwrap_or_else(|| panic!("no column {n}"));

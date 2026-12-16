@@ -166,7 +166,11 @@ fn read_about(c: &Connection) -> Result<About, OrErr> {
     let r = c.query_row(ABOUT, &[])?;
     let product = r.get::<Option<String>>(0)?.map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).unwrap_or_else(|| "Oracle Database".into());
     let version = c.version()?.to_string();
-    Ok(About { server: format!("{product} ({version})"), user: r.get::<Option<String>>(1)?.unwrap_or_default(), schema: r.get::<Option<String>>(2)?.unwrap_or_default() })
+    Ok(About {
+        server: format!("{product} ({version})"),
+        user: r.get::<Option<String>>(1)?.unwrap_or_default(),
+        schema: r.get::<Option<String>>(2)?.unwrap_or_default(),
+    })
 }
 
 /// ABOUT on a fresh session (dial_async's: its call timeout bounds the read), in the console history; the session

@@ -55,7 +55,8 @@ impl LocalStore {
             .get_or_try_init(|| async {
                 let path = crate::paths::config_dir()?.join("ypacapy.db");
                 let opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
-                let pool = SqlitePoolOptions::new().max_connections(2).connect_with(opts).await.map_err(|e| format!("Could not open {}: {e}", path.display()))?;
+                let pool =
+                    SqlitePoolOptions::new().max_connections(2).connect_with(opts).await.map_err(|e| format!("Could not open {}: {e}", path.display()))?;
                 sqlx::raw_sql(SCHEMA).execute(&pool).await.map_err(|e| e.to_string())?;
                 // files from before saved queries kept their variables' values get the column once
                 let has_vars: bool = sqlx::query_scalar("select count(*) > 0 from pragma_table_info('saved') where name = 'vars'")
@@ -70,7 +71,11 @@ impl LocalStore {
                 // file never wipes history
                 if let Some(conns) = crate::conns::load().ok().filter(|c| !c.is_empty()) {
                     let ids = serde_json::to_string(&conns.iter().map(|c| c.id.as_str()).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
-                    sqlx::query("delete from history where conn_id not in (select value from json_each(?))").bind(ids).execute(&pool).await.map_err(|e| e.to_string())?;
+                    sqlx::query("delete from history where conn_id not in (select value from json_each(?))")
+                        .bind(ids)
+                        .execute(&pool)
+                        .await
+                        .map_err(|e| e.to_string())?;
                 }
                 Ok::<_, String>(pool)
             })
@@ -79,20 +84,22 @@ impl LocalStore {
 
     pub async fn add_history(&self, h: HistoryEntry) -> Result<(), String> {
         let p = self.pool().await?;
-        sqlx::query("insert into history (conn_id, conn_name, engine, database, sql, started_at, ms, rows, status, error) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-            .bind(h.conn_id)
-            .bind(h.conn_name)
-            .bind(serde_json::to_value(h.engine).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
-            .bind(h.database)
-            .bind(h.sql)
-            .bind(h.started_at)
-            .bind(h.ms)
-            .bind(h.rows)
-            .bind(h.status)
-            .bind(h.error)
-            .execute(p)
-            .await
-            .map_err(|e| e.to_string())?;
+        sqlx::query(
+            "insert into history (conn_id, conn_name, engine, database, sql, started_at, ms, rows, status, error) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(h.conn_id)
+        .bind(h.conn_name)
+        .bind(serde_json::to_value(h.engine).ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default())
+        .bind(h.database)
+        .bind(h.sql)
+        .bind(h.started_at)
+        .bind(h.ms)
+        .bind(h.rows)
+        .bind(h.status)
+        .bind(h.error)
+        .execute(p)
+        .await
+        .map_err(|e| e.to_string())?;
         sqlx::query("delete from history where id <= (select id from history order by id desc limit 1 offset ?)")
             .bind(HISTORY_MAX)
             .execute(p)

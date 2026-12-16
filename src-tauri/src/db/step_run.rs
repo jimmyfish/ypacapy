@@ -16,8 +16,8 @@ use std::future::Future;
 use super::kinds::{self, Class, OpGuard, WriteKind};
 use super::outcome::Finish;
 use super::*;
-use sql_run::{conclude, Entry};
 pub(in crate::db) use sql_run::Fault;
+use sql_run::{conclude, Entry};
 
 /// The hint under a lost connection when nothing ran before the item that lost it
 const RESEND: &str = "A read is safe to send again; Capy never resends a write on its own.";
@@ -122,7 +122,12 @@ pub(in crate::db) trait Steps {
     }
     fn session(open: &Self::Open, begun: &Begun<'_>) -> impl Future<Output = Result<Self::Session, Fault<Self::Refusal>>> + Send;
     /// sends one item, recorded in the console history as it replies; `write`: it's a write (the history's flag)
-    fn send(open: &Self::Open, session: &mut Self::Session, item: &Self::Item, write: bool) -> impl Future<Output = Result<Self::Reply, Fault<Self::Refusal>>> + Send;
+    fn send(
+        open: &Self::Open,
+        session: &mut Self::Session,
+        item: &Self::Item,
+        write: bool,
+    ) -> impl Future<Output = Result<Self::Reply, Fault<Self::Refusal>>> + Send;
     /// Cancel, the timeout or a lost connection gave up on the run: Redis drops the console's connection, which may
     /// still have the command running
     fn given_up(_open: &Self::Open) -> impl Future<Output = ()> + Send {
@@ -176,7 +181,13 @@ pub(in crate::db) async fn run<S: Steps>(req: RunRequest, conn: &Conn, cx: Ctx<'
     let classes: Vec<Class<KindOf<S>>> = items.iter().map(|i| <S::Guard as OpGuard>::classify(S::guarded(i))).collect();
     if let Some((i, why)) = classes.iter().enumerate().find_map(|(i, c)| if let Class::Refused(why) = c { Some((i, *why)) } else { None }) {
         let title = format!("Capy won't send {}", <S::Guard as OpGuard>::name(S::guarded(&items[i])));
-        return Ok(RunOutcome::Error(RunError { title, message: why.into(), hint: Some(format!("Nothing was sent to {}.", conn.name)), ms: begun.ms(), ..Default::default() }));
+        return Ok(RunOutcome::Error(RunError {
+            title,
+            message: why.into(),
+            hint: Some(format!("Nothing was sent to {}.", conn.name)),
+            ms: begun.ms(),
+            ..Default::default()
+        }));
     }
     let ops = kinds::ops_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
     let targets = kinds::targets_by::<S::Guard>(items.iter().map(S::guarded).zip(&classes));
@@ -264,7 +275,16 @@ async fn steps<S: Steps>(open: &S::Open, begun: &Begun<'_>, items: &[S::Item], c
             let (last, last_reply, _) = replies.last().expect("at least one item");
             let wrote = wrote(*last);
             let affected = if wrote { S::affected(&items[*last], last_reply) } else { None };
-            RunOutcome::Done(RunDone { affected, last_is_query: S::ends_with_rows(wrote, last_reply), sets, messages: infos(messages), ms: elapsed, ddl, server: open.server().to_string(), finish: Finish { limit, ..Default::default() } })
+            RunOutcome::Done(RunDone {
+                affected,
+                last_is_query: S::ends_with_rows(wrote, last_reply),
+                sets,
+                messages: infos(messages),
+                ms: elapsed,
+                ddl,
+                server: open.server().to_string(),
+                finish: Finish { limit, ..Default::default() },
+            })
         }
     };
     (outcome, elapsed)
@@ -289,7 +309,11 @@ mod tests {
 
     #[test]
     fn history_counts_changes_then_documents() {
-        let set = |rows: usize, docs: Option<usize>| ResultSet { rows: vec![vec![]; rows], docs: docs.map(|n| vec![serde_json::Value::Null; n]), ..Default::default() };
+        let set = |rows: usize, docs: Option<usize>| ResultSet {
+            rows: vec![vec![]; rows],
+            docs: docs.map(|n| vec![serde_json::Value::Null; n]),
+            ..Default::default()
+        };
         assert_eq!(doc_rows(&[set(2, None)], &Some(5)), Some(5));
         assert_eq!(doc_rows(&[set(2, Some(7))], &None), Some(7));
         assert_eq!(doc_rows(&[set(2, None)], &None), Some(2));

@@ -3,9 +3,9 @@
 
 use ::redis::ErrorKind as RKind;
 
+use super::cli;
 use super::types::RedisType;
 use super::*;
-use super::cli;
 
 // ---------- A1: lost() ----------
 

@@ -2,10 +2,10 @@
 //! own in the helper. DuckDB's DDL is transactional, so the column editor's statements land all together or not at all.
 
 use super::run::{run_error, DkErr};
-use crate::db::sql_run::RunErr;
 use super::*;
 use crate::db::edits::{save, timed, transaction, Applied, TX};
 use crate::db::sql_run::Failed;
+use crate::db::sql_run::RunErr;
 
 /// The save's session on the file's helper
 struct Save {

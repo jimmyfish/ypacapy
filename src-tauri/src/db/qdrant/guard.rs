@@ -179,12 +179,19 @@ mod tests {
 
     #[test]
     fn ops_name_the_endpoint_or_the_request() {
-        let reqs = parse("POST collections/p/points/delete?wait=true\n{}\nDELETE collections/kb\nPUT collections/p/points\n{}\nPOST collections/p/points/migrate").unwrap();
+        let reqs =
+            parse("POST collections/p/points/delete?wait=true\n{}\nDELETE collections/kb\nPUT collections/p/points\n{}\nPOST collections/p/points/migrate")
+                .unwrap();
         let (ops, unknown) = kinds::ops_of::<QdGuard>(&reqs);
         assert!(!unknown);
         assert_eq!(
             ops,
-            vec![(QdKind::Delete, "points/delete".to_string()), (QdKind::Drop, "DELETE collections/kb".to_string()), (QdKind::Upsert, "PUT points".to_string()), (QdKind::Other, "POST collections/p/points/migrate".to_string())]
+            vec![
+                (QdKind::Delete, "points/delete".to_string()),
+                (QdKind::Drop, "DELETE collections/kb".to_string()),
+                (QdKind::Upsert, "PUT points".to_string()),
+                (QdKind::Other, "POST collections/p/points/migrate".to_string())
+            ]
         );
         assert!(QdKind::any_final(&[QdKind::Delete], &[]));
         assert!(!QdKind::any_final(&[QdKind::Create, QdKind::Settings, QdKind::Other], &[]));

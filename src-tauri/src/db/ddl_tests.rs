@@ -146,10 +146,7 @@ fn one_has_no_heading_and_no_parts() {
 
 #[test]
 fn one_puts_a_blank_line_between_statements_of_several_lines() {
-    let d = one(
-        &["create table t (\n  id int\n);  \n", "comment on table t is 'x';", "create view v as\n  select id from t;"],
-        "Rebuilt from the catalog.",
-    );
+    let d = one(&["create table t (\n  id int\n);  \n", "comment on table t is 'x';", "create view v as\n  select id from t;"], "Rebuilt from the catalog.");
     assert_eq!(d.text, "create table t (\n  id int\n);\n\ncomment on table t is 'x';\n\ncreate view v as\n  select id from t;\n");
     assert!(d.parts.is_empty());
     assert!(!d.text.starts_with("--"));

@@ -126,7 +126,14 @@ struct Verify {
 }
 
 impl ServerCertVerifier for Verify {
-    fn verify_server_cert(&self, end: &CertificateDer<'_>, mid: &[CertificateDer<'_>], name: &ServerName<'_>, ocsp: &[u8], now: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+    fn verify_server_cert(
+        &self,
+        end: &CertificateDer<'_>,
+        mid: &[CertificateDer<'_>],
+        name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
         let r = self.inner.verify_server_cert(end, mid, name, ocsp, now);
         if !matches!(r, Err(rustls::Error::InvalidCertificate(CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. }))) {
             return r;
@@ -149,7 +156,10 @@ impl ServerCertVerifier for Verify {
 
 /// The Host field's names, for the certificate check: "cass.local:9042" → cass.local, "[::1]:9042" → ::1
 pub(super) fn host_names(conn: &Conn) -> Vec<ServerName<'static>> {
-    nodes_of(conn).iter().filter_map(|n| ServerName::try_from(n.rsplit_once(':').map_or(n.as_str(), |(h, _)| h).trim_matches(['[', ']']).to_string()).ok()).collect()
+    nodes_of(conn)
+        .iter()
+        .filter_map(|n| ServerName::try_from(n.rsplit_once(':').map_or(n.as_str(), |(h, _)| h).trim_matches(['[', ']']).to_string()).ok())
+        .collect()
 }
 
 /// TLS on, without checking the certificate at all: signatures are still verified, so the handshake is sound
@@ -157,7 +167,14 @@ pub(super) fn host_names(conn: &Conn) -> Vec<ServerName<'static>> {
 struct NoCheck(Arc<rustls::crypto::CryptoProvider>);
 
 impl ServerCertVerifier for NoCheck {
-    fn verify_server_cert(&self, _: &CertificateDer<'_>, _: &[CertificateDer<'_>], _: &ServerName<'_>, _: &[u8], _: UnixTime) -> Result<ServerCertVerified, rustls::Error> {
+    fn verify_server_cert(
+        &self,
+        _: &CertificateDer<'_>,
+        _: &[CertificateDer<'_>],
+        _: &ServerName<'_>,
+        _: &[u8],
+        _: UnixTime,
+    ) -> Result<ServerCertVerified, rustls::Error> {
         Ok(ServerCertVerified::assertion())
     }
     fn verify_tls12_signature(&self, m: &[u8], c: &CertificateDer<'_>, d: &DigitallySignedStruct) -> Result<HandshakeSignatureValid, rustls::Error> {
@@ -208,7 +225,8 @@ pub(super) fn tls_config(conn: &Conn) -> Result<Option<Arc<rustls::ClientConfig>
     let config = match tls::read_named(&conn.tls_cert, "client certificate")? {
         Some(pem) => {
             // one PEM file holds the client certificate and its key
-            let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(|e| format!("The client certificate file isn't PEM: {e}"))?;
+            let certs: Vec<CertificateDer<'static>> =
+                CertificateDer::pem_slice_iter(&pem).collect::<Result<_, _>>().map_err(|e| format!("The client certificate file isn't PEM: {e}"))?;
             let key = PrivateKeyDer::from_pem_slice(&pem).map_err(|_| tls::needs_key(None))?;
             builder.with_client_auth_cert(certs, key).map_err(|e| format!("The client certificate can't be used: {e}"))?
         }

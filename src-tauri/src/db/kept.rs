@@ -197,7 +197,8 @@ pub(in crate::db) struct Opens(std::sync::Mutex<HashMap<TypeId, Arc<dyn Any + Se
 impl Opens {
     /// `K`'s open ones, made empty on first use
     fn of<K: Kept>(&self) -> Arc<Keep<K::Key, K>> {
-        let any = self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(TypeId::of::<K>()).or_insert_with(|| Arc::new(Keep::<K::Key, K>::default())).clone();
+        let any =
+            self.0.lock().unwrap_or_else(PoisonError::into_inner).entry(TypeId::of::<K>()).or_insert_with(|| Arc::new(Keep::<K::Key, K>::default())).clone();
         any.downcast().expect("the Keep under K's type id is K's")
     }
 }

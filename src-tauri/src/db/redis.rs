@@ -21,7 +21,9 @@ use std::net::SocketAddr;
 
 use ::redis::aio::MultiplexedConnection;
 use ::redis::io::AsyncDNSResolver;
-use ::redis::{AsyncConnectionConfig, RedisFuture, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, TlsCertificates, Value};
+use ::redis::{
+    AsyncConnectionConfig, Client, ClientTlsConfig, ConnectionAddr, IntoConnectionInfo, RedisConnectionInfo, RedisError, RedisFuture, TlsCertificates, Value,
+};
 
 use super::client;
 use super::page::{page_err, DriverErr};
@@ -35,9 +37,9 @@ mod types;
 mod values;
 
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 mod fix_tests;
+#[cfg(test)]
+mod tests;
 
 pub use run::run;
 pub use values::{raw, text};
@@ -218,7 +220,11 @@ impl ShortReply for Value {
 }
 impl ShortReply for String {
     fn short(&self) -> String {
-        if self.len() <= 24 && !self.contains('\n') { self.clone() } else { console::count(self.len(), "byte") }
+        if self.len() <= 24 && !self.contains('\n') {
+            self.clone()
+        } else {
+            console::count(self.len(), "byte")
+        }
     }
 }
 
@@ -250,7 +256,10 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<ROpen, OpenErr
     let wait = conn.connect_wait();
     let name = trimmed(&conn.app_name).unwrap_or_else(|| "ypacapy".into()).replace(char::is_whitespace, "-");
     let open_err = |e: RedisError| OpenErr::new(err_text(&e), lost(&e));
-    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name, via)).await.map_err(|_| OpenErr::new(format!("No answer in {} s", wait.as_secs()), true))?.map_err(open_err)?;
+    let mut browse = tokio::time::timeout(wait, open_one(&client, wait, &name, via))
+        .await
+        .map_err(|_| OpenErr::new(format!("No answer in {} s", wait.as_secs()), true))?
+        .map_err(open_err)?;
     console::sent("PING").run(::redis::cmd("PING").query_async::<Value>(&mut browse), Value::short, err_text).await.map_err(open_err)?;
     let server = server_of(&mut browse).await;
     let db = db_of(conn).map_err(OpenErr::refused)?;

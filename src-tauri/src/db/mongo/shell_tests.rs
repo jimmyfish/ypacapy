@@ -86,13 +86,8 @@ fn collection_methods_keep_their_guard_kind() {
 
 #[test]
 fn db_methods_keep_their_guard_kind() {
-    let table: &[(&str, Option<&str>)] = &[
-        ("getCollectionNames()", None),
-        ("stats()", None),
-        ("getName()", None),
-        ("createCollection('x')", Some("create")),
-        ("dropDatabase()", Some("drop")),
-    ];
+    let table: &[(&str, Option<&str>)] =
+        &[("getCollectionNames()", None), ("stats()", None), ("getName()", None), ("createCollection('x')", Some("create")), ("dropDatabase()", Some("drop"))];
     for (call, want) in table {
         let src = format!("db.{call}");
         assert_eq!(kind_of(&src), *want, "{src}");
@@ -203,5 +198,8 @@ fn a_statement_error_at_the_start() {
     assert_eq!(e.says(src), "Capy doesn't run show. Pick the database in the query line, and see collections in the sidebar at line 1, column 1\nshow dbs\n^");
     let src = "// note\ndb.a.find(); db.b.find()";
     let e = parse_command(src).unwrap_err();
-    assert_eq!(e.says(src), "Capy runs one statement at a time. Select the one to run, or remove the rest at line 2, column 14\ndb.a.find(); db.b.find()\n             ^");
+    assert_eq!(
+        e.says(src),
+        "Capy runs one statement at a time. Select the one to run, or remove the rest at line 2, column 14\ndb.a.find(); db.b.find()\n             ^"
+    );
 }

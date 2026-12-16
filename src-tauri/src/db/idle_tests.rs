@@ -62,12 +62,23 @@ async fn closes(closed: &Closed, want: &[u32]) {
 
 /// A checkout where the connections numbered in `dead` fail their ping, and a dial gives `dialled` (Err: the dial's
 /// error)
-async fn checkout(i: &Idle<Num>, closed: &Closed, wait: Duration, dead: &[u32], dialled: Result<u32, &'static str>, calls: &Calls) -> Result<Lease<Num>, Checkout<&'static str>> {
+async fn checkout(
+    i: &Idle<Num>,
+    closed: &Closed,
+    wait: Duration,
+    dead: &[u32],
+    dialled: Result<u32, &'static str>,
+    calls: &Calls,
+) -> Result<Lease<Num>, Checkout<&'static str>> {
     i.checkout(
         wait,
         async |c: Num| {
             calls.pinged.lock().unwrap().push(c.0);
-            if dead.contains(&c.0) { None } else { Some(c) }
+            if dead.contains(&c.0) {
+                None
+            } else {
+                Some(c)
+            }
         },
         async |permit| {
             calls.dials.fetch_add(1, Ordering::SeqCst);

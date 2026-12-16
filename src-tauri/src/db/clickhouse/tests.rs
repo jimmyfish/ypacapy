@@ -32,7 +32,10 @@ fn lines_become_columns_rows_and_progress() {
     }
     let s = set.unwrap();
     assert_eq!(s.columns.iter().map(|c| c.ty.as_str()).collect::<Vec<_>>(), ["UInt64", "Array(String)", "Map(String, String)", "Float64", "Nullable(String)"]);
-    assert_eq!(s.rows, vec![vec![Some("18446744073709551615".into()), Some(r#"["a","b"]"#.into()), Some(r#"{"k":"v"}"#.into()), Some("0.30000000000000004".into()), None]]);
+    assert_eq!(
+        s.rows,
+        vec![vec![Some("18446744073709551615".into()), Some(r#"["a","b"]"#.into()), Some(r#"{"k":"v"}"#.into()), Some("0.30000000000000004".into()), None]]
+    );
     assert!(s.truncated);
     assert_eq!(a.read, Some(ReadStats { rows: 5, bytes: 40 }));
     assert_eq!(seen, [(5, 10, 40)]);
@@ -85,7 +88,9 @@ async fn test(c: &Conn, pw: Option<String>) -> Result<TestResult, String> {
 }
 
 async fn one(o: &CHOpen, sql: &str) -> Answer {
-    o.send(sql, &Opts { database: "ypacapy_test", timeout_s: 30, ..Default::default() }, 1000, |_, _, _| {}).await.unwrap_or_else(|e| panic!("{sql}: {}", e.text()))
+    o.send(sql, &Opts { database: "ypacapy_test", timeout_s: 30, ..Default::default() }, 1000, |_, _, _| {})
+        .await
+        .unwrap_or_else(|e| panic!("{sql}: {}", e.text()))
 }
 
 /// Needs a local ClickHouse (see ch_conn()): `cargo test clickhouse -- --ignored`
@@ -112,9 +117,16 @@ async fn clickhouse_runs() {
     assert!(w.set.is_none());
 
     // UInt64 past 2^53 and decimals keep every digit; arrays and maps as JSON
-    let a = one(&o, "select toUInt64(18446744073709551615) u, toDecimal128('12345678901234567890.12', 2) d, [1, 2] a, map('k', 'v') m, cast(null as Nullable(String)) n").await;
+    let a = one(
+        &o,
+        "select toUInt64(18446744073709551615) u, toDecimal128('12345678901234567890.12', 2) d, [1, 2] a, map('k', 'v') m, cast(null as Nullable(String)) n",
+    )
+    .await;
     let s = a.set.unwrap();
-    assert_eq!(s.rows[0], vec![Some("18446744073709551615".into()), Some("12345678901234567890.12".into()), Some("[1,2]".into()), Some(r#"{"k":"v"}"#.into()), None]);
+    assert_eq!(
+        s.rows[0],
+        vec![Some("18446744073709551615".into()), Some("12345678901234567890.12".into()), Some("[1,2]".into()), Some(r#"{"k":"v"}"#.into()), None]
+    );
     assert_eq!(s.columns[1].ty, "Decimal(38, 2)");
 
     // the limit setting caps the result only; offset pages
@@ -128,10 +140,13 @@ async fn clickhouse_runs() {
 
     // progress: rows read of the rows expected, and the read total for Messages
     let mut seen = 0;
-    let a = o.send("select count() from numbers_mt(2000000000)", &Opts { timeout_s: 60, ..Default::default() }, 10, |r, t, _| {
-        assert!(r <= t);
-        seen += 1;
-    }).await.unwrap();
+    let a = o
+        .send("select count() from numbers_mt(2000000000)", &Opts { timeout_s: 60, ..Default::default() }, 10, |r, t, _| {
+            assert!(r <= t);
+            seen += 1;
+        })
+        .await
+        .unwrap();
     assert!(seen >= 1);
     assert_eq!(a.read.map(|r| r.rows), Some(2_000_000_000));
 
@@ -150,7 +165,10 @@ async fn clickhouse_runs() {
     assert!(matches!(&e, ChErr::Server(ChServer { code: 47, .. })), "{e:?}");
     let e = o.send("select throwIf(number = 3, 'boom') from numbers(10) settings max_block_size = 1", &Opts::default(), 100, |_, _, _| {}).await.unwrap_err();
     assert!(matches!(&e, ChErr::Server(ChServer { code: 395, .. })), "{e:?}");
-    let e = o.send("select sleepEachRow(1) from numbers(10) settings max_block_size = 1", &Opts { timeout_s: 1, ..Default::default() }, 100, |_, _, _| {}).await.unwrap_err();
+    let e = o
+        .send("select sleepEachRow(1) from numbers(10) settings max_block_size = 1", &Opts { timeout_s: 1, ..Default::default() }, 100, |_, _, _| {})
+        .await
+        .unwrap_err();
     let re = sql_run::error_of(&e, &c, 1, &[], |s| words(s, 1));
     assert_eq!(re.title, "Stopped at the 1 s statement timeout", "{e:?}");
 

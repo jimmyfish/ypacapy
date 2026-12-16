@@ -208,7 +208,10 @@ fn merge_asks_as_merge_and_its_when_clauses() {
                when not matched by target then insert (id, total) values (i.id, i.total) \
                when not matched by source then delete;";
     assert_eq!(kind_set(all, ms), set(&["MERGE", "INSERT", "UPDATE", "DELETE"]));
-    assert_eq!(kind_set("merge into orders as o using incoming as i on o.id = i.id when matched then update set total = i.total;", ms), set(&["MERGE", "UPDATE"]));
+    assert_eq!(
+        kind_set("merge into orders as o using incoming as i on o.id = i.id when matched then update set total = i.total;", ms),
+        set(&["MERGE", "UPDATE"])
+    );
 }
 
 // ---------- statement_at: the statement ⌘↵ runs, in UTF-16 offsets ----------

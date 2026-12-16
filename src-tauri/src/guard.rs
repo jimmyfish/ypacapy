@@ -10,7 +10,9 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use sqlparser::dialect::{ClickHouseDialect, Dialect, DuckDbDialect, GenericDialect, MsSqlDialect, MySqlDialect, OracleDialect, PostgreSqlDialect, SQLiteDialect};
+use sqlparser::dialect::{
+    ClickHouseDialect, Dialect, DuckDbDialect, GenericDialect, MsSqlDialect, MySqlDialect, OracleDialect, PostgreSqlDialect, SQLiteDialect,
+};
 use sqlparser::tokenizer::Token;
 
 #[cfg(test)]
@@ -34,15 +36,15 @@ mod read;
 mod split;
 mod tokens;
 pub(crate) use ask::check_ops;
-pub use ask::{check, check_sql, Approval, Ask, GuardState, Target};
 #[cfg(test)]
 use ask::{asked, target_of, warnings, Warning};
+pub use ask::{check, check_sql, Approval, Ask, GuardState, Target};
 pub use mssql::{top_at, Batch};
 // the batches alone: the run takes them with the guard's reading (`script`)
+pub use dynamodb::PartiqlUnit;
 #[cfg(test)]
 pub use mssql::go_batches;
 use ops::{write_kinds, Row, WriteKind};
-pub use dynamodb::PartiqlUnit;
 pub use oracle::{OraFlavor, OraUnit};
 pub use split::{split, statement_at};
 use tokens::{is_word, Piece};
@@ -445,9 +447,7 @@ impl<T> Lead<T> {
         let mut words = s.iter().filter(|t| matches!(t, Token::Word(_))).peekable();
         for p in self.words {
             match p.strip_suffix('*') {
-                Some(any) => {
-                    while words.next_if(|w| is_word(Some(w), any)).is_some() {}
-                }
+                Some(any) => while words.next_if(|w| is_word(Some(w), any)).is_some() {},
                 None if words.next().is_some_and(|w| is_word(Some(w), p)) => {}
                 None => return false,
             }
@@ -614,11 +614,7 @@ static CLICKHOUSE: EngineGuard = EngineGuard {
     ..plain(&ClickHouseDialect {})
 };
 // DuckDB's own statements (COPY … TO, INSTALL, LOAD, FROM-first, SUMMARIZE …): guard/duckdb.rs
-static DUCKDB: EngineGuard = EngineGuard {
-    lead: duckdb::LEAD,
-    sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), ..PLAIN },
-    ..plain(&DuckDbDialect)
-};
+static DUCKDB: EngineGuard = EngineGuard { lead: duckdb::LEAD, sql: SqlGuard { returns_rows: Some(duckdb::returns_rows), ..PLAIN }, ..plain(&DuckDbDialect) };
 // Cassandra: CQL is read by its words (guard/cassandra.rs); the generic dialect only tokenizes it
 static CASSANDRA: EngineGuard = EngineGuard {
     cut: cassandra::cut,

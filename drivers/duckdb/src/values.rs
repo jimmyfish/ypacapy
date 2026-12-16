@@ -17,7 +17,8 @@ pub(crate) fn type_name(t: &LogicalTypeHandle) -> String {
     if let Some(a) = t.get_alias().filter(|a| !a.is_empty()) {
         return a.to_lowercase();
     }
-    let fields = |t: &LogicalTypeHandle| (0..t.num_children()).map(|i| format!("{} {}", t.child_name(i), type_name(&t.child(i)))).collect::<Vec<_>>().join(", ");
+    let fields =
+        |t: &LogicalTypeHandle| (0..t.num_children()).map(|i| format!("{} {}", t.child_name(i), type_name(&t.child(i)))).collect::<Vec<_>>().join(", ");
     let id = t.id();
     match id {
         T::Boolean => "boolean".into(),

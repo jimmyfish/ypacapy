@@ -15,12 +15,21 @@ fn cloud_ids_point_at_the_cluster() {
 
 #[test]
 fn errors_read_like_dev_tools() {
-    let r = resp(400, r#"{"error":{"root_cause":[{"type":"parsing_exception","reason":"unknown query [match_phrse] did you mean [match_phrase]?"}],"type":"parsing_exception","reason":"x"},"status":400}"#);
+    let r = resp(
+        400,
+        r#"{"error":{"root_cause":[{"type":"parsing_exception","reason":"unknown query [match_phrse] did you mean [match_phrase]?"}],"type":"parsing_exception","reason":"x"},"status":400}"#,
+    );
     assert_eq!(EOpen::says(&r).text, "400 parsing_exception: unknown query [match_phrse] did you mean [match_phrase]?");
     assert_eq!(EOpen::says(&r).reason, "unknown query [match_phrse] did you mean [match_phrase]?");
     let src = "GET customers/_search\n{ \"query\": { \"match_phrse\": { \"a\": \"b\" } } }";
-    assert_eq!(suggested(src, "unknown query [match_phrse] did you mean [match_phrase]?").unwrap(), (src.replace("match_phrse", "match_phrase"), "match_phrase".into()));
-    assert_eq!(titled("unknown query [match_phrse] did you mean any of [match_phrase, match_none]?", "OpenSearch"), "OpenSearch doesn't know the query match_phrse");
+    assert_eq!(
+        suggested(src, "unknown query [match_phrse] did you mean [match_phrase]?").unwrap(),
+        (src.replace("match_phrse", "match_phrase"), "match_phrase".into())
+    );
+    assert_eq!(
+        titled("unknown query [match_phrse] did you mean any of [match_phrase, match_none]?", "OpenSearch"),
+        "OpenSearch doesn't know the query match_phrse"
+    );
     assert_eq!(titled("index [nope] missing", "Elasticsearch"), "Index [nope] missing");
     assert_eq!(EOpen::says(&resp(404, "")).text, "404");
 }
@@ -28,12 +37,21 @@ fn errors_read_like_dev_tools() {
 #[test]
 fn hits_buckets_and_cat_become_tables() {
     let req = |p: &str| rest::req::parse(&format!("GET {p}")).unwrap().remove(0);
-    let (s, note) = shown(&req("orders/_search"), &resp(200, r#"{"took":3,"hits":{"hits":[{"_id":"1","_source":{"status":"paid","customer":{"email":"a@x"}}},{"_id":"2","_source":{"total":5}}]}}"#));
+    let (s, note) = shown(
+        &req("orders/_search"),
+        &resp(200, r#"{"took":3,"hits":{"hits":[{"_id":"1","_source":{"status":"paid","customer":{"email":"a@x"}}},{"_id":"2","_source":{"total":5}}]}}"#),
+    );
     let names: Vec<&str> = s.columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["_id", "status", "customer.email", "total"]);
     assert_eq!(s.rows[1], vec![Some("2".into()), None, None, Some("5".into())]);
     assert!(note.is_none());
-    let (s, note) = shown(&req("orders/_search"), &resp(200, r#"{"hits":{"total":{"value":0},"hits":[]},"aggregations":{"by_day":{"buckets":[{"key_as_string":"2026-11-07","key":1,"doc_count":412,"revenue":{"value":48210.5}}]}}}"#));
+    let (s, note) = shown(
+        &req("orders/_search"),
+        &resp(
+            200,
+            r#"{"hits":{"total":{"value":0},"hits":[]},"aggregations":{"by_day":{"buckets":[{"key_as_string":"2026-11-07","key":1,"doc_count":412,"revenue":{"value":48210.5}}]}}}"#,
+        ),
+    );
     let names: Vec<&str> = s.columns.iter().map(|c| c.name.as_str()).collect();
     assert_eq!(names, ["key_as_string", "key", "doc_count", "revenue"]);
     assert_eq!(s.rows[0][3].as_deref(), Some("48210.5"));
@@ -62,14 +80,18 @@ async fn one(o: &EOpen, src: &str) -> (Req, Resp) {
 #[tokio::test]
 #[ignore]
 async fn elastic_live() {
-    let conn: Conn = serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none" })).unwrap();
+    let conn: Conn =
+        serde_json::from_value(json!({ "id": "t", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none" })).unwrap();
     let t = rest::test::<EOpen>(&conn, None).await.expect("test");
     assert!(t.server.contains(", cluster "), "{}", t.server);
     let o = <EOpen as RestClient>::connect(&conn, None).await.expect("connect");
     assert!(o.server.starts_with("Elasticsearch") || o.server.starts_with("OpenSearch"), "{}", o.server);
 
     // TLS on, to a cluster that speaks plain HTTP: the error says so
-    let tls: Conn = serde_json::from_value(json!({ "id": "t2", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none", "tls": "on" })).unwrap();
+    let tls: Conn = serde_json::from_value(
+        json!({ "id": "t2", "name": "local", "engine": "elasticsearch", "host": "localhost", "port": 9200, "auth": "none", "tls": "on" }),
+    )
+    .unwrap();
     let e = <EOpen as RestClient>::connect(&tls, None).await.err().expect("TLS to plain HTTP fails");
     assert!(e.message.contains("plain HTTP"), "{}", e.message);
 
@@ -103,7 +125,17 @@ async fn elastic_live() {
     assert!(suggested(src, &s.reason).unwrap().0.contains("\"match_phrase\""), "{}", s.text);
 
     // paging past 10,000: from and size refuse; search_after from the last hit's sort goes on
-    let page = |from: u64, after: Option<Value>| SearchRequest { id: "t".into(), index: "capy_events".into(), query: None, sort: Some(r#"[{ "seq": "asc" }]"#.into()), source: None, size: 1000, from, after, label: None };
+    let page = |from: u64, after: Option<Value>| SearchRequest {
+        id: "t".into(),
+        index: "capy_events".into(),
+        query: None,
+        sort: Some(r#"[{ "seq": "asc" }]"#.into()),
+        source: None,
+        size: 1000,
+        from,
+        after,
+        label: None,
+    };
     assert!(search_body(&page(9500, None)).is_err());
     let v = o.http.read(Method::POST, "capy_events/_search", Some(search_body(&page(9000, None)).unwrap())).await.unwrap();
     let hits = v.pointer("/hits/hits").and_then(Value::as_array).unwrap();

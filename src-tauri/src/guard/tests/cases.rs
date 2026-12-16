@@ -275,7 +275,10 @@ fn each_engine_lists_its_kinds() {
     }
     assert!(names(OR).contains(&"PL/SQL block") && names(OR).contains(&"PURGE") && names(OR).contains(&"FLASHBACK"));
     // in What to protect's order, whatever order the engine's list is written in
-    assert_eq!(names(OR), ["INSERT", "UPDATE", "DELETE", "PL/SQL block", "MERGE", "PURGE", "FLASHBACK", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"]);
+    assert_eq!(
+        names(OR),
+        ["INSERT", "UPDATE", "DELETE", "PL/SQL block", "MERGE", "PURGE", "FLASHBACK", "ALTER", "DROP", "TRUNCATE", "CREATE", "GRANT", "REVOKE"]
+    );
     // the engines read as ops list their own kinds, and the guard never reads their text as SQL
     assert_eq!(names(Engine::Mongo)[..3], ["insert", "update", "delete"]);
     assert_eq!(names(Engine::Opensearch), names(Engine::Elasticsearch));

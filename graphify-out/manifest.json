@@ -78,9 +78,9 @@
     "semantic_hash": "4796d6d5cd4fa52037d5befad938f05f"
   },
   "src-tauri/src/paths.rs": {
-    "mtime": 1797238611.786184,
-    "seen": 1797245475.580991,
-    "ast_hash": "9893e5b9b84440604cb71e7d50a7e0b4",
+    "mtime": 1797329405.1114557,
+    "seen": 1797329425.8790662,
+    "ast_hash": "135fe5f08c29b0ea762cc483422a293c",
     "semantic_hash": ""
   },
   "src-tauri/src/settings.rs": {
@@ -102,9 +102,9 @@
     "semantic_hash": ""
   },
   "src/App.tsx": {
-    "mtime": 1797317112.8897812,
-    "seen": 1797317629.098846,
-    "ast_hash": "93a379460e664398c9037958a9678871",
+    "mtime": 1797329400.7348678,
+    "seen": 1797329401.701211,
+    "ast_hash": "9cb7bbe6a88743bcb90eafa1e00adc88",
     "semantic_hash": ""
   },
   "src/components/ConnTile.tsx": {
@@ -1242,21 +1242,21 @@
     "semantic_hash": "8fda8e7043dd58c072e4b1594d3e7c30"
   },
   "src-tauri/src/db/duckdb.rs": {
-    "mtime": 1797317238.6829262,
-    "seen": 1797317629.0958312,
-    "ast_hash": "355c5cb9e7e2fb772f450452f0a77534",
+    "mtime": 1797329510.7642958,
+    "seen": 1797329588.710068,
+    "ast_hash": "94d976d06668bf44e5bf7e99e19bb5cd",
     "semantic_hash": ""
   },
   "src-tauri/src/db/duckdb/run.rs": {
-    "mtime": 1797317206.586268,
-    "seen": 1797317629.095834,
-    "ast_hash": "caaddef106d9115d8ad24655ec1a9c59",
+    "mtime": 1797329537.6078026,
+    "seen": 1797329588.7101061,
+    "ast_hash": "2ec5568fde9ab5099b414956243f8366",
     "semantic_hash": ""
   },
   "src-tauri/src/db/duckdb/tests.rs": {
-    "mtime": 1797317221.1590147,
-    "seen": 1797317629.095834,
-    "ast_hash": "2daafc522d04bd3c109d64eef490e8c0",
+    "mtime": 1797329574.458215,
+    "seen": 1797329588.7101068,
+    "ast_hash": "9db563d41e2f1323fd289a26f6b481c2",
     "semantic_hash": ""
   },
   "src-tauri/src/guard/duckdb.rs": {
@@ -1272,9 +1272,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/db/duckdb/edits.rs": {
-    "mtime": 1797317206.5866225,
-    "seen": 1797317629.095833,
-    "ast_hash": "e3a39fd03f0976f9cac612260e1bc3e9",
+    "mtime": 1797329548.2211082,
+    "seen": 1797329588.710088,
+    "ast_hash": "06b4be4996ab2626dd30c5d03963810a",
     "semantic_hash": ""
   },
   "src-tauri/src/db/erd/duckdb.rs": {
@@ -1380,9 +1380,9 @@
     "semantic_hash": ""
   },
   "src/components/ConnTest.tsx": {
-    "mtime": 1797317158.8199093,
-    "seen": 1797317629.099097,
-    "ast_hash": "1d00cf8b65c208de3a8792e58f32916c",
+    "mtime": 1797329400.7351544,
+    "seen": 1797329401.702589,
+    "ast_hash": "2fff2c1a384762d016379c6a1095858c",
     "semantic_hash": ""
   },
   "src/components/ConnTls.tsx": {
@@ -1644,9 +1644,9 @@
     "semantic_hash": ""
   },
   "src-tauri/src/paths_tests.rs": {
-    "mtime": 1796643256.911604,
-    "seen": 1796662794.861273,
-    "ast_hash": "c90971267e10bd4a7ebdd0ecbf12404e",
+    "mtime": 1797329410.1417165,
+    "seen": 1797329425.879067,
+    "ast_hash": "c40ce76336a2aa1ede2c983c1155a4aa",
     "semantic_hash": ""
   },
   "src/components/ConnBlocks.tsx": {
@@ -1692,9 +1692,9 @@
     "semantic_hash": ""
   },
   "src/components/RunBody.tsx": {
-    "mtime": 1797317116.9342766,
-    "seen": 1797317629.099743,
-    "ast_hash": "d92d035a4a74d7022ffd62e6962e7cb3",
+    "mtime": 1797329400.7353404,
+    "seen": 1797329401.70323,
+    "ast_hash": "26944856b7b961171b3033ab38dffcbd",
     "semantic_hash": ""
   },
   "src/lib/connDefaults.ts": {
@@ -2448,9 +2448,9 @@
     "semantic_hash": ""
   },
   "src/components/SchemaSide.tsx": {
-    "mtime": 1797317142.7453754,
-    "seen": 1797317629.0997581,
-    "ast_hash": "fdfe688e4277aa62915a804cc2340e24",
+    "mtime": 1797329400.7359655,
+    "seen": 1797329401.703258,
+    "ast_hash": "371c551dadbfdc90b90b3fb29d822f7e",
     "semantic_hash": ""
   },
   "src/lib/engine/cassandra.ts": {
@@ -4824,9 +4824,9 @@
     "semantic_hash": ""
   },
   "drivers/duckdb-proto/src/lib.rs": {
-    "mtime": 1797316978.7021062,
-    "seen": 1797317629.095038,
-    "ast_hash": "f2f518e41f54c9449f8eb16ec6a1a381",
+    "mtime": 1797329408.3814065,
+    "seen": 1797329425.875298,
+    "ast_hash": "4c9de417afe47525a50365aff79d5558",
     "semantic_hash": ""
   },
   "drivers/duckdb/Cargo.toml": {
@@ -4836,9 +4836,9 @@
     "semantic_hash": ""
   },
   "drivers/duckdb/src/lib.rs": {
-    "mtime": 1797317986.6932578,
-    "seen": 1797324812.1433861,
-    "ast_hash": "6638d67e2cc4b9b4a2abc195529e0b64",
+    "mtime": 1797329408.3817356,
+    "seen": 1797329425.87533,
+    "ast_hash": "2905b8ff9cf488d271e6f79ec4fa018b",
     "semantic_hash": ""
   },
   "drivers/duckdb/src/main.rs": {
@@ -4854,51 +4854,51 @@
     "semantic_hash": ""
   },
   "drivers/duckdb/tests/protocol.rs": {
-    "mtime": 1797318160.3926246,
-    "seen": 1797324812.14342,
-    "ast_hash": "b47c39e81e039f24961195448a37c9a2",
+    "mtime": 1797329417.3443732,
+    "seen": 1797329425.875366,
+    "ast_hash": "91825209737dd4071a51f49f643ef477",
     "semantic_hash": ""
   },
   "src-tauri/src/drivers.rs": {
-    "mtime": 1797318084.6069524,
-    "seen": 1797324812.146709,
-    "ast_hash": "12c61887601cd8c77e2ad7f4d60bf6e8",
+    "mtime": 1797329425.1319048,
+    "seen": 1797329425.878565,
+    "ast_hash": "a4ede58539118a615d8c7fc5f41fa8b1",
     "semantic_hash": ""
   },
   "src-tauri/src/drivers_tests.rs": {
-    "mtime": 1797318177.703334,
-    "seen": 1797324812.14671,
-    "ast_hash": "997444900ecba057b4ec46755bb7b943",
+    "mtime": 1797329393.2645717,
+    "seen": 1797329401.700511,
+    "ast_hash": "ebed7a4dad8c916c4877d8e0b66ea9a2",
     "semantic_hash": ""
   },
   "src/components/DriverInstall.tsx": {
-    "mtime": 1797317212.7559187,
-    "seen": 1797317629.0992918,
-    "ast_hash": "2fd75e85977956ef677401b06889cc7f",
+    "mtime": 1797329400.7366765,
+    "seen": 1797329401.702789,
+    "ast_hash": "f9eb253c4792ac18f96af9219b0afe0a",
     "semantic_hash": ""
   },
   "src/components/settings/DriversPane.tsx": {
-    "mtime": 1797318084.6074312,
-    "seen": 1797324812.148866,
-    "ast_hash": "e164cfb380b8e8428f0c5d5e78ea254b",
+    "mtime": 1797329400.7369273,
+    "seen": 1797329401.703583,
+    "ast_hash": "9031f847587301bacd42fe4af3f46f59",
     "semantic_hash": ""
   },
   "src/drivers.ts": {
-    "mtime": 1797318084.6072125,
-    "seen": 1797324812.14893,
-    "ast_hash": "7281b93dcd445bf393d7ede69e9990d6",
+    "mtime": 1797329400.734586,
+    "seen": 1797329401.703647,
+    "ast_hash": "b68fb8466b66e1694ba6643501f89a21",
     "semantic_hash": ""
   },
   "src/lib/driverApi.ts": {
-    "mtime": 1797318084.6070492,
-    "seen": 1797324812.149327,
-    "ast_hash": "01efd588c89fb0b4231b193893d542e2",
+    "mtime": 1797329400.7342176,
+    "seen": 1797329401.7040188,
+    "ast_hash": "2e60fa2cd7057d980c4fe20ce01e6e66",
     "semantic_hash": ""
   },
   "tests/driverApi.test.ts": {
-    "mtime": 1797317020.984938,
-    "seen": 1797317629.101818,
-    "ast_hash": "573b54c2214c58b6bbf498022fe12ba7",
+    "mtime": 1797329400.7362554,
+    "seen": 1797329401.7053618,
+    "ast_hash": "8008b861edda86786e2e4e77a705efc5",
     "semantic_hash": ""
   },
   ".hallmark/preview/driver.html": {
@@ -4923,6 +4923,12 @@
     "mtime": 1797317973.3817015,
     "seen": 1797324812.143421,
     "ast_hash": "6375704a8f325e0dece5c8b6d9b85199",
+    "semantic_hash": ""
+  },
+  "src-tauri/src/db/duckdb/helper.rs": {
+    "mtime": 1797329486.1394625,
+    "seen": 1797329492.04785,
+    "ast_hash": "c6e572000cd3ce71682eb9c46253b93b",
     "semantic_hash": ""
   }
 }

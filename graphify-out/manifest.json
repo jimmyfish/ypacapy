@@ -1506,10 +1506,10 @@
     "semantic_hash": ""
   },
   "biome.json": {
-    "mtime": 1796643256.869981,
-    "seen": 1796662794.861099,
-    "ast_hash": "eef89a29aefedce1f2469ff9ade10732",
-    "semantic_hash": "eef89a29aefedce1f2469ff9ade10732"
+    "mtime": 1797405203.1933303,
+    "seen": 1797405209.851095,
+    "ast_hash": "0756f19daef4d3e72647f1d663e4c7a8",
+    "semantic_hash": ""
   },
   "dev/check-version.ts": {
     "mtime": 1796643256.8704374,
@@ -4932,9 +4932,9 @@
     "semantic_hash": ""
   },
   ".claude/biome-css/biome.json": {
-    "mtime": 1797402551.047689,
-    "seen": 1797402557.4397671,
-    "ast_hash": "4b4f4f29e1bb40e9ea3465f383957ed3",
+    "mtime": 1797405195.6680825,
+    "seen": 1797405209.850956,
+    "ast_hash": "183ac72e8b5ceabfb43f14fa847df9d8",
     "semantic_hash": ""
   },
   ".claude/settings.json": {

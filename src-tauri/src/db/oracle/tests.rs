@@ -248,9 +248,9 @@ async fn oracle_runs() {
     let me = c.user.clone().unwrap().to_uppercase();
 
     // Test signs in and names the server
-    let t = test(&c, Some(pw.clone())).await.unwrap();
+    let t = client::test::<OrOpen>(&c, Some(pw.clone())).await.unwrap();
     assert!(t.server.starts_with("Oracle"), "{}", t.server);
-    assert!(test(&c, Some("not-the-password".into())).await.is_err());
+    assert!(client::test::<OrOpen>(&c, Some("not-the-password".into())).await.is_err());
 
     let state = opened(&c, &pw).await.unwrap();
     // the tree: the user's own schema is there, and the query line starts in it

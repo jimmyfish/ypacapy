@@ -56,6 +56,7 @@ pub(super) fn vector_of(text: &str) -> Result<Value, PageErr> {
 
 /// browse: a scroll in id order; similar: near a point's own vector; vector: near a pasted one
 #[derive(Deserialize, Clone, Copy, PartialEq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "QdPointsMode"))]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
     Browse,
@@ -64,6 +65,7 @@ pub enum Mode {
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "QdPointsReq", optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct PointsRequest {
     pub(super) id: String,
@@ -91,19 +93,23 @@ pub struct PointsRequest {
     #[serde(default)]
     pub(super) offset: u64,
     /// Browse: next_page_offset from the page before; none for the first
+    #[cfg_attr(test, ts(optional, type = "unknown"))]
     pub(super) cursor: Option<Value>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "QdPointsPage"))]
 #[serde(rename_all = "camelCase")]
 pub struct PointsPage {
     /// the points as a table (id, score, the payload flattened, a vector as its size); docs are the points as
     /// Qdrant sent them
     set: ResultSet,
     /// Browse: where the next page starts; none at the end (or with an order, which Qdrant doesn't page)
+    #[cfg_attr(test, ts(type = "unknown"))]
     next: Option<Value>,
     /// the request as sent, for Open as a request
     path: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
     body: Value,
     /// Qdrant's own time, in seconds
     time: Option<f64>,

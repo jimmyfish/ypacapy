@@ -1,4 +1,18 @@
 /* App.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
+/* React mounts into #root: it must carry the window height down to .app, or the panel sizes to its content */
+#root {
+  height: 100%;
+}
+/* the shell: rail + panel, under the title strip */
+.app {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  grid-template-rows: 40px minmax(0, 1fr);
+  height: 100%;
+}
+.app > .panel {
+  margin-top: 0;
+}
 /* compact icon-only rail: labels live in tooltips and aria-labels */
 .rail {
   display: flex;
@@ -15,6 +29,7 @@
   margin-bottom: var(--space-xs);
   border-radius: var(--radius-control);
   background: var(--color-paper);
+  color: var(--color-link);
 }
 .rail-item {
   display: grid;
@@ -109,9 +124,6 @@
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
-.ptab--project {
-  padding: 0 var(--space-2xs) 0 0;
-}
 .ptab-main {
   display: inline-flex;
   align-items: center;
@@ -167,9 +179,6 @@
 /* ======================================================================
    ypacapy: what a database tool adds to the shared kit. Only tokens; no literal colours.
    ====================================================================== */
-.rail-mark {
-  color: var(--color-link);
-}
 .boot {
   height: 100%;
   background: var(--color-canvas);
@@ -184,6 +193,7 @@ body.col-resizing * {
    glance: every open connection tab is filled with its tint; the active one adds a ring and a solid tile in the
    connection colour. --fg / --bg sit on the tab (App.tsx) and match the tile's own, so tab, ring and tile are one colour. */
 .ptab--project {
+  padding: 0 var(--space-2xs) 0 0;
   background: var(--bg);
   color: var(--fg);
 }
@@ -237,4 +247,16 @@ body.col-resizing * {
   .panel > .sidebar {
     transition: none;
   }
+}
+.toast {
+  position: fixed;
+  bottom: var(--space-lg);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: var(--z-toast);
+  padding: var(--space-xs) var(--space-md);
+  border-radius: var(--radius-control);
+  background: var(--color-ink);
+  color: var(--color-paper);
+  box-shadow: 0 8px 24px var(--color-shadow);
 }

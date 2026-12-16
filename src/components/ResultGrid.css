@@ -45,6 +45,10 @@ th[aria-sort="ascending"] .sort-ico,
 th[aria-sort="descending"] .sort-ico {
   opacity: 1;
 }
+th[aria-sort="ascending"] .sort-ico,
+th[aria-sort="descending"] .sort-ico {
+  color: var(--color-link);
+}
 .th-btn:hover {
   color: var(--color-link);
 }

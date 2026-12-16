@@ -48,6 +48,8 @@ pub struct SOpen {
     idle: Idle<MsClient>,
     /// "SQL Server 2022 (16.0.4135.4)"
     pub server: String,
+    /// "Developer Edition (64-bit)", as connecting read it: Test's
+    edition: String,
 }
 
 /// One client taken from a connection's pool; it goes back when the lease ends, unless it was spoiled (lost, cut off
@@ -60,7 +62,7 @@ impl SOpen {
     pub(super) fn new(cfg: Config, named: bool, tunnel: Option<Arc<Tunnel>>, wait: Duration, first: MsClient, server: String) -> SOpen {
         let idle = Idle::new(CLIENTS, CLIENTS, STALE);
         idle.seed(first);
-        SOpen { cfg, named, tunnel, wait, idle, server }
+        SOpen { cfg, named, tunnel, wait, idle, server, edition: String::new() }
     }
 
     /// A client of its own for a catalog read: once one of CLIENTS is free (waiting `wait` at most), an idle one that
@@ -231,11 +233,15 @@ impl Kept for SOpen {
         let named = named(conn);
         let wait = conn.connect_wait();
         let mut client = dial(&cfg, named, tunnel.as_deref(), wait).await.map_err(|e| open_err(&e))?;
-        let server = version(&mut client).await.map_err(|e| open_err(&e))?.0;
-        Ok(SOpen::new(cfg, named, tunnel, wait, client, server))
+        let (server, edition) = version(&mut client).await.map_err(|e| open_err(&e))?;
+        Ok(SOpen { edition, ..SOpen::new(cfg, named, tunnel, wait, client, server) })
     }
     fn server(&self) -> &str {
         &self.server
+    }
+    /// New connection > Test: the server's version and edition
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        Ok((if self.edition.is_empty() { self.server.clone() } else { format!("{}, {}", self.server, self.edition) }, None))
     }
     /// `select 1` on one idle client. One that doesn't answer is dropped and a fresh one tried, to tell a stale
     /// session from a server that's gone. A pool with every client busy says nothing.
@@ -327,18 +333,6 @@ fn msg_head(t: &tiberius::error::TokenError) -> String {
 
 // ---------- connections ----------
 
-/// New connection > Test: one client, the server's version and edition, closed again
-pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let tunnel = tunnel(conn).await?;
-    let cfg = config(conn, "", password);
-    let mut c = dial(&cfg, named(conn), tunnel.as_deref(), conn.connect_wait()).await.map_err(|e| connect_err(&e))?;
-    let (server, edition) = version(&mut c).await.map_err(|e| connect_err(&e))?;
-    let ms = t.elapsed().as_millis() as u64;
-    let _ = c.close().await;
-    Ok(TestResult { server: if edition.is_empty() { server } else { format!("{server}, {edition}") }, ms, note: None, mismatch: None })
-}
-
 pub(super) async fn open_info(state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
     let open = state.open::<SOpen>(conn, database).await?;
     // the person's databases first, then master, model, msdb and tempdb
@@ -373,7 +367,7 @@ pub(in crate::db) struct Mssql;
 impl EngineDriver for Mssql {
     type Open = SOpen;
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        test(conn, password).await
+        client::test::<SOpen>(conn, password).await
     }
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         open_info(state, conn, database).await

@@ -1,11 +1,11 @@
-import { api } from "../lib/api";
+import { api, errText } from "../lib/api";
 import { family } from "../lib/engines";
 import { lostRun, type Approval, type RunOutcome } from "../types";
 import { askGuard, failed, lostRunLink, uid } from "./kit";
 import type { Ctx, State, WriteWhat } from "./types";
 
 /** The writes ypacapy builds for you (a document's, a key's, a REST engine's), each through the write guard. */
-export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRestTree }: Ctx): Pick<State, "restWrite" | "writeDoc" | "deleteKey" | "writeKey"> => {
+export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRestTree }: Ctx): Pick<State, "applyEdits" | "restWrite" | "writeDoc" | "deleteKey" | "writeKey"> => {
   /**
    * A write ypacapy makes for you (a document's or a key's save, a point's delete, a payload index), through the
    * write guard: when it asks, the ask opens and the write runs again with the approval. The run's outcome when it
@@ -28,6 +28,14 @@ export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRe
     return out;
   };
   return {
+    /** a grid's edits, a table's ALTERs, a CSV import (see State.applyEdits) */
+    async applyEdits(connId, req) {
+      const out = await api
+        .applyEdits({ connId, ...req })
+        .catch((e): Awaited<ReturnType<typeof api.applyEdits>> => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
+      if (out.kind === "error" && lostRun(out)) patchSession(connId, lostRunLink);
+      return out;
+    },
     async restWrite(connId, cmd, what) {
       const out = await guardedWrite(connId, { sql: cmd, label: what.label }, what);
       if (typeof out !== "object") return out;

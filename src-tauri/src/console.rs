@@ -35,7 +35,9 @@ pub fn emit<S: Serialize + Clone>(event: &str, payload: S) {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "ConsoleWho"))]
+#[serde(rename_all = "lowercase")]
 pub enum Who {
     /// a statement the person typed in a query or console tab
     You,
@@ -43,16 +45,9 @@ pub enum Who {
     App,
 }
 
-impl Who {
-    fn as_str(self) -> &'static str {
-        match self {
-            Who::You => "you",
-            Who::App => "app",
-        }
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "ConsoleFlag"))]
+#[serde(rename_all = "lowercase")]
 pub enum Flag {
     Err,
     /// changed data or structure, and it worked
@@ -60,17 +55,6 @@ pub enum Flag {
     Ping,
     /// cancelled or timed out
     Cancel,
-}
-
-impl Flag {
-    fn as_str(self) -> &'static str {
-        match self {
-            Flag::Err => "err",
-            Flag::Write => "write",
-            Flag::Ping => "ping",
-            Flag::Cancel => "cancel",
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -131,21 +115,24 @@ impl Started {
 
 /// The `console-entry` payload; the frontend codes against these names
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "ConsoleEntry"))]
 #[serde(rename_all = "camelCase")]
 pub struct Entry {
     pub conn_id: String,
     /// ms since the epoch when the statement started
     pub at: i64,
     /// "you" or "app"
-    pub who: &'static str,
+    pub who: Who,
     pub what: String,
     pub text: String,
     pub result: String,
     pub ms: f64,
     /// err, write, ping or cancel; absent when none
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub flag: Option<&'static str>,
+    #[cfg_attr(test, ts(optional))]
+    pub flag: Option<Flag>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub error: Option<String>,
 }
 
@@ -261,12 +248,12 @@ impl Log {
         let e = Entry {
             conn_id,
             at: self.started.at,
-            who: who.as_str(),
+            who,
             what,
             text: self.text,
             result: self.result,
             ms: self.ms.unwrap_or_else(|| self.started.ms()),
-            flag: self.flag.map(Flag::as_str),
+            flag: self.flag,
             error: self.error,
         };
         let _ = app.emit("console-entry", e);

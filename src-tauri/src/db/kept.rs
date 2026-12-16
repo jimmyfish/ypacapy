@@ -229,6 +229,11 @@ pub(in crate::db) trait Kept: Send + Sync + Sized + 'static {
     fn server(&self) -> &str;
     /// one heartbeat check: Some(answered), None when there was nothing to ask (every client busy with a run)
     fn beat(&self) -> impl Future<Output = Option<bool>> + Send;
+    /// Test's read once connected, timed with the connect (client::test): what the server is, and a note ("4
+    /// collections"). By default what connecting read, with no note.
+    fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send {
+        std::future::ready(Ok((self.server().to_string(), None)))
+    }
     /// what closing does besides forgetting them (a run still holding one keeps it until it ends)
     fn closed(_gone: Vec<Arc<Self>>) {}
 }

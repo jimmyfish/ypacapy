@@ -1,14 +1,14 @@
 import "./ColumnEditor.css";
 import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useStore } from "../store";
-import { api, errText } from "../lib/api";
+import { api } from "../lib/api";
 import { alterDialect, alterLock, atomicLine, landsPartly, alterStatements, alterText, alterWarnings, changeCount, changed, draftsOf, locked, newDraft, noDrop, problems, type ColDraft, type ColField } from "../lib/alter";
 import { ENGINE_NAME, caps } from "../lib/caps";
 import { family } from "../lib/engines";
 import { outcomeOf } from "../lib/runState";
 import { qualified } from "../lib/sql";
 import { useModKey } from "../lib/useRunKey";
-import { lostRun, type Approval, type Ask, type Conn, type RunOutcome, type TableTab } from "../types";
+import { lostRun, type Approval, type Ask, type Conn, type TableTab } from "../types";
 import { Info, Key, Link, Plus, Shredder, Undo2, X, ico } from "./Icon";
 import { keyLabel } from "../lib/platform";
 import { TypeField } from "./TypeField";
@@ -80,11 +80,9 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
     const apply = async (approval: Approval) => {
       setApplying(true);
       const session = useStore.getState().sessions[conn.id];
-      const out: RunOutcome = await api
-        .applyEdits({ connId: conn.id, database: session?.database, statements, approval, ddl: true, table: tab.table })
-        .catch((e) => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
-      setApplying(false);
       // Strict and locked (or a wrong passphrase): the ask opens again, with the reason
+      const out = await useStore.getState().applyEdits(conn.id, { database: session?.database, statements, approval, ddl: true, table: tab.table });
+      setApplying(false);
       if (out.kind === "ask") return open(out);
       const now = useStore.getState();
       /** the table changed: the drafts go, its columns, the tree and the rows read before (with the old columns, so

@@ -482,9 +482,11 @@ impl<'a> SqlRun<'a> {
     /// later pages read a page at a time. Once the guard lets it through: its cancel token and clock, the connection
     /// (the open `O` kept under `key`, the database picked or "" for the connection's own; one that doesn't open is
     /// Failed::Connect), the statements on it (`run_on`, under the token; the first statement's clock starts as it's
-    /// called), then `finish`. `then` reads what the engine adds to the outcome off the run; the server's version is
-    /// always the open connection's (the engine's name when it never opened). `word` words the server's errors, given
-    /// the engine's own part of what the run gathered.
+    /// called). After the statements (the guard from `start` dropped): the console history of what was `sent` (None:
+    /// the text as written), the outcome and History. `then` reads what the engine adds to the outcome off the run; the
+    /// server's version is always the open connection's (the engine's name when it never opened). A failed connect and
+    /// a lost connection are worded here, and Messages gets the lines the run gave before an error; `word` words the
+    /// server's errors, given the engine's own part of what the run gathered.
     #[allow(clippy::too_many_arguments)]
     pub async fn execute<O: Kept, E: RunErr, X>(
         mut self,
@@ -511,23 +513,6 @@ impl<'a> SqlRun<'a> {
         drop(running);
         let f = then(&ran, &mut g);
         let server = open.ok().map(|o| o.server().to_string());
-        Ok(self.finish(sent, ran, g, f, server, word).await)
-    }
-
-    /// After the statements (the guard from `start` dropped): the console history of what was `sent` (None: the
-    /// text as written), the outcome and History. `server`: what the open connection says it is (None: it never
-    /// opened, the engine's name). A failed connect and a lost connection are worded here, and Messages gets the
-    /// lines the run gave before an error; `word` words the server's errors.
-    #[allow(clippy::too_many_arguments)]
-    pub async fn finish<E: RunErr, X>(
-        self,
-        sent: Option<&str>,
-        ran: Ran<Failed<E>>,
-        g: Gathered<X>,
-        f: Finish,
-        server: Option<String>,
-        word: impl FnOnce(&E::Server, &X) -> RunError,
-    ) -> RunOutcome {
         let ms = self.t.elapsed().as_millis() as u64;
         let Gathered { col, notes, own } = g;
         if console::on() {
@@ -559,7 +544,7 @@ impl<'a> SqlRun<'a> {
             Err(Failed::Run(e)) => Ok(RunOutcome::Error(error_of(&e, self.conn, ms, &notes, |s| word(s, &own)))),
         };
         let entry = self.history.then_some(Entry { database: self.database, text: self.text, started_at: self.started_at, rows: sql_rows });
-        conclude(self.cx, self.conn, ms, ended, entry).await
+        Ok(conclude(self.cx, self.conn, ms, ended, entry).await)
     }
 }
 

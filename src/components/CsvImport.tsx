@@ -5,14 +5,14 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useStore, type Modal } from "../store";
 import { api, errText } from "../lib/api";
-import { editLock } from "../lib/caps";
+import { caps, editLock } from "../lib/caps";
 import { fmtSize } from "../lib/sizes";
 import { outcomeOf } from "../lib/runState";
 import { looksLikeHeader, parseCsv, sniffDelimiter, type Delim } from "../lib/csv";
 import { autoMatch, checkColumn, dataRows, fileColumns, importPlan, type CsvFile, type EmptyAs, type ImportPlan, type Pick, type Tone } from "../lib/importPlan";
-import type { Approval, Conn, Engine, RunOutcome, TableColumn, TableInfo } from "../types";
+import type { Approval, Conn, RunOutcome, TableColumn, TableInfo } from "../types";
 import { Dialog } from "./Dialog";
-import { EmptyState } from "./EmptyState";
+import { EmptyState, ReadingState } from "./EmptyState";
 import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleSlash, CircleStop, CircleX, FileDown, FolderInput, KeyRound, Layers, Link, TriangleAlert, X, ico } from "./Icon";
 
 /*
@@ -22,11 +22,9 @@ import { ArrowLeft, ChevronDown, CircleAlert, CircleCheck, CircleDot, CircleSlas
  * end take the matching's place, so the dialog keeps its size.
  */
 
-/** the SQL engines with grid edits; ClickHouse's grid is read only, DynamoDB writes its own way */
-const ENGINES: readonly Engine[] = ["postgres", "supabase", "cockroach", "mysql", "mariadb", "sqlite", "duckdb", "mssql", "oracle"];
-
-/** whether a CSV can go into this connection's tables: an engine above that isn't read only here */
-export const csvImportable = (c: Conn | undefined): boolean => !!c && ENGINES.includes(c.engine) && !editLock(c);
+/** whether a CSV can go into this connection's tables: an engine whose tables take ypacapy's writes (the ones with a
+ *  column editor; ClickHouse's grid is read only, DynamoDB writes its own way) that isn't read only here */
+export const csvImportable = (c: Conn | undefined): boolean => !!c && caps(c.engine).alter && !editLock(c);
 
 const EXTS = ["csv", "tsv", "txt"];
 const isCsvPath = (p: string) => EXTS.includes(p.split(".").pop()?.toLowerCase() ?? "");
@@ -231,11 +229,9 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
     setDone(0);
     setView({ v: "run" });
     const off = await listen<{ runId: string; done: number }>("edit-progress", ({ payload }) => payload.runId === id && setDone(payload.done)).catch(() => undefined);
-    const out = await api
-      .applyEdits({ connId, database: session.database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit, runId: id, approval, table })
-      .catch((e): RunOutcome & { statement?: number; afterError?: string } => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
-    off?.();
     // Strict and locked, or a wrong passphrase: the ask again, with the reason
+    const out = await useStore.getState().applyEdits(connId, { database: session.database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit, runId: id, approval, table });
+    off?.();
     if (out.kind === "ask") {
       setView({ v: "map" });
       return ask(out);
@@ -392,10 +388,7 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
           {(tabInfoErr ?? infoErr) ? (
             <EmptyState size="sm" tone="error" icon={CircleX} title={<>Couldn't read the columns of {table}</>} extra={<pre className="db-says es-says">{tabInfoErr ?? infoErr}</pre>} />
           ) : (
-            <div className="empty">
-              <span className="spinner" />
-              <strong>{file ? `Reading the columns of ${table}` : "Reading the file"}</strong>
-            </div>
+            <ReadingState bare title={file ? `Reading the columns of ${table}` : "Reading the file"} />
           )}
         </div>
       ) : (

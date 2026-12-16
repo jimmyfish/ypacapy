@@ -7,7 +7,7 @@ import type { Engine, TableColumn } from "../types";
 import type { Delim } from "./csv";
 import { caps } from "./caps";
 import { PLAIN_SQL, sqlStr } from "./dialect";
-import { qualified, quoteIdent } from "./sql";
+import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 
 export type EmptyAs = "null" | "text";
 
@@ -46,7 +46,6 @@ export interface ImportPlan {
 }
 
 const fmt = (n: number) => n.toLocaleString("en-US");
-const PG_FAMILY: ReadonlySet<Engine> = new Set(["postgres", "supabase", "cockroach"]);
 
 /** Data rows (header dropped) and their file lines. */
 export function dataRows(f: CsvFile): { rows: string[][]; lines: number[] } {
@@ -90,7 +89,7 @@ interface Kind {
 /** what a column of this type takes, from its type as any engine names it */
 function kindOf(engine: Engine, col: TableColumn, enumValues?: string[]): Kind {
   const t = col.type.trim().toLowerCase();
-  const my = engine === "mysql" || engine === "mariadb";
+  const my = myWire(engine);
   if (enumValues?.length) return { f: "enum", labels: enumValues, ci: my };
   if (/^enum\s*\(/.test(t)) {
     // MySQL's column type: enum('a','b'), a quote inside a label doubled
@@ -170,7 +169,7 @@ const identity = (col: TableColumn) => col.identity === true;
 
 /** Whether the Postgres-family setval runs after the commit for this column (see importPlan). */
 export function movesSequence(engine: Engine, col: TableColumn): boolean {
-  return PG_FAMILY.has(engine) && (identity(col) || (kindOf(engine, col).f === "int" && /nextval\(/i.test(col.default ?? "")));
+  return pgWire(engine) && (identity(col) || (kindOf(engine, col).f === "int" && /nextval\(/i.test(col.default ?? "")));
 }
 
 /** SQL Server takes ids into an identity column only between set identity_insert on and off */
@@ -231,7 +230,7 @@ export function checkColumn(engine: Engine, col: TableColumn, pick: Pick, f: Csv
 /** a true/false value as the engine takes it from a string: PostgreSQL's family reads every spelling the check lets
  *  through; DuckDB reads true and false; the rest store 1 and 0 */
 function boolText(engine: Engine, v: string): string {
-  if (PG_FAMILY.has(engine)) return v;
+  if (pgWire(engine)) return v;
   const yes = TRUE.has(v.toLowerCase());
   if (engine === "duckdb") return yes ? "true" : "false";
   return yes ? "1" : "0";

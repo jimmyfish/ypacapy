@@ -1,17 +1,18 @@
 import "./QuickOpen.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { topModal, useCurrent, useStore } from "../store";
-import { tabName, tabUnsaved } from "../store/kit";
-import type { Tab } from "../types";
+import { tabUnsaved } from "../store/kit";
+import { tabName, tabPinNote, tabWhere } from "../store/tabKinds";
 import { caps, isViewKind, refreshTreeLabel } from "../lib/caps";
 import { estimate } from "../lib/cells";
-import { family, type Family } from "../lib/engines";
+import { family } from "../lib/engines";
 import { isMod, keyLabel } from "../lib/platform";
 import { marks, score, words } from "../lib/quickOpen";
 import { listAnd } from "../lib/words";
 import { checkUpdates } from "../updates";
 import { ConnTile } from "./ConnTile";
 import { Dialog } from "./Dialog";
+import { TabKindIcon } from "./TabKindIcon";
 import {
   Activity,
   Bookmark,
@@ -22,14 +23,10 @@ import {
   CirclePlus,
   ClipboardPaste,
   Eye,
-  Columns3,
-  FileCode,
   Folder,
-  HardDrive,
   HistoryIcon,
   House,
   Info,
-  Key,
   Layers,
   Network,
   PanelLeftClose,
@@ -44,7 +41,6 @@ import {
   Search,
   SearchX,
   Settings2,
-  SquareCode,
   Table2,
   Unplug,
   X,
@@ -72,9 +68,6 @@ interface Item {
   run: () => void;
 }
 
-/** a table tab's icon, by what its engine's tables hold (as the tabs bar draws it) */
-const TAB_ICONS: Record<Family, typeof Table2> = { sql: Table2, redis: Table2, mongo: Braces, es: Braces, qd: Layers };
-
 /** The text with the matched letters marked. */
 function Marked({ text, hits }: { text: string; hits?: Set<number> }) {
   return (
@@ -82,16 +75,6 @@ function Marked({ text, hits }: { text: string; hits?: Set<number> }) {
       {marks(text, hits).map((p, i) => (p.on ? <mark key={i}>{p.text}</mark> : p.text))}
     </>
   );
-}
-
-/** a saved query's folder, "Not saved", or the schema a table, diagram, sizes or DDL tab is in (a whole database's
- *  DDL: the database) */
-function whereOf(t: Tab): string {
-  if (t.kind === "query") return t.savedId ? `Saved queries${t.savedFolder ? ` / ${t.savedFolder}` : ""}` : "Not saved";
-  if (t.kind === "table" || t.kind === "diagram" || t.kind === "sizes") return t.schema;
-  if (t.kind === "ddl") return t.whole ? t.database || t.schema : t.schema;
-  if (t.kind === "compare") return t.to.schema;
-  return "";
 }
 
 /** run after the box has gone: some actions open another dialog or move the focus */
@@ -182,7 +165,7 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
           icon: active?.pinned ? <PinOff {...ico} /> : <Pin {...ico} />,
           name: active?.pinned ? "Unpin tab" : "Pin tab",
           run: () => active && st.pinTab(active.id, !active.pinned),
-          when: inConn && !!active && active.kind !== "diagram" && active.kind !== "sizes" && active.kind !== "ddl" && active.kind !== "compare",
+          when: inConn && !!active && tabPinNote(active) === undefined,
         },
         { group: "Connection", icon: <RefreshCw {...ico} />, name: refreshTreeLabel(conn?.engine), run: () => st.refreshTree(), when: open && !!leaf },
         { group: "Connection", icon: <Network {...ico} />, name: "Show diagram", where: session?.schema, run: () => session && st.openDiagram(session.schema, null), when: open && can.diagram && !!session?.schema },
@@ -218,17 +201,17 @@ export function QuickOpen({ actions, onClose }: { actions?: boolean; onClose: ()
     }
 
     if (!inConn || !session || !conn) return [];
-    const TabKindIcon = TAB_ICONS[family(conn.engine).family];
+    const fam = family(conn.engine).family;
     const tabItems = session.tabs.flatMap((t, i): Item[] => {
       const name = tabName(t);
-      const where = whereOf(t);
+      const where = tabWhere(t);
       const m = ws.length ? score(name, where, ws) : { score: -i, name: undefined, where: undefined };
       if (!m) return [];
       return [
         {
           id: `t${t.id}`,
           group: "Open tabs",
-          icon: t.kind === "query" ? <SquareCode {...ico} /> : t.kind === "key" ? <Key {...ico} /> : t.kind === "diagram" ? <Network {...ico} /> : t.kind === "sizes" ? <HardDrive {...ico} /> : t.kind === "ddl" ? <FileCode {...ico} /> : t.kind === "compare" ? <Columns3 {...ico} /> : <TabKindIcon {...ico} />,
+          icon: <TabKindIcon tab={t} family={fam} {...ico} />,
           name,
           nameHits: m.name,
           where,

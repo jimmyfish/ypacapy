@@ -4,8 +4,9 @@ import { docsToSet } from "../lib/bson";
 import { diagramChanged, diagramKey } from "../lib/diagramTab";
 import { editCount, type Edits } from "../lib/edit";
 import { isLost } from "../lib/tabPages";
-import { lostRun, type Approval, type Ask, type ColMeta, type DdlTab, type QueryTab, type ResultSet, type RunOutcome, type RunState, type Session, type Tab, type TabKind, type TabOf } from "../types";
-import type { AskSubject, Ctx, Modal, State } from "./types";
+import { lostRun, type Approval, type Ask, type ColMeta, type QueryTab, type ResultSet, type RunOutcome, type RunState, type Session, type Tab, type TabKind, type TabOf } from "../types";
+import { tabSubject } from "./tabKinds";
+import type { Ctx, Modal, State } from "./types";
 
 /** Helpers store.ts and its slices share. */
 
@@ -166,13 +167,6 @@ export function landRun<K extends LandKind>({ get, set }: Pick<Ctx, "get" | "set
 
 export const isDirty = (t: QueryTab) => (t.savedId ? t.sql !== t.savedSql : t.sql.trim() !== "");
 
-/** A DDL tab's name: its schema's, or its database's when whole (a database with no name of its own: the schema's) */
-const ddlName = (t: DdlTab): string => `${(t.whole && t.database) || t.schema} DDL`;
-
-/** A tab's name on its tab and in its asks */
-export const tabName = (t: Tab): string =>
-  t.kind === "query" ? t.title : t.kind === "key" ? t.key : t.kind === "table" ? t.table : t.kind === "sizes" ? `${t.schema} sizes` : t.kind === "ddl" ? ddlName(t) : t.kind === "compare" ? `Compare ${t.to.schema}` : (t.origin ?? t.schema);
-
 type UnsavedCtx = { edits: State["edits"]; colEdits: State["colEdits"]; diagrams: Session["diagrams"] };
 
 /**
@@ -190,19 +184,3 @@ export function tabLoss(tab: Tab, ctx: UnsavedCtx): TabLoss | null {
 
 /** Whether closing the tab loses something (tabLoss). The tabs bar's dot and close both ask this. */
 export const tabUnsaved = (tab: Tab, ctx: UnsavedCtx): boolean => tabLoss(tab, ctx) !== null;
-
-/** A tab as an ask shows it: its icon, its name, and where it lives (a query's first line, a saved query's folder) */
-export function tabSubject(tab: Tab): AskSubject {
-  if (tab.kind === "query") {
-    if (tab.savedId) return { icon: "square-code", name: tab.title, meta: `Saved queries${tab.savedFolder ? ` / ${tab.savedFolder}` : ""}` };
-    const first = tab.sql.split("\n").map((l) => l.trim()).find(Boolean);
-    return { icon: "square-code", name: tab.title, ...(first ? { meta: first, mono: true } : {}) };
-  }
-  if (tab.kind === "table") return { icon: "table-2", name: tab.schema ? `${tab.schema}.${tab.table}` : tab.table };
-  if (tab.kind === "key") return { icon: "key", name: tab.key };
-  if (tab.kind === "sizes") return { icon: "hard-drive", name: `${tab.schema} sizes` };
-  // nothing unsaved, so no ask names it on its own; the asks' icons have no file-code
-  if (tab.kind === "ddl") return { icon: "square-code", name: ddlName(tab) };
-  if (tab.kind === "compare") return { icon: "square-code", name: `Compare ${tab.to.schema}` };
-  return { icon: "network", name: tab.origin ?? tab.schema };
-}

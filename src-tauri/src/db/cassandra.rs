@@ -100,6 +100,8 @@ pub struct COpen {
     pub cluster: String,
     /// "Cassandra 5.0.6"
     pub server: String,
+    /// the datacenter's nodes, as connecting found them: Test's note
+    nodes: usize,
     /// by keyspace; "" is the session without one
     sessions: Keep<String, Session>,
     /// where the connection's own keyspace (its Keyspace field) went
@@ -175,7 +177,7 @@ async fn version(s: &Session, release: &str) -> String {
 /// Signing in: a session in the connection's keyspace, its version, cluster and datacenter. An empty Datacenter
 /// field is the datacenter of the node that answered; one the cluster doesn't have is an error naming the ones it does.
 /// Lost when nothing answered; once a node has, a session that doesn't open was refused (the sign-in, the keyspace).
-async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize), OpenErr> {
+async fn connect(conn: &Conn, password: Option<String>) -> Result<COpen, OpenErr> {
     let home = trimmed(&conn.database).unwrap_or_default();
     let template = template(conn, password).await?;
     let s = open_in(&template, &home).await.map_err(OpenErr::refused)?;
@@ -194,10 +196,9 @@ async fn connect(conn: &Conn, password: Option<String>) -> Result<(COpen, usize)
     };
     // the handle is shared by the template and every session built from it: mapping it once moves them all
     s.get_default_execution_profile_handle().clone().map_to_another_profile(profile(conn, Some(&dc)));
-    let n = members.iter().filter(|x| x.datacenter.as_deref() == Some(dc.as_str())).count();
+    let nodes = members.iter().filter(|x| x.datacenter.as_deref() == Some(dc.as_str())).count();
     let server = version(&s, &release).await;
-    let open = COpen { template, dc, cluster, server, sessions: Keep::holding(home.clone(), s), home, pages: Default::default() };
-    Ok((open, n))
+    Ok(COpen { template, dc, cluster, server, nodes, sessions: Keep::holding(home.clone(), s), home, pages: Default::default() })
 }
 
 impl COpen {
@@ -216,7 +217,7 @@ impl COpen {
 impl Kept for COpen {
     type Key = PerConn;
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
-        Ok(connect(conn, secret).await?.0)
+        connect(conn, secret).await
     }
     fn server(&self) -> &str {
         &self.server
@@ -228,17 +229,10 @@ impl Kept for COpen {
         let sql = "select release_version from system.local";
         Some(console::ping(sql, BEAT_WAIT, async { s.query_unpaged(sql, ()).await.map_err(CErr::from) }, |_| "1 row".into(), CErr::text).await)
     }
-}
-
-// ---------- connections ----------
-
-/// New connection > Test: a session, the version, cluster and datacenter, closed again
-pub(super) async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let (open, n) = connect(conn, password).await?;
-    let ms = t.elapsed().as_millis() as u64;
-    let note = format!("cluster {}, datacenter {} ({})", open.cluster, open.dc, console::count(n, "node"));
-    Ok(TestResult { server: open.server.clone(), ms, note: Some(note), mismatch: None })
+    /// New connection > Test: the version, cluster and datacenter connecting read
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        Ok((self.server.clone(), Some(format!("cluster {}, datacenter {} ({})", self.cluster, self.dc, console::count(self.nodes, "node")))))
+    }
 }
 
 /// Cassandra: a driver session per keyspace; the keyspace is the schema
@@ -247,7 +241,7 @@ pub(in crate::db) struct Cassandra;
 impl EngineDriver for Cassandra {
     type Open = COpen;
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        test(conn, password).await
+        client::test::<COpen>(conn, password).await
     }
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         open_info(state, conn, database).await

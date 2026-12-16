@@ -8,8 +8,8 @@ import { basename } from "../lib/platform";
 import { runError, type SizesTab, type TableSize } from "../types";
 import { RefreshBtn } from "./RunKit";
 import { SizeBar } from "./SizeBar";
-import { EmptyState, Obj } from "./EmptyState";
-import { ArrowDown, Info, RotateCcw, TriangleAlert, ico, icoC } from "./Icon";
+import { FailState, Obj, ReadingState } from "./EmptyState";
+import { ArrowDown, Info, ico, icoC } from "./Icon";
 
 type SortKey = "name" | "rows" | "data" | "idx" | "other" | "total";
 
@@ -53,32 +53,23 @@ export function SizesPane({ tab }: { tab: SizesTab }) {
   let body: ReactNode;
   if (error) {
     body = (
-      <EmptyState
-        tone="error"
-        icon={TriangleAlert}
+      <FailState
         title={
           <>
             Couldn't read the sizes of <Obj>{tab.schema}</Obj>
           </>
         }
-        extra={<pre className="db-says es-says">{error}</pre>}
-        actions={
-          <button type="button" className="btn" onClick={() => void st.readSizes(tab.id)}>
-            <RotateCcw {...ico} />
-            Try again
-          </button>
-        }
+        error={error}
+        onRetry={() => void st.readSizes(tab.id)}
       />
     );
   } else if (busy || !data) {
     body = (
-      <div className="empty">
-        <span className="spinner" />
-        <strong>Reading sizes</strong>
+      <ReadingState bare title="Reading sizes">
         <span>
           {conn.name}, {tab.schema}
         </span>
-      </div>
+      </ReadingState>
     );
   } else if (file) {
     const where = conn.file ? basename(conn.file) : tab.database;

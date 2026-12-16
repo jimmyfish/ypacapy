@@ -1,26 +1,12 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, ResultSet, RunOutcome, Rows, Saved, SavedVar, ScanKey, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
-
-/** A Qdrant collection tab's page: browse (a scroll) or a query (similar, vector); its boxes are read in Rust */
-export type QdPointsReq = {
-  id: string;
-  collection: string;
-  mode: "browse" | "similar" | "vector";
-  filter?: string;
-  payload?: string;
-  order?: string;
-  point?: string;
-  vector?: string;
-  using?: string;
-  threshold?: number;
-  vectors: boolean;
-  limit: number;
-  offset: number;
-  cursor?: unknown;
-};
-
-/** An Elasticsearch index tab's page: query, sort and _source are JSON text, read in Rust; after: search_after */
-export type EsSearchReq = { id: string; index: string; query?: string; sort?: string; source?: string; size: number; from: number; after?: unknown[]; label?: string };
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, RunOutcome, Rows, Saved, SavedVar, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
+import type { EsSearchPage } from "../bindings/EsSearchPage";
+import type { EsSearchReq } from "../bindings/EsSearchReq";
+import type { PassStatus } from "../bindings/PassStatus";
+import type { QdPointsPage } from "../bindings/QdPointsPage";
+import type { QdPointsReq } from "../bindings/QdPointsReq";
+import type { RequestPreview } from "../bindings/RequestPreview";
+import type { ScanPage } from "../bindings/ScanPage";
 
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
@@ -93,7 +79,7 @@ export const api = {
   /** MongoDB Info: listCollections and $collStats, once */
   mongoStats: (id: string, database: string, collection: string) => invoke<CollInfo>("mongo_stats", { id, database, collection }),
   /** Redis's tree: one SCAN step from cursor ("0" starts over), with TYPE and PTTL for each key, and DBSIZE */
-  redisScan: (id: string, cursor: string, pattern?: string) => invoke<{ cursor: string; keys: ScanKey[]; total: number }>("redis_scan", { id, cursor, pattern }),
+  redisScan: (id: string, cursor: string, pattern?: string) => invoke<ScanPage>("redis_scan", { id, cursor, pattern }),
   /** Redis's key tab: one page, read for the key's type; cursor (hash, set), offset (list, zset) or after (stream) */
   redisKey: (req: { runId: string; connId: string; key: string; cursor?: string; offset?: number; after?: string; pattern?: string; ascending?: boolean }) => invoke<KeyPage>("redis_key", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
@@ -102,10 +88,10 @@ export const api = {
   esTree: (id: string) => invoke<EsTree>("es_tree", { id }),
   /** Elasticsearch's index tab: one page of hits, from and size; query, sort and source are JSON text, read in Rust first */
   esSearch: (req: EsSearchReq) =>
-    invoke<{ set: ResultSet; after: unknown[] | null; took: number | null; ms: number }>("es_search", { req }),
+    invoke<EsSearchPage>("es_search", { req }),
   /** Elasticsearch: the request an index tab's page sends (path and body), read in Rust as es_search reads it; nothing is sent */
   esSearchRequest: (req: EsSearchReq) =>
-    invoke<{ path: string; body: unknown }>("es_search_request", { req }),
+    invoke<RequestPreview>("es_search_request", { req }),
   /** Elasticsearch: one _count with the query, only when asked */
   esCount: (id: string, index: string, query?: string) => invoke<number>("es_count", { id, index, query }),
   /** Elasticsearch: an index's mapping or settings, as the server sent them */
@@ -115,9 +101,9 @@ export const api = {
   /** Qdrant: one collection's status, points_count and vectors (GET collections/<name>), as its row comes into view */
   qdCollection: (id: string, collection: string) => invoke<QdCollection>("qd_collection", { id, collection }),
   /** Qdrant's collection tab: one page, a scroll (browse) or a query (similar, vector); boxes are read in Rust first */
-  qdPoints: (req: QdPointsReq) => invoke<{ set: ResultSet; next: unknown | null; path: string; body: unknown; time: number | null; ms: number }>("qd_points", { req }),
+  qdPoints: (req: QdPointsReq) => invoke<QdPointsPage>("qd_points", { req }),
   /** Qdrant: the request a collection tab's page sends (path and body), read in Rust; nothing is sent */
-  qdPointsRequest: (req: QdPointsReq) => invoke<{ path: string; body: unknown }>("qd_points_request", { req }),
+  qdPointsRequest: (req: QdPointsReq) => invoke<RequestPreview>("qd_points_request", { req }),
   /** Qdrant: points/count with the filter, exact off, only when asked */
   qdCount: (id: string, collection: string, filter?: string) => invoke<number>("qd_count", { id, collection, filter }),
   /** Qdrant: one point with its vectors, for a card's Read vectors */
@@ -134,7 +120,7 @@ export const api = {
     invoke<RunOutcome & { statement?: number; afterError?: string }>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */
   guardAsk: (connId: string, sql: string) => invoke<Omit<Ask, "kind"> | null>("guard_ask", { connId, sql }),
-  passphraseStatus: () => invoke<{ set: boolean; touchIdAvailable: boolean; resetAvailable: boolean }>("passphrase_status"),
+  passphraseStatus: () => invoke<PassStatus>("passphrase_status"),
   setPassphrase: (newPass: string, current?: string) => invoke<void>("set_passphrase", { new: newPass, current }),
   disablePassphrase: (current: string) => invoke<void>("disable_passphrase", { current }),
   /** forgot it: macOS asks for Touch ID or the login password, then the new one replaces it */

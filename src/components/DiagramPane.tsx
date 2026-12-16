@@ -37,11 +37,9 @@ import {
   Maximize,
   Network,
   RefreshCw,
-  RotateCcw,
   Save,
   SquareCode,
   Table2,
-  TriangleAlert,
   Undo2,
   ZoomIn,
   ZoomOut,
@@ -49,7 +47,7 @@ import {
   icoC,
   ico,
 } from "./Icon";
-import { EmptyState, Obj } from "./EmptyState";
+import { EmptyState, FailState, Obj, ReadingState } from "./EmptyState";
 import { CodeDialog, DiagramPicker, ImageDialog } from "./DiagramDialogs";
 
 const DETAILS: { value: DiagramDetail; label: string }[] = [
@@ -309,22 +307,17 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     });
   };
 
-  const body = runError(tab.run) ? (
-    <EmptyState
-      tone="error"
-      icon={TriangleAlert}
+  const failed = runError(tab.run);
+  const body = failed ? (
+    <FailState
       title={
         <>
           Could not read the catalog of <Obj>{tab.schema}</Obj>
         </>
       }
-      extra={<pre className="db-says es-says erd-err">{runError(tab.run)}</pre>}
-      actions={
-        <button type="button" className="btn" onClick={() => void st.readDiagram(tab.id, { reload: true })}>
-          <RotateCcw {...ico} />
-          Try again
-        </button>
-      }
+      error={failed}
+      says="erd-err"
+      onRetry={() => void st.readDiagram(tab.id, { reload: true })}
     />
   ) : !tab.tables.length ? (
     <EmptyState
@@ -345,11 +338,9 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
       }
     />
   ) : !model || (tab.run.status === "running" && !layout) ? (
-    <div className="empty">
-      <span className="spinner" />
-      <strong>Reading the catalog of {tab.schema}</strong>
+    <ReadingState bare title={`Reading the catalog of ${tab.schema}`}>
       <span>Tables, columns and foreign keys. No row is read.</span>
-    </div>
+    </ReadingState>
   ) : !model.tables.length ? (
     <EmptyState
       tone="empty"

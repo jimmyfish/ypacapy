@@ -2,12 +2,11 @@ import "./ResultGrid.css";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDyType, kindOf } from "../lib/cells";
 import { TYPE_ICON } from "../lib/typeIcons";
-import { api, errText } from "../lib/api";
 import { copyText, useCopied } from "../lib/copyText";
 import { useModKey } from "../lib/useRunKey";
 import { NO_EDITS, addItem, applied, editCell, editCount, editPlan, editWay, isMissing, isRemoved, keyCols, removable, revertCell, toggleDelete, toggleRemove, type CellDone, type Edits, type GridEdit } from "../lib/edit";
 import { editsAt, useStore } from "../store";
-import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet, RunOutcome } from "../types";
+import type { Approval, ColMeta, DocFormat, DocFormats, ResultSet } from "../types";
 import { CellEditor, GridRow } from "./ResultCells";
 import { DocsActions, TABLE_DOCS, renderFormat } from "./ResultExport";
 import { MenuButton } from "./MenuList";
@@ -270,6 +269,13 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     if (editingRef.current) finishEdit({ keep: true, blurred: true });
     const base = set;
     const e = latest();
+    const saved = (msg?: string) => {
+      const n = editCount(e);
+      useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
+      edit.onSaved(applied(base, e));
+      showToast(msg ?? `Saved ${n} change${n === 1 ? "" : "s"}`);
+      wrap.current?.focus();
+    };
     if (way.save) {
       if (!editCount(e)) return;
       setSaving(true);
@@ -281,11 +287,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
         failWith({ kind: "error", title: err, says: null, message: err, hint: null, ms: 0 });
         return;
       }
-      const n = editCount(e);
-      useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
-      edit.onSaved(applied(base, e));
-      showToast(`Saved ${n} change${n === 1 ? "" : "s"}`);
-      wrap.current?.focus();
+      saved();
       return;
     }
     const plan = (way.plan ?? editPlan)(target, base, e);
@@ -297,21 +299,11 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     if (!plan.length) return;
     setSaving(true);
     setSaveErr(null);
-    const out: RunOutcome & { statement?: number } = await api
-      .applyEdits({ connId: edit.connId, database: edit.database, statements: plan.map((p) => p.sql), approval, table: target.table })
-      .catch((err) => ({ kind: "error", title: errText(err), says: null, message: errText(err), hint: null, ms: 0 }));
+    const out = await useStore.getState().applyEdits(edit.connId, { database: edit.database, statements: plan.map((p) => p.sql), approval, table: target.table });
     setSaving(false);
-    if (out.kind === "ask") {
-      useStore.getState().openModal({ kind: "guard", ask: out, connName: edit.connName, onApprove: (a) => void submit(a) });
-      return;
-    }
-    if (out.kind === "done") {
-      const n = editCount(e);
-      useStore.getState().setEdits(edit.tabId, edit.setIdx, null);
-      edit.onSaved(applied(base, e));
-      showToast(way.saved?.(n, target.table, out) ?? `Saved ${n} change${n === 1 ? "" : "s"}`);
-      wrap.current?.focus();
-    } else if (out.kind === "cancelled") {
+    if (out.kind === "ask") useStore.getState().openModal({ kind: "guard", ask: out, connName: edit.connName, onApprove: (a) => void submit(a) });
+    else if (out.kind === "done") saved(way.saved?.(editCount(e), target.table, out));
+    else if (out.kind === "cancelled") {
       failWith({ kind: "error", title: "Stopped by the statement timeout", says: null, message: "The transaction was rolled back, so nothing was saved.", hint: null, ms: out.ms });
     } else failWith(out, out.statement === undefined ? null : (plan[out.statement]?.row ?? null));
   };

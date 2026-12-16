@@ -172,9 +172,10 @@ pub(crate) fn dir_size(path: &Path) -> u64 {
 }
 
 /// Checks `data` against a `.sig` file's text the way tauri-plugin-updater checks an app update: both the key and the
-/// signature are base64 of minisign's text form. When the signed trusted comment names a version it has to be
-/// `version`, so an older release's signed archive can't be passed off as this one. Any failure is BAD_SIGNATURE.
-pub(crate) fn verify_signature(data: &[u8], sig_b64: &str, pubkey_b64: &str, version: &str) -> Result<(), String> {
+/// signature are base64 of minisign's text form. The signed trusted comment's `file:` (what `tauri signer sign` writes)
+/// has to be `file`, the asset's name: it holds the driver's id and target, so another driver's or another target's
+/// signed archive can't be passed off as this one. Any failure is BAD_SIGNATURE.
+pub(crate) fn verify_signature(data: &[u8], sig_b64: &str, pubkey_b64: &str, file: &str) -> Result<(), String> {
     use base64::Engine as _;
     use minisign_verify::{PublicKey, Signature};
     let text = |b64: &str| {
@@ -186,9 +187,9 @@ pub(crate) fn verify_signature(data: &[u8], sig_b64: &str, pubkey_b64: &str, ver
     let sig = Signature::decode(&text(sig_b64).ok_or_else(bad)?).map_err(|_| bad())?;
     key.verify(data, &sig, true).map_err(|_| bad())?;
     // only read after verify: the global signature is what makes the trusted comment trustworthy
-    match sig.trusted_comment().split('\t').find_map(|f| f.strip_prefix("version:")) {
-        Some(v) if v.trim_start_matches('v') != version.trim_start_matches('v') => Err(bad()),
-        _ => Ok(()),
+    match sig.trusted_comment().split('\t').find_map(|f| f.strip_prefix("file:")) {
+        Some(f) if f == file => Ok(()),
+        _ => Err(bad()),
     }
 }
 
@@ -214,6 +215,7 @@ pub(crate) fn unpack(archive: &Path, dest: &Path) -> Result<PathBuf, String> {
 // ---------- status ----------
 
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "DriverInstalled"))]
 #[serde(rename_all = "camelCase")]
 pub struct Installed {
     /// The driver's id, which is its folder's name (in dev: what the binary says)
@@ -229,6 +231,7 @@ pub struct Installed {
 }
 
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct DriverStatus {
     name: String,
@@ -338,10 +341,12 @@ pub async fn driver_status(name: String) -> Result<DriverStatus, String> {
 
 /// `driver:progress`: how an install is going. `read` and `total` are bytes of the download.
 #[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "DriverProgress"))]
 #[serde(rename_all = "camelCase")]
 struct Progress {
     name: &'static str,
     /// "downloading", "verifying" or "unpacking"
+    #[cfg_attr(test, ts(type = "\"downloading\" | \"verifying\" | \"unpacking\""))]
     phase: &'static str,
     read: u64,
     total: Option<u64>,
@@ -445,10 +450,10 @@ async fn install(app: &AppHandle, base: &Path, url: &str, archive: &Path, partia
     progress(app, "downloading", read, total);
 
     progress(app, "verifying", read, total);
-    let (path, ver) = (archive.to_path_buf(), DRIVER.to_string());
+    let (path, file) = (archive.to_path_buf(), url.rsplit('/').next().unwrap_or_default().to_string());
     tokio::task::spawn_blocking(move || {
         let data = std::fs::read(&path).map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-        verify_signature(&data, &sig, &pubkey, &ver)
+        verify_signature(&data, &sig, &pubkey, &file)
     })
     .await
     .map_err(|e| e.to_string())??;

@@ -1,5 +1,5 @@
 /* DdlPane.tsx (T28): a schema's DDL tab. The listing card fills the pane and scrolls itself; the chips before the
-   buttons jump to a part of the script. The listing's frame is DdlListing.css's, the note is SizeBar.css's .sz-note */
+   buttons jump to a part of the script. The listing's frame is DdlListing.css's, the note is styles.css's .sz-note */
 .ddl-body .req-title {
   align-items: center;
 }

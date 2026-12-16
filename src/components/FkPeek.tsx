@@ -7,6 +7,7 @@ import { TYPE_ICON } from "../lib/typeIcons";
 import { errText } from "../lib/api";
 import { useCopied } from "../lib/copyText";
 import { isMod, keyLabel } from "../lib/platform";
+import { myWire, pgWire } from "../lib/sql";
 import { fkLabel, fkLinks, fkSelect, fkShownWhere, fkValues, fkWhere, type FkLink, type FollowReq, type PeekResult } from "../lib/fk";
 import type { Engine } from "../types";
 import { EmptyState, Obj } from "./EmptyState";
@@ -20,9 +21,9 @@ const CLOSE_MS = 160;
 
 /** why a key can point at nothing, by engine: the database didn't check it for this row */
 const unchecked = (engine: Engine): string => {
-  if (engine === "postgres" || engine === "cockroach" || engine === "supabase") return "The key isn't checked for this row. That happens with a key added NOT VALID.";
+  if (pgWire(engine)) return "The key isn't checked for this row. That happens with a key added NOT VALID.";
   if (engine === "sqlite") return "SQLite only checks foreign keys when foreign_keys is on, so a row can point at nothing.";
-  if (engine === "mysql" || engine === "mariadb") return "That happens when rows were loaded with foreign_key_checks off.";
+  if (myWire(engine)) return "That happens when rows were loaded with foreign_key_checks off.";
   return "The database didn't stop it, so the key isn't checked for this row.";
 };
 

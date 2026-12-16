@@ -9,7 +9,7 @@
  */
 import type { ColumnBrief, ColumnsEntry, Engine, TreeTable } from "../types";
 import { estimate } from "./cells";
-import { quoteIdent } from "./sql";
+import { myWire, quoteIdent } from "./sql";
 import { KEYWORDS, runs } from "./dialect";
 import { caps } from "./caps";
 
@@ -535,7 +535,7 @@ export function enumMistakes(text: string, src: Source): { from: number; to: num
       const labels = Array.isArray(found) ? null : enumOf(found.col);
       const value = t.slice(1, -1).replace(/''/g, "'");
       // MySQL and MariaDB compare an enum's labels ignoring case
-      const loose = src.engine === "mysql" || src.engine === "mariadb";
+      const loose = myWire(src.engine);
       if (!labels || Array.isArray(found) || (loose ? labels.some((l) => l.toLowerCase() === value.toLowerCase()) : labels.includes(value))) continue;
       out.push({ from: start + at, to: start + pos, value, type: found.col.type, fix: closestLabel(value, labels) });
     }

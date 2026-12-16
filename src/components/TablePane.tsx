@@ -18,8 +18,8 @@ import { InfoTable } from "./InfoTable";
 import { SizeBar } from "./SizeBar";
 import { fmtSize } from "../lib/sizes";
 import { DdlButtons, DdlListing } from "./DdlListing";
-import { ChevronRight, CircleAlert, FolderInput, Info, KeyRound, Link, RotateCcw, Rows3, ScanSearch, SearchX, TriangleAlert, ico } from "./Icon";
-import { EmptyRow, EmptyState, InfoState, Obj, QueryChip } from "./EmptyState";
+import { ChevronRight, CircleAlert, FolderInput, Info, KeyRound, Link, Rows3, ScanSearch, SearchX, ico } from "./Icon";
+import { EmptyRow, EmptyState, FailState, InfoState, Obj, QueryChip, ReadingState } from "./EmptyState";
 import { keyLabel } from "../lib/platform";
 import { pairKey } from "../lib/autoPair";
 import { fkLinks, fkWhere, type FollowReq } from "../lib/fk";
@@ -261,12 +261,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
       {size ? (
         <SizeBar data={size.data} indexes={size.indexes} other={size.other} otherLabel={tab.size?.otherLabel ?? null} line="on disk, with its indexes" />
       ) : (
-        !tab.sizeError && (
-          <div className="empty">
-            <span className="spinner" />
-            <strong>Reading the size of {tab.table}</strong>
-          </div>
-        )
+        !tab.sizeError && <ReadingState bare title={`Reading the size of ${tab.table}`} />
       )}
       {tab.sizeError && (
         <p className="sz-err">
@@ -304,37 +299,21 @@ export function TablePane({ tab }: { tab: TableTab }) {
     </div>
   ) : tab.ddlError ? (
     <div className="state">
-      <EmptyState
-        tone="error"
-        icon={TriangleAlert}
+      <FailState
         title={
           <>
             Couldn't read the DDL of <Obj>{tab.table}</Obj>
           </>
         }
-        extra={<pre className="db-says es-says">{tab.ddlError}</pre>}
-        actions={
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              ddlAsked.current = true;
-              void st.loadTableDdl(tab.id, true);
-            }}
-          >
-            <RotateCcw {...ico} />
-            Try again
-          </button>
-        }
+        error={tab.ddlError}
+        onRetry={() => {
+          ddlAsked.current = true;
+          void st.loadTableDdl(tab.id, true);
+        }}
       />
     </div>
   ) : (
-    <div className="state">
-      <div className="empty">
-        <span className="spinner" />
-        <strong>Reading the DDL</strong>
-      </div>
-    </div>
+    <ReadingState title="Reading the DDL" />
   );
   const structure =
     view === "rows" ? null : view === "size" ? sizeView : view === "ddl" ? ddlView : !info ? (

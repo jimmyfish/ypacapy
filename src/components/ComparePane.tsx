@@ -7,7 +7,7 @@ import { useCopied } from "../lib/copyText";
 import { basename, keyLabel } from "../lib/platform";
 import { saveText } from "../lib/saveText";
 import { useRunKey } from "../lib/useRunKey";
-import { compareScript, objTick, sameCompareEngine, statementCount, type CmpChange, type CmpKind, type CmpObject, type CmpRow, type CompareResult } from "../lib/compare";
+import { compareScript, objTick, pgLike, sameCompareEngine, statementCount, type CmpChange, type CmpKind, type CmpObject, type CmpRow, type CompareResult } from "../lib/compare";
 import { runError, type CompareSide, type CompareTab, type Conn, type Engine } from "../types";
 import { DdlListing } from "./DdlListing";
 import { EmptyState, Obj } from "./EmptyState";
@@ -117,7 +117,7 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
   };
 
   const engines = ENGINE_NAME;
-  const which = engine === "postgres" || engine === "supabase" ? `${engines.postgres} and ${engines.supabase}` : engines[engine];
+  const which = pgLike(engine) ? `${engines.postgres} and ${engines.supabase}` : engines[engine];
 
   let body: ReactNode;
   if (busy) {

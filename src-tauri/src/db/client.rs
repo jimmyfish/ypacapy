@@ -2,8 +2,6 @@
 //! every REST client (Elasticsearch, OpenSearch, Qdrant, ClickHouse). Each says how it connects, what Test reads and
 //! how its heartbeat pings; keeping it (kept.rs), Test's timing and opening it for the context bar are here, once.
 
-use std::future::Future;
-
 use super::rest::RestClient;
 use super::*;
 
@@ -12,11 +10,9 @@ use super::*;
 pub(in crate::db) trait KeptClient: Kept<Key = PerConn> {
     /// the engines this client serves: a tab's read on any other connection is refused
     const ENGINES: &'static [Engine];
-    /// Test's read once connected, timed with the connect: what the server is, and a note ("4 collections")
-    fn tested(&self) -> impl Future<Output = Result<(String, Option<String>), String>> + Send;
 }
 
-/// A REST client is kept like any driver's open one: RestClient::PING is its heartbeat
+/// A REST client is kept like any driver's open one: RestClient::PING is its heartbeat, RestClient::tested Test's read
 impl<C: RestClient> Kept for C {
     type Key = PerConn;
     async fn connect(conn: &Conn, _key: &PerConn, secret: Option<String>) -> Result<Self, OpenErr> {
@@ -32,24 +28,25 @@ impl<C: RestClient> Kept for C {
         let call = async move { rq.send().await.and_then(|r| r.error_for_status()) };
         Some(console::ping(&line, BEAT_WAIT, call, |r| r.status().as_u16().to_string(), rest::err_text).await)
     }
-}
-
-/// A REST client is one: its engines and Test's read are RestClient's
-impl<C: RestClient> KeptClient for C {
-    const ENGINES: &'static [Engine] = <C as RestClient>::ENGINES;
     async fn tested(&self) -> Result<(String, Option<String>), String> {
         <C as RestClient>::tested(self).await
     }
 }
 
-/// New connection > Test: a client of its own (not kept), the engine's own read, timed together, then closed the
-/// engine's way (MongoDB's shutdown)
-pub(in crate::db) async fn test<C: KeptClient>(conn: &Conn, secret: Option<String>) -> Result<TestResult, String> {
+/// A REST client is one: its engines are RestClient's
+impl<C: RestClient> KeptClient for C {
+    const ENGINES: &'static [Engine] = <C as RestClient>::ENGINES;
+}
+
+/// New connection > Test: an open one of its own (not kept) for the connection's own database, the engine's own read
+/// (Kept::tested), timed together, then closed the engine's way (MongoDB's shutdown, a pool's idle clients)
+pub(in crate::db) async fn test<K: Kept>(conn: &Conn, secret: Option<String>) -> Result<TestResult, String> {
+    let key = K::key(conn, "")?;
     let t = Instant::now();
-    let open = <C as Kept>::connect(conn, &PerConn(conn.id.clone()), secret).await?;
-    let tested = <C as KeptClient>::tested(&open).await;
+    let open = K::connect(conn, &key, secret).await?;
+    let tested = open.tested().await;
     let ms = t.elapsed().as_millis() as u64;
-    C::closed(vec![Arc::new(open)]);
+    K::closed(vec![Arc::new(open)]);
     let (server, note) = tested?;
     Ok(TestResult { server, ms, note, mismatch: None })
 }

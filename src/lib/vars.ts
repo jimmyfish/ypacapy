@@ -5,6 +5,7 @@
  */
 import { TOKEN, notVar, sqlStr } from "./dialect";
 import type { Engine } from "../types";
+import { myWire } from "./sql";
 
 export interface SqlVar {
   /** the name without : or ${} */
@@ -61,7 +62,7 @@ export function goesIn(v: SqlVar, val: VarValue | undefined, engine: Engine): Go
   if (/^null$/i.test(s)) return { kind: "sql", text: "NULL", how: "null" };
   if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(s)) return { kind: "sql", text: s, how: "number" };
   // MySQL and MariaDB read \ in a string as an escape by default
-  const lit = engine === "mysql" || engine === "mariadb" ? s.replace(/\\/g, "\\\\") : s;
+  const lit = myWire(engine) ? s.replace(/\\/g, "\\\\") : s;
   return { kind: "sql", text: sqlStr(lit), how: "text" };
 }
 

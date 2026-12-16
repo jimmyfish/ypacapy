@@ -111,7 +111,7 @@ fn pw() -> Option<String> {
 #[ignore]
 async fn runs_against_a_server() {
     let c = conn();
-    let t = test(&c, pw()).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let t = client::test::<SOpen>(&c, pw()).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
     assert!(t.server.starts_with("SQL Server") || t.server.starts_with("Azure"), "{}", t.server);
     let cfg = config(&c, "", pw());
     let mut cl = dial(&cfg, false, None, Duration::from_secs(5)).await.unwrap();

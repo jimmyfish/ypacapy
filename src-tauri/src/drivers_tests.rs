@@ -196,12 +196,15 @@ fn updater_key_id() -> [u8; 8] {
     raw[2..10].try_into().unwrap()
 }
 
+/// the asset a signature is checked for: its trusted comment's `file:` must name it (driver id + target)
+const FILE: &str = "ypacapy-duckdb-0123456789abcdef-aarch64-apple-darwin.tar.gz";
+
 #[test]
 fn garbage_signatures_fail() {
     let key = updater_pubkey();
     let data = b"the archive";
     for sig in ["", "not base64 at all!", b64(b"base64, but not minisign").as_str(), b64(b"untrusted comment: x\nAAAA\ntrusted comment: y\nAAAA\n").as_str()] {
-        assert_eq!(verify_signature(data, sig, &key, "0.1.8").unwrap_err(), BAD_SIGNATURE, "{sig:?}");
+        assert_eq!(verify_signature(data, sig, &key, FILE).unwrap_err(), BAD_SIGNATURE, "{sig:?}");
     }
 }
 
@@ -210,18 +213,18 @@ fn garbage_signatures_fail() {
 fn a_wrong_signature_fails() {
     let key = updater_pubkey();
     let data = b"the archive, changed on the way";
-    let sig = forged_sig(updater_key_id(), 7, "timestamp:1765800000\tfile:ypacapy-duckdb-0.1.8-aarch64-apple-darwin.tar.gz\tversion:0.1.8");
-    assert_eq!(verify_signature(data, &sig, &key, "0.1.8").unwrap_err(), BAD_SIGNATURE);
+    let sig = forged_sig(updater_key_id(), 7, "timestamp:1765800000\tfile:ypacapy-duckdb-0123456789abcdef-aarch64-apple-darwin.tar.gz");
+    assert_eq!(verify_signature(data, &sig, &key, FILE).unwrap_err(), BAD_SIGNATURE);
     // and one from another key altogether
     let other = forged_sig([1, 2, 3, 4, 5, 6, 7, 8], 7, "timestamp:1765800000");
-    assert_eq!(verify_signature(data, &other, &key, "0.1.8").unwrap_err(), BAD_SIGNATURE);
+    assert_eq!(verify_signature(data, &other, &key, FILE).unwrap_err(), BAD_SIGNATURE);
 }
 
 #[test]
 fn a_broken_key_fails_too() {
     let sig = forged_sig(updater_key_id(), 1, "x");
-    assert_eq!(verify_signature(b"x", &sig, "", "0.1.8").unwrap_err(), BAD_SIGNATURE);
-    assert_eq!(verify_signature(b"x", &sig, &b64(b"untrusted comment: k\nnot a key\n"), "0.1.8").unwrap_err(), BAD_SIGNATURE);
+    assert_eq!(verify_signature(b"x", &sig, "", FILE).unwrap_err(), BAD_SIGNATURE);
+    assert_eq!(verify_signature(b"x", &sig, &b64(b"untrusted comment: k\nnot a key\n"), FILE).unwrap_err(), BAD_SIGNATURE);
 }
 
 // ---------- the unpack ----------

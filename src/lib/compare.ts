@@ -14,7 +14,7 @@
 import type { Engine, SchemaSnapshot, TableColumn, TableInfo } from "../types";
 import { alterDialect, draftsOf, newDraft, problems, type ColDraft, type ColField } from "./alter";
 import { caps } from "./caps";
-import { myWire, qualified, quoteIdent } from "./sql";
+import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 
 export type CmpSide = "from" | "changed" | "to";
 export type CmpKind = "table" | "view" | "routine" | "enum";
@@ -71,9 +71,9 @@ type SnapEnum = SchemaSnapshot["enums"][number];
 
 /** Postgres and Supabase share a catalog and DDL, so they compare with each other */
 const PG_LIKE: readonly Engine[] = ["postgres", "supabase"];
-export const sameCompareEngine = (a: Engine, b: Engine): boolean => a === b || (PG_LIKE.includes(a) && PG_LIKE.includes(b));
-
-const pgFamily = (e: Engine) => PG_LIKE.includes(e) || e === "cockroach";
+/** PostgreSQL or Supabase: the same SQL in a compare script (CockroachDB left out on purpose) */
+export const pgLike = (e: Engine): boolean => PG_LIKE.includes(e);
+export const sameCompareEngine = (a: Engine, b: Engine): boolean => a === b || (pgLike(a) && pgLike(b));
 
 // ---------- small text helpers ----------
 
@@ -233,7 +233,7 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
     my ? `ALTER TABLE ${qt} DROP INDEX ${quoteIdent(engine, n)};` : engine === "mssql" ? `DROP INDEX ${quoteIdent(engine, n)} ON ${qt};` : `DROP INDEX ${qualified(engine, schema, n)};`;
   const makeIdx = (i: TableIndex) => {
     // Postgres says a method other than btree (gin, gist…) in the create
-    const using = PG_LIKE.includes(engine) && i.method && i.method !== "btree" ? ` USING ${i.method}` : "";
+    const using = pgLike(engine) && i.method && i.method !== "btree" ? ` USING ${i.method}` : "";
     return `CREATE ${i.unique ? "UNIQUE " : ""}INDEX ${quoteIdent(engine, i.name)} ON ${qt}${using} (${i.columns});`;
   };
   const fx = byName(fi.indexes), tx = byName(ti.indexes);
@@ -283,7 +283,7 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
   // comments: COMMENT ON statements where the engine writes them in its DDL, MySQL's table COMMENT
   let comments: CmpRow[] | undefined;
   const cmtId = `${name}:cmt`;
-  if (pgFamily(engine) || engine === "oracle" || engine === "duckdb") {
+  if (pgWire(engine) || engine === "oracle" || engine === "duckdb") {
     const a = commentsOf(f.ddl), b = commentsOf(t.ddl);
     const sql: string[] = [];
     comments = [];
@@ -353,7 +353,7 @@ const ddlKind = (ddl: string, fallback: string) => ddl.slice(0, 300).match(/\b(m
 /** CREATE OR REPLACE where the engine has it for this kind; elsewhere (and for a materialized view) drop and create */
 function replaceable(e: Engine, kind: string): boolean {
   if (kind === "materialized view") return false;
-  if (pgFamily(e) || e === "oracle" || e === "mariadb") return true;
+  if (pgWire(e) || e === "oracle" || e === "mariadb") return true;
   // MySQL has OR REPLACE for views only, not for functions and procedures
   return e === "mysql" && kind === "view";
 }
@@ -522,7 +522,7 @@ const dropRank = (c: CmpChange) => DROP_RANK[c.id.split(":")[1]] ?? 3;
 
 /** begin/commit where the engine takes DDL in a transaction; null: each statement lands on its own */
 function txOf(e: Engine): [string, string] | null {
-  if (PG_LIKE.includes(e) || e === "sqlite" || e === "duckdb") return ["begin;", "commit;"];
+  if (pgLike(e) || e === "sqlite" || e === "duckdb") return ["begin;", "commit;"];
   if (e === "mssql") return ["begin transaction;", "commit;"];
   return null;
 }
@@ -538,7 +538,7 @@ export function compareScript(engine: Engine, r: CompareResult, ticked: Readonly
   };
   const tx = txOf(engine);
   let sections = SECTIONS;
-  if (PG_LIKE.includes(engine)) {
+  if (pgLike(engine)) {
     // a new enum value can't be used in the transaction that adds it, so types go first, outside it
     const types = of("type");
     if (types.length) out.push("", "-- Runs on its own first: Postgres can't use a new enum value in the transaction that adds it", ...lines(types));

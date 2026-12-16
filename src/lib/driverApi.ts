@@ -5,31 +5,12 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { Engine } from "../types";
+import type { DriverProgress } from "../bindings/DriverProgress";
+import type { DriverStatus } from "../bindings/DriverStatus";
+
+export type { DriverProgress, DriverStatus };
 
 export type DriverName = "duckdb";
-
-/** A driver as Rust finds it on disk */
-export interface DriverStatus {
-  name: string;
-  /** what's there: the driver's id (a hash of its source), the release that built it ("0.1.8"; null for a local
-   * build), the engine's own version ("v2.0.1"), bytes on disk, its folder */
-  installed: { version: string; release: string | null; duckdb: string; bytes: number; path: string } | null;
-  /** another driver is installed, not the one this app needs: the release that built it ("0.1.7"), or "" when it
-   * didn't say. null when there's none. Test it against null: "" is outdated too. */
-  outdated: string | null;
-  /** a dev build runs a local build of the driver (YPACAPY_DUCKDB_DRIVER): nothing to install or remove */
-  dev: boolean;
-  /** where DuckDB is, or goes when it's installed (a dev build: the local build's path) */
-  dir: string;
-}
-
-/** driver:progress, while an install runs */
-export interface DriverProgress {
-  name: string;
-  phase: "downloading" | "verifying" | "unpacking";
-  read: number;
-  total: number | null;
-}
 
 export const driverApi = {
   status: (name: DriverName) => invoke<DriverStatus>("driver_status", { name }),

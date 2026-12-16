@@ -1,5 +1,5 @@
 /* Hallmark · shape: app screen · genre: modern-minimal · theme: brand (ypacapy's own system)
- * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Lucide
+ * paper: #ffffff on canvas #f0f4fa · accent: #2e67e5 · display: --font-ui · body: --font-ui · table: --font-table · console: --font-mono (all user-configurable) · icons: Phosphor (components/phosphor.ts)
  * nav: title strip of connection tabs, icon rail (Schema, History, Saved) + panel · signature: the result grid under the query line, engine and database in one filled field beside Run · states: empty, loading, error, full
  * axes: light/grotesk-sans/cool · posture: restrained · contrast: pass · v2.0.0
  * source: the shared kit first (marked by section); the database tool's own rules are the last block */
@@ -162,14 +162,8 @@ select.field {
   outline-offset: 2px;
 }
 /* ---------- shell: rail + panel ---------- */
-.app {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  height: 100%;
-}
 .panel {
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr);
   min-height: 0;
   margin: var(--space-xs) var(--space-xs) var(--space-xs) 0;
   border-radius: var(--radius-card);
@@ -305,11 +299,6 @@ select.field {
 }
 .row .folder {
   color: var(--color-ink-2);
-}
-.row-menu {
-  top: calc(100% + var(--space-3xs));
-  right: 0;
-  min-width: 200px;
 }
 .menu hr {
   height: 1px;
@@ -863,13 +852,6 @@ kbd {
 }
 .dialog p {
   color: var(--color-ink-2);
-}
-/* ---------- title strip: Home and project tabs, beside the native traffic lights ---------- */
-.app {
-  grid-template-rows: 40px minmax(0, 1fr);
-}
-.app > .panel {
-  margin-top: 0;
 }
 /* ---------- Home ---------- */
 /* Home's own rules are in components/Home.css. This one stays here: a dialog opened from Home sits inside .home,
@@ -1548,10 +1530,6 @@ input[type="checkbox"]:not(.switch):disabled {
 .grid thead th.num {
   text-align: right;
 }
-th[aria-sort="ascending"] .sort-ico,
-th[aria-sort="descending"] .sort-ico {
-  color: var(--color-link);
-}
 .grid tbody tr:hover td {
   background: var(--color-paper-3);
 }
@@ -1641,10 +1619,6 @@ th[aria-sort="descending"] .sort-ico {
    App-only rules the static preview never needed.
    ====================================================================== */
 /* ---- boot screen and column resizing ---- */
-/* React mounts into #root: it must carry the window height down to .app, or the panel sizes to its content */
-#root {
-  height: 100%;
-}
 /* the focus ring is drawn over the editor's content: an outline would sit under the scrolled lines (the caret line's band covered it) */
 .editor:focus-within {
   border-color: var(--color-focus);
@@ -1659,19 +1633,6 @@ th[aria-sort="descending"] .sort-ico {
 }
 .code .l:empty::after {
   content: "";
-}
-/* ---- toast ---- */
-.toast {
-  position: fixed;
-  bottom: var(--space-lg);
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: var(--z-toast);
-  padding: var(--space-xs) var(--space-md);
-  border-radius: var(--radius-control);
-  background: var(--color-ink);
-  color: var(--color-paper);
-  box-shadow: 0 8px 24px var(--color-shadow);
 }
 .tree .row .spinner {
   width: 14px;
@@ -1741,10 +1702,6 @@ th[aria-sort="descending"] .sort-ico {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.upd-chip .ico {
-  width: 14px;
-  height: 14px;
 }
 .upd-spin {
   animation: upd-spin 0.9s linear infinite;
@@ -2320,8 +2277,7 @@ body.row-resizing * {
 }
 @container mq-bar (max-width: 760px) {
   .mq-actions .btn-label,
-  .mq-actions .run-kbd,
-  .mq-actions .mq-more-ico {
+  .mq-actions .run-kbd {
     display: none;
   }
   .mq-actions .btn {
@@ -2461,4 +2417,50 @@ body.row-resizing * {
 }
 .set-ctl .btn {
   white-space: nowrap;
+}
+/* ---------- notes and hints more than one pane shows ---------- */
+/* the sizes views, DDL and Explain: a quiet note with its icon */
+.sz-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2xs);
+  max-width: 640px;
+  margin: var(--space-md) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  line-height: 1.45;
+}
+/* the icon box is one line tall (1.45em, the note's line-height): the 14px glyph centres on the first line at any font size */
+.sz-note .ico {
+  width: 14px;
+  height: 1.45em;
+  flex-shrink: 0;
+}
+/* DynamoDB: the scan said before a run: in the editor's bar on a query tab, after the title on a table tab */
+.dy-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs, 4px);
+  color: var(--color-warn);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.dy-hint[hidden] {
+  display: none;
+}
+.editor-bar .dy-hint {
+  padding-inline: var(--space-2xs);
+  background: var(--color-paper);
+  border-radius: var(--radius-sm, 4px);
+}
+.req-title .dy-hint {
+  margin-left: var(--space-xs);
+  color: var(--color-muted);
+}
+/* Elasticsearch: where the rows came from, when it isn't the hits (an aggregation's buckets); a table's keys view too */
+.el-from {
+  margin: 0;
+  padding: var(--space-md) var(--space-md) var(--space-sm);
+  color: var(--color-muted);
+  font-size: var(--text-sm);
 }

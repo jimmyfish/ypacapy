@@ -1,11 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-
-export interface FontList {
-  /** Every installed family, sorted. */
-  all: string[];
-  /** Families with a monospaced face, sorted. */
-  mono: string[];
-}
+import type { FontList } from "../bindings/FontList";
 
 let cached: Promise<FontList> | undefined;
 

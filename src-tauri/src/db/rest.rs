@@ -341,8 +341,10 @@ impl PageErr {
 
 /// A tab's read as the request it would send, for Open as a request: the path and the body. Nothing is sent.
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RequestPreview"))]
 pub struct Preview {
     pub path: String,
+    #[cfg_attr(test, ts(type = "unknown"))]
     pub body: Value,
 }
 

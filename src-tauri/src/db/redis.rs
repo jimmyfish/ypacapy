@@ -282,10 +282,6 @@ impl Kept for ROpen {
         let mut c = self.browse();
         Some(console::ping("PING", BEAT_WAIT, ::redis::cmd("PING").query_async::<Value>(&mut c), Value::short, err_text).await || self.renew().await)
     }
-}
-
-impl KeptClient for ROpen {
-    const ENGINES: &'static [Engine] = &[Engine::Redis];
     /// "Redis 7.2.4. db0 holds 1,204 keys": DBSIZE, when it can be read
     async fn tested(&self) -> Result<(String, Option<String>), String> {
         let mut c = self.browse();
@@ -296,6 +292,10 @@ impl KeptClient for ROpen {
         };
         Ok((server, None))
     }
+}
+
+impl KeptClient for ROpen {
+    const ENGINES: &'static [Engine] = &[Engine::Redis];
 }
 
 impl ROpen {
@@ -379,6 +379,7 @@ pub struct ScanKey {
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ScanPage {
     /// "0" when the scan is done

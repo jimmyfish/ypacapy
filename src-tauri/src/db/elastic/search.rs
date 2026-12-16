@@ -3,6 +3,7 @@
 use super::*;
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "EsSearchReq", optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchRequest {
     pub(super) id: String,
@@ -17,17 +18,20 @@ pub struct SearchRequest {
     pub(super) size: u64,
     pub(super) from: u64,
     /// past max_result_window: the previous page's last sort values, sent as search_after in place of from
+    #[cfg_attr(test, ts(optional, type = "Array<unknown>"))]
     pub(super) after: Option<Value>,
     pub(super) label: Option<String>,
 }
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "EsSearchPage"))]
 #[serde(rename_all = "camelCase")]
 pub struct SearchPage {
     /// the hits as a table (hits_table), with the hits as the server sent them as its docs: _index, _id, _score,
     /// _source, sort
     set: ResultSet,
     /// the last hit's sort values: where the next page starts past max_result_window (search_after)
+    #[cfg_attr(test, ts(type = "Array<unknown> | null"))]
     after: Option<Value>,
     took: Option<u64>,
     ms: u64,

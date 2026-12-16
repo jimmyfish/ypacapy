@@ -3,7 +3,7 @@
  * and its results are called. A screen asks `family(engine)` for the value instead of asking which engine it is;
  * a new engine is a new module in lib/engine/ (and a spec here, when it is a new kind of engine). Every table keyed by Family is
  * whole (a Record, not a Partial), so a new family doesn't compile until each place says what it does: its views
- * (Sidebar's SIDES, App's TABLE_PANES, TabsBar's TAB_ICONS). A REST family's words and reads are its spec's rest, one
+ * (Sidebar's SIDES, App's TABLE_PANES, TabKindIcon's TAB_ICONS). A REST family's words and reads are its spec's rest, one
  * file each (lib/esTab.ts, lib/qdTab.ts).
  */
 

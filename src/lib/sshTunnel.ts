@@ -4,6 +4,7 @@
 
 import type { Engine, SslMode, TlsMode } from "../types";
 import { COPY } from "./platform";
+import { myWire, pgWire } from "./sql";
 
 /** null when the engine can tunnel; else the SSH tab's line. A file has no network, DynamoDB goes to AWS over HTTPS,
  *  and an SRV name stands for several hosts while a tunnel goes to one */
@@ -16,7 +17,6 @@ export function sshUnavailable(engine: Engine, srv: boolean): string | null {
 
 
 /** the engines whose TLS is an SSL mode, and the ones with TLS on or off, that still check the real host's name */
-const SSL_MODE_NAMED = new Set<Engine>(["postgres", "supabase", "cockroach", "mysql", "mariadb"]);
 const TLS_NAMED = new Set<Engine>(["mssql", "clickhouse", "elasticsearch", "opensearch", "qdrant", "redis"]);
 
 /** the note under the Tunnel help for this engine, or null: Cassandra nodes, MongoDB one host, TLS name lines */
@@ -30,7 +30,7 @@ export function sshNote(engine: Engine, o: { tls?: TlsMode; sslMode?: SslMode; h
     return o.tls === "on" ? `${one} ${named}` : one;
   }
   if (engine === "oracle" && o.tls === "on") return "Through a tunnel, TLS checks the certificate but not its host name.";
-  if ((SSL_MODE_NAMED.has(engine) && o.sslMode === "verify-full") || (TLS_NAMED.has(engine) && o.tls === "on")) return named;
+  if (((pgWire(engine) || myWire(engine)) && o.sslMode === "verify-full") || (TLS_NAMED.has(engine) && o.tls === "on")) return named;
   return null;
 }
 

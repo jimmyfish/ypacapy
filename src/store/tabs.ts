@@ -1,7 +1,8 @@
 import { api } from "../lib/api";
 import { diagramKey } from "../lib/diagramTab";
 import type { Tab } from "../types";
-import { tabLoss, tabName, tabSubject, tabUnsaved } from "./kit";
+import { tabLoss, tabUnsaved } from "./kit";
+import { tabName, tabPinNote, tabSubject } from "./tabKinds";
 import type { AskEffect, Ctx, State } from "./types";
 
 /** The tabs bar's actions: focus, close (asking first when something would be lost), pin and move. */
@@ -127,11 +128,12 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): 
     patchSession(hit[0], (s) => {
       const tab = s.tabs.find((t) => t.id === tabId);
       // a diagram is never pinned: once saved, Show diagram reopens it as saved. Nor are sizes, DDL or compare: Show
-      // sizes, Show DDL and Compare with… open them again
-      if (!tab || tab.kind === "diagram" || tab.kind === "sizes" || tab.kind === "ddl" || tab.kind === "compare") return {};
+      // sizes, Show DDL and Compare with… open them again (tabPinNote)
+      if (!tab || tabPinNote(tab) !== undefined) return {};
       const rest = s.tabs.filter((t) => t.id !== tabId);
       const at = rest.filter((t) => t.pinned).length;
-      const moved: Tab = { ...tab, pinned: on || undefined };
+      // tabPinNote said it pins, so it is a query, table or key tab (a switch can't narrow the type)
+      const moved = { ...tab, pinned: on || undefined } as Tab;
       return { tabs: [...rest.slice(0, at), moved, ...rest.slice(at)] };
     });
   },

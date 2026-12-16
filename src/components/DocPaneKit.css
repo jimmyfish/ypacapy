@@ -97,6 +97,9 @@
   display: none;
 }
 @container mq-bar (max-width: 760px) {
+  .mq-actions .mq-more-ico {
+    display: none;
+  }
   .mq-actions .mq-narrow-ico {
     display: inline-block;
   }

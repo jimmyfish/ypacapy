@@ -4,15 +4,11 @@
 
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import type { RunProgress } from "../bindings/RunProgress";
 
-/** rows read, of the rows the server expects to read (the total can grow as more parts turn up), and bytes */
-export interface ReadProgress {
-  read: number;
-  total: number;
-  bytes: number;
-  /** DuckDB: how much of the statement it estimates is done, 0 to 100 */
-  percent?: number;
-}
+/** rows read, of the rows the server expects to read (the total can grow as more parts turn up), and bytes; DuckDB:
+ *  percent, how much of the statement it estimates is done, 0 to 100 */
+export type ReadProgress = Omit<RunProgress, "runId">;
 
 /** runs kept, the latest last: more than can be running at once */
 const KEEP = 32;
@@ -30,6 +26,6 @@ export const useProgress = create<{ byRun: Record<string, ReadProgress>; put: (r
 
 /** Starts listening for Rust's progress; returns the stop. */
 export function listenProgress(): () => void {
-  const off = listen<ReadProgress & { runId: string }>("run:progress", ({ payload: { runId, ...p } }) => useProgress.getState().put(runId, p));
+  const off = listen<RunProgress>("run:progress", ({ payload: { runId, ...p } }) => useProgress.getState().put(runId, p));
   return () => void off.then((f) => f());
 }

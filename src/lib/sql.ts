@@ -101,3 +101,5 @@ export function homeSchema(engine: Engine, s: { database: string; schema: string
 
 /** MySQL's wire protocol and SQL: MySQL itself, and MariaDB on the same driver */
 export const myWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "my";
+/** PostgreSQL's wire and SQL: PostgreSQL, Supabase, CockroachDB */
+export const pgWire = (e: Engine | null | undefined): boolean => !!e && caps(e).wire === "pg";

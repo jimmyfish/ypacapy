@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { listen } from "@tauri-apps/api/event";
+import type { ConsoleEntry as WireEntry } from "../bindings/ConsoleEntry";
 
 /**
  * Console history: every statement ypacapy sent to a connection, as Rust reports it ("console-entry"): what you
@@ -7,23 +8,10 @@ import { listen } from "@tauri-apps/api/event";
  * tree, columns, autocomplete, the heartbeat). Kept in memory for this run only: quitting always drops it. Each
  * connection keeps its last `cap` entries (Settings > Console history: -1 all of them, 0 none).
  */
-export interface ConsoleEntry {
-  connId: string;
-  /** ms since the epoch, when it was sent */
-  at: number;
-  who: "you" | "app";
-  /** where it came from: "Query 1", "orders · Rows", "Schema tree", "Heartbeat" */
-  what: string;
-  /** the statement or command as sent */
-  text: string;
-  /** "20 rows", "ok", "error", "cancelled" */
-  result: string;
-  ms: number;
-  flag?: "err" | "write" | "ping" | "cancel";
-  error?: string;
+export type ConsoleEntry = WireEntry & {
   /** this run's order, unique: the row's key */
   seq: number;
-}
+};
 
 /** Settings > Console history > Statements to keep, when it is not set */
 export const CONSOLE_KEEP = 1000;
@@ -68,6 +56,6 @@ export const useConsoleLog = create<ConsoleLog>()((set) => ({
 
 /** Starts listening for Rust's entries; returns the stop. */
 export function listenConsole(): () => void {
-  const off = listen<Omit<ConsoleEntry, "seq">>("console-entry", (ev) => useConsoleLog.getState().push(ev.payload));
+  const off = listen<WireEntry>("console-entry", (ev) => useConsoleLog.getState().push(ev.payload));
   return () => void off.then((f) => f());
 }

@@ -6,6 +6,7 @@ import { findVars, goesIn, type Goes, type SqlVar, type VarValue } from "../lib/
 import { comparedColumn } from "../lib/complete";
 import { ENGINE_NAME } from "../lib/caps";
 import { placePopup } from "../lib/popup";
+import { myWire } from "../lib/sql";
 import type { Completer } from "./CodeEditor";
 import { Braces, Check, CircleDot, CircleSlash, CodeXml, Hash, Info, ListTree, Play, Type, ico, icoC, type IconType } from "./Icon";
 
@@ -240,7 +241,7 @@ export function VarsForm(p: {
             const isBad = bad(v);
             const en = enums.m.get(v.key);
             // MySQL and MariaDB compare an enum's labels ignoring case, and a WHERE there finds no row rather than failing
-            const loose = engine === "mysql" || engine === "mariadb";
+            const loose = myWire(engine);
             const isLabel = !!en && g.kind === "sql" && g.how === "text" && (loose ? en.labels.some((l) => l.toLowerCase() === val.toLowerCase()) : en.labels.includes(val));
             // a label the enum doesn't have; while its list is open a half-typed label is no mistake yet
             const off = !!en && g.kind === "sql" && g.how === "text" && !isLabel && listEnum !== en;

@@ -4,11 +4,6 @@
   color: var(--color-muted);
   max-width: 64ch;
 }
-.drv-name {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-xs);
-}
 /* one row per driver; its details fold under it, inside the same card */
 .drv + .drv {
   border-top: 1px solid var(--color-rule);

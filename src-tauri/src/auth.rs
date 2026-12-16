@@ -62,6 +62,7 @@ pub async fn approve_default_lowering(approval: Option<Approval>) -> Result<(), 
 // ---------- commands ----------
 
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct PassStatus {
     set: bool,

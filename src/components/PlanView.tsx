@@ -6,6 +6,7 @@ import { caps } from "../lib/caps";
 import { useCopied } from "../lib/copyText";
 import { glide } from "../lib/motion";
 import { fullScan, parsePlan, rowsOff, selfCost, topStep, type Plan, type PlanStep } from "../lib/plan";
+import { myWire } from "../lib/sql";
 import { duration } from "../lib/time";
 import { isWrite, stripLead } from "../lib/writeTag";
 import { lostRun, type Conn, type Engine, type PlanRun, type QueryTab } from "../types";
@@ -88,7 +89,7 @@ function noteOf(e: Engine, p: Done, write: string | null): string {
   const word = wordOf(e);
   if (write) {
     if (!p.analyze) {
-      const then = caps(e).explain !== "analyze" ? "" : e === "mysql" || e === "mariadb" ? " Run with ANALYZE asks, times it and rolls it back where the table can." : " Run with ANALYZE asks, times it and rolls it back.";
+      const then = caps(e).explain !== "analyze" ? "" : myWire(e) ? " Run with ANALYZE asks, times it and rolls it back where the table can." : " Run with ANALYZE asks, times it and rolls it back.";
       return `Plain EXPLAIN: the ${write} was planned, not run. Nothing changed, so the guard didn't ask.${then}`;
     }
     return p.rolledBack ? `EXPLAIN ANALYZE ran the ${write} inside a transaction and rolled it back, so nothing changed.` : `EXPLAIN ANALYZE ran the ${write} for real to time it, so its changes stay.`;
@@ -356,7 +357,7 @@ function PlanBody({ tab, conn, run, plan, onExplain }: { tab: QueryTab; conn: Co
   if (at.s.cost) kv.push(["Cost of this step", f1(at.self ?? 0)], ["With the steps under it", f1(at.s.cost.total)]);
   if (at.s.rows !== null) kv.push(["Rows, guessed", guess(at.s.rows)]);
   if (analyze && at.s.actual) kv.push(["Time", `${at.s.actual.ms.toFixed(1)} ms`], ["Rows", count(at.s.actual.rows)], ["Loops", count(at.s.actual.loops)]);
-  const stats = conn.engine === "mysql" || conn.engine === "mariadb" ? "ANALYZE TABLE" : "ANALYZE";
+  const stats = myWire(conn.engine) ? "ANALYZE TABLE" : "ANALYZE";
 
   return (
     <div className="state xp-state">

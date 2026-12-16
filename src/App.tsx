@@ -28,7 +28,7 @@ import { listenProgress } from "./lib/progress";
 import { driverNeed } from "./lib/driverApi";
 import { listenDrivers, updateDriverQuietly } from "./drivers";
 import { DriverInstall } from "./components/DriverInstall";
-import type { Link } from "./types";
+import type { LinkEvent } from "./bindings/LinkEvent";
 import { family } from "./lib/engines";
 import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
@@ -335,7 +335,7 @@ export default function App() {
       listen("menu:close-conn", closeConnOrModal),
       listen("menu:settings", openSettings),
       // the heartbeat's word on each open connection: the status on its tab and in the sidebar
-      listen<{ id: string; state: Link }>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),
+      listen<LinkEvent>("conn:link", (e) => useStore.getState().setLink(e.payload.id, e.payload.state)),
       // "About ypacapy" opens our own dialog instead of the native panel
       listen("menu:about", () => useStore.getState().openModal({ kind: "about" })),
       listen("menu:check-updates", checkUpdates),

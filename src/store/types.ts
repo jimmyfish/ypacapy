@@ -5,6 +5,7 @@ import type { RestSpec } from "../lib/tabPages";
 import type { VarValue } from "../lib/vars";
 import type { FkLink, PeekResult } from "../lib/fk";
 import type { FamilyReads } from "./families";
+import type { PassStatus } from "../bindings/PassStatus";
 import type { Approval, Ask, CompareSide, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
@@ -143,7 +144,7 @@ export interface State {
   toast: string | null;
   history: HistoryEntry[];
   saved: Saved[];
-  pass: { set: boolean; touchIdAvailable: boolean; resetAvailable: boolean };
+  pass: PassStatus;
   /** result grid changes not yet saved, by tab id, then result set index (kept while the tab is away, dropped with
    *  the tab or its connection) */
   edits: Record<string, Record<number, Edits>>;
@@ -235,6 +236,13 @@ export interface State {
   openKey(key: string): void;
   /** Elasticsearch: Show hidden, for hidden and system indices */
   setEsHidden(on: boolean): void;
+  /** api.applyEdits (a grid's edits, a table's ALTERs, a CSV import): a thrown call is an error outcome, and a lost
+   *  connection marks the session lost. A guard's ask comes back as it is: each caller opens it its own way (its own
+   *  write text, over its own dialog) and runs again with the approval */
+  applyEdits(
+    connId: string,
+    req: Omit<Parameters<typeof import("../lib/api").api.applyEdits>[0], "connId">,
+  ): Promise<Awaited<ReturnType<typeof import("../lib/api").api.applyEdits>>>;
   /** A REST engine's request ypacapy makes for you (Qdrant: a payload index, a point's delete), through the write
    *  guard; one that changed the tree reads the tree again. null: done; a string: why not; undefined: the ask was
    *  cancelled */

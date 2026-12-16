@@ -7,8 +7,8 @@ import { saveText } from "../lib/saveText";
 import { runError, type Ddl, type DdlTab } from "../types";
 import { RefreshBtn } from "./RunKit";
 import { DdlButtons, DdlListing, type DdlAt } from "./DdlListing";
-import { EmptyState, Obj } from "./EmptyState";
-import { Info, RotateCcw, TriangleAlert, ico } from "./Icon";
+import { FailState, Obj, ReadingState } from "./EmptyState";
+import { Info, ico } from "./Icon";
 import { SegThumb } from "./SegThumb";
 
 /**
@@ -44,32 +44,23 @@ export function DdlPane({ tab }: { tab: DdlTab }) {
   let body: ReactNode;
   if (error) {
     body = (
-      <EmptyState
-        tone="error"
-        icon={TriangleAlert}
+      <FailState
         title={
           <>
             Couldn't read the DDL of <Obj>{name}</Obj>
           </>
         }
-        extra={<pre className="db-says es-says">{error}</pre>}
-        actions={
-          <button type="button" className="btn" onClick={() => void st.readDdl(tab.id)}>
-            <RotateCcw {...ico} />
-            Try again
-          </button>
-        }
+        error={error}
+        onRetry={() => void st.readDdl(tab.id)}
       />
     );
   } else if (busy || !data) {
     body = (
-      <div className="empty">
-        <span className="spinner" />
-        <strong>Reading the DDL</strong>
+      <ReadingState bare title="Reading the DDL">
         <span>
           {conn.name}, {name}
         </span>
-      </div>
+      </ReadingState>
     );
   } else {
     body = (

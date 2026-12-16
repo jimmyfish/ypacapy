@@ -192,12 +192,10 @@ impl Kept for MOpen {
     }
 }
 
-/// Test: connecting reads what the server is (buildInfo, then hello); closing shuts the client down
+/// Test's read is Kept's own: connecting reads what the server is (buildInfo, then hello); closing shuts the client
+/// down
 impl KeptClient for MOpen {
     const ENGINES: &'static [Engine] = &[Engine::Mongo];
-    async fn tested(&self) -> Result<(String, Option<String>), String> {
-        Ok((self.server.clone(), None))
-    }
 }
 
 /// mongosh's name for a collection: db.orders, or db.getCollection("odd name") when it isn't an identifier

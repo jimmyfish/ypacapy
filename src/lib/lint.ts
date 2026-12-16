@@ -10,7 +10,7 @@ import type { Engine } from "../types";
 import type { RunError } from "../bindings/RunError";
 import { KEYWORDS } from "./dialect";
 import { caps } from "./caps";
-import { quoteIdent } from "./sql";
+import { myWire, pgWire, quoteIdent } from "./sql";
 import { closestLabel, distance, enumMistakes, findSchema, findTable, isName, same, sqlName, statements, tableRefs, tokens, unquote, type Ref, type Source, type Tok } from "./complete";
 
 export type Mistake =
@@ -329,12 +329,12 @@ export function serverSpot(text: string, ran: string, err: RunError, engine: Eng
   const base = ran ? text.indexOf(ran) : -1;
   if (base < 0) return null;
   let tok: [number, number] | null = null;
-  if (engine === "postgres" || engine === "cockroach" || engine === "supabase") {
+  if (pgWire(engine)) {
     // a character offset: count code points, not UTF-16 units
     const cps = Array.from(ran);
     if (err.at === undefined || err.at < 0 || err.at >= cps.length) return null;
     tok = tokenAt(ran, cps.slice(0, err.at).join("").length);
-  } else if (engine === "mysql" || engine === "mariadb") {
+  } else if (myWire(engine)) {
     const m = /near '([\s\S]*)' at line (\d+)/.exec(err.message);
     if (!m?.[1]) return null;
     const lines = ran.split("\n");

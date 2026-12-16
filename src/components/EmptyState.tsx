@@ -1,7 +1,7 @@
 import "./EmptyState.css";
 import type { ReactNode } from "react";
 import type { IconType } from "./Icon";
-import { X, ico } from "./Icon";
+import { RotateCcw, TriangleAlert, X, ico } from "./Icon";
 import { keyParts } from "../lib/platform";
 import { Onsen } from "./Onsen";
 
@@ -111,16 +111,34 @@ export function EmptyRow({ icon: Icon, title, line }: { icon: IconType; title: R
   );
 }
 
-/** A pane's place while it reads or runs: a spinner, what it does, and any line or button under that */
-export function ReadingState({ title, children }: { title: string; children?: ReactNode }) {
-  return (
-    <div className="state">
-      <div className="empty">
-        <span className="spinner" />
-        <strong>{title}</strong>
-        {children}
-      </div>
+/** A pane's place while it reads or runs: a spinner, what it does, and any line or button under that. bare: the pane
+ * already puts it in its own .state */
+export function ReadingState({ title, bare, children }: { title: string; bare?: boolean; children?: ReactNode }) {
+  const empty = (
+    <div className="empty">
+      <span className="spinner" />
+      <strong>{title}</strong>
+      {children}
     </div>
+  );
+  return bare ? empty : <div className="state">{empty}</div>;
+}
+
+/** A read that failed: what couldn't be read, the server's reply, and Try again. says: a class added to the reply */
+export function FailState({ title, error, says, onRetry }: { title: ReactNode; error: string; says?: string; onRetry: () => void }) {
+  return (
+    <EmptyState
+      tone="error"
+      icon={TriangleAlert}
+      title={title}
+      extra={<pre className={`db-says es-says${says ? ` ${says}` : ""}`}>{error}</pre>}
+      actions={
+        <button type="button" className="btn" onClick={onRetry}>
+          <RotateCcw {...ico} />
+          Try again
+        </button>
+      }
+    />
   );
 }
 

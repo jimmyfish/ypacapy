@@ -484,9 +484,11 @@ const BEAT_WAIT: Duration = Duration::from_secs(10);
 
 /// conn:link, for the status on the connection's tab and at the foot of the sidebar
 #[derive(Serialize, Clone)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "LinkEvent"))]
 struct Link<'a> {
     id: &'a str,
     /// connected, disconnected, reconnecting (connecting is the window's own, while a tab opens)
+    #[cfg_attr(test, ts(type = "\"connected\" | \"disconnected\" | \"reconnecting\""))]
     state: &'a str,
 }
 

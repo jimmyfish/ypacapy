@@ -99,6 +99,7 @@ pub struct ReadStats {
 /// total can grow), bytes, and the engine's own estimate of how much is done, 0 to 100, when it makes one (DuckDB's;
 /// ClickHouse sends rows and bytes). The window keeps the latest per run id (src/lib/progress.ts).
 #[derive(Serialize, Clone, Debug)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, rename = "RunProgress"))]
 #[serde(rename_all = "camelCase")]
 pub(in crate::db) struct ProgressEvent<'a> {
     pub run_id: &'a str,
@@ -106,6 +107,7 @@ pub(in crate::db) struct ProgressEvent<'a> {
     pub total: u64,
     pub bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub percent: Option<f64>,
 }
 

@@ -45,7 +45,7 @@ mod values;
 mod tests;
 
 use connect::{about, config, dial, dial_async, privilege_word, service_label};
-use errors::{connect_err, joined, open_err, words};
+use errors::{joined, open_err, words};
 pub(in crate::db) use errors::{run_error, OrErr};
 use sessions::{call_wait, stop_blocking, Leased, Sessions, Stopping};
 
@@ -109,6 +109,8 @@ pub struct OrOpen {
     pub schema: String,
     /// the user signed in: OPS. Its own schema reads the USER_ views; another's needs the DBA_ ones (sizes).
     user: String,
+    /// who signed in, as Test says it: OPS, or SCOTT, as SYSOPER
+    who: String,
     /// the service or SID the query line names: ERPPDB1
     pub service: String,
 }
@@ -180,17 +182,27 @@ impl Kept for OrOpen {
             return Err(open_err(&OrErr::of(&e), conn));
         }
         let schema = if about.schema.is_empty() { about.user.clone() } else { about.schema };
+        // a SYSOPER session's user is PUBLIC: the name typed is the one that signed in
+        let who = match privilege_word(conn) {
+            Some(p) => format!("{}, as {p}", trimmed(&conn.user).map(|u| u.to_uppercase()).unwrap_or_else(|| about.user.clone())),
+            None => about.user.clone(),
+        };
         Ok(OrOpen {
             sessions: Arc::new(Sessions::new(cfg, conn.connect_wait(), c)),
             server: run::short_server(&about.server),
             product: about.server,
             schema,
             user: about.user,
+            who,
             service: service_label(conn),
         })
     }
     fn server(&self) -> &str {
         &self.server
+    }
+    /// New connection > Test: what the server is and who signed in
+    async fn tested(&self) -> Result<(String, Option<String>), String> {
+        Ok((self.product.clone(), Some(format!("Signed in as {}", self.who))))
     }
     /// `select 1 from dual` on an idle session (Sessions::beat), under a slot of its own: with every session out on
     /// a run, it says nothing. Cancel never waits on it.
@@ -207,22 +219,6 @@ impl Kept for OrOpen {
 }
 
 // ---------- connections ----------
-
-/// New connection > Test: one session, what the server is and who signed in, closed again
-pub async fn test(conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-    let t = Instant::now();
-    let cfg = config(conn, password).await?;
-    let c = dial_async(&cfg, conn).await.map_err(|e| connect_err(&e, conn))?;
-    let (c, about) = about(c).await.map_err(|e| connect_err(&e, conn))?;
-    let ms = t.elapsed().as_millis() as u64;
-    idle::drop_off(c);
-    // a SYSOPER session's user is PUBLIC: the name typed is the one that signed in
-    let who = match privilege_word(conn) {
-        Some(p) => format!("{}, as {p}", trimmed(&conn.user).map(|u| u.to_uppercase()).unwrap_or(about.user)),
-        None => about.user,
-    };
-    Ok(TestResult { server: about.server, ms, note: Some(format!("Signed in as {who}")), mismatch: None })
-}
 
 /// The query line: no databases to pick (one service per connection), the users as schemas: the signed-in user's own
 /// first, then the other users that own something this user can see, then the ones Oracle maintains (SYS, SYSTEM,
@@ -253,7 +249,7 @@ pub(in crate::db) struct Oracle;
 impl EngineDriver for Oracle {
     type Open = OrOpen;
     async fn test(&self, conn: &Conn, password: Option<String>) -> Result<TestResult, String> {
-        test(conn, password).await
+        client::test::<OrOpen>(conn, password).await
     }
     async fn open_info(&self, state: &DbState, conn: &Conn, database: &str) -> Result<OpenInfo, String> {
         open_info(state, conn, database).await

@@ -10,6 +10,7 @@ import { Braces, CircleAlert, CircleDot, Clover, Eye, Folder, KeyRound, Table2, 
 import { isMod } from "../lib/platform";
 import { placePopup } from "../lib/popup";
 import { caps } from "../lib/caps";
+import { myWire } from "../lib/sql";
 
 /** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete stops here too. */
 const HIGHLIGHT_LIMIT = 200 * 1024;
@@ -150,7 +151,7 @@ function TipWhy({ m, engine }: { m: Mark; engine?: Source["engine"] }) {
         <span>
           {/* MySQL and MariaDB don't refuse it in a WHERE: the comparison just finds no row */}
           {quoted(m.value)} isn't a value of <code>{m.type}</code>.{" "}
-          {engine === "mysql" || engine === "mariadb" ? "It won't match any row." : engine ? `${says(engine)} will refuse it.` : ""}
+          {myWire(engine) ? "It won't match any row." : engine ? `${says(engine)} will refuse it.` : ""}
         </span>
       );
     case "server":

@@ -124,22 +124,22 @@ async fn exec(s: &Session, sql: &str) {
 #[ignore]
 async fn cassandra_runs() {
     let (c, pw) = cass_conn();
-    let t = test(&c, pw.clone()).await.unwrap();
+    let t = client::test::<COpen>(&c, pw.clone()).await.unwrap();
     assert!(t.server.starts_with("Cassandra 5"), "{}", t.server);
     assert!(t.note.as_deref().unwrap().contains("datacenter datacenter1 (1 node)"), "{:?}", t.note);
-    let bad = test(&c, Some("wrong".into())).await.unwrap_err();
+    let bad = client::test::<COpen>(&c, Some("wrong".into())).await.unwrap_err();
     assert!(bad.contains("Check the user and password"), "{bad}");
     let mut nodc = c.clone();
     nodc.datacenter = Some("mars".into());
-    let e = test(&nodc, pw.clone()).await.unwrap_err();
+    let e = client::test::<COpen>(&nodc, pw.clone()).await.unwrap_err();
     assert!(e.starts_with("There's no datacenter mars in ") && e.ends_with("It has datacenter1."), "{e}");
     let mut closed = c.clone();
     closed.port = Some(9);
     closed.connect_timeout = Some(3);
-    assert!(test(&closed, pw.clone()).await.unwrap_err().contains("Nothing answers CQL"));
+    assert!(client::test::<COpen>(&closed, pw.clone()).await.unwrap_err().contains("Nothing answers CQL"));
 
     let state = DbState::default();
-    let (open, _) = connect(&c, pw.clone()).await.unwrap();
+    let open = connect(&c, pw.clone()).await.unwrap();
     state.keep(PerConn(c.id.clone()), Arc::new(open));
     let o = state.open::<COpen>(&c, "").await.unwrap();
     assert_eq!(o.dc, "datacenter1");
@@ -298,6 +298,6 @@ async fn cassandra_runs() {
     // the connection's own keyspace: a missing one says so
     let mut lost = c.clone();
     lost.database = Some("no_such_ks".into());
-    let e = test(&lost, pw.clone()).await.unwrap_err();
+    let e = client::test::<COpen>(&lost, pw.clone()).await.unwrap_err();
     assert!(e.contains("There's no keyspace no_such_ks"), "{e}");
 }

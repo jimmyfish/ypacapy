@@ -13,6 +13,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **DuckDB is a separate download.** ypacapy no longer carries DuckDB inside it, which halves the download: the Apple Silicon `.dmg` goes from 22 MB to 11 MB, and so does each app update. The first DuckDB connection, in Test, a query tab or the tree, offers to install the DuckDB driver (about 20 MB) from ypacapy's own GitHub release, and checks its signature with the same key as app updates before anything runs. It's downloaded again only when the driver itself changes, never for an update that leaves it alone. Update with ypacapy (on by default) fetches a changed driver right after the app updates; turned off, the next DuckDB connection asks first. The driver runs as its own process, one per `.duckdb` file: if it crashes, only that connection stops, ypacapy stays up, the tab keeps its SQL, and Start DuckDB again reconnects. Everything else about DuckDB works as before, Read only, grid edits, the column editor and ER diagrams included.
 - **New app icon.** A capybara with a database and a magnifier.
 
+### Fixed
+
+- **Import from the clipboard reads a .env with JSON in a value.** A quoted value that runs over lines, like `ADMIN_CONFIGS='{ "realm": { … } }'`, made the whole text read as YAML, so it said nothing looked like a connection. Its lines no longer count toward the guess, and the `DB_…` connections around it come through.
+
 ## [0.1.7] - 2026-12-14
 
 ### Added

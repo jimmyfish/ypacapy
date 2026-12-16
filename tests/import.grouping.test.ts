@@ -253,3 +253,13 @@ describe("missing: keys, worded by MISSING_LABEL", () => {
     }
   });
 });
+
+describe("quoted .env value over lines", () => {
+  test("JSON inside a quoted value doesn't make the text read as YAML", () => {
+    const json = ["'{", '  "realm-a": {', '    "admin_username": "a",', '    "admin_password": "p"', "  },", '  "realm-b": {', '    "admin_username": "b",', '    "admin_password": "q"', "  },", '  "realm-c": {', '    "admin_username": "c",', '    "admin_password": "r"', "  }", "}'"];
+    const r = parse(`DB_HOST='10.0.0.1'\nDB_NAME='app'\nDB_PASSWORD='pw'\nDB_PORT='5432'\nDB_USER='u'\nADMIN_CONFIGS=${json.join("\n")}\n`);
+    expect(r.format).toBe("env");
+    expect(r.candidates.length).toBe(1);
+    expect(r.candidates[0].missing).toEqual([]);
+  });
+});

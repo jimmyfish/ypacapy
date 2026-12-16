@@ -123,7 +123,9 @@ function read(norm: string, r: ImportResult) {
   }
   const tabRows = body.filter((x) => /^[A-Za-z_][A-Za-z0-9_.-]*\t/.test(lines[x.i].trimStart())).length;
   const envRows = body.filter((x) => /^(export\s+)?[A-Za-z_][A-Za-z0-9_.-]*\s*=/.test(x.l)).length;
-  const yamlRows = body.filter((x) => /^(-\s|-$|("[^"]*"|'[^']*'|[^\s:#=][^:#=]*?)\s*:(\s|$))/.test(x.l)).length;
+  // lines inside a quoted .env value that runs over lines (KEY='{ "a": 1 }' as JSON) aren't YAML rows
+  const inEnvValue = new Set(envRows ? readEnv(lines).flatMap((e) => e.lines.slice(1)) : []);
+  const yamlRows = body.filter((x) => !inEnvValue.has(x.i) && /^(-\s|-$|("[^"]*"|'[^']*'|[^\s:#=][^:#=]*?)\s*:(\s|$))/.test(x.l)).length;
   const nonEmpty = lines.map((l, i) => (l.trim() ? i : -1)).filter((i) => i >= 0);
   const alternating = nonEmpty.length >= 2 && nonEmpty.length % 2 === 0 && nonEmpty.every((i, j) => j % 2 === 1 || (UPPER_KEY.test(lines[i].trim()) && lines[i].includes("_")));
   if (json !== undefined && typeof json === "object" && json !== null) {

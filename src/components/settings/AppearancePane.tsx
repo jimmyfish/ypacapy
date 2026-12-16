@@ -209,6 +209,7 @@ export function AppearancePane() {
       <h3>Appearance</h3>
       <div className="set-list">
         <SetItem label="Theme" desc={`Auto follows ${COPY.here}'s appearance`}>
+          {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
           <div className="seg seg--lg" role="group" aria-label="Theme">
             {(["auto", "light", "dark"] as const).map((t) => (
               <button key={t} type="button" aria-pressed={theme === t} onClick={() => void set({ theme: t === "auto" ? undefined : t })}>
@@ -234,15 +235,17 @@ export function AppearancePane() {
           />
         )}
         <SetItem label="Compact mode" desc="UI elements take up less screen space" htmlFor="set-compact">
-          <input id="set-compact" className="switch" type="checkbox" role="switch" checked={settings.compact === true} onChange={(e) => void set({ compact: e.target.checked || undefined })} />
+          <input id="set-compact" className="switch" type="checkbox" role="switch" checked={settings.compact === true} aria-checked={settings.compact === true} onChange={(e) => void set({ compact: e.target.checked || undefined })} />
         </SetItem>
         <FontRow id="set-ui-font" label="Interface font" desc="Menus, tabs and dialogs" placeholder="System default" heading="Installed" mono={false} lead={<Type {...ico} />} fonts={fonts.all} font={settings.fontUi} size={settings.fontSizeUi ?? 14} sizes={[12, 13, 14, 15, 16]} defaultSize={14} onFont={(fontUi) => void set({ fontUi })} onSize={size(14, "fontSizeUi")} onPeekFont={peekKey("fontUi")} onPeekSize={peekKey("sizeUi")} />
         <FontRow id="set-table-font" label="Table font" desc="Result grids and row details" placeholder="System monospace" heading="Installed" mono lead={<Table2 {...ico} />} fonts={fonts.all} font={settings.fontTable} size={settings.fontSizeTable ?? 13} sizes={[11, 12, 13, 14, 15, 16]} defaultSize={13} onFont={(fontTable) => void set({ fontTable })} onSize={size(13, "fontSizeTable")} onPeekFont={peekKey("fontTable")} onPeekSize={peekKey("sizeTable")} />
         <FontRow id="set-console-font" label="Editor font" desc="The query editor and console" placeholder="System monospace" heading="Monospaced" mono lead={<CodeXml {...ico} />} fonts={fonts.mono} font={settings.fontMono} size={settings.fontSizeCode ?? 13} sizes={[11, 12, 13, 14, 15, 16, 18]} defaultSize={13} onFont={(fontMono) => void set({ fontMono })} onSize={size(13, "fontSizeCode")} onPeekFont={peekKey("fontMono")} onPeekSize={peekKey("sizeCode")} />
-        <div className="set-sample" aria-label="Sample">
+        {/* biome-ignore lint/a11y/useSemanticElements: a labelled font preview, not a form; a <fieldset> would add UA border and padding */}
+        <div className="set-sample" role="group" aria-label="Sample">
           <span className="set-sample-ui" style={peekStyle(peek.fontUi, UI_FALLBACK, peek.sizeUi)}>
             Refunds by customer <span className="muted">Saved queries / Reports</span>
           </span>
+          {/* biome-ignore lint/security/noDangerouslySetInnerHtml: highlightInline escapes its input, and the input here is a fixed SQL literal */}
           <code style={peekStyle(peek.fontMono, MONO_FALLBACK, peek.sizeCode)} dangerouslySetInnerHTML={{ __html: highlightInline("select c.email, count(*) from orders") }} />
           <code style={{ fontFamily: "var(--font-table)", fontSize: "var(--text-table)", ...peekStyle(peek.fontTable, MONO_FALLBACK, peek.sizeTable) }}>10482   4,820.00   2026-11-14 09:41:07+07</code>
         </div>

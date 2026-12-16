@@ -59,6 +59,7 @@ function InfoShell({
             {busy ? <LoaderCircle {...ico} className="ico spin" /> : <RefreshCw {...ico} />}
             Refresh
           </button>
+          {/* biome-ignore lint/a11y/noAutofocus: focus lands on Close when the dialog opens, so Enter or Space closes it */}
           <button type="button" className="btn auth-btn auth-btn--primary" autoFocus onClick={onClose}>
             Close
           </button>

@@ -421,6 +421,7 @@ export function SearchPicker<T>({
           );
         });
         return (
+          // biome-ignore lint/a11y/useSemanticElements: an option group in a popup list; a <fieldset> would bring its own border, padding and min-width
           <div key={g.name} className={look.group} role="group" aria-labelledby={`${id}-g${gi}`}>
             <div className={look.head} id={`${id}-g${gi}`}>
               {g.name}
@@ -433,6 +434,9 @@ export function SearchPicker<T>({
     </div>
   );
   const box = (
+    // biome-ignore lint/a11y/noStaticElementInteractions: in focus mode the popup delegates arrow, Enter and Esc keys from its find field to the options
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same: the key handler routes keys to the options inside the popup
+    // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-label is set only with popLabel, and then the role is dialog
     <div
       ref={menuRef}
       className={look.pop}

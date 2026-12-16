@@ -72,6 +72,7 @@ export function MenuList({
             {it.note}
           </p>
         ) : (
+          // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-checked is set only when it.checked is defined, which is exactly when the role is menuitemradio
           <button
             key={i}
             type="button"

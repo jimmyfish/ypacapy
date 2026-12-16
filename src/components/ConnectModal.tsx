@@ -423,6 +423,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                       Connection type
                     </span>
                     <span className="cx-full">
+                      {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
                       <span className="seg seg--lg" role="group" aria-labelledby="c-type-l">
                         <button type="button" aria-pressed={!urlOnly && !cloudOn} onClick={() => setMode("fields")}>
                           Default
@@ -455,6 +456,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
                       Sign in with
                     </span>
                     <span className="cx-full">
+                      {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
                       <span className="seg seg--lg" role="group" aria-labelledby="c-auth-l">
                         {rest.password && (
                           <button type="button" aria-pressed={draft.auth === "basic"} onClick={() => set({ auth: "basic" })}>

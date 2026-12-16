@@ -19,10 +19,10 @@ export function QueriesPane() {
           <NumField id="set-timeout" value={s.statementTimeout ?? DEFAULT_STATEMENT_TIMEOUT} unit="s" clean={digits} accept={inRange(0, 86400)} onCommit={(n) => void set({ statementTimeout: n === DEFAULT_STATEMENT_TIMEOUT ? undefined : n })} />
         </SetItem>
         <SetItem label="Keep query history" desc="Every statement you run, in the History rail" htmlFor="set-hist">
-          <input id="set-hist" className="switch" type="checkbox" role="switch" checked={s.keepHistory !== false} onChange={(e) => void set({ keepHistory: e.target.checked ? undefined : false })} />
+          <input id="set-hist" className="switch" type="checkbox" role="switch" checked={s.keepHistory !== false} aria-checked={s.keepHistory !== false} onChange={(e) => void set({ keepHistory: e.target.checked ? undefined : false })} />
         </SetItem>
         <SetItem label="Connection heartbeat" desc="Keeps idle connections open, for servers that drop them" htmlFor="set-beat">
-          <input id="set-beat" className="switch" type="checkbox" role="switch" checked={heartbeatOn(s)} onChange={(e) => void set({ heartbeat: e.target.checked ? undefined : false })} />
+          <input id="set-beat" className="switch" type="checkbox" role="switch" checked={heartbeatOn(s)} aria-checked={heartbeatOn(s)} onChange={(e) => void set({ heartbeat: e.target.checked ? undefined : false })} />
         </SetItem>
         {heartbeatOn(s) && (
           <SetItem label="Every" desc="Below the server idle timeout" htmlFor="set-beat-every" sub>

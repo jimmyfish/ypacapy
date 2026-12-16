@@ -41,6 +41,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
   }, [tab.info]);
 
   const engine = conn?.engine;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: targetOf reads only conn's engine and readOnly, so a new conn object (status, heartbeat) doesn't rebuild the target
   const target = useMemo(() => {
     if (!conn || !set) return null;
     if (tab.infoError) return `Could not read the columns of ${tab.table}: ${tab.infoError}`;

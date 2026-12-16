@@ -103,6 +103,7 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
         <Pencil {...icoC("rk-ttl-pen")} />
       </button>
       {open && (
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: Enter in any field of the popup saves, caught here as the fields' keys bubble up
         <div
           className="pop-card ttl-pop"
           role="dialog"
@@ -126,6 +127,7 @@ function KeyTtl({ tab, ttl, disabled }: { tab: KeyTab; ttl: number; disabled: bo
               <input type="radio" name={`ttl-${tab.id}`} checked={!none} onChange={() => setNone(false)} />
               Expires in
             </label>
+            {/* biome-ignore lint/a11y/noAutofocus: focus lands on the number field when the expiry popup opens */}
             <input className="field ttl-n" inputMode="numeric" aria-label="How long" disabled={none} value={n} autoFocus onChange={(e) => setN(e.target.value)} />
             <Select className="field" aria-label="Unit" disabled={none} value={unit} onChange={(e) => setUnit(Number(e.target.value))}>
               {UNITS.map(([u, l]) => (
@@ -272,6 +274,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const lead = t?.lead ? (
     <span className="muted">{t.lead}</span>
   ) : type === "zset" ? (
+    // biome-ignore lint/a11y/useSemanticElements: an inline segmented control; a <fieldset> is a block with its own border, padding and min-width
     <span className="seg" role="group" aria-label="Order">
       <button type="button" aria-pressed={!tab.ascending} onClick={() => restart({ ascending: false })}>
         Score high to low
@@ -311,6 +314,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           <span className="muted str-check">
             {json ? "Valid JSON" : draft.pretty ? "Not valid JSON any more, saved as text" : "Text"}, {bytes.toLocaleString()} bytes
           </span>
+          {/* biome-ignore lint/a11y/useSemanticElements: a toolbar row; a <fieldset> brings its own border, padding and min-width */}
           <div className="edit-bar" role="group" aria-label="Unsaved changes">
             <span className={`edit-n${same ? " edit-n--none" : ""}`}>{same ? "No changes" : "Changed"}</span>
             <button type="button" className="btn btn--primary" aria-busy={saving || undefined} disabled={saving || same} title={`Write it with SET … KEEPTTL  ${keyLabel("⌘S")}`} onClick={() => void saveStr()}>
@@ -331,6 +335,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             </div>
           </div>
         )}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/noNoninteractiveElementInteractions: ⌘S and Esc from the editor are caught here as its keys bubble up */}
         <div
           className="rk-edit"
           onKeyDown={(e) => {
@@ -363,6 +368,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             {d.cut ? `, the first ${(1 << 20).toLocaleString()} bytes of ${len?.toLocaleString()}` : ""}
           </span>
           {pretty && (
+            // biome-ignore lint/a11y/useSemanticElements: an inline segmented control; a <fieldset> is a block with its own border, padding and min-width
             <span className="seg" role="group" aria-label="Show the value as">
               <button type="button" aria-pressed={as === "text"} onClick={() => put({ as: "text" })}>
                 Text
@@ -386,7 +392,9 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
           </span>
         </div>
         {as === "json" && pretty ? (
-          <pre className="code docs" tabIndex={0} aria-label={`Value of ${tab.key}, as JSON`}>
+          // biome-ignore lint/a11y/useSemanticElements: a labelled region that has to stay a <pre> for its whitespace and line spans
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling value, focusable so the keys scroll it and select its text
+          <pre className="code docs" role="region" tabIndex={0} aria-label={`Value of ${tab.key}, as JSON`}>
             {pretty.split("\n").map((l, i) => (
               <span key={i} className="l">
                 <JsonLine line={l} />
@@ -394,7 +402,9 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
             ))}
           </pre>
         ) : (
-          <pre className="code docs str-val" tabIndex={0} aria-label={`Value of ${tab.key}`}>
+          // biome-ignore lint/a11y/useSemanticElements: a labelled region that has to stay a <pre> for its whitespace
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling value, focusable so the keys scroll it and select its text
+          <pre className="code docs str-val" role="region" tabIndex={0} aria-label={`Value of ${tab.key}`}>
             <span className="l">{d.value}</span>
           </pre>
         )}
@@ -464,6 +474,7 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
 
   return (
     <div className="work-body">
+      {/* biome-ignore lint/a11y/useSemanticElements: the key's title bar; a <fieldset> brings its own border, padding and min-width */}
       <div className="rk-bar" role="group" aria-label="Key">
         <div className="rk-id">
           {type && type !== "none" && <RedisType type={type} />}

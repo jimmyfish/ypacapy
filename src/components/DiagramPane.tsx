@@ -109,10 +109,12 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
   const title = tab.origin ?? tab.schema;
   const allTables = useMemo(() => (session?.tree[tab.schema]?.data?.tables ?? []).filter((t) => t.kind === "table" || t.kind === "foreign"), [session?.tree, tab.schema]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the model comes only from the tab's data, tables and schema; other tab fields (moves, view, picking) must not rebuild it
   const model = useMemo(() => diagramModelOf(tab), [tab.data, tab.tables, tab.schema]); // eslint-disable-line react-hooks/exhaustive-deps
   const tables = useMemo(() => new Map(model?.tables.map((t) => [t.key, t]) ?? []), [model]);
   /** the box being dragged, before it is committed to the tab on release */
   const [live, setLive] = useState<ReadonlyMap<string, DiagramPoint>>(new Map());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the layout reads only the tab's detail, moves and auto; other tab fields (view, picking, data) must not relayout
   const layout = useMemo(() => (model ? diagramLayoutOf(tab, model, saved, live) : null), [model, tab.detail, tab.moves, tab.auto, saved, live]); // eslint-disable-line react-hooks/exhaustive-deps
   const layoutRef = useRef<DiagramLayout | null>(null);
   layoutRef.current = layout;
@@ -367,9 +369,11 @@ export function DiagramPane({ tab }: { tab: DiagramTab }) {
     />
   ) : (
     <>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: the diagram canvas: pointer drags boxes, keys move and select them, double-click opens a table */}
       <div
         ref={host}
         className="erd-host"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so its arrow-key moves and shortcuts work
         tabIndex={0}
         role="img"
         aria-label={`Diagram of ${title}`}

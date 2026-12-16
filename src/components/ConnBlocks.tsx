@@ -142,6 +142,7 @@ function OracleBy({ draft, set, untest }: BlockProps) {
         Connect by
       </span>
       <span className="cx-full">
+        {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
         <span className="seg seg--lg" role="group" aria-labelledby="c-orby-l">
           <button type="button" aria-pressed={!draft.oracleSid} onClick={() => by(false)}>
             Service name
@@ -270,6 +271,7 @@ export function AwsFields({ draft, set, mark, untest, password, setPassword, con
         Sign in with
       </span>
       <span className="cx-full">
+        {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
         <span className="seg seg--lg" role="group" aria-labelledby="c-dyauth-l">
           <button type="button" aria-pressed={!keys} onClick={() => pick("profile")}>
             AWS profile

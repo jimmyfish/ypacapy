@@ -83,6 +83,7 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined): EditTarget 
   })();
   const lookup = typeof src === "object" ? `${tab.run.runId}|${src.schema}|${src.table}` : "";
   const [cols, setCols] = useState<{ lookup: string; cols?: Awaited<ReturnType<typeof api.tableInfo>>["columns"]; err?: string } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on lookup (run, schema, table): src is a new object each render, and the columns are read once per run and table
   useEffect(() => {
     if (!lookup || typeof src !== "object" || !conn || !session) return;
     let live = true;
@@ -94,6 +95,7 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined): EditTarget 
       live = false;
     };
   }, [lookup]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the reason or lookup, not on src (a new object each render); only the engine and read-only flag of conn matter
   return useMemo(() => {
     if (typeof src === "string") return src || null;
     if (!conn || !shown || cols?.lookup !== lookup) return null;
@@ -147,7 +149,7 @@ function messagesBody(o: RunOutcome | undefined, name: string, fam: FamilySpec, 
   return (
     <div className="state">
       {lines.length ? (
-        <pre className="code messages" aria-label="Messages">
+        <pre className="code messages" role="document" aria-label="Messages">
           {lines.map((l, i) => (
             <span className={`l msg-${l.kind}`} key={i}>
               {l.text}

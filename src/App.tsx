@@ -252,6 +252,7 @@ export default function App() {
   // is hidden, so its resize grip can still reach past the edge. A drag hides it at once (no slide while dragging).
   const [sideMoving, setSideMoving] = useState(false);
   const sideWas = useRef(sideHidden);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when sideHidden flips; liveSide changes on every drag move, and re-running would clear the slide's timer and leave sideMoving stuck
   useLayoutEffect(() => {
     if (sideWas.current === sideHidden) return;
     sideWas.current = sideHidden;

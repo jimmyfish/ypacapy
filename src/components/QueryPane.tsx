@@ -28,7 +28,8 @@ function CtxSelect({ label, value, options, onChange }: { label: string; value: 
   // one choice, e.g. a connection limited to its database: a label, not a menu
   if (value && opts.length <= 1)
     return (
-      <span className="ctx-select ctx-fixed" aria-label={label}>
+      // biome-ignore lint/a11y/useSemanticElements: an inline label inside the query line; a <fieldset> brings UA border, padding and min-width
+      <span className="ctx-select ctx-fixed" role="group" aria-label={label}>
         {value}
       </span>
     );
@@ -139,6 +140,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     if (!scans || status !== "open" || !schema || !tree || !columns) return null;
     return scanHint(tab.sql, { schema, tables: (s) => (tree[s]?.state === "loaded" ? tree[s].data?.tables : undefined), columns: (s, t) => columns[`${s}.${t}`] });
   }, [scans, status, schema, tree, columns, tab.sql]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: keyed on the table to load, so each table is read once, not on every new scan object
   useEffect(() => {
     if (scan?.kind === "load") useStore.getState().loadColumns(scan.schema, scan.table);
   }, [scan?.kind === "load" ? `${scan.schema}.${scan.table}` : ""]);
@@ -172,6 +174,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   // slide only, data-drag (startDrag) turns the slide off while the divider is dragged
   const body = useRef<HTMLDivElement>(null);
   const live = !!session;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: live is the trigger: the panes' heads change when a session starts or ends, so the floors are measured again
   useLayoutEffect(() => {
     const wb = body.current;
     const top = wb?.querySelector<HTMLElement>(":scope > .req-pane");
@@ -481,11 +484,13 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
         </div>
       </div>
       {/* the divider stays while a pane is folded: drag it out, or press an arrow key, and the pane opens again */}
+      {/* biome-ignore lint/a11y/useSemanticElements: a focusable, draggable divider; an <hr> can't take focus or keys and would pick up UA rule styling */}
       <div
         className="divider"
         role="separator"
         aria-orientation="horizontal"
         aria-label="Resize panes"
+        aria-valuenow={fold === "editor" ? 0 : fold === "results" ? 100 : Math.round((ratio / (ratio + 1)) * 100)}
         tabIndex={0}
         onPointerDown={startDrag}
         onKeyDown={(e) => {

@@ -37,7 +37,7 @@ export function SecurityPane() {
       <div className="set-list">
         {WARNINGS.map(([k, key, label, desc]) => (
           <SetItem key={k} label={label} desc={desc} htmlFor={`sec-warn-${k}`}>
-            <input id={`sec-warn-${k}`} className="switch" type="checkbox" role="switch" checked={s[key] !== false} onChange={(e) => void set({ [key]: e.target.checked ? undefined : false })} />
+            <input id={`sec-warn-${k}`} className="switch" type="checkbox" role="switch" checked={s[key] !== false} aria-checked={s[key] !== false} onChange={(e) => void set({ [key]: e.target.checked ? undefined : false })} />
           </SetItem>
         ))}
       </div>
@@ -70,45 +70,43 @@ function PassphraseManager() {
   const canReset = pass.resetAvailable || !COPY.forgotNote;
 
   return (
-    <>
-      <div className="set-list">
-        <div className="set-item set-item--pass">
-          <div className="set-text">
-            <span className="set-label">Passphrase</span>
-            <span className="desc">
-              {pass.set ? `Set, in ${COPY.store}` : "Not set. With one, the statements you pick ask for it before they run"}
-              {/* a reset cannot be prevented (the Mac's owner can always do it), so it is never silent */}
-              {pass.set && canReset && s.passphraseResetAt && <span className="pass-reset"> Reset with Touch ID or your login password {when(s.passphraseResetAt)}.</span>}
-            </span>
-            {pass.set &&
-              (canReset ? (
-                <button type="button" className="pass-forgot" onClick={() => openPass("reset")}>
-                  Forgot passphrase?
-                </button>
-              ) : (
-                <span className="pass-forgot-note" title={COPY.forgotNoteTitle ?? undefined}>
-                  {COPY.forgotNote}
-                </span>
-              ))}
-          </div>
-          {pass.set ? (
-            <div className="set-ctl" data-pass="set">
-              <button type="button" className="btn" onClick={() => openPass("change")}>
-                Change passphrase
+    <div className="set-list">
+      <div className="set-item set-item--pass">
+        <div className="set-text">
+          <span className="set-label">Passphrase</span>
+          <span className="desc">
+            {pass.set ? `Set, in ${COPY.store}` : "Not set. With one, the statements you pick ask for it before they run"}
+            {/* a reset cannot be prevented (the Mac's owner can always do it), so it is never silent */}
+            {pass.set && canReset && s.passphraseResetAt && <span className="pass-reset"> Reset with Touch ID or your login password {when(s.passphraseResetAt)}.</span>}
+          </span>
+          {pass.set &&
+            (canReset ? (
+              <button type="button" className="pass-forgot" onClick={() => openPass("reset")}>
+                Forgot passphrase?
               </button>
-              <button type="button" className="btn btn--danger" onClick={() => openPass("disable")}>
-                Disable passphrase
-              </button>
-            </div>
-          ) : (
-            <div className="set-ctl" data-pass="none">
-              <button type="button" className="btn" onClick={() => openPass("new")}>
-                Set passphrase
-              </button>
-            </div>
-          )}
+            ) : (
+              <span className="pass-forgot-note" title={COPY.forgotNoteTitle ?? undefined}>
+                {COPY.forgotNote}
+              </span>
+            ))}
         </div>
+        {pass.set ? (
+          <div className="set-ctl" data-pass="set">
+            <button type="button" className="btn" onClick={() => openPass("change")}>
+              Change passphrase
+            </button>
+            <button type="button" className="btn btn--danger" onClick={() => openPass("disable")}>
+              Disable passphrase
+            </button>
+          </div>
+        ) : (
+          <div className="set-ctl" data-pass="none">
+            <button type="button" className="btn" onClick={() => openPass("new")}>
+              Set passphrase
+            </button>
+          </div>
+        )}
       </div>
-    </>
+    </div>
   );
 }

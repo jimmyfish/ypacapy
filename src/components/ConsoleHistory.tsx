@@ -195,6 +195,7 @@ export function ConsoleHistory() {
   const last = useMemo(() => [...entries].reverse().find((e) => e.flag !== "ping"), [entries]);
 
   // the newest stays in view while the log sits at its bottom; scrolled up to read, it stays put
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shown and height are the triggers: a new entry or a resize scrolls it back to the newest
   useLayoutEffect(() => {
     const l = list.current;
     if (open && l && stick.current) l.scrollTop = l.scrollHeight;
@@ -285,7 +286,17 @@ export function ConsoleHistory() {
   return (
     <section className="ch" aria-label="Console history" data-open={open}>
       {/* the grip works open or closed: drag it up, or press ↑, and the log opens */}
-      <div className="ch-grip" role="separator" aria-orientation="horizontal" aria-label="Resize console history" tabIndex={0} onPointerDown={startResize} onKeyDown={gripKey} />
+      {/* biome-ignore lint/a11y/useSemanticElements: a focusable, draggable grip; an <hr> can't take focus or keys and would pick up UA rule styling */}
+      <div
+        className="ch-grip"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize console history"
+        aria-valuenow={open ? height : 0}
+        tabIndex={0}
+        onPointerDown={startResize}
+        onKeyDown={gripKey}
+      />
       <header className="ch-bar">
         <button type="button" className="ch-toggle" aria-expanded={open} title={`Console history  ${keyLabel("⌘J")}`} onClick={() => toggle()}>
           <SquareTerminal {...icoC("ch-ico")} />
@@ -311,6 +322,7 @@ export function ConsoleHistory() {
             <span className="ch-conn">
               on <strong>{conn.name}</strong>
             </span>
+            {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; a <fieldset> brings UA border, padding and min-width that would shift the seg */}
             <div className="seg ch-seg" role="group" aria-label="Show">
               <button type="button" aria-pressed={who === "all"} onClick={() => setWho("all")}>
                 All

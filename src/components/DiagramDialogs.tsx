@@ -126,6 +126,7 @@ export function DiagramPicker({ tab, connId, allTables, loadingTree }: { tab: Di
           </span>
         </div>
         {linkErr && <p className="help err">{linkErr}</p>}
+        {/* biome-ignore lint/a11y/useSemanticElements: a scrolling list of checkboxes; a <fieldset> would bring its own border, padding and min-width */}
         <div className="ep-list" role="group" aria-label={`Tables of ${tab.schema}`}>
           {loadingTree !== "loaded" && !allTables.length ? (
             <p className="ep-empty">{loadingTree === "error" ? `Could not read the tables of ${tab.schema}` : <>Reading the tables of {tab.schema}…</>}</p>
@@ -233,6 +234,7 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
               ["jpg", "No transparency, always filled"],
             ] as const
           ).map(([f, note]) => (
+            // biome-ignore lint/a11y/useSemanticElements: a format card holding a title and a note; a native radio input can't hold that content
             <button key={f} type="button" className="ei-card" role="radio" aria-checked={fmt === f} onClick={() => setFmt(f)}>
               <strong>{f.toUpperCase()}</strong>
               <small>{note}</small>
@@ -266,6 +268,7 @@ export function ImageDialog({ model, layout, detail, name, onClose }: { model: D
           <button type="button" className="btn auth-btn" onClick={onClose}>
             Cancel
           </button>
+          {/* biome-ignore lint/a11y/noAutofocus: focus lands on Export when the dialog opens, so Enter exports */}
           <button type="submit" className="btn auth-btn auth-btn--primary" aria-busy={busy || undefined} autoFocus>
             {busy ? <LoaderCircle {...icoC("spin")} /> : <Download {...ico} />}
             Export {fmt.toUpperCase()}
@@ -300,7 +303,9 @@ export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "merm
         }}
       >
         <div className="ask-what ec-card">
-          <pre className="ec-code" tabIndex={0} aria-label="Code">
+          {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a focusable scroll region, so the code scrolls by keyboard (it has a :focus-visible ring) */}
+          {/* biome-ignore lint/a11y/useSemanticElements: it must stay a <pre> for its whitespace and line spans; a <section> can't replace it */}
+          <pre className="ec-code" role="region" tabIndex={0} aria-label="Code">
             {text.split("\n").map((l, i) => (
               <span key={i} className="l">
                 <Segs segs={c.segs(l)} />
@@ -317,6 +322,7 @@ export function CodeDialog({ kind, model, schema, name, onClose }: { kind: "merm
           <button type="button" className="btn auth-btn" onClick={onClose}>
             Close
           </button>
+          {/* biome-ignore lint/a11y/noAutofocus: focus lands on Copy when the dialog opens, so Enter copies */}
           <button type="submit" className="btn auth-btn auth-btn--primary" data-copied={copied() || undefined} autoFocus>
             {copied() ? <Check {...ico} /> : <Copy {...ico} />}
             {copied() ? "Copied" : "Copy"}

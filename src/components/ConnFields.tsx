@@ -202,7 +202,7 @@ export function SecuritySection({
             {/* Touch ID is macOS only: elsewhere the row isn't there at all */}
             {isMac && (
               <SetItem label="Allow Touch ID" htmlFor="c-touch" sub desc={pass.touchIdAvailable ? undefined : "Touch ID isn't set up on this Mac"}>
-                <input id="c-touch" className="switch" type="checkbox" role="switch" disabled={locked || !pass.touchIdAvailable} checked={value.touchId} onChange={(e) => put({ touchId: e.target.checked })} />
+                <input id="c-touch" className="switch" type="checkbox" role="switch" disabled={locked || !pass.touchIdAvailable} checked={value.touchId} aria-checked={value.touchId} onChange={(e) => put({ touchId: e.target.checked })} />
               </SetItem>
             )}
             <SetItem label="Stay unlocked for" desc="After the passphrase, for this connection only" htmlFor="c-window" sub>
@@ -258,6 +258,7 @@ export function SecuritySection({
                   role="switch"
                   disabled={level === "strict" && locked}
                   checked={value.list.includes(k)}
+                  aria-checked={value.list.includes(k)}
                   onChange={(e) => put({ list: kinds.filter((x) => (x === k ? e.target.checked : value.list.includes(x))) })}
                 />
               </SetItem>

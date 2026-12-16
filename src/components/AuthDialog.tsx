@@ -62,6 +62,7 @@ export function PassField(p: {
           id={p.id}
           type={show ? "text" : "password"}
           autoComplete={p.autoComplete}
+          // biome-ignore lint/a11y/noAutofocus: focus lands on the passphrase field when the dialog opens
           autoFocus={p.autoFocus}
           spellCheck={false}
           required
@@ -190,7 +191,7 @@ export function AuthDialog({ ask, onClose }: { ask: StrictAsk; onClose: () => vo
                 <small>{word(level("strict")[2])}</small>
               </span>
             </span>
-            <span className="auth-arrow" aria-label="to">
+            <span className="auth-arrow" role="img" aria-label="to">
               <ArrowRight {...ico} />
             </span>
             <span className="auth-level auth-level--to">

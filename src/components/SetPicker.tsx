@@ -136,6 +136,7 @@ export function SetPicker(p: {
         <ChevronDown {...ico} />
       </button>
       {open && (
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the popup delegates arrow, Enter and Esc keys to the controls inside it
         <div ref={menuRef} className={`menu ths-menu${p.menuClass ? ` ${p.menuClass}` : ""}`} role="dialog" aria-label={p.label} onKeyDown={keys}>
           {p.search && (
             <div className="search">

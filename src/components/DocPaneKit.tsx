@@ -103,6 +103,7 @@ export function FindBar({
   onRun: () => void;
 }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a toolbar of filter and buttons; a <fieldset> brings its own border, padding and min-width
     <div className={`mq-bar${className ? ` ${className}` : ""}`} role="group" aria-label={label}>
       <div className="mq-row">{filter}</div>
       <div className="mq-actions">
@@ -191,6 +192,7 @@ const VIEW_ICON = { braces: Braces, table: Table2, file: FileCode };
 /** The view picker: what each view is called and its icon, in order; lead: the seg on the left of its toolbar */
 export function ShowAs<A extends string = "json" | "table">({ as, onAs, label = "Show documents as", lead = true, views }: { as: A; onAs: (as: A) => void; label?: string; lead?: boolean; views: ShowView<A>[] }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: an inline segmented control; a <fieldset> is a block with its own border, padding and min-width
     <span className={lead ? "seg seg--lead" : "seg"} role="group" aria-label={label}>
       {views.map((v) => {
         const I = v.icon && VIEW_ICON[v.icon];
@@ -275,7 +277,7 @@ export function PagerTotal({
     <>
       {" of "}
       {counted?.busy ? (
-        <span className="spinner spinner--sm" aria-label="Counting" />
+        <span className="spinner spinner--sm" role="img" aria-label="Counting" />
       ) : counted?.n !== undefined ? (
         countedTitle ? (
           <span className="pager-est" title={countedTitle}>

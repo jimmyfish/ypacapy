@@ -41,6 +41,7 @@ export function ConsolePane() {
           />
         </SetItem>
         <SetItem label="Open rows" desc={one ? "Opening a row closes the one that's open" : "Open as many as you like; Collapse all closes them"}>
+          {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
           <div className="seg seg--lg" role="group" aria-label="Open rows">
             <button type="button" aria-pressed={one} onClick={() => void set({ consoleOpenRows: "one" })}>
               One at a time

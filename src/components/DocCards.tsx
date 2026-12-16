@@ -198,6 +198,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
             style={{ width: `${Math.max(2, f.text.length + 1)}ch` }}
             value={f.text}
             spellCheck={false}
+            // biome-ignore lint/a11y/noAutofocus: focus lands on the field the edit was started from (its double-click) when the card opens for editing
             autoFocus={mode?.focus === f.id}
             aria-label={`${f.key}, ${TYPE_LABEL[f.type]}`}
             aria-invalid={err ? true : undefined}
@@ -211,6 +212,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
 
     return (
       <div key={f.id} className={`jv-node${f.removed ? " jv-del" : ""}`}>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions lint/a11y/noNoninteractiveElementInteractions lint/a11y/useKeyWithClickEvents: a mouse shortcut on the whole line; the keyboard folds with the line's caret button and the card's keys */}
         <div
           className={`jv-row${changed ? " jv-chg" : ""}${editing && !f.orig && !fresh ? " jv-new" : ""}${folds ? " jv-folds" : ""}`}
           style={{ ["--d" as string]: depth }}
@@ -404,6 +406,7 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
     const hasId = idOf(at) !== undefined;
     const noId = "The projection leaves _id out, so this document can't be picked out to change";
     return (
+      // biome-ignore lint/a11y/noNoninteractiveElementInteractions: the card's keys and copy are caught here as they bubble up from its rows and fields
       <article key={fresh ? `new${at}` : `doc${at}`} className="jv-doc" data-mode={mine?.kind} aria-label={fresh ? "New document, a copy" : `${Noun} ${at + 1}`} onKeyDown={onKey} onCopy={(e) => onCopy(e, at, fields, editing)}>
         {!mine && (
           <div className="jv-acts" role="toolbar" aria-label={`${Noun} ${at + 1}`}>
@@ -505,9 +508,10 @@ export function DocCards({ docs, label, edit, adding = false, onAdding, json, ex
   }
 
   return (
-    <div className="jv-list" tabIndex={0} aria-label={label}>
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: the scrolling list of cards, focusable so the keys scroll it and reach the cards
+    <section className="jv-list" tabIndex={0} aria-label={label}>
       {mode?.kind === "new" && mode.at === -1 && card(-1, true)}
       {docs.flatMap((_, i) => [card(i, false), mode?.kind === "new" && mode.at === i ? card(i, true) : null])}
-    </div>
+    </section>
   );
 }

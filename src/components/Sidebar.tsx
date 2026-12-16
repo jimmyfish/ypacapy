@@ -19,6 +19,7 @@ export function Sidebar({ view, onResizeStart }: { view: SideView; onResizeStart
   const Side = FAMILY_UI[family(conn?.engine).family].Side;
   return (
     <aside className="sidebar">
+      {/* biome-ignore lint/a11y/useSemanticElements: a drag grip, not a rule; an <hr> would bring its own border and margin */}
       <div className="side-resize" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" title="Drag to resize, drag past the edge to hide" onMouseDown={onResizeStart} />
       {view === "schema" ? <Side /> : view === "history" ? <HistorySide /> : <SavedSide />}
       <SideLink />
@@ -33,6 +34,7 @@ function HistorySide() {
   const { id, conn, session } = useCurrent();
   const [search, setSearch] = useState("");
   const st = useStore.getState();
+  // biome-ignore lint/correctness/useExhaustiveDependencies: id is the trigger: switching connection reloads its history, which loadHistory reads from the store
   useEffect(() => {
     const t = setTimeout(() => void useStore.getState().loadHistory(search.trim() || undefined), 200);
     return () => clearTimeout(t);

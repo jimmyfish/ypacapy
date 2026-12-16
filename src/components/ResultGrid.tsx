@@ -86,6 +86,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   const [selAt, setSelAt] = useState<{ cols: ResultSet["columns"]; set: ResultSet; at: Cell | null } | null>(null);
   // one object per pick (and per new result), so keeping the selected cell in view runs only when it moves. The first
   // cell is the first drawn when the result came; a key known later (the target) doesn't move it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: view[0] left out on purpose: a key known later reorders view, and must not move the first cell
   const sel: Cell | null = useMemo(() => {
     if (selAt?.cols !== set.columns) return set.rows.length && set.columns.length ? { r: 0, c: view[0] } : null;
     if (selAt.set === set) return selAt.at;
@@ -433,6 +434,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   // MIN_PIN_W is nothing frozen. Then their left edges, measured, as --pl0..--pl3.
   const table = useRef<HTMLTableElement>(null);
   const [fits, setFits] = useState(true);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: set is the trigger: a new result draws new heads, which are measured and observed again
   useLayoutEffect(() => {
     const t = table.current;
     const w = wrap.current;
@@ -533,6 +535,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     <>
       {lead}
       {edit && (pending > 0 || saving) && (
+        // biome-ignore lint/a11y/useSemanticElements: a toolbar row; a <fieldset> brings UA border, padding and min-width
         <div className="edit-bar" role="group" aria-label="Unsaved changes">
           {saveErr && !saving ? (
             failRow !== null ? (
@@ -589,7 +592,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   return (
     <>
       <Toolbar>{tools}</Toolbar>
-      <div className="grid-wrap" tabIndex={0} aria-label={label} ref={wrap} onKeyDown={onKey} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
+      {/* biome-ignore lint/a11y/useSemanticElements lint/a11y/noNoninteractiveElementInteractions lint/a11y/noNoninteractiveTabindex: the focusable scroll area that takes the grid's keys and clicks for its cells (onKey moves the cell); a <section> would change wrap's element type and CSS hooks */}
+      <div className="grid-wrap" role="region" tabIndex={0} aria-label={label} ref={wrap} onKeyDown={onKey} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
         <table className={`grid${pin ? " pin" : ""}${view.length === 1 ? " one" : ""}`} ref={table}>
           <thead>
             <tr>

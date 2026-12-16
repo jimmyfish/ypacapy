@@ -97,6 +97,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
       bad={bad}
       est={est}
       filterLead={
+        // biome-ignore lint/a11y/useSemanticElements: an inline segmented control in the filter line; a <fieldset> would bring its own border, padding and block layout
         <span className="seg qd-mode" role="group" aria-label="Find points by">
           {MODES.map(([m, label, title]) => (
             <button key={m} type="button" aria-pressed={qd.mode === m} title={title} disabled={m !== "browse" && !vectors.length && !!tree} onClick={() => setQd({ mode: m })}>
@@ -153,7 +154,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
       paging={
         <label className="mq-field mq-num qd-vswitch" title="Off: each point's vectors are read when you open them. On: every page carries them">
           <span className="mq-k">vectors</span>
-          <input type="checkbox" className="switch" role="switch" checked={!!qd.vectors} onChange={(e) => setQd({ vectors: e.target.checked })} />
+          <input type="checkbox" className="switch" role="switch" aria-checked={!!qd.vectors} checked={!!qd.vectors} onChange={(e) => setQd({ vectors: e.target.checked })} />
         </label>
       }
       optsSet={[tab.project?.trim(), browse && tab.sort?.trim(), !browse && qd.threshold?.trim(), qd.vectors]}

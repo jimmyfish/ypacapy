@@ -222,6 +222,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     setCaret({ x: x - gr.left, y: lr.top - gr.top + (lh - h) / 2, h, n: caretN.current });
   };
   // a move restarts the blink; the coloured layer is drawn before this runs
+  // biome-ignore lint/correctness/useExhaustiveDependencies: placed again only when the text or its coloured layer changes; placeCaret is a fresh closure each render and would rerun it every render
   useLayoutEffect(() => {
     if (document.activeElement === input.current) placeCaret();
   }, [value, html]);
@@ -305,6 +306,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
   useLayoutEffect(() => {
     if (shown) place();
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: sel is the trigger: the highlighted item scrolls into view each time the selection moves
   useEffect(() => {
     if (shown) menu.current?.querySelector(`[aria-selected="true"]`)?.scrollIntoView({ block: "nearest" });
   }, [shown, sel]);
@@ -434,6 +436,7 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
               ))}
             </pre>
           ) : (
+            // biome-ignore lint/security/noDangerouslySetInnerHtml: our own highlighter output: every highlight escapes the source text (esc) and markMistakes only wraps those escaped runs in spans
             <pre className="code" aria-hidden="true" ref={pre} dangerouslySetInnerHTML={{ __html: html }} />
           )}
           <textarea

@@ -23,6 +23,7 @@ import { SegThumb } from "./SegThumb";
 /** The result-set picker on a run with more than one: Result 1, Result 2, … in the engine's noun */
 export function ResultSetSeg({ sets, shown, onPick, noun, label = noun }: { sets: ResultSet[]; shown?: ResultSet; onPick: (i: number) => void; noun: string; label?: string }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: a segmented control; a <fieldset> brings UA border, padding and min-width that would shift the seg
     <div className="seg" role="group" aria-label={label}>
       {sets.map((_, i) => (
         <button key={i} type="button" aria-pressed={shown === sets[i]} onClick={() => onPick(i)}>
@@ -86,7 +87,8 @@ export function restBody({ tab, o, fam, raw, sets, shown, shownIdx, onPick, as, 
           )}
           {asSeg}
         </Toolbar>
-        <pre className="code docs raw" tabIndex={0} aria-label={`Response to ${tab.title}`}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so the long response scrolls by keyboard */}
+        <pre className="code docs raw" role="document" tabIndex={0} aria-label={`Response to ${tab.title}`}>
           {(raw[shownIdx]?.raw ?? "").split("\n").map((l, i) => (
             <span key={i} className="l">
               {shown.columns.length && !restDocs ? l : <ShellText s={l} />}
@@ -132,7 +134,8 @@ export function redisBody({ tab, o, sets, shown, onPick, as, asSeg }: DoneView):
           )}
           {asSeg}
         </Toolbar>
-        <pre className="code docs raw" tabIndex={0} aria-label={`Reply to ${tab.title}`}>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so the long reply scrolls by keyboard */}
+        <pre className="code docs raw" role="document" tabIndex={0} aria-label={`Reply to ${tab.title}`}>
           {(shown.raw ?? "").split("\n").map((l, i) => {
             const m = /^(\s*\d+[)#] )+/.exec(l);
             return (

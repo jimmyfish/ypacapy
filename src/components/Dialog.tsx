@@ -89,7 +89,8 @@ export function Dialog({
 
   const asksHead = !head && title !== undefined;
   return (
-    <div className={`backdrop${backdrop ? ` ${backdrop}` : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop only catches clicks outside the dialog to close it; Escape is handled by the keydown listener above
+    <div role="presentation" className={`backdrop${backdrop ? ` ${backdrop}` : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={boxRef}
         className={bare ? className : `dialog${className ? ` ${className}` : ""}`}

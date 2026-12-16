@@ -24,6 +24,7 @@ export function DdlListing({ text, engine, label, at }: { text: string; engine: 
   // the numbers' column fits the last line's number
   const width = { "--ddl-w": `${Math.max(2, String(src.split("\n").length).length)}ch` } as CSSProperties;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: html is the trigger: a new listing replaces the lines, so the mark goes back on the new line nodes
   useLayoutEffect(() => {
     const p = pre.current;
     if (!p) return;
@@ -34,7 +35,12 @@ export function DdlListing({ text, engine, label, at }: { text: string; engine: 
     p.scrollTop += line.getBoundingClientRect().top - p.getBoundingClientRect().top - 8;
   }, [at, html]);
 
-  return <pre ref={pre} className="ddl-code" style={width} tabIndex={0} aria-label={label} dangerouslySetInnerHTML={{ __html: html }} />;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a labelled region that has to stay a <pre> for its whitespace and the line counter
+    // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling listing, focusable so the keys scroll it and select its text
+    // biome-ignore lint/security/noDangerouslySetInnerHtml: the engine's highlighter output, which escapes the text and adds only its own spans
+    <pre ref={pre} className="ddl-code" role="region" style={width} tabIndex={0} aria-label={label} dangerouslySetInnerHTML={{ __html: html }} />
+  );
 }
 
 /**

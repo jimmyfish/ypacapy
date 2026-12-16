@@ -25,6 +25,7 @@ export function AboutModal({ onClose }: { onClose: () => void }) {
   const { copied, copy } = useCopied();
 
   // opening About is a good moment to look: check once if nothing has been checked yet
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once when About opens; kind going back to idle later must not trigger another check
   useEffect(() => {
     if (kind === "idle") void useUpdates.getState().check();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -129,7 +130,8 @@ const Wait = ({ label }: { label: string }) => (
 function BuildCard({ b }: { b: DevBuild }) {
   const at = new Date(b.at).toLocaleString(undefined, { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
   return (
-    <div className="about-res" aria-label="Build">
+    // biome-ignore lint/a11y/useSemanticElements: a labelled read-only card, not a form; a <fieldset> would add UA border and padding
+    <div className="about-res" role="group" aria-label="Build">
       <Line
         sql={
           <>
@@ -304,7 +306,7 @@ function UpdateCard() {
   }
 
   return (
-    <div className="about-res about-upd" aria-label="Updates" aria-live="polite">
+    <div className="about-res about-upd" role="status" aria-label="Updates" aria-live="polite">
       {line}
       <div className="about-upd-body">{body}</div>
     </div>

@@ -121,7 +121,7 @@ export function UpdatesPane() {
           </div>
           <div className="set-ctl">
             {DEV_BUILD ? (
-              <input id="set-auto-update" className="switch" type="checkbox" role="switch" checked={false} disabled readOnly />
+              <input id="set-auto-update" className="switch" type="checkbox" role="switch" checked={false} aria-checked={false} disabled readOnly />
             ) : (
               <input
                 id="set-auto-update"
@@ -129,6 +129,7 @@ export function UpdatesPane() {
                 type="checkbox"
                 role="switch"
                 checked={auto}
+                aria-checked={auto}
                 onChange={(e) => void setSettings({ autoUpdateCheck: e.target.checked ? undefined : false })}
               />
             )}

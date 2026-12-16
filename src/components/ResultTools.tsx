@@ -43,6 +43,7 @@ export const hasNextPage = (o: RunOutcome | undefined, rows: number) => {
  */
 export function Pager({ lead, range, onPrev, onNext, prevLabel = "Previous page", nextLabel = "Next page" }: { lead?: ReactNode; range: ReactNode; onPrev?: () => void; onNext?: () => void; prevLabel?: string; nextLabel?: string }) {
   return (
+    // biome-ignore lint/a11y/useSemanticElements: the pager's buttons sit in the toolbar row; a <fieldset> brings UA border, padding and min-width
     <div className="pager" role="group" aria-label="Pages">
       {lead}
       <span className="pager-n" aria-live="polite">

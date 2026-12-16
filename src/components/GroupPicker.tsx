@@ -41,6 +41,7 @@ export function GroupSelect({ id, value, groups, onChange }: { id: string; value
           aria-describedby={`${id}-h`}
           autoComplete="off"
           spellCheck={false}
+          // biome-ignore lint/a11y/noAutofocus: focus lands on the new group name when the picker opens
           autoFocus
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

@@ -103,6 +103,7 @@ export function DdlPane({ tab }: { tab: DdlTab }) {
         <span className="path">{path}</span>
         {/* a database that holds several schemas: the whole of it is read only when asked for */}
         {can.ddl === "schemas" && (
+          // biome-ignore lint/a11y/useSemanticElements: a segmented control; a <fieldset> brings its own border, padding and min-width
           <div className="seg ddl-scope" role="group" aria-label="What to write out">
             <button type="button" aria-pressed={!tab.whole} disabled={busy} onClick={() => st.setDdlWhole(tab.id, false)}>
               This schema

@@ -21,6 +21,7 @@ export function EngineIcon({ engine, size = 16, className }: { engine: Engine; s
       fill="none"
       aria-hidden="true"
       focusable="false"
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: each glyph is a fixed SVG string from its engine module (lib/engine/<id>.ts), never user data
       dangerouslySetInnerHTML={{ __html: ENGINE_DEFS[engine].glyph }}
     />
   );

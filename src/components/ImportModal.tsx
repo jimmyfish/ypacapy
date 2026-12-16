@@ -257,7 +257,8 @@ function ImportList({ result, titleId, onClose }: { result: ImportResult; titleI
         </span>
       </button>
       <div className="imp-raw" id={`${uid}-raw`} hidden={!rawOpen}>
-        <pre className="imp-pre" aria-label="The clipboard text">
+        {/* biome-ignore lint/a11y/useSemanticElements: it must stay a <pre> for its whitespace and line spans; a <section> can't replace it */}
+        <pre className="imp-pre" role="region" aria-label="The clipboard text">
           {result.lines.map((t, i) => {
             const to = result.lineTo[i] ?? -1;
             return (

@@ -163,6 +163,7 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
         {/* T29: the bar is always there, out of sight while there's nothing to apply, so the first change doesn't
             push the grid down (visibility: hidden also keeps it from clicks, Tab and screen readers) */}
         {!ro && (
+          // biome-ignore lint/a11y/useSemanticElements: a toolbar row; a <fieldset> brings its own border, padding and min-width
           <div className={n > 0 ? "edit-bar" : "edit-bar col-bar-idle"} role="group" aria-label="Unsaved changes" aria-hidden={n > 0 ? undefined : true}>
             <span className="edit-n">{plural(n, "change")}</span>
             <button type="button" className="btn btn--primary" disabled={!n || !!bad.length || applying} title={`See the SQL, then apply it  ${keyLabel("⌘S")}`} onClick={() => void review()}>

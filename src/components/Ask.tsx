@@ -146,6 +146,7 @@ export function Actions({ onClose, danger, icon, label, autoFocus, disabled }: {
       <button type="button" className="btn auth-btn" onClick={onClose}>
         Cancel
       </button>
+      {/* biome-ignore lint/a11y/noAutofocus: caller opts in so focus lands on the confirm button when the dialog opens */}
       <button type="submit" className={`btn auth-btn ${danger ? "auth-btn--danger" : "auth-btn--primary"}`} autoFocus={autoFocus} disabled={disabled}>
         {icon}
         {label}
@@ -165,6 +166,7 @@ function Well(p: { label: string; icon?: AskIcon; value: string; onChange: (v: s
           className="field"
           value={p.value}
           placeholder={p.placeholder}
+          // biome-ignore lint/a11y/noAutofocus: focus lands on the first field when the dialog opens
           autoFocus={p.autoFocus}
           autoComplete="off"
           spellCheck={false}

@@ -362,6 +362,7 @@ function PlanBody({ tab, conn, run, plan, onExplain }: { tab: QueryTab; conn: Co
     <div className="state xp-state">
       <Toolbar>
         <div className="xp-tools">
+          {/* biome-ignore lint/a11y/useSemanticElements: a segmented control; a <fieldset> brings UA border, padding and min-width that would shift the seg */}
           <span className="seg" role="group" aria-label="Show the plan as">
             <button type="button" aria-pressed={as === "tree"} onClick={() => setAs("tree")}>
               <ListTree {...ico} />
@@ -415,6 +416,7 @@ function PlanBody({ tab, conn, run, plan, onExplain }: { tab: QueryTab; conn: Co
                   )}
                 </tr>
               </thead>
+              {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: one handler for the rows' keys; the focus sits on the row buttons inside */}
               <tbody ref={body} onKeyDown={onKey}>
                 {shown.map((r) => {
                   const open = !folded.has(r.id);
@@ -507,7 +509,8 @@ function PlanBody({ tab, conn, run, plan, onExplain }: { tab: QueryTab; conn: Co
           </aside>
         </div>
       ) : (
-        <pre className="ddl-code xp-raw" tabIndex={0} aria-label="The plan as the server sent it">
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: focusable so the long plan scrolls by keyboard
+        <pre className="ddl-code xp-raw" role="document" tabIndex={0} aria-label="The plan as the server sent it">
           {plan.raw}
         </pre>
       )}

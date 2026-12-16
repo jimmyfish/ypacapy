@@ -201,6 +201,7 @@ export function ConnSsh(p: {
             Sign in with
           </span>
           <span className="cx-full">
+            {/* biome-ignore lint/a11y/useSemanticElements: .seg is a flex row of toggle buttons; a <fieldset> would add UA border, padding and min-width and break it */}
             <span className="seg seg--lg" role="group" aria-labelledby="s-auth-l">
               {AUTHS.map(([a, label]) => (
                 <button key={a} type="button" aria-pressed={s.auth === a} onClick={() => s.auth !== a && glideTo(() => setSsh({ auth: a }))}>

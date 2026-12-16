@@ -11,7 +11,9 @@ export type IconType = (props: IconProps) => JSX.Element;
 // filled shapes. The drawings are fixed strings from phosphor.ts, never user input.
 function PhIcon({ name, size = 24, ...rest }: IconProps & { name: PhName }) {
   return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: callers spread ico (aria-hidden) or pass their own label; a fixed <title> would add a tooltip to every icon
     <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 256 256" {...rest}>
+      {/* biome-ignore lint/security/noDangerouslySetInnerHtml: PH holds fixed Phosphor SVG strings from phosphor.ts, never user input */}
       <g fill="none" stroke="none" dangerouslySetInnerHTML={{ __html: PH[name] }} />
     </svg>
   );

@@ -25,6 +25,7 @@ export function EnumEditor({ value, orig, typed, values, type, onDone }: { value
   }, [q, values]);
   const [at, setAt] = useState(() => (typed ? 0 : Math.max(0, values.indexOf(orig ?? ""))));
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once when the editor opens; typed only picks where the caret starts
   useLayoutEffect(() => {
     const t = ref.current;
     if (!t) return;
@@ -33,6 +34,7 @@ export function EnumEditor({ value, orig, typed, values, type, onDone }: { value
     else t.select();
   }, []);
   // the list sits under the cell (above it near the window's bottom), fixed, so the grid's overflow doesn't cut it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shown.length is the trigger: a filtered list changes height, so it's placed again
   useLayoutEffect(() => {
     const place = () => {
       const td = ref.current?.closest("td");
@@ -51,6 +53,7 @@ export function EnumEditor({ value, orig, typed, values, type, onDone }: { value
       document.removeEventListener("scroll", place, true);
     };
   }, [shown.length]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: shown is the trigger: a new filter redraws the rows, so the picked one scrolls back into view
   useEffect(() => {
     list.current?.querySelector<HTMLElement>(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at, shown]);

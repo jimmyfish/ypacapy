@@ -57,6 +57,8 @@ export function Row({ indent, current, className = "", title, children, name, it
   const hasMenu = !!(name && items);
   const seen = useSeen(onSeen);
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the row holds nested buttons, so it can't be a <button>; right-click is a shortcut for its ⋯ menu button
+    // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same: the context menu handler mirrors the row's own ⋯ button
     <div
       ref={seen}
       className={`row ${className}${menuOpen ? " menu-open" : ""}`.trim()}
@@ -102,7 +104,7 @@ export function FolderRow({
             ({count})
           </span>
         )}
-        {loading && <span className="spinner" aria-label="Loading" />}
+        {loading && <span className="spinner" role="img" aria-label="Loading" />}
       </button>
     </Row>
   );

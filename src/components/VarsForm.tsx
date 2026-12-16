@@ -79,7 +79,7 @@ export function VarsForm(p: {
   }, [sql, vars, complete]);
   useEffect(() => {
     for (const [s, t] of enums.todo) complete?.load(s, t);
-  }, [enums]);
+  }, [enums, complete]);
 
   // the enum list: open under the focused enum field unless Esc closed it; at: the highlighted label
   const [focused, setFocused] = useState<string | null>(null);
@@ -100,12 +100,14 @@ export function VarsForm(p: {
     const np = { ...placePopup(b.left, b.bottom + 4, b.top - 4, b.width, menu.current.offsetHeight), width: b.width };
     setPos((o) => (o && o.left === np.left && o.top === np.top && o.width === np.width ? o : np));
   });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listens only while a list is open; keyed on whether it's open so typing a filter doesn't re-add the listener
   useEffect(() => {
     if (!listEnum) return;
     const shut = () => setListOpen(false);
     window.addEventListener("resize", shut);
     return () => window.removeEventListener("resize", shut);
   }, [!!listEnum]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: listEnum is the trigger: a list that opens or changes enum scrolls its highlighted label into view
   useEffect(() => {
     menu.current?.querySelector(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at, listEnum]);
@@ -115,6 +117,7 @@ export function VarsForm(p: {
   };
 
   // the first empty field, else the first, has focus when it opens
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs once when the form opens; later edits must not move the focus
   useLayoutEffect(() => {
     const first = vars.find(missing) ?? vars[0];
     const el = first && input(first.key);
@@ -213,6 +216,7 @@ export function VarsForm(p: {
           </p>
         </div>
       </div>
+      {/* biome-ignore lint/a11y/noNoninteractiveElementInteractions: Esc from any field in the form closes the dialog, so the form catches it as its fields' keys bubble up */}
       <form
         ref={p.formRef}
         noValidate

@@ -282,6 +282,8 @@ export function Home() {
   const card = (c: Conn) => {
     const [head, tail] = address(c);
     return (
+      // biome-ignore lint/a11y/noStaticElementInteractions: the card holds nested buttons (open, menu); mouse-down only starts the drag to reorder
+      // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same: the card can't be a <button>, and its handler is a pointer-only drag start
       <div key={c.id} className={`project-card conn-card${menuCard === c.id ? " menu-open" : ""}${dragId === c.id ? " dragging" : ""}`} onMouseDown={(e) => startDrag(e, c)}>
         <button type="button" className="project-open" aria-label={`Open ${c.name}, ${ENGINE_LABEL[c.engine]}, ${head}${tail}`} onClick={() => st.openConn(c.id)} />
         <ConnTile conn={c} typed />
@@ -385,6 +387,7 @@ export function Home() {
                     <X {...ico} />
                   </button>
                 ) : (
+                  // biome-ignore lint/a11y/noAriaHiddenOnFocusable: a <kbd> is never focusable; the shortcut hint is decoration
                   <kbd aria-hidden="true">{keyLabel("⌘F")}</kbd>
                 )}
               </div>

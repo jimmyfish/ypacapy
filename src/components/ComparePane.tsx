@@ -337,6 +337,7 @@ function Compared({ tab, r, engine, from, fromName, toName }: { tab: CompareTab;
   const picked = r.objects.find((o) => o.name === tab.picked) ?? r.objects[0];
   const [sameOpen, setSameOpen] = useState(false);
   const detail = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: picked?.name is the trigger: the detail scrolls back to the top when another object is picked
   useEffect(() => {
     if (detail.current) detail.current.scrollTop = 0;
   }, [picked?.name]);
@@ -485,6 +486,7 @@ function Notes({ c, ctx }: { c: CmpChange; ctx: Ctx }) {
 function One({ c, ctx }: { c: CmpChange; ctx: Ctx }) {
   return (
     <>
+      {/* biome-ignore lint/a11y/noLabelWithoutControl: the control is Tick's checkbox inside the label, which Biome can't see through the component */}
       <label className={`cmp-one${c.drop ? " cmp-one--drop" : ""}`}>
         <Tick c={c} ctx={ctx} />
         {c.drop && <Shredder {...ico} />}
@@ -586,6 +588,7 @@ const norm = (l: string) => l.trim();
 function Tinted({ text, engine, label, kinds, className }: { text: string; engine: Engine; label: string; kinds: string[]; className?: string }) {
   const box = useRef<HTMLDivElement>(null);
   const key = kinds.join(",");
+  // biome-ignore lint/correctness/useExhaustiveDependencies: text re-renders the listing's lines, key compares kinds by value (a fresh array each render would retint every time)
   useLayoutEffect(() => {
     const pre = box.current?.querySelector("pre");
     if (!pre) return;
@@ -702,6 +705,7 @@ function Script({ tab, r, engine, ticked, from, fromName, toName }: { tab: Compa
   const path = (name: string, s: CompareSide) => [name, s.database, s.schema].filter(Boolean).join(" / ");
   // the names the store took at compare time ("conn / db / schema"), else the sides as they stand
   const head = tab.names ?? { from: path(fromName, from), to: path(toName, tab.to) };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: head is a fresh object each render; its two strings are what the script depends on
   const text = useMemo(() => compareScript(engine, r, ticked, head), [engine, r, ticked, head.from, head.to]); // eslint-disable-line react-hooks/exhaustive-deps
   const n = statementCount(r, ticked);
   // the ticked drops' and warned changes' lines are tinted, and the comments over them

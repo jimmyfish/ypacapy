@@ -47,6 +47,7 @@ export function TypeField({ value, onValue, types, label, onKeyDown, onBlur, dis
   };
 
   // the list sits under the cell (above it near the window's bottom), fixed, so the grid's overflow doesn't cut it
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rows.length is the trigger: a filtered list changes height, so it's placed again
   useLayoutEffect(() => {
     if (!open) return;
     const place = () => {
@@ -64,6 +65,7 @@ export function TypeField({ value, onValue, types, label, onKeyDown, onBlur, dis
       document.removeEventListener("scroll", place, true);
     };
   }, [open, rows.length]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rows is the trigger: a new filter redraws the rows, so the picked one scrolls back into view
   useEffect(() => {
     if (at >= 0) menu.current?.querySelector<HTMLElement>(`[data-i="${at}"]`)?.scrollIntoView({ block: "nearest" });
   }, [at, rows]);

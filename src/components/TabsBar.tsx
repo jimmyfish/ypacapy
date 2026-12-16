@@ -96,6 +96,7 @@ export function TabsBar() {
   const st = useStore.getState();
   const activeTabId = session?.activeTabId;
   // a tab out of view comes in when picked
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the active tab changes; the DOM query finds the newly current tab
   useEffect(() => {
     document.querySelector('.tabsbar .tab[aria-current="page"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [activeTabId]);
@@ -194,6 +195,7 @@ export function TabsBar() {
     if (drag.to <= j && j < drag.from) return drag.step;
     return 0;
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tabCount is the trigger: a tab added or closed must be observed again and the fade edges rechecked
   useEffect(() => {
     const el = tabsRef.current;
     if (!el) return;
@@ -234,6 +236,8 @@ export function TabsBar() {
           const unsaved = tabUnsaved(t, { edits, colEdits, diagrams: session.diagrams });
           const x = shift(i, t.id);
           return (
+            // biome-ignore lint/a11y/noStaticElementInteractions: the tab holds its own buttons (pick, close); drag, middle-click and context menu here are pointer extras with menu and keyboard routes elsewhere
+            // biome-ignore lint/a11y/noNoninteractiveElementInteractions: same: the tab holds nested buttons, so it can't be a <button>, and its handlers are pointer extras
             <div
               key={t.id}
               className="tab"

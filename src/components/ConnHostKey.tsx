@@ -183,6 +183,7 @@ function HostKeyAsk({ a }: { a: Asking }) {
             <Shredder {...ico} />
             Remove the old key
           </button>
+          {/* biome-ignore lint/a11y/noAutofocus: focus lands on Close when the dialog opens, so Enter dismisses it */}
           <button type="submit" className="btn auth-btn auth-btn--primary" autoFocus>
             Close
           </button>

@@ -21,7 +21,8 @@ export function InfoTable<R>({ title, note, cols, rows, rowKey, empty, label }: 
       {title && <h3>{title}</h3>}
       {note && <p className="fields-note">{note}</p>}
       {rows.length ? (
-        <div className="grid-wrap" tabIndex={label ? 0 : undefined} aria-label={label}>
+        // biome-ignore lint/a11y/useAriaPropsSupportedByRole: aria-label is set only with label, and then the role is region
+        <div className="grid-wrap" role={label ? "region" : undefined} tabIndex={label ? 0 : undefined} aria-label={label}>
           <table className="grid">
             <thead>
               <tr>

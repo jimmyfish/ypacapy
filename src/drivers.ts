@@ -67,9 +67,9 @@ export const useDrivers = create<Drivers>((set, get) => ({
         // run that failed runs again from its own tab (DriverInstall's onInstalled)
         for (const id of duckSessions()) {
           const s = st.sessions[id];
-          if (s?.status === "error" && driverNeed(s.error)) void st.reconnect(id);
+          if (s?.status === "error" && driverNeed("duckdb", s.error)) void st.reconnect(id);
           else if (s?.status === "open")
-            for (const [schema, node] of Object.entries(s.tree)) if (node.state === "error" && driverNeed(node.error)) void st.loadSchema(schema, id);
+            for (const [schema, node] of Object.entries(s.tree)) if (node.state === "error" && driverNeed("duckdb", node.error)) void st.loadSchema(schema, id);
         }
         return true;
       } catch (e) {
@@ -113,7 +113,7 @@ export function listenDrivers(): () => void {
     // a late event after the install finished
     if (!job) return;
     // one store write per whole percent while it downloads, not one per network chunk
-    if (job && job.phase === p.phase && p.total && job.total === p.total && Math.floor((job.read / p.total) * 100) === Math.floor((p.read / p.total) * 100)) return;
+    if (job.phase === p.phase && p.total && job.total === p.total && Math.floor((job.read / p.total) * 100) === Math.floor((p.read / p.total) * 100)) return;
     useDrivers.setState({ job: { phase: p.phase, read: p.read, total: p.total, updating: job.updating } });
   });
 }

@@ -28,12 +28,17 @@ describe("driverNeed", () => {
     ["The download didn't pass the signature check.", null],
     ["", null],
   ] as [string, "missing" | "outdated" | null][])("%s", (text, need) => {
-    expect(driverNeed(text)).toBe(need);
+    expect(driverNeed("duckdb", text)).toBe(need);
   });
 
   test("nothing to read is no need", () => {
-    expect(driverNeed(null)).toBeNull();
-    expect(driverNeed(undefined)).toBeNull();
+    expect(driverNeed("duckdb", null)).toBeNull();
+    expect(driverNeed("duckdb", undefined)).toBeNull();
+  });
+
+  test("only DuckDB has a driver", () => {
+    expect(driverNeed("sqlite", "DuckDB isn't installed yet.")).toBeNull();
+    expect(driverNeed(undefined, "The DuckDB driver is out of date.")).toBeNull();
   });
 });
 

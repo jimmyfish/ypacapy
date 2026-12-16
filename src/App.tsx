@@ -183,7 +183,7 @@ function ConnWork() {
       </div>
     );
   // DuckDB without its driver: Install in place of Could not connect; it opens again once installed (src/drivers.ts)
-  const need = conn?.engine === "duckdb" && session.status === "error" ? driverNeed(session.error) : null;
+  const need = session.status === "error" ? driverNeed(conn?.engine, session.error) : null;
   if (need) return <DriverInstall need={need} />;
   if (session.status === "error")
     return (

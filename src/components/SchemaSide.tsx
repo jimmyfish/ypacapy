@@ -190,12 +190,14 @@ export function SchemaSide() {
           count={count}
           loading={node?.state === "loading"}
         />
-        {open && node?.state === "error" && duck && driverNeed(node.error) && noTree}
-        {open && node?.state === "error" && !(duck && driverNeed(node.error)) && (
-          <div className="tree-note err" style={{ "--indent": `${base + 16}px` } as React.CSSProperties}>
-            {node.error}
-          </div>
-        )}
+        {open && node?.state === "error" &&
+          (driverNeed(engine, node.error) ? (
+            noTree
+          ) : (
+            <div className="tree-note err" style={{ "--indent": `${base + 16}px` } as React.CSSProperties}>
+              {node.error}
+            </div>
+          ))}
         {/* nothing in it: one line in place of folders that each hold (0) */}
         {open && node?.state === "loaded" && count === 0 && (
           <EmptyState
@@ -255,7 +257,6 @@ export function SchemaSide() {
   };
   const refreshAll = refreshTreeLabel(engine);
   // DuckDB without its driver: nothing to read until it's installed and running (the work pane has Install)
-  const duck = engine === "duckdb";
   const noTree = <EmptyState size="sm" icon={Package} title="No tables yet" line="They show once DuckDB is installed and running." />;
   const userDbs = schemas.filter((x) => !system.includes(x));
   const sysDbs = schemas.filter((x) => system.includes(x));
@@ -306,7 +307,7 @@ export function SchemaSide() {
       </div>
       <div className="tree">
         {session.status === "opening" && <div className="tree-note">Connecting…</div>}
-        {session.status === "error" && duck && driverNeed(session.error) && noTree}
+        {session.status === "error" && driverNeed(engine, session.error) && noTree}
         {body}
         {q && !anyMatch && (
           <EmptyState

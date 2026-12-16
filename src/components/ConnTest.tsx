@@ -100,7 +100,7 @@ export function useConnTest() {
     } catch (err) {
       const raw = errText(err);
       // DuckDB without its driver (or with an older one): the same words, and Install DuckDB on the line
-      if (testId.current === id) setLine(engine === "duckdb" && driverNeed(raw) ? { kind: "fail", text: raw, install: true } : (spec.test?.fail?.(c, raw) ?? { kind: "fail", text: raw }));
+      if (testId.current === id) setLine(driverNeed(engine, raw) ? { kind: "fail", text: raw, install: true } : (spec.test?.fail?.(c, raw) ?? { kind: "fail", text: raw }));
     }
     if (testId.current === id) testId.current = null;
   };

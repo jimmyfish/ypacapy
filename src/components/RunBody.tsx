@@ -67,7 +67,7 @@ export function RunBody({
   if (busy) return <ReadingState title={reading.title}>{reading.children}</ReadingState>;
   if (o?.kind === "error") {
     // DuckDB without its driver: Install, then the run again once it's in
-    const need = conn.engine === "duckdb" ? driverNeed(o.says ?? o.message) ?? driverNeed(o.message) : null;
+    const need = driverNeed(conn.engine, o.says) ?? driverNeed(conn.engine, o.message);
     if (need) return <DriverInstall need={need} onInstalled={reconnected} />;
     const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void useStore.getState().reconnect(conn.id).then(reconnected)} onFix={onFix} onRetry={onRetry} actions={actions} />;
     return error ? error(o, shown) : shown();

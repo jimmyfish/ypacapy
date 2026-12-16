@@ -4,6 +4,7 @@
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import type { Engine } from "../types";
 
 export type DriverName = "duckdb";
 
@@ -51,8 +52,10 @@ export const DRIVER_OUTDATED = "The DuckDB driver is out of date.";
 export const BAD_SIGNATURE = "The download didn't pass the signature check.";
 export const CANCELLED = "Cancelled.";
 
-/** What a DuckDB connection's error says about its driver: missing, out of date (installed on sight), or nothing */
-export function driverNeed(text: string | null | undefined): "missing" | "outdated" | null {
+/** What a DuckDB connection's error says about its driver: missing, out of date (installed on sight), or nothing.
+ *  Any other engine: nothing */
+export function driverNeed(engine: Engine | undefined, text: string | null | undefined): "missing" | "outdated" | null {
+  if (engine !== "duckdb") return null;
   const t = (text ?? "").trim();
   return t === DRIVER_MISSING ? "missing" : t === DRIVER_OUTDATED ? "outdated" : null;
 }

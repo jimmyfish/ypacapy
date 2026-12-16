@@ -1,14 +1,49 @@
 /* LevelPicker.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
 /* Security level in a dialog: a field that opens the guard menu */
-.level-btn { display: flex; align-items: center; gap: var(--space-xs); position: relative; padding-right: 32px; text-align: left; cursor: pointer; }
-.level-btn .guard-ico { width: 16px; height: 16px; color: var(--color-muted); flex-shrink: 0; }
-.level-btn .env-name { flex: 1; }
-.level-btn .select-chev { position: absolute; top: 50%; right: 10px; width: 14px; height: 14px; transform: translateY(-50%); color: var(--color-muted); }
-.level-btn[aria-expanded="true"] { border-color: var(--color-focus); }
-.level-pick .guard-menu { width: max-content; }
+.level-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  position: relative;
+  padding-right: 32px;
+  text-align: left;
+  cursor: pointer;
+}
+.level-btn .guard-ico {
+  width: 16px;
+  height: 16px;
+  color: var(--color-muted);
+  flex-shrink: 0;
+}
+.level-btn .env-name {
+  flex: 1;
+}
+.level-btn .select-chev {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 14px;
+  height: 14px;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+}
+.level-btn[aria-expanded="true"] {
+  border-color: var(--color-focus);
+}
+.level-pick .guard-menu {
+  width: max-content;
+}
 /* security level menu (the tab bar's and the dialog field's): wider, taller rows for the name over its description
    (.menu-desc), a tick on the picked level. .menu.guard-menu, so it outranks the .menu kit in src/styles.css */
-.menu.guard-menu { min-width: 280px; }
-.menu.guard-menu button { min-height: 44px; }
-.menu.guard-menu button .tick { color: var(--color-link); }
-.menu.guard-menu button[aria-checked="false"] .tick { visibility: hidden; }
+.menu.guard-menu {
+  min-width: 280px;
+}
+.menu.guard-menu button {
+  min-height: 44px;
+}
+.menu.guard-menu button .tick {
+  color: var(--color-link);
+}
+.menu.guard-menu button[aria-checked="false"] .tick {
+  visibility: hidden;
+}

@@ -1,69 +1,238 @@
 /* QueryPane.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
 /* query line: the connection and database in one field (.ctx-select is shared with DiagramPane: src/styles.css) */
-.ctx { display: flex; align-items: center; gap: var(--space-xs); min-width: 0; padding: 0 var(--space-sm); color: var(--color-ink-2); white-space: nowrap; }
-.ctx .sep { color: var(--color-muted); }
-.ctx strong { color: var(--color-ink); font-weight: 600; }
+.ctx {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  color: var(--color-ink-2);
+  white-space: nowrap;
+}
+.ctx .sep {
+  color: var(--color-muted);
+}
+.ctx strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
 /* resize grip between request and response */
-.divider { height: 12px; flex-shrink: 0; cursor: row-resize; display: grid; place-items: center; border-top: 3px solid var(--color-rule); }
-.divider::after { content: ""; width: 16px; height: 4px; background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x; }
-.divider:hover { border-top-color: var(--color-accent); }
+.divider {
+  height: 12px;
+  flex-shrink: 0;
+  cursor: row-resize;
+  display: grid;
+  place-items: center;
+  border-top: 3px solid var(--color-rule);
+}
+.divider::after {
+  content: "";
+  width: 16px;
+  height: 4px;
+  background: radial-gradient(circle, var(--color-muted) 1.25px, transparent 1.75px) 0 0 / 6px 4px repeat-x;
+}
+.divider:hover {
+  border-top-color: var(--color-accent);
+}
 /* focus: no box ring around the grip (WebKit's default); keyboard focus lights the rule, as hover does */
-.divider:focus { outline: none; }
-.divider:focus-visible { border-top-color: var(--color-accent); }
+.divider:focus {
+  outline: none;
+}
+.divider:focus-visible {
+  border-top-color: var(--color-accent);
+}
 /* side by side: the divider stands up between request and response */
-.divider[aria-orientation="vertical"] { width: 12px; height: auto; cursor: col-resize; border-top: none; border-left: 3px solid var(--color-rule); }
-.divider[aria-orientation="vertical"]::after { width: 4px; height: 16px; background-size: 4px 6px; background-repeat: repeat-y; }
-.divider[aria-orientation="vertical"]:hover { border-left-color: var(--color-accent); }
-.ctx-fixed { height: 28px; padding: 0 var(--space-2xs); color: var(--color-ink); }
-.req-pane { display: flex; flex-direction: column; flex: 1 1 0; }
+.divider[aria-orientation="vertical"] {
+  width: 12px;
+  height: auto;
+  cursor: col-resize;
+  border-top: none;
+  border-left: 3px solid var(--color-rule);
+}
+.divider[aria-orientation="vertical"]::after {
+  width: 4px;
+  height: 16px;
+  background-size: 4px 6px;
+  background-repeat: repeat-y;
+}
+.divider[aria-orientation="vertical"]:hover {
+  border-left-color: var(--color-accent);
+}
+.ctx-fixed {
+  height: 28px;
+  padding: 0 var(--space-2xs);
+  color: var(--color-ink);
+}
+.req-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+}
 /* Fold: the editor's chevron ends its title line, the results' ends their tab strip. Folded, the pane keeps its title
  * line or strip and the other pane takes the room; the divider stays, and dragging it out opens the pane. The folded
  * results stay mounted (their toolbar portals into the strip), only hidden. Below: how the fold slides. */
-.req-title .fold-btn { margin-left: auto; align-self: center; flex-shrink: 0; min-width: 28px; min-height: 28px; margin-block: -4px; }
+.req-title .fold-btn {
+  margin-left: auto;
+  align-self: center;
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 28px;
+  margin-block: -4px;
+}
 /* the title line's bottom padding is the gap to the editor; the section's own top padding would double it */
-.req-pane > .req-title + .section { padding-top: 0; }
-.subtabs .fold-btn { flex-shrink: 0; min-width: 28px; min-height: 28px; margin-left: calc(var(--space-xs) - var(--space-lg)); }
+.req-pane > .req-title + .section {
+  padding-top: 0;
+}
+.subtabs .fold-btn {
+  flex-shrink: 0;
+  min-width: 28px;
+  min-height: 28px;
+  margin-left: calc(var(--space-xs) - var(--space-lg));
+}
 /* Folding slides: each pane keeps a floor of its title line or tab strip (--fold-ed, --fold-res, measured by
  * QueryPane.tsx), so a fold is the pane's flex-grow going to 0 while the other takes the room, over --dur-short (the
  * folded editor's flex-grow is its inline style). The folded pane's body fades and leaves focus once the slide ends
  * (visibility waits for it). No slide while the divider is dragged (data-drag). The results' tools fade but keep their
  * place, so the chevron at the strip's end doesn't jump. Panes clip only while folded or sliding (data-moving). */
-.req-pane { min-height: var(--fold-ed, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
-.work-body > .response { min-height: var(--fold-res, 0px); transition: flex-grow var(--dur-short) var(--ease-out); }
-.work-body[data-drag] > .req-pane, .work-body[data-drag] > .response { transition: none; }
-.work-body[data-fold="results"] > .response { flex-grow: 0; }
-.work-body[data-fold="editor"] > .req-pane, .work-body[data-fold="results"] > .response, .work-body[data-moving] > .req-pane, .work-body[data-moving] > .response { overflow: clip; }
+.req-pane {
+  min-height: var(--fold-ed, 0px);
+  transition: flex-grow var(--dur-short) var(--ease-out);
+}
+.work-body > .response {
+  min-height: var(--fold-res, 0px);
+  transition: flex-grow var(--dur-short) var(--ease-out);
+}
+.work-body[data-drag] > .req-pane,
+.work-body[data-drag] > .response {
+  transition: none;
+}
+.work-body[data-fold="results"] > .response {
+  flex-grow: 0;
+}
+.work-body[data-fold="editor"] > .req-pane,
+.work-body[data-fold="results"] > .response,
+.work-body[data-moving] > .req-pane,
+.work-body[data-moving] > .response {
+  overflow: clip;
+}
 /* the values form (VarsForm) hangs under Run, past a folded editor: not clipped */
-.work-body[data-fold="editor"]:not([data-moving]) > .req-pane:has(.qv-pop) { overflow: visible; }
-.req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: opacity var(--dur-short) var(--ease-out), visibility 0s; }
-.work-body[data-fold="editor"] > .req-pane > .section, .work-body[data-fold="results"] > .response > :not(.subtabs), .work-body[data-fold="results"] > .response .subtabs .sub-tools { opacity: 0; visibility: hidden; transition: opacity var(--dur-micro) var(--ease-out), visibility 0s linear var(--dur-short); }
-@media (prefers-reduced-motion: reduce) { .req-pane, .work-body > .response, .req-pane > .section, .work-body > .response > :not(.subtabs), .response .subtabs .sub-tools { transition: none; } }
+.work-body[data-fold="editor"]:not([data-moving]) > .req-pane:has(.qv-pop) {
+  overflow: visible;
+}
+.req-pane > .section,
+.work-body > .response > :not(.subtabs),
+.response .subtabs .sub-tools {
+  transition:
+    opacity var(--dur-short) var(--ease-out),
+    visibility 0s;
+}
+.work-body[data-fold="editor"] > .req-pane > .section,
+.work-body[data-fold="results"] > .response > :not(.subtabs),
+.work-body[data-fold="results"] > .response .subtabs .sub-tools {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--dur-micro) var(--ease-out),
+    visibility 0s linear var(--dur-short);
+}
+@media (prefers-reduced-motion: reduce) {
+  .req-pane,
+  .work-body > .response,
+  .req-pane > .section,
+  .work-body > .response > :not(.subtabs),
+  .response .subtabs .sub-tools {
+    transition: none;
+  }
+}
 /* the fold chevron: one icon per button (the editor's points up, the results' down); folded, it turns over and points
  * the way its pane comes back */
-.fold-btn .ico { transition: transform var(--dur-short) var(--ease-out); }
-.fold-btn[aria-expanded="false"] .ico { transform: rotate(180deg); }
-@media (prefers-reduced-motion: reduce) { .fold-btn .ico { transition: none; } }
+.fold-btn .ico {
+  transition: transform var(--dur-short) var(--ease-out);
+}
+.fold-btn[aria-expanded="false"] .ico {
+  transform: rotate(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .fold-btn .ico {
+    transition: none;
+  }
+}
 /* drag snap: the divider dragged into a pane's last 40px dims that pane; let go and it folds */
-.work-body[data-snap] > .divider { border-top-color: var(--color-accent); }
-.work-body[data-snap="editor"] > .req-pane > .section, .work-body[data-snap="results"] > .response > :not(.subtabs) { opacity: 0.35; }
+.work-body[data-snap] > .divider {
+  border-top-color: var(--color-accent);
+}
+.work-body[data-snap="editor"] > .req-pane > .section,
+.work-body[data-snap="results"] > .response > :not(.subtabs) {
+  opacity: 0.35;
+}
 /* Save: one button, one width. Saved and unchanged, it reads "Saved" with a green check and does nothing;
  * never saved or edited since, it reads "Save". */
-.request-line .btn--save { min-width: 96px; gap: 6px; }
-.btn--save .save-ico { width: 15px; height: 15px; color: var(--color-ok); }
-.btn--save[data-saved="true"]:disabled { opacity: 1; cursor: default; color: var(--color-muted); background: var(--color-paper); }
-.ctx .ctx-db { color: var(--color-ink-2); font-family: var(--font-mono); }
+.request-line .btn--save {
+  min-width: 96px;
+  gap: 6px;
+}
+.btn--save .save-ico {
+  width: 15px;
+  height: 15px;
+  color: var(--color-ok);
+}
+.btn--save[data-saved="true"]:disabled {
+  opacity: 1;
+  cursor: default;
+  color: var(--color-muted);
+  background: var(--color-paper);
+}
+.ctx .ctx-db {
+  color: var(--color-ink-2);
+  font-family: var(--font-mono);
+}
 /* Query tabs: paging a run ypacapy added the row limit to. Next re-runs it with an offset; no totals, only the page number */
 /* DynamoDB: the query line's region (one per connection, nothing to pick), and the scan said before a run: in the
  * editor's bar on a query tab, after the title on a table tab */
-.dy-region { color: var(--color-ink-2); }
-.dy-hint { display: inline-flex; align-items: center; gap: var(--space-3xs, 4px); color: var(--color-warn); font-size: var(--text-sm); white-space: nowrap; }
-.dy-hint[hidden] { display: none; }
-.editor-bar .dy-hint { padding-inline: var(--space-2xs); background: var(--color-paper); border-radius: var(--radius-sm, 4px); }
-.req-title .dy-hint { margin-left: var(--space-xs); color: var(--color-muted); }
+.dy-region {
+  color: var(--color-ink-2);
+}
+.dy-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs, 4px);
+  color: var(--color-warn);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+.dy-hint[hidden] {
+  display: none;
+}
+.editor-bar .dy-hint {
+  padding-inline: var(--space-2xs);
+  background: var(--color-paper);
+  border-radius: var(--radius-sm, 4px);
+}
+.req-title .dy-hint {
+  margin-left: var(--space-xs);
+  color: var(--color-muted);
+}
 /* a chip on the query line after the connection's name: Supabase's pooler (words), an engine's ctx with look "pill"
  * (Oracle's service, also .ctx-db above, so mono) */
-.ctx .ctx-chip { padding: 0 var(--space-2xs); border-radius: var(--radius-control); background: var(--color-paper-3); color: var(--color-ink-2); font-size: var(--text-sm); white-space: nowrap; }
+.ctx .ctx-chip {
+  padding: 0 var(--space-2xs);
+  border-radius: var(--radius-control);
+  background: var(--color-paper-3);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
 /* Explain (T30): beside Run, a plain button with its shortcut; a turning loader in the list icon's place while it plans */
-.xp-explain .run-spin { animation: spin 0.9s linear infinite; }
-.xp-explain .run-kbd { margin-left: var(--space-xs); font: 500 var(--text-sm) / 1 var(--font-ui); color: var(--color-muted); }
-@media (prefers-reduced-motion: reduce) { .xp-explain .run-spin { animation-duration: 2.4s; } }
+.xp-explain .run-spin {
+  animation: spin 0.9s linear infinite;
+}
+.xp-explain .run-kbd {
+  margin-left: var(--space-xs);
+  font: 500 var(--text-sm) / 1 var(--font-ui);
+  color: var(--color-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .xp-explain .run-spin {
+    animation-duration: 2.4s;
+  }
+}

@@ -1,21 +1,77 @@
 /* RunKit.tsx: its own rules, moved out of src/components/QueryPane.css and src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
-.joined { position: relative; display: inline-flex; flex-shrink: 0; }
-.joined > :first-child:not(:last-child) { border-top-right-radius: 0; border-bottom-right-radius: 0; }
-.joined > .joined-tail { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; padding: 0; min-width: 34px; }
+.joined {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+.joined > :first-child:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.joined > .joined-tail {
+  margin-left: -1px;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  padding: 0;
+  min-width: 34px;
+}
 /* Refresh, just left of Run: a square the height of Run. It reads the page on screen again; Run starts over */
-.btn-refresh { width: 32px; min-width: 32px; height: 32px; min-height: 32px; padding: 0; flex-shrink: 0; align-self: center; }
-.btn-refresh .ico { width: 15px; height: 15px; }
-.joined > .btn--primary.joined-tail { margin-left: 0; border-left: 1px solid var(--color-on-accent-rule); }
-.request-line .joined-tail { padding: 0; }
+.btn-refresh {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  flex-shrink: 0;
+  align-self: center;
+}
+.btn-refresh .ico {
+  width: 15px;
+  height: 15px;
+}
+.joined > .btn--primary.joined-tail {
+  margin-left: 0;
+  border-left: 1px solid var(--color-on-accent-rule);
+}
+.request-line .joined-tail {
+  padding: 0;
+}
 /* Run: play icon, bold label, its shortcut inside the button. While a run is out the button is disabled
  * and a turning loader-circle takes the play icon's place. */
-.request-line .btn--run { gap: var(--space-xs); padding: 0 var(--space-md) 0 var(--space-sm); font-weight: 700; }
-.btn--run .run-ico, .btn--run .run-spin { width: 15px; height: 15px; stroke-width: 2; }
-.btn--run .run-spin { animation: spin 0.8s linear infinite; }
-.btn--run[aria-busy="true"]:disabled { opacity: 0.8; cursor: progress; }
-.btn--run .run-kbd { margin-left: var(--space-xs); font: 500 var(--text-sm) / 1 var(--font-ui); letter-spacing: 0.04em; opacity: 0.85; }
-@media (prefers-reduced-motion: reduce) { .btn--run .run-spin { animation-duration: 2.4s; } }
-.rk-bar .mq-row .btn--run { min-height: 32px; }
+.request-line .btn--run {
+  gap: var(--space-xs);
+  padding: 0 var(--space-md) 0 var(--space-sm);
+  font-weight: 700;
+}
+.btn--run .run-ico,
+.btn--run .run-spin {
+  width: 15px;
+  height: 15px;
+  stroke-width: 2;
+}
+.btn--run .run-spin {
+  animation: spin 0.8s linear infinite;
+}
+.btn--run[aria-busy="true"]:disabled {
+  opacity: 0.8;
+  cursor: progress;
+}
+.btn--run .run-kbd {
+  margin-left: var(--space-xs);
+  font: 500 var(--text-sm) / 1 var(--font-ui);
+  letter-spacing: 0.04em;
+  opacity: 0.85;
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn--run .run-spin {
+    animation-duration: 2.4s;
+  }
+}
+.rk-bar .mq-row .btn--run {
+  min-height: 32px;
+}
 @container mq-bar (max-width: 760px) {
-  .mq-bar .mq-actions .btn--run { padding-inline: var(--space-sm); }
+  .mq-bar .mq-actions .btn--run {
+    padding-inline: var(--space-sm);
+  }
 }

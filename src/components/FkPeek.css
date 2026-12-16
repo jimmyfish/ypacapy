@@ -1,45 +1,240 @@
 /* FkPeek.tsx: the peek of the row a foreign key points at (T31), under the cell it opened from. The cell's arrow and
    the inspector's link are ResultGrid's (ResultGrid.css). */
-.fk-peek { position: fixed; z-index: var(--z-dropdown); width: 420px; max-width: calc(100vw - 16px); max-height: min(520px, var(--fk-max, 520px)); display: flex; flex-direction: column; border-radius: 10px; background: var(--color-paper); box-shadow: 0 0 0 1px var(--color-rule), 0 2px 6px var(--color-shadow), 0 12px 28px var(--color-shadow), 0 28px 64px var(--color-shadow); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
-.fk-peek:focus { outline: none; }
+.fk-peek {
+  position: fixed;
+  z-index: var(--z-dropdown);
+  width: 420px;
+  max-width: calc(100vw - 16px);
+  max-height: min(520px, var(--fk-max, 520px));
+  display: flex;
+  flex-direction: column;
+  border-radius: 10px;
+  background: var(--color-paper);
+  box-shadow:
+    0 0 0 1px var(--color-rule),
+    0 2px 6px var(--color-shadow),
+    0 12px 28px var(--color-shadow),
+    0 28px 64px var(--color-shadow);
+  transition:
+    opacity var(--dur-short) var(--ease-out),
+    transform var(--dur-short) var(--ease-out);
+}
+.fk-peek:focus {
+  outline: none;
+}
 /* visible by default: it fades in from @starting-style and out through data-closing */
-@starting-style { .fk-peek { opacity: 0; transform: translateY(-4px); } }
-.fk-peek[data-closing] { opacity: 0; transform: translateY(-4px); pointer-events: none; }
-.fk-head { display: flex; align-items: center; gap: var(--space-2xs); padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); }
-.fk-head h2 { flex: 1; min-width: 0; max-width: none; display: flex; align-items: baseline; gap: var(--space-xs); margin: 0; font-size: var(--text-md); font-weight: 600; overflow-wrap: break-word; }
-.fk-where { color: var(--color-ink-2); font: 400 var(--text-sm)/1.4 var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fk-head .icon-btn[hidden] { display: none; }
-.fk-trail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3xs); padding: var(--space-2xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); background: var(--color-paper-3); font: var(--text-sm)/1.5 var(--font-mono); }
-.fk-crumb { color: var(--color-muted); }
-.fk-trail .fk-crumb.link { color: var(--color-link); }
-.fk-crumb[aria-current] { color: var(--color-ink); }
-.fk-sep { width: 12px; height: 12px; color: var(--color-placeholder); }
-.fk-note { display: flex; align-items: flex-start; gap: var(--space-xs); margin: 0; padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--color-rule); background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper)); color: var(--color-ink); font-size: var(--text-sm); }
-.fk-note .ico { width: 14px; height: 1.45em; color: var(--color-ok); }
-.fk-body { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; }
-.fk-body::-webkit-scrollbar { display: none; }
-.fk-pane[data-fk="loading"] { display: flex; align-items: center; gap: var(--space-xs); padding: var(--space-lg) var(--space-sm); color: var(--color-muted); }
-.fk-pane[data-fk="loading"] .spinner { width: 14px; height: 14px; }
-.fk-pane--empty { padding: var(--space-md) var(--space-sm); }
-.fk-row { margin: 0; padding: var(--space-3xs) 0; }
-.fk-kv { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: baseline; gap: var(--space-sm); padding: var(--space-3xs) var(--space-sm); }
-.fk-kv:hover { background: var(--color-paper-3); }
-.fk-kv dt { display: flex; align-items: center; gap: var(--space-2xs); min-width: 0; color: var(--color-ink-2); font-size: var(--text-sm); }
-.fk-kv dt > span:not(.col-key) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fk-kv dt .t-ico { width: 13px; height: 13px; color: var(--color-placeholder); }
-.fk-kv dt .k-ico { width: 12px; height: 12px; color: var(--color-muted); }
-.fk-kv dd { display: flex; align-items: baseline; gap: var(--space-2xs); min-width: 0; margin: 0; color: var(--color-ink); font: var(--text-table)/1.5 var(--font-table); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.fk-kv dd.fk-long { display: block; }
-.fk-kv .fk-t { color: var(--color-ink-2); }
-.fk-kv .fk-tz, .fk-kv .fk-json { color: var(--color-muted); }
-.fk-bool { font-weight: 700; }
-.fk-bool.yes { color: var(--color-ok); }
-.fk-bool.no { color: var(--tag-alizarin); }
+@starting-style {
+  .fk-peek {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.fk-peek[data-closing] {
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+}
+.fk-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
+}
+.fk-head h2 {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-xs);
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 600;
+  overflow-wrap: break-word;
+}
+.fk-where {
+  color: var(--color-ink-2);
+  font: 400 var(--text-sm) / 1.4 var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fk-head .icon-btn[hidden] {
+  display: none;
+}
+.fk-trail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-2xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
+  background: var(--color-paper-3);
+  font: var(--text-sm) / 1.5 var(--font-mono);
+}
+.fk-crumb {
+  color: var(--color-muted);
+}
+.fk-trail .fk-crumb.link {
+  color: var(--color-link);
+}
+.fk-crumb[aria-current] {
+  color: var(--color-ink);
+}
+.fk-sep {
+  width: 12px;
+  height: 12px;
+  color: var(--color-placeholder);
+}
+.fk-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-bottom: 1px solid var(--color-rule);
+  background: color-mix(in srgb, var(--color-ok) 12%, var(--color-paper));
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+}
+.fk-note .ico {
+  width: 14px;
+  height: 1.45em;
+  color: var(--color-ok);
+}
+.fk-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
+}
+.fk-body::-webkit-scrollbar {
+  display: none;
+}
+.fk-pane[data-fk="loading"] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-lg) var(--space-sm);
+  color: var(--color-muted);
+}
+.fk-pane[data-fk="loading"] .spinner {
+  width: 14px;
+  height: 14px;
+}
+.fk-pane--empty {
+  padding: var(--space-md) var(--space-sm);
+}
+.fk-row {
+  margin: 0;
+  padding: var(--space-3xs) 0;
+}
+.fk-kv {
+  display: grid;
+  grid-template-columns: 148px minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: var(--space-3xs) var(--space-sm);
+}
+.fk-kv:hover {
+  background: var(--color-paper-3);
+}
+.fk-kv dt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  min-width: 0;
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.fk-kv dt > span:not(.col-key) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fk-kv dt .t-ico {
+  width: 13px;
+  height: 13px;
+  color: var(--color-placeholder);
+}
+.fk-kv dt .k-ico {
+  width: 12px;
+  height: 12px;
+  color: var(--color-muted);
+}
+.fk-kv dd {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2xs);
+  min-width: 0;
+  margin: 0;
+  color: var(--color-ink);
+  font: var(--text-table) / 1.5 var(--font-table);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.fk-kv dd.fk-long {
+  display: block;
+}
+.fk-kv .fk-t {
+  color: var(--color-ink-2);
+}
+.fk-kv .fk-tz,
+.fk-kv .fk-json {
+  color: var(--color-muted);
+}
+.fk-bool {
+  font-weight: 700;
+}
+.fk-bool.yes {
+  color: var(--color-ok);
+}
+.fk-bool.no {
+  color: var(--tag-alizarin);
+}
 /* an inner key's arrow sits after its value, always shown (the grid's is absolute, shown on hover) */
-.fk-peek .fk-go--in { position: static; opacity: 1; transform: none; }
-.fk-peek .fk-go--in:active { transform: translateY(1px); }
-.fk-foot { display: flex; align-items: baseline; gap: var(--space-sm); margin: 0; padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm); border-top: 1px solid var(--color-rule); color: var(--color-muted); font-size: var(--text-xs); }
-.fk-foot code { flex: 1; min-width: 0; font: var(--text-xs)/1.5 var(--font-mono); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
-.fk-foot .fk-copy { flex-shrink: 0; align-self: center; width: 28px; height: 28px; }
-.fk-foot .fk-copy .ico { width: 14px; height: 14px; }
-@media (prefers-reduced-motion: reduce) { .fk-peek, .fk-peek[data-closing] { transform: none; transition: opacity var(--dur-micro) linear; } }
+.fk-peek .fk-go--in {
+  position: static;
+  opacity: 1;
+  transform: none;
+}
+.fk-peek .fk-go--in:active {
+  transform: translateY(1px);
+}
+.fk-foot {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  margin: 0;
+  padding: var(--space-xs) var(--space-xs) var(--space-xs) var(--space-sm);
+  border-top: 1px solid var(--color-rule);
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.fk-foot code {
+  flex: 1;
+  min-width: 0;
+  font: var(--text-xs) / 1.5 var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.fk-foot .fk-copy {
+  flex-shrink: 0;
+  align-self: center;
+  width: 28px;
+  height: 28px;
+}
+.fk-foot .fk-copy .ico {
+  width: 14px;
+  height: 14px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fk-peek,
+  .fk-peek[data-closing] {
+    transform: none;
+    transition: opacity var(--dur-micro) linear;
+  }
+}

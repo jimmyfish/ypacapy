@@ -1,14 +1,52 @@
 /* TabsBar.tsx: its own rules, moved out of src/styles.css in their original order. Shared rules (used by more than one component) stay in src/styles.css. */
-.tabsbar { display: flex; align-items: center; gap: var(--space-2xs); height: 42px; padding: 0 var(--space-sm); box-shadow: inset 0 -1px 0 var(--color-rule); background: var(--color-paper); flex-shrink: 0; }
-.tabs { display: flex; align-items: flex-end; gap: var(--space-2xs); height: 100%; min-width: 0; padding: 0 var(--space-sm); overflow-x: auto; overflow-y: hidden; }
-.tab { position: relative; display: flex; align-items: center; height: 34px; max-width: 240px; flex-shrink: 0; padding-right: var(--space-xs); border: 1px solid transparent; border-bottom: none; border-radius: 10px 10px 0 0; color: var(--color-muted); }
+.tabsbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  height: 42px;
+  padding: 0 var(--space-sm);
+  box-shadow: inset 0 -1px 0 var(--color-rule);
+  background: var(--color-paper);
+  flex-shrink: 0;
+}
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2xs);
+  height: 100%;
+  min-width: 0;
+  padding: 0 var(--space-sm);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 34px;
+  max-width: 240px;
+  flex-shrink: 0;
+  padding-right: var(--space-xs);
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 10px 10px 0 0;
+  color: var(--color-muted);
+}
 /* the active tab: a rounded top whose sides flare into the strip's baseline (no 90° corner) */
 .tab[aria-current="page"] {
-  background: var(--color-paper); border-color: var(--color-rule); color: var(--color-ink);
+  background: var(--color-paper);
+  border-color: var(--color-rule);
+  color: var(--color-ink);
 }
-.tab[aria-current="page"]::before, .tab[aria-current="page"]::after {
+.tab[aria-current="page"]::before,
+.tab[aria-current="page"]::after {
   /* 11px wide: the extra 1px column paints over the bottom of the tab's own side border, so only the curve shows */
-  content: ""; position: absolute; bottom: 0; width: 11px; height: 10px; pointer-events: none;
+  content: "";
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 10px;
+  pointer-events: none;
 }
 .tab[aria-current="page"]::before {
   left: -11px;
@@ -18,88 +56,278 @@
   right: -11px;
   background: radial-gradient(circle at 10px 0, transparent 8.7px, var(--color-rule) 9.1px, var(--color-rule) 9.9px, var(--color-paper) 10.3px);
 }
-.tab:not([aria-current="page"]):hover { color: var(--color-ink); }
+.tab:not([aria-current="page"]):hover {
+  color: var(--color-ink);
+}
 /* a hairline between two inactive tabs that sit side by side; none next to the active tab */
 .tab:not([aria-current="page"]) + .tab:not([aria-current="page"])::before {
-  content: ""; position: absolute; left: -3px; top: 50%; width: 1px; height: 16px; transform: translateY(-50%); background: var(--color-rule);
+  content: "";
+  position: absolute;
+  left: -3px;
+  top: 50%;
+  width: 1px;
+  height: 16px;
+  transform: translateY(-50%);
+  background: var(--color-rule);
 }
-.tab .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tab .dirty { width: 6px; height: 6px; border-radius: 50%; background: var(--color-accent); flex-shrink: 0; }
-.tab .dirty { margin-left: var(--space-2xs); }
+.tab .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab .dirty {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent);
+  flex-shrink: 0;
+}
+.tab .dirty {
+  margin-left: var(--space-2xs);
+}
 /* the close button: a round 22px button with a 14px ×, 8px from the name (or the unsaved dot) and 8px from the
    tab's edge; its hover is a soft round wash. An inactive tab shows it only while hovered (the space stays, so
    nothing moves); the active tab always shows it, and the unsaved dot always shows */
 /* no padding: the browser's default button padding would push the × off the circle's centre */
-.tab .close, .tab .pin { width: 22px; height: 22px; min-width: 22px; min-height: 22px; padding: 0; border-radius: 50%; color: var(--color-muted); place-items: center; }
-.tab .close { display: inline-grid; }
-.tab .close .ico { width: 14px; height: 14px; }
-.tab .close:hover { color: var(--color-ink); background: color-mix(in srgb, var(--color-ink) 10%, transparent); }
-.tab:not([aria-current="page"]):not(:hover) .close:not(:focus-visible) { visibility: hidden; }
+.tab .close,
+.tab .pin {
+  width: 22px;
+  height: 22px;
+  min-width: 22px;
+  min-height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--color-muted);
+  place-items: center;
+}
+.tab .close {
+  display: inline-grid;
+}
+.tab .close .ico {
+  width: 14px;
+  height: 14px;
+}
+.tab .close:hover {
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+.tab:not([aria-current="page"]):not(:hover) .close:not(:focus-visible) {
+  visibility: hidden;
+}
 /* on the tab icons' centre line, 18.5px up from the foot: 16px + 2.5px */
 /* many tabs: they shrink to 140px (names ellipsized; the active one keeps its width), then the row scrolls
  * sideways with no scrollbar. The picked tab scrolls into view, and a mouse wheel scrolls the row (TabsBar). */
-.tabs { scrollbar-width: none; }
-.tabs::-webkit-scrollbar { display: none; }
-.tab { flex-shrink: 1; min-width: 140px; }
-.tab[aria-current="page"] { flex-shrink: 0; }
+.tabs {
+  scrollbar-width: none;
+}
+.tabs::-webkit-scrollbar {
+  display: none;
+}
+.tab {
+  flex-shrink: 1;
+  min-width: 140px;
+}
+.tab[aria-current="page"] {
+  flex-shrink: 0;
+}
 /* tabs past an edge fade out there, so the row never stops hard against the security pill (data-fade-* from TabsBar) */
-.tabs[data-fade-end="true"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent); }
-.tabs[data-fade-start="true"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 28px); mask-image: linear-gradient(to right, transparent, #000 28px); }
+.tabs[data-fade-end="true"] {
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+.tabs[data-fade-start="true"] {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 28px);
+  mask-image: linear-gradient(to right, transparent, #000 28px);
+}
 .tabs[data-fade-start="true"][data-fade-end="true"] {
   -webkit-mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
 /* a pinned tab: kept with the connection, first in the row, never shrunk; a pin stands where its close button was */
-.tab[data-pinned] { flex-shrink: 0; }
-.tab .pin { display: inline-grid; min-width: 20px; min-height: 20px; border-radius: 6px; color: var(--color-muted); }
-.tab .pin .ico { width: 14px; height: 14px; }
-.tab .pin:hover { color: var(--color-ink); background: var(--color-paper-2); }
-.tab-main { flex: 1 1 auto; display: flex; align-items: center; gap: var(--space-xs); min-width: 0; height: 100%; padding: 0 var(--space-xs) 0 var(--space-sm); border: none; background: none; color: inherit; }
-.tab[aria-current="page"] .tab-main .name { font-weight: 600; }
-.tab-main .m { width: auto; }
-.tab-main:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
-.tab-add { align-self: flex-end; margin: 0 0 2.5px var(--space-2xs); flex-shrink: 0; }
-.tabsbar .env-group { padding-left: var(--space-sm); }
-.env-group { margin-left: auto; align-self: center; }
-/* centred in the bar, so its bottom edge keeps 10px off the bar's rule: (52 - 32) / 2 */
-.env-group .env-picker { margin-left: 0; }
-.env-group .btn { min-height: 28px; }
-.env-group .env-picker { min-height: 28px; }
-.env-picker {
-  margin-left: auto; display: flex; align-items: center; gap: var(--space-xs); flex-shrink: 0;
-  min-height: 36px; padding: 0 var(--space-sm); white-space: nowrap;
-  border: 1px solid var(--color-field-edge); border-radius: var(--radius-control); background: var(--color-paper); color: var(--color-ink);
+.tab[data-pinned] {
+  flex-shrink: 0;
 }
-.env-picker:hover { background: var(--color-paper-3); }
-.env-picker:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.tab .pin {
+  display: inline-grid;
+  min-width: 20px;
+  min-height: 20px;
+  border-radius: 6px;
+  color: var(--color-muted);
+}
+.tab .pin .ico {
+  width: 14px;
+  height: 14px;
+}
+.tab .pin:hover {
+  color: var(--color-ink);
+  background: var(--color-paper-2);
+}
+.tab-main {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  min-width: 0;
+  height: 100%;
+  padding: 0 var(--space-xs) 0 var(--space-sm);
+  border: none;
+  background: none;
+  color: inherit;
+}
+.tab[aria-current="page"] .tab-main .name {
+  font-weight: 600;
+}
+.tab-main .m {
+  width: auto;
+}
+.tab-main:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.tab-add {
+  align-self: flex-end;
+  margin: 0 0 2.5px var(--space-2xs);
+  flex-shrink: 0;
+}
+.tabsbar .env-group {
+  padding-left: var(--space-sm);
+}
+.env-group {
+  margin-left: auto;
+  align-self: center;
+}
+/* centred in the bar, so its bottom edge keeps 10px off the bar's rule: (52 - 32) / 2 */
+.env-group .env-picker {
+  margin-left: 0;
+}
+.env-group .btn {
+  min-height: 28px;
+}
+.env-group .env-picker {
+  min-height: 28px;
+}
+.env-picker {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  flex-shrink: 0;
+  min-height: 36px;
+  padding: 0 var(--space-sm);
+  white-space: nowrap;
+  border: 1px solid var(--color-field-edge);
+  border-radius: var(--radius-control);
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+.env-picker:hover {
+  background: var(--color-paper-3);
+}
+.env-picker:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
 /* tabs bar toggles: sidebar on the far left, layout beside the environment */
-.side-toggle { align-self: flex-end; margin-bottom: 2.5px; flex-shrink: 0; }
+.side-toggle {
+  align-self: flex-end;
+  margin-bottom: 2.5px;
+  flex-shrink: 0;
+}
 /* on the tab text line, like .tab-add */
 /* the toggle and the new-tab plus sit beside the tabs: hovered, the icon brightens with no square behind it */
-.side-toggle:hover, .tab-add:hover { background: transparent; color: var(--color-ink); }
+.side-toggle:hover,
+.tab-add:hover {
+  background: transparent;
+  color: var(--color-ink);
+}
 /* centred with the environment picker beside it */
-.side-toggle { margin-right: calc(var(--space-sm) * -1 + var(--space-2xs)); }
+.side-toggle {
+  margin-right: calc(var(--space-sm) * -1 + var(--space-2xs));
+}
 /* the write guard of the open connection: a level picker and menu */
-.guard .env-picker .ico:last-child { width: 14px; height: 14px; color: var(--color-muted); }
+.guard .env-picker .ico:last-child {
+  width: 14px;
+  height: 14px;
+  color: var(--color-muted);
+}
 /* passphrase protection on: a fingerprint beside the guard's label */
-.guard .env-picker[data-level="none"] .guard-ico { color: var(--color-warn); }
+.guard .env-picker[data-level="none"] .guard-ico {
+  color: var(--color-warn);
+}
 /* ---- level picker face ---- */
-.env-picker { cursor: pointer; }
-.env-picker[aria-expanded="true"] { background: var(--color-paper-3); }
-.env-picker .env-name { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-picker {
+  cursor: pointer;
+}
+.env-picker[aria-expanded="true"] {
+  background: var(--color-paper-3);
+}
+.env-picker .env-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* the security level pill: no edge, tinted by level (Flat UI: None Asphalt, Low Carrot, Strict Alizarin), bold name */
-.guard .env-picker { --fg: var(--proj-8-fg); --bg: var(--proj-8-bg); gap: 6px; padding: 0 var(--space-xs) 0 var(--space-sm); border: none; border-radius: var(--radius-pill); background: var(--bg); color: var(--fg); font-weight: 700; }
-.guard .env-picker[data-level="low"] { --fg: var(--proj-3-fg); --bg: var(--proj-3-bg); }
-.guard .env-picker[data-level="strict"] { --fg: var(--proj-6-fg); --bg: var(--proj-6-bg); }
-.guard .env-picker:hover, .guard .env-picker[aria-expanded="true"] { background: color-mix(in srgb, var(--fg) 14%, var(--bg)); }
-.guard .env-picker .guard-ico, .guard .env-picker[data-level="none"] .guard-ico { color: currentColor; }
-.guard .env-picker .ico:last-child { color: currentColor; opacity: 0.7; margin-left: 2px; }
-.ctx-menu .tm-wrap { max-width: 240px; white-space: normal; }
+.guard .env-picker {
+  --fg: var(--proj-8-fg);
+  --bg: var(--proj-8-bg);
+  gap: 6px;
+  padding: 0 var(--space-xs) 0 var(--space-sm);
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+  color: var(--fg);
+  font-weight: 700;
+}
+.guard .env-picker[data-level="low"] {
+  --fg: var(--proj-3-fg);
+  --bg: var(--proj-3-bg);
+}
+.guard .env-picker[data-level="strict"] {
+  --fg: var(--proj-6-fg);
+  --bg: var(--proj-6-bg);
+}
+.guard .env-picker:hover,
+.guard .env-picker[aria-expanded="true"] {
+  background: color-mix(in srgb, var(--fg) 14%, var(--bg));
+}
+.guard .env-picker .guard-ico,
+.guard .env-picker[data-level="none"] .guard-ico {
+  color: currentColor;
+}
+.guard .env-picker .ico:last-child {
+  color: currentColor;
+  opacity: 0.7;
+  margin-left: 2px;
+}
+.ctx-menu .tm-wrap {
+  max-width: 240px;
+  white-space: normal;
+}
 /* drag to reorder (TabsBar startDrag): the held tab lifts above the row with the active tab's face and follows the
    pointer; the others slide aside to show where it lands. Hairlines between inactive tabs hide while they move. */
-.tab { -webkit-user-select: none; user-select: none; }
-.tabsbar .tabs[data-dragging] { cursor: grabbing; }
-.tabsbar .tabs[data-dragging] .tab:not([data-dragging]) { transition: transform 160ms ease; }
-.tabsbar .tabs .tab[data-dragging] { z-index: 1; background: var(--color-paper); border-color: var(--color-rule); color: var(--color-ink); box-shadow: 0 -2px 8px color-mix(in srgb, var(--color-ink) 10%, transparent); }
-.tabsbar .tabs[data-dragging] .tab:not([aria-current="page"])::before { content: none; }
-@media (prefers-reduced-motion: reduce) { .tabsbar .tabs[data-dragging] .tab:not([data-dragging]) { transition: none; } }
+.tab {
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tabsbar .tabs[data-dragging] {
+  cursor: grabbing;
+}
+.tabsbar .tabs[data-dragging] .tab:not([data-dragging]) {
+  transition: transform 160ms ease;
+}
+.tabsbar .tabs .tab[data-dragging] {
+  z-index: 1;
+  background: var(--color-paper);
+  border-color: var(--color-rule);
+  color: var(--color-ink);
+  box-shadow: 0 -2px 8px color-mix(in srgb, var(--color-ink) 10%, transparent);
+}
+.tabsbar .tabs[data-dragging] .tab:not([aria-current="page"])::before {
+  content: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tabsbar .tabs[data-dragging] .tab:not([data-dragging]) {
+    transition: none;
+  }
+}

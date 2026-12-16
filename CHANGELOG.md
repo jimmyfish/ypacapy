@@ -16,6 +16,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 ### Fixed
 
 - **Import from the clipboard reads a .env with JSON in a value.** A quoted value that runs over lines, like `ADMIN_CONFIGS='{ "realm": { … } }'`, made the whole text read as YAML, so it said nothing looked like a connection. Its lines no longer count toward the guess, and the `DB_…` connections around it come through.
+- **Task manager names a running Sizes tab by its title.** It used to call it Diagram.
+- **A save over a dropped connection marks it disconnected.** Saving grid edits, the column editor's changes or a CSV import when the connection is gone now marks it disconnected, as a query that finds it gone does.
 
 ## [0.1.7] - 2026-12-14
 

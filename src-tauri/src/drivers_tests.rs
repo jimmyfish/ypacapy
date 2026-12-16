@@ -2,8 +2,6 @@
 //! found on disk, the signature check and the unpack. Files live in a temp folder of their own, removed afterwards.
 
 use super::*;
-use std::collections::HashMap;
-use std::ffi::OsString;
 
 /// A folder of its own under the system's temp folder, empty, removed again when dropped
 struct Scratch(PathBuf);
@@ -28,38 +26,7 @@ impl Drop for Scratch {
     }
 }
 
-fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
-    let map: HashMap<String, OsString> = pairs.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
-    move |k| map.get(k).cloned()
-}
-
-// ---------- where drivers go ----------
-
-#[test]
-fn base_dir_per_os() {
-    let home = [("HOME", "/Users/rina")];
-    assert_eq!(base_dir_in("macos", env_of(&home)), Some(PathBuf::from("/Users/rina/Library/Application Support/ypacapy/drivers")));
-    assert_eq!(base_dir_in("linux", env_of(&home)), Some(PathBuf::from("/Users/rina/.local/share/ypacapy/drivers")));
-    assert_eq!(base_dir_in("linux", env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "/data/rina")])), Some(PathBuf::from("/data/rina/ypacapy/drivers")));
-    assert_eq!(
-        base_dir_in("windows", env_of(&[("LOCALAPPDATA", "C:\\Users\\rina\\AppData\\Local")])),
-        Some(PathBuf::from("C:\\Users\\rina\\AppData\\Local").join("ypacapy").join("drivers"))
-    );
-}
-
-/// Unset, empty or relative variables don't count, as in paths.rs
-#[test]
-fn base_dir_ignores_what_isnt_absolute() {
-    assert_eq!(base_dir_in("macos", env_of(&[])), None);
-    assert_eq!(base_dir_in("macos", env_of(&[("HOME", "")])), None);
-    assert_eq!(base_dir_in("macos", env_of(&[("HOME", "rina")])), None);
-    // a relative XDG_DATA_HOME falls back to HOME
-    assert_eq!(
-        base_dir_in("linux", env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "data")])),
-        Some(PathBuf::from("/home/rina/.local/share/ypacapy/drivers"))
-    );
-    assert_eq!(base_dir_in("windows", env_of(&[("LOCALAPPDATA", "AppData\\Local")])), None);
-}
+// ---------- where drivers go (the base folder itself: paths_tests.rs) ----------
 
 #[test]
 fn folders_under_the_base() {

@@ -18,6 +18,8 @@ export interface DriverStatus {
   outdated: string | null;
   /** a dev build runs a local build of the driver (YPACAPY_DUCKDB_DRIVER): nothing to install or remove */
   dev: boolean;
+  /** where DuckDB is, or goes when it's installed (a dev build: the local build's path) */
+  dir: string;
 }
 
 /** driver:progress, while an install runs */

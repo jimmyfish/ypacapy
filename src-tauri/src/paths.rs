@@ -63,13 +63,13 @@ pub fn keyring_service() -> &'static str {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Os {
+pub(crate) enum Os {
     Mac,
     Windows,
     Linux,
 }
 
-const HOST: Os = if cfg!(windows) {
+pub(crate) const HOST: Os = if cfg!(windows) {
     Os::Windows
 } else if cfg!(target_os = "macos") {
     Os::Mac
@@ -102,6 +102,16 @@ fn config_root(os: Os, env: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf
             None => abs_var(os, &env, "HOME").map(|h| h.join(".config")).ok_or_else(|| "cannot find the home folder".into()),
         },
         Os::Mac => abs_var(os, &env, "HOME").map(|h| h.join(".config")).ok_or_else(|| "cannot find the home folder".into()),
+    }
+}
+
+/// The folder that holds APP_DIR for app data on `os` (programs, not settings): macOS `~/Library/Application Support`,
+/// Windows `%LOCALAPPDATA%`, Linux `$XDG_DATA_HOME`, else `~/.local/share`. None when the home folder can't be found.
+pub(crate) fn data_root(os: Os, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    match os {
+        Os::Mac => abs_var(os, &env, "HOME").map(|h| h.join("Library").join("Application Support")),
+        Os::Windows => abs_var(os, &env, "LOCALAPPDATA"),
+        Os::Linux => abs_var(os, &env, "XDG_DATA_HOME").or_else(|| abs_var(os, &env, "HOME").map(|h| h.join(".local").join("share"))),
     }
 }
 

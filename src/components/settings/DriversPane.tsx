@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { useStore } from "../../store";
 import { useUpdates } from "../../updates";
-import { driverDirs, jobPct, tilde, useDrivers } from "../../drivers";
+import { homeDirCached, jobPct, tilde, useDrivers } from "../../drivers";
 import { errText } from "../../lib/api";
 import { mb } from "../../lib/updater";
 import { COPY } from "../../lib/platform";
@@ -27,7 +27,7 @@ export function DriversPane() {
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     void useDrivers.getState().refresh();
-    void driverDirs().then((d) => setHome(d.home));
+    void homeDirCached().then(setHome);
   }, []);
   const d = useDrivers.getState();
   const dev = !!status?.dev;

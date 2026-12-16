@@ -1,7 +1,7 @@
 // Drivers' state, for the connection's install states, the schema tree and Settings > Drivers (preview
 // .hallmark/preview/driver.html). One install at a time; its progress comes from Rust's driver:progress.
 import { create } from "zustand";
-import { homeDir, localDataDir } from "@tauri-apps/api/path";
+import { homeDir } from "@tauri-apps/api/path";
 import { BAD_SIGNATURE, CANCELLED, driverApi, driverNeed, listenDriverProgress, type DriverName, type DriverProgress, type DriverStatus } from "./lib/driverApi";
 import { errText } from "./lib/api";
 import { useStore } from "./store";
@@ -132,15 +132,12 @@ export const jobPct = (j: DriverJob) => (j.total ? Math.min(100, Math.floor((j.r
 /** a path with the home folder as ~ */
 export const tilde = (p: string, home: string) => (home && (p === home || p.startsWith(`${home}/`)) ? `~${p.slice(home.length)}` : p);
 
-let dirs: Promise<{ home: string; drivers: string }> | null = null;
-/** the home folder, and where drivers go before one is installed (the local data folder, as Rust picks it: ypacapy/drivers/duckdb) */
-export function driverDirs() {
-  dirs ??= Promise.all([homeDir(), localDataDir()]).then(
-    ([h, d]) => {
-      const home = h.replace(/[\\/]$/, "");
-      return { home, drivers: tilde(`${d.replace(/[\\/]$/, "")}/ypacapy/drivers/duckdb`, home) };
-    },
-    () => ({ home: "", drivers: "~/Library/Application Support/ypacapy/drivers/duckdb" }),
+let home: Promise<string> | null = null;
+/** the home folder, read once ("" when it can't be read) */
+export function homeDirCached() {
+  home ??= homeDir().then(
+    (h) => h.replace(/[\\/]$/, ""),
+    () => "",
   );
-  return dirs;
+  return home;
 }

@@ -1,8 +1,10 @@
 //! write_atomic: a temp file in the same folder, then a rename. Each write gets its own temp name, so
 //! two writes to the same file at once never share (and clobber) one temp file.
 //! Every test works in its own folder under the system temp dir, never in the real config folder.
+//! Also data_root, the app-data folder drivers go in.
 
 use super::*;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::{Arc, Barrier};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -107,4 +109,42 @@ fn concurrent_writes_never_mix() {
         assert!(contents.contains(&got), "round {round}: the file is not exactly one writer's contents (len {})", got.len());
         assert_eq!(s.names(), vec!["conns.json".to_string()], "round {round}: a temp file was left behind");
     }
+}
+
+// ---------- data_root: where drivers go (drivers.rs adds ypacapy/drivers) ----------
+
+fn env_of(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<OsString> {
+    let map: std::collections::HashMap<String, OsString> = pairs.iter().map(|(k, v)| (k.to_string(), OsString::from(v))).collect();
+    move |k| map.get(k).cloned()
+}
+
+/// data_root as drivers.rs uses it: with APP_DIR/drivers joined on
+fn drivers_in(os: Os, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    data_root(os, env).map(|r| r.join(APP_DIR).join("drivers"))
+}
+
+#[test]
+fn data_root_per_os() {
+    let home = [("HOME", "/Users/rina")];
+    assert_eq!(drivers_in(Os::Mac, env_of(&home)), Some(PathBuf::from("/Users/rina/Library/Application Support/ypacapy/drivers")));
+    assert_eq!(drivers_in(Os::Linux, env_of(&home)), Some(PathBuf::from("/Users/rina/.local/share/ypacapy/drivers")));
+    assert_eq!(drivers_in(Os::Linux, env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "/data/rina")])), Some(PathBuf::from("/data/rina/ypacapy/drivers")));
+    assert_eq!(
+        drivers_in(Os::Windows, env_of(&[("LOCALAPPDATA", "C:\\Users\\rina\\AppData\\Local")])),
+        Some(PathBuf::from("C:\\Users\\rina\\AppData\\Local").join("ypacapy").join("drivers"))
+    );
+}
+
+/// Unset, empty or relative variables don't count
+#[test]
+fn data_root_ignores_what_isnt_absolute() {
+    assert_eq!(drivers_in(Os::Mac, env_of(&[])), None);
+    assert_eq!(drivers_in(Os::Mac, env_of(&[("HOME", "")])), None);
+    assert_eq!(drivers_in(Os::Mac, env_of(&[("HOME", "rina")])), None);
+    // a relative XDG_DATA_HOME falls back to HOME
+    assert_eq!(
+        drivers_in(Os::Linux, env_of(&[("HOME", "/home/rina"), ("XDG_DATA_HOME", "data")])),
+        Some(PathBuf::from("/home/rina/.local/share/ypacapy/drivers"))
+    );
+    assert_eq!(drivers_in(Os::Windows, env_of(&[("LOCALAPPDATA", "AppData\\Local")])), None);
 }

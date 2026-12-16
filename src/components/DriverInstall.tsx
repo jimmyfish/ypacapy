@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useStore } from "../store";
 import { useUpdates } from "../updates";
-import { driverDirs, jobPct, useDrivers, type DriverJob } from "../drivers";
+import { homeDirCached, jobPct, tilde, useDrivers, type DriverJob } from "../drivers";
 import { BAD_SIGNATURE } from "../lib/driverApi";
 import { mb } from "../lib/updater";
 import { EmptyState, Obj } from "./EmptyState";
@@ -33,9 +33,10 @@ export function DriverInstall({ need, onInstalled }: { need: "missing" | "outdat
   const failed = useDrivers((s) => s.failed);
   const installed = useDrivers((s) => !!s.status?.installed);
   const version = useUpdates((s) => s.version);
-  const [dir, setDir] = useState("");
+  const status = useDrivers((s) => s.status);
+  const [home, setHome] = useState("");
   useEffect(() => {
-    void driverDirs().then((d) => setDir(d.drivers));
+    void homeDirCached().then(setHome);
   }, []);
   const install = () => void useDrivers.getState().install("conn");
 
@@ -126,7 +127,7 @@ export function DriverInstall({ need, onInstalled }: { need: "missing" | "outdat
             <div>
               <dt>Goes to</dt>
               <dd>
-                <span className="set-path">{dir}</span>
+                <span className="set-path">{status ? tilde(status.dir, home) : ""}</span>
               </dd>
             </div>
           </dl>

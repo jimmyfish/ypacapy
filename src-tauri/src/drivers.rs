@@ -12,7 +12,6 @@
 //! at a local build instead (`bun tauri dev`), so developing never downloads anything.
 
 use serde::{Deserialize, Serialize};
-use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -51,31 +50,7 @@ fn base() -> Result<&'static PathBuf, String> {
 
 /// The base folder on this machine, from its environment; None when the home folder can't be found.
 pub fn default_base() -> Option<PathBuf> {
-    base_dir_in(std::env::consts::OS, |k| std::env::var_os(k))
-}
-
-/// The base folder for `os` (std::env::consts::OS spelling), read through `env` so it's testable on any host.
-/// Unset, empty or relative variables don't count, as in paths.rs.
-pub(crate) fn base_dir_in(os: &str, env: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    let abs = |key: &str| {
-        env(key)
-            .filter(|v| {
-                let s = v.to_string_lossy();
-                if os == "windows" {
-                    let b = s.as_bytes();
-                    s.starts_with("\\\\") || (b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/'))
-                } else {
-                    s.starts_with('/')
-                }
-            })
-            .map(PathBuf::from)
-    };
-    let root = match os {
-        "macos" => abs("HOME")?.join("Library").join("Application Support"),
-        "windows" => abs("LOCALAPPDATA")?,
-        _ => abs("XDG_DATA_HOME").or_else(|| abs("HOME").map(|h| h.join(".local").join("share")))?,
-    };
-    Some(root.join(crate::paths::APP_DIR).join("drivers"))
+    crate::paths::data_root(crate::paths::HOST, |k| std::env::var_os(k)).map(|r| r.join(crate::paths::APP_DIR).join("drivers"))
 }
 
 /// The helper's file name on this platform.
@@ -125,8 +100,8 @@ pub(crate) fn asset_url(app: &str, driver: &str, target: &str) -> String {
 
 /// The helper binary to spawn.
 pub fn duckdb_path() -> Result<PathBuf, String> {
-    if let Some(p) = std::env::var_os(ENV_OVERRIDE).filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(p));
+    if let Some(p) = dev_override() {
+        return Ok(p);
     }
     // tests spawn the helper cargo built next to the app's own test binary
     #[cfg(test)]
@@ -263,6 +238,8 @@ pub struct DriverStatus {
     outdated: Option<String>,
     /// YPACAPY_DUCKDB_DRIVER is set: `installed` describes that binary, and Remove is refused
     dev: bool,
+    /// Where DuckDB lives or goes, `<base>/duckdb`, full path (in dev: the binary)
+    dir: String,
 }
 
 /// What `ypacapy-duckdb --version` prints: one JSON line.
@@ -314,44 +291,41 @@ fn dev_override() -> Option<PathBuf> {
 
 async fn status() -> Result<DriverStatus, String> {
     let name = DUCKDB.to_string();
-    if let Some(bin) = dev_override() {
-        let installed = match bin.is_file() {
-            true => {
-                let v = ask_version(bin.clone()).await;
-                Some(Installed {
-                    version: v.as_ref().map(|v| v.driver.clone()).unwrap_or_default(),
-                    release: v.as_ref().and_then(VersionLine::release),
-                    duckdb: v.map(|v| v.duckdb).unwrap_or_default(),
-                    bytes: dir_size(&bin),
-                    path: bin.to_string_lossy().into_owned(),
-                })
-            }
-            false => None,
-        };
-        return Ok(DriverStatus { name, installed, outdated: None, dev: true });
-    }
-    let base = base()?;
-    let dir = version_dir(base, DRIVER);
-    let bin = dir.join(bin_name());
+    let dev = dev_override();
+    // the binary to ask, and what's measured and shown: in dev both are the binary, else the version folder
+    let (base, bin, shown) = match &dev {
+        Some(bin) => (None, bin.clone(), bin.clone()),
+        None => {
+            let base = base()?;
+            let dir = version_dir(base, DRIVER);
+            (Some(base), dir.join(bin_name()), dir)
+        }
+    };
     let installed = match bin.is_file() {
         true => {
             let v = ask_version(bin).await;
             Some(Installed {
-                version: DRIVER.to_string(),
+                version: match dev {
+                    Some(_) => v.as_ref().map(|v| v.driver.clone()).unwrap_or_default(),
+                    None => DRIVER.to_string(),
+                },
                 release: v.as_ref().and_then(VersionLine::release),
                 duckdb: v.map(|v| v.duckdb).unwrap_or_default(),
-                bytes: dir_size(&dir),
-                path: dir.to_string_lossy().into_owned(),
+                bytes: dir_size(&shown),
+                path: shown.to_string_lossy().into_owned(),
             })
         }
         false => None,
+    };
+    let Some(base) = base else {
+        return Ok(DriverStatus { name, installed, outdated: None, dev: true, dir: shown.to_string_lossy().into_owned() });
     };
     // the driver that's here but isn't the one this app needs: which release built it, for "from ypacapy 0.1.7"
     let outdated = match outdated_in(&duckdb_dir(base), DRIVER) {
         Some(id) => Some(ask_version(version_dir(base, &id).join(bin_name())).await.and_then(|v| v.release()).unwrap_or_default()),
         None => None,
     };
-    Ok(DriverStatus { name, installed, outdated, dev: false })
+    Ok(DriverStatus { name, installed, outdated, dev: false, dir: duckdb_dir(base).to_string_lossy().into_owned() })
 }
 
 #[tauri::command]

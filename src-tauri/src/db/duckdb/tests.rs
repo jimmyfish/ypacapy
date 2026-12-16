@@ -1,3 +1,9 @@
+use std::process::Stdio;
+
+use tokio::process::Command;
+#[cfg(unix)]
+use ypacapy_duckdb_proto::{Op, Reply};
+
 use super::run::{missing_extension, run_error, DkErr};
 use super::*;
 use crate::guard::GuardState;
@@ -458,26 +464,12 @@ async fn duckdb_edits_and_diagram() {
 
 // ---------- the driver quitting ----------
 
-/// A helper of the test's own: `sh -c script` wired up the way Db::start wires the real one (its stdin from a task
-/// of its own, its answers, stderr and exit watched), so a crash can be had on cue without pointing
+/// A helper of the test's own: `sh -c script` wired up the way Db::start wires the real one (Db::wire: its stdin from
+/// a task of its own, its answers, stderr and exit watched), so a crash can be had on cue without pointing
 /// YPACAPY_DUCKDB_DRIVER anywhere (env is the whole test process's, and other tests spawn the real helper meanwhile)
 fn fake_db(script: &str) -> Db {
-    let mut child =
-        Command::new("sh").args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
-    let (mut stdin, stdout, stderr) = (child.stdin.take().unwrap(), child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let (lines, mut out) = mpsc::unbounded_channel::<String>();
-    tokio::spawn(async move {
-        while let Some(l) = out.recv().await {
-            if stdin.write_all(l.as_bytes()).await.is_err() {
-                break;
-            }
-        }
-    });
-    let waiting = Arc::new(StdMutex::new(Waiting::default()));
-    let (kill, killed) = oneshot::channel();
-    let (done, exited) = watch::channel(false);
-    tokio::spawn(watch_over(child, stdout, stderr, killed, waiting.clone(), done));
-    Db { lines, waiting, next: AtomicU64::new(1), kill: StdMutex::new(Some(kill)), exited, read_only: false }
+    let child = Command::new("sh").args(["-c", script]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+    Db::wire(child, false).unwrap()
 }
 
 /// What the fake answers Hello with
@@ -514,7 +506,10 @@ async fn an_exit_says_its_code() {
 #[cfg(unix)]
 #[test]
 fn quit_words_name_the_signal() {
+    use super::helper::quit_words;
+    use std::collections::VecDeque;
     use std::os::unix::process::ExitStatusExt;
+    use std::process::ExitStatus;
     let none = VecDeque::new();
     assert_eq!(quit_words(Ok(ExitStatus::from_raw(11)), &none), "The DuckDB driver quit: signal 11 (SIGSEGV)");
     assert_eq!(quit_words(Ok(ExitStatus::from_raw(6)), &none), "The DuckDB driver quit: signal 6 (SIGABRT)");

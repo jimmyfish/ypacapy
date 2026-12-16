@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::super::outcome::ProgressEvent;
 use super::super::sql_run::{self, Answer, Failed, Gathered, Ran, ServerErr};
+use super::helper::Session;
 use super::*;
 
 /// How long a run waits for DuckDB to stop after the interrupt before it reports the stop anyway
@@ -108,27 +109,19 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
     run.execute(sent.as_deref(), Gathered::new(notes), "", run_on, then, |e, _| words(e, &conn)).await
 }
 
-/// A session of the run's own, in the schema picked in the query line, with progress tracking on
-async fn session(o: &DkOpen, schema: Option<&str>) -> Result<u64, DkErr> {
-    let schema = schema.filter(|s| *s != "main").map(String::from);
-    match o.db.call(Op::Session { schema, progress: true }).await.map_err(DkErr)? {
-        Reply::Session { sid } => Ok(sid),
-        _ => Err(DkErr(unexpected())),
-    }
-}
-
 /// The statements in turn; progress to the window meanwhile, the interrupt when Cancel or the timeout stops one. The
-/// session closes after, once the helper is done with what it still runs.
+/// session closes after (dropped at the end), once the helper is done with what it still runs.
 async fn run_on(o: &DkOpen, run: &SqlRun<'_>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
-    let sid = session(o, run.schema.as_deref()).await?;
+    // a session of the run's own, in the schema picked in the query line, with progress tracking on
+    let s = o.db.session(run.schema.as_deref().filter(|n| *n != "main"), true).await.map_err(DkErr)?;
     let stop = AtomicBool::new(false);
-    let job = statements(&o.db, sid, &stmts, cap, &stop, g);
+    let job = statements(&s, &stmts, cap, &stop, g);
     // their progress every tick while they run
     let ticking = async {
         let mut every = tokio::time::interval(TICK);
         loop {
             every.tick().await;
-            if let Ok(Reply::Progress { percent: Some(percent), rows, total }) = o.db.call(Op::Progress { sid }).await {
+            if let Some((percent, rows, total)) = s.progress().await {
                 // `run:progress`: DuckDB's estimate in percent, and the rows processed of the rows it expects to
                 ProgressEvent { run_id: &run.run_id, read: rows, total, bytes: 0, percent: Some(percent) }.emit();
             }
@@ -141,33 +134,31 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, stmts: Vec<String>, cap: usize, to
             _ = ticking => unreachable!("ticking never ends"),
         }
     };
-    // the flag stops a run between statements; DuckDB checks the interrupt between chunks. The helper answers an
-    // interrupt at once; one that doesn't still gets its STOP_WAIT.
-    let interrupt = || async move {
-        let _ = tokio::time::timeout(STOP_WAIT, o.db.call(Op::Interrupt { sid })).await;
+    // the flag stops a run between statements; DuckDB checks the interrupt between chunks. Nobody waits for the
+    // interrupt's answer: the statement gets its STOP_WAIT to stop.
+    let interrupt = async || {
+        s.interrupt();
         ((), Some(STOP_WAIT))
     };
-    let out = match sql_run::stop_blocking(running, &stop, &token, run.timeout_s, interrupt).await {
+    match sql_run::stop_blocking(running, &stop, &token, run.timeout_s, interrupt).await {
         Ok(Ok(_)) => Ok(None),
         Ok(Err(e)) => Err(Failed::Run(e)),
         // every statement ran, even when the last one ended after the stop: a normal finish
         Err((_, (), Some(Ok(true)))) => Ok(None),
         // not back within the wait, or failed (the interrupt's own error) after the stop
         Err((stopped, (), _)) => Ok(Some(stopped)),
-    };
-    o.db.tell(Op::Close { sid });
-    out
+    }
 }
 
 /// Each statement in turn, until one fails or `stop` is set: what each gave to `g.col`, its line to `g.notes`;
 /// Ok(false) when `stop` came before the last one
-async fn statements(db: &Db, sid: u64, stmts: &[String], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
+async fn statements(s: &Session, stmts: &[String], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
     for sql in stmts {
         if stop.load(Ordering::Relaxed) {
             return Ok(false);
         }
         let kind = guard::classify(sql, Engine::Duckdb);
-        let answer = match one(db, sid, sql, cap, kind.last_is_query).await? {
+        let answer = match one(s, sql, cap, kind.last_is_query).await? {
             // a COPY … TO counts the rows it wrote
             Answer::Count(n) if kind.kinds.contains(&guard::Kind::CopyTo) => {
                 g.notes.push(Note::new(NoteKind::Info, format!("{} copied", console::count(n as usize, "row"))));
@@ -183,10 +174,8 @@ async fn statements(db: &Db, sid: u64, stmts: &[String], cap: usize, stop: &Atom
 /// One statement, read to its end or to `cap` rows (the helper cuts it there). `query`: the guard reads it as one, so
 /// its rows are shown even when they look like a write's count. A write answers with the rows it changed (or a COPY
 /// wrote), as DuckDB counts them in its Count column; CREATE, SET, ATTACH, INSTALL … with nothing to count.
-async fn one(db: &Db, sid: u64, sql: &str, cap: usize, query: bool) -> Result<Answer, DkErr> {
-    let Reply::Table { columns, rows, truncated } = db.call(Op::Query { sid, sql: sql.to_string(), cap }).await.map_err(DkErr)? else {
-        return Err(DkErr(unexpected()));
-    };
+async fn one(s: &Session, sql: &str, cap: usize, query: bool) -> Result<Answer, DkErr> {
+    let (columns, rows, truncated) = s.query(sql, cap).await.map_err(DkErr)?;
     let set = ResultSet { columns: columns.iter().map(|c| ColMeta::new(c.name.clone(), c.ty.clone())).collect(), rows, truncated, ..Default::default() };
     if !query {
         match columns.as_slice() {

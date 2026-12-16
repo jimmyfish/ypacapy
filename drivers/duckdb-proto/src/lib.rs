@@ -9,7 +9,7 @@
 //! app → driver   {"id":1,"op":"hello"}
 //!                {"id":2,"op":"open","path":"/Users/x/funnels.duckdb","read_only":false,"extensions":false}
 //!                {"id":3,"op":"session","schema":"main","progress":true}
-//!                {"id":4,"op":"query","sid":1,"sql":"select 42 as n","cap":1000}
+//!                {"id":4,"op":"on","sid":1,"job":{"kind":"query","sql":"select 42 as n","cap":1000}}
 //!                {"id":5,"op":"read","sql":"select view_name from duckdb_views() where schema_name = $1","params":["main"]}
 //!                {"id":6,"op":"interrupt","sid":1}
 //! driver → app   {"id":1,"ok":{"kind":"hello","protocol":1,"driver":"0.1.8","duckdb":"v2.0.1"}}
@@ -42,49 +42,38 @@ pub enum Op {
     /// answered at once
     Hello,
     /// the process's one database; must come before any other op but Hello. Error text is DuckDB's own words.
-    Open {
-        path: String,
-        read_only: bool,
-        extensions: bool,
-    },
+    Open { path: String, read_only: bool, extensions: bool },
     /// a connection of its own (try_clone of the database's first one); progress tracking on when `progress`;
     /// `set schema = '<s>'` when schema is Some and not "main"
-    Session {
-        schema: Option<String>,
-        progress: bool,
-    },
-    Close {
-        sid: u64,
-    },
+    Session { schema: Option<String>, progress: bool },
     /// a catalog read on a fresh session, every row as text, params bound positionally ($1, $2 …)
-    Read {
-        sql: String,
-        params: Vec<String>,
-    },
+    Read { sql: String, params: Vec<String> },
+    /// work on one session, run by its worker in the order it came
+    On { sid: u64, job: Job },
+    /// answered at once, even while a Query runs on that session
+    Interrupt { sid: u64 },
+    /// answered at once
+    Progress { sid: u64 },
+}
+
+/// What an On runs on its session
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Job {
     /// one statement on the session, read to its end or to `cap` rows
     Query {
-        sid: u64,
         sql: String,
         cap: usize,
     },
     /// one statement, rows changed (Connection::execute)
     Execute {
-        sid: u64,
         sql: String,
     },
     /// several statements (execute_batch); used by tests and setup
     Batch {
-        sid: u64,
         sql: String,
     },
-    /// answered at once, even while a Query runs on that session
-    Interrupt {
-        sid: u64,
-    },
-    /// answered at once
-    Progress {
-        sid: u64,
-    },
+    Close,
 }
 
 /// A result column: its name, and its type as DuckDB writes it, lower case (integer, decimal(18,2), varchar[])

@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 
 use duckdb::{AccessMode, Config, Connection, InterruptHandle, ProgressHandle};
-use ypacapy_duckdb_proto::{Answer, Column, Op, Reply, Request, Response, PROTOCOL};
+use ypacapy_duckdb_proto::{Answer, Column, Job, Op, Reply, Request, Response, PROTOCOL};
 
 mod values;
 
@@ -60,7 +60,7 @@ pub fn duckdb_version() -> Result<String, String> {
 
 /// A session's way in from the reader: its job queue, and the handles that work while a statement runs
 struct Session {
-    jobs: Sender<(u64, Op)>,
+    jobs: Sender<(u64, Job)>,
     interrupt: Arc<InterruptHandle>,
     progress: ProgressHandle,
     worker: JoinHandle<()>,
@@ -151,9 +151,9 @@ impl Driver {
                 send(&self.out, id, answer(r));
             }
             // the worker answers it once what came before is done, and ends
-            Op::Close { sid } => match self.sessions.remove(&sid) {
+            Op::On { sid, job: Job::Close } => match self.sessions.remove(&sid) {
                 Some(s) => {
-                    if s.jobs.send((id, Op::Close { sid })).is_err() {
+                    if s.jobs.send((id, Job::Close)).is_err() {
                         send(&self.out, id, Answer::Ok(Reply::Done));
                     }
                     self.prune();
@@ -161,13 +161,9 @@ impl Driver {
                 }
                 None => send(&self.out, id, Answer::Err(no_session(sid))),
             },
-            op @ (Op::Query { .. } | Op::Execute { .. } | Op::Batch { .. }) => {
-                let sid = match &op {
-                    Op::Query { sid, .. } | Op::Execute { sid, .. } | Op::Batch { sid, .. } => *sid,
-                    _ => unreachable!(),
-                };
+            Op::On { sid, job } => {
                 let sent = match self.sessions.get(&sid) {
-                    Some(s) => s.jobs.send((id, op)).map_err(|_| format!("Session {sid} is gone: its thread stopped.")),
+                    Some(s) => s.jobs.send((id, job)).map_err(|_| format!("Session {sid} is gone: its thread stopped.")),
                     None => Err(no_session(sid)),
                 };
                 if let Err(e) = sent {
@@ -202,17 +198,21 @@ impl Driver {
             c.execute_batch(&format!("set schema = '{}'", s.replace('\'', "''"))).map_err(text)?;
         }
         let (interrupt, progress) = (c.interrupt_handle(), c.progress_handle());
-        let (jobs, queue) = channel::<(u64, Op)>();
+        let (jobs, queue) = channel::<(u64, Job)>();
         let out = self.out.clone();
         let worker = std::thread::spawn(move || {
-            for (id, op) in queue {
-                if let Op::Close { .. } = op {
-                    // gone before the app hears so
-                    drop(c);
-                    send(&out, id, Answer::Ok(Reply::Done));
-                    return;
-                }
-                let r = guarded(|| on_session(&c, op));
+            for (id, job) in queue {
+                let r = match job {
+                    Job::Close => {
+                        // gone before the app hears so
+                        drop(c);
+                        send(&out, id, Answer::Ok(Reply::Done));
+                        return;
+                    }
+                    Job::Query { sql, cap } => guarded(|| query(&c, &sql, cap)),
+                    Job::Execute { sql } => guarded(|| c.execute(&sql, []).map(|n| Reply::Changed { n: n as u64 }).map_err(text)),
+                    Job::Batch { sql } => guarded(|| c.execute_batch(&sql).map(|_| Reply::Done).map_err(text)),
+                };
                 send(
                     &out,
                     id,
@@ -264,15 +264,6 @@ fn guarded(f: impl FnOnce() -> Result<Reply, String>) -> Result<Reply, String> {
         eprintln!("ypacapy-duckdb: panicked: {what}");
         Err(format!("The DuckDB driver hit a bug: {what}"))
     })
-}
-
-fn on_session(c: &Connection, op: Op) -> Result<Reply, String> {
-    match op {
-        Op::Query { sql, cap, .. } => query(c, &sql, cap),
-        Op::Execute { sql, .. } => c.execute(&sql, []).map(|n| Reply::Changed { n: n as u64 }).map_err(text),
-        Op::Batch { sql, .. } => c.execute_batch(&sql).map(|_| Reply::Done).map_err(text),
-        _ => Err("Not a session's request.".into()),
-    }
 }
 
 /// A catalog read: every row as text, nothing capped, $1, $2 … bound in order

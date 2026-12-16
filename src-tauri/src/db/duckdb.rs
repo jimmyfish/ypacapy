@@ -21,265 +21,29 @@
 //!
 //! `run` is the console's run. The helper writes the grid's text and the type names itself.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::{ExitStatus, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{LazyLock, Mutex as StdMutex, MutexGuard, PoisonError, Weak};
+use std::sync::{LazyLock, Weak};
 
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdout, Command};
-use tokio::sync::{mpsc, oneshot, watch};
-use ypacapy_duckdb_proto::{self as proto, Op, Reply};
+use tokio::sync::watch;
 
 use super::*;
 
 mod ddl;
 mod edits;
+mod helper;
 mod run;
 
 #[cfg(test)]
 mod tests;
 
 pub use edits::apply_edits;
+use helper::Db;
+pub use helper::DUCKDB_QUIT;
 pub use run::run;
-
-/// How every error of a helper that quit starts: "The DuckDB driver quit: signal 11 (SIGSEGV)"
-pub const DUCKDB_QUIT: &str = "The DuckDB driver quit";
-
-/// The helper installed speaks another version of the messages than this ypacapy
-pub const DUCKDB_OUTDATED: &str = "The DuckDB driver is out of date.";
-
-/// How many of the helper's last stderr lines a crash's message keeps: what it said on its way out
-const STDERR_KEEP: usize = 5;
 
 /// How long an open waits for the last helper on its file to exit: DuckDB's lock on it is that helper's until it does
 const EXIT_WAIT: Duration = Duration::from_secs(10);
-
-fn lock<T>(m: &StdMutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// What the helper owes answers to, by request id. `gone`: it quit, in words; every call after fails with them.
-#[derive(Default)]
-struct Waiting {
-    calls: HashMap<u64, oneshot::Sender<proto::Answer>>,
-    gone: Option<String>,
-}
-
-/// One helper, the database open in it shared by every connection on its file
-pub(super) struct Db {
-    /// lines to its stdin, written in order by a task of their own, so a call dropped halfway never leaves half a line.
-    /// Dropped with the last connection: its stdin closes and it exits.
-    lines: mpsc::UnboundedSender<String>,
-    waiting: Arc<StdMutex<Waiting>>,
-    next: AtomicU64,
-    /// kills it (stop_all)
-    kill: StdMutex<Option<oneshot::Sender<()>>>,
-    /// true once it exited (its sender dropped: the runtime that watched it is gone, which counts too)
-    exited: watch::Receiver<bool>,
-    read_only: bool,
-}
-
-/// The helper answered with something its request doesn't answer with
-fn unexpected() -> String {
-    "The DuckDB driver gave an answer ypacapy didn't expect.".into()
-}
-
-impl Db {
-    /// The helper started and past its hello, nothing open in it yet; with DuckDB's version as it says it. Err: not
-    /// installed (DUCKDB_MISSING, as the frontend matches it), out of date, or it wouldn't start.
-    async fn start(read_only: bool) -> Result<(Db, String), String> {
-        let path = crate::drivers::duckdb_path()?;
-        let mut child = Command::new(&path)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .map_err(|e| format!("Couldn't start the DuckDB driver: {e}"))?;
-        let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            return Err("Couldn't start the DuckDB driver: no pipes to it".into());
-        };
-        let (lines, mut out) = mpsc::unbounded_channel::<String>();
-        tokio::spawn(async move {
-            while let Some(l) = out.recv().await {
-                // a pipe that broke: it's going, and the watch below tells everyone why
-                if stdin.write_all(l.as_bytes()).await.is_err() {
-                    break;
-                }
-            }
-        });
-        let waiting = Arc::new(StdMutex::new(Waiting::default()));
-        let (kill, killed) = oneshot::channel();
-        let (done, exited) = watch::channel(false);
-        tokio::spawn(watch_over(child, stdout, stderr, killed, waiting.clone(), done));
-        let db = Db { lines, waiting, next: AtomicU64::new(1), kill: StdMutex::new(Some(kill)), exited, read_only };
-        match db.call(Op::Hello).await {
-            Ok(Reply::Hello { protocol, duckdb, .. }) if protocol == proto::PROTOCOL => Ok((db, duckdb)),
-            Err(e) if e.starts_with(DUCKDB_QUIT) => Err(e),
-            // another version, or one too old to know hello
-            _ => Err(DUCKDB_OUTDATED.into()),
-        }
-    }
-
-    /// One request and its answer: DuckDB's error as its words; a helper that quit as DUCKDB_QUIT's
-    async fn call(&self, op: Op) -> Result<Reply, String> {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        {
-            let mut w = lock(&self.waiting);
-            if let Some(gone) = &w.gone {
-                return Err(gone.clone());
-            }
-            w.calls.insert(id, tx);
-        }
-        match serde_json::to_string(&proto::Request { id, op }) {
-            // not sent (its writer is gone): it's quitting, and the watch fails this call with why
-            Ok(line) => drop(self.lines.send(line + "\n")),
-            Err(e) => {
-                lock(&self.waiting).calls.remove(&id);
-                return Err(e.to_string());
-            }
-        }
-        match rx.await {
-            Ok(proto::Answer::Ok(r)) => Ok(r),
-            Ok(proto::Answer::Err(e)) => Err(e),
-            Err(_) => Err(lock(&self.waiting).gone.clone().unwrap_or_else(|| format!("{DUCKDB_QUIT}."))),
-        }
-    }
-
-    /// A request whose answer nobody waits for (closing a session, an interrupt from a stop that can't wait)
-    fn tell(&self, op: Op) {
-        let id = self.next.fetch_add(1, Ordering::Relaxed);
-        if let Ok(line) = serde_json::to_string(&proto::Request { id, op }) {
-            let _ = self.lines.send(line + "\n");
-        }
-    }
-
-    /// Still running: it hasn't quit
-    fn alive(&self) -> bool {
-        lock(&self.waiting).gone.is_none() && !*self.exited.borrow() && self.exited.has_changed().is_ok()
-    }
-
-    fn kill(&self) {
-        if let Some(k) = lock(&self.kill).take() {
-            let _ = k.send(());
-        }
-    }
-}
-
-/// The helper's answers to whoever waits on them, its last stderr lines, and its exit: once it's gone, every call
-/// waiting and every one after fails with DUCKDB_QUIT's words, and `done` says it exited
-async fn watch_over(
-    mut child: Child,
-    stdout: ChildStdout,
-    stderr: ChildStderr,
-    killed: oneshot::Receiver<()>,
-    waiting: Arc<StdMutex<Waiting>>,
-    done: watch::Sender<bool>,
-) {
-    let reading = async {
-        let mut lines = BufReader::new(stdout).lines();
-        while let Ok(Some(line)) = lines.next_line().await {
-            // an answer nobody waits for any more (a closed session's, a run that stopped) is let go
-            if let Ok(r) = serde_json::from_str::<proto::Response>(&line) {
-                if let Some(tx) = lock(&waiting).calls.remove(&r.id) {
-                    let _ = tx.send(r.answer);
-                }
-            }
-        }
-    };
-    let mut tail = VecDeque::new();
-    let errors = async {
-        let mut lines = BufReader::new(stderr).lines();
-        while let Ok(Some(l)) = lines.next_line().await {
-            if tail.len() == STDERR_KEEP {
-                tail.pop_front();
-            }
-            tail.push_back(l);
-        }
-    };
-    let exit = async {
-        // a dropped kill (the helper let go of the normal way) never kills it
-        let status = tokio::select! {
-            s = child.wait() => Some(s),
-            Ok(()) = killed => None,
-        };
-        match status {
-            Some(s) => s,
-            None => {
-                let _ = child.start_kill();
-                child.wait().await
-            }
-        }
-    };
-    let ((), (), status) = tokio::join!(reading, errors, exit);
-    let text = quit_words(status, &tail);
-    {
-        let mut w = lock(&waiting);
-        for (_, tx) in w.calls.drain() {
-            let _ = tx.send(proto::Answer::Err(text.clone()));
-        }
-        w.gone = Some(text);
-    }
-    let _ = done.send(true);
-}
-
-/// "The DuckDB driver quit: signal 11 (SIGSEGV)", and what it said on stderr last
-fn quit_words(status: std::io::Result<ExitStatus>, tail: &VecDeque<String>) -> String {
-    let how = match status {
-        Ok(s) => exit_words(s),
-        Err(e) => e.to_string(),
-    };
-    let said: Vec<&str> = tail.iter().map(|l| l.trim()).filter(|l| !l.is_empty()).collect();
-    if said.is_empty() {
-        format!("{DUCKDB_QUIT}: {how}")
-    } else {
-        format!("{DUCKDB_QUIT}: {how}\n{}", said.join("\n"))
-    }
-}
-
-/// "signal 11 (SIGSEGV)", "exit code 1"
-fn exit_words(s: ExitStatus) -> String {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::ExitStatusExt;
-        if let Some(n) = s.signal() {
-            return match signal_name(n) {
-                Some(name) => format!("signal {n} ({name})"),
-                None => format!("signal {n}"),
-            };
-        }
-    }
-    match s.code() {
-        Some(c) => format!("exit code {c}"),
-        None => s.to_string(),
-    }
-}
-
-/// The signals a crash or a kill comes as
-#[cfg(unix)]
-fn signal_name(n: i32) -> Option<&'static str> {
-    Some(match n {
-        1 => "SIGHUP",
-        2 => "SIGINT",
-        3 => "SIGQUIT",
-        4 => "SIGILL",
-        5 => "SIGTRAP",
-        6 => "SIGABRT",
-        8 => "SIGFPE",
-        9 => "SIGKILL",
-        #[cfg(target_os = "macos")]
-        10 => "SIGBUS",
-        #[cfg(not(target_os = "macos"))]
-        7 => "SIGBUS",
-        11 => "SIGSEGV",
-        13 => "SIGPIPE",
-        15 => "SIGTERM",
-        _ => return None,
-    })
-}
 
 /// A file's helper, and its exit to wait for after the last connection lets go of it
 type Held = (Weak<Db>, watch::Receiver<bool>);
@@ -391,23 +155,15 @@ async fn open_file(path: &Path, read_only: bool, extensions: bool) -> Result<Arc
     }
     let (db, _) = Db::start(read_only).await?;
     // DuckDB's words when it won't open, the lock's in plain ones
-    db.call(Op::Open { path: path.to_string_lossy().into_owned(), read_only, extensions }).await.map_err(|e| lock_words(&e, path).unwrap_or(e))?;
+    db.open(path, read_only, extensions).await.map_err(|e| lock_words(&e, path).unwrap_or(e))?;
     let db = Arc::new(db);
     files.insert(key, (Arc::downgrade(&db), db.exited.clone()));
     Ok(db)
 }
 
-/// A catalog read on a session of its own: rows as text, nothing capped
-async fn read(db: &Db, sql: &str, params: &[&str]) -> Result<TextRows, String> {
-    match db.call(Op::Read { sql: sql.to_string(), params: params.iter().map(|p| p.to_string()).collect() }).await? {
-        Reply::Rows { rows } => Ok(rows),
-        _ => Err(unexpected()),
-    }
-}
-
 /// "DuckDB v2.0.1"
 async fn version(db: &Db) -> Result<String, String> {
-    Ok(format!("DuckDB {}", first(&read(db, "select version()", &[]).await?)))
+    Ok(format!("DuckDB {}", first(&db.read("select version()", &[]).await?)))
 }
 
 /// The connection's open file; one whose helper quit since (a crash, Settings > Drivers) is let go and opened again,
@@ -427,19 +183,15 @@ pub(super) async fn opened(state: &DbState, conn: &Conn) -> Result<Arc<DkOpen>, 
 #[cfg(test)]
 pub(crate) async fn test_exec(path: &Path, sql: &str) -> Result<(), String> {
     let db = open_file(path, false, false).await?;
-    let sid = match db.call(Op::Session { schema: None, progress: false }).await? {
-        Reply::Session { sid } => sid,
-        _ => return Err(unexpected()),
-    };
-    let out = db.call(Op::Batch { sid, sql: sql.to_string() }).await.map(|_| ());
-    db.tell(Op::Close { sid });
-    out
+    // the session closes as it's dropped, after the batch
+    let s = db.session(None, false).await?;
+    s.batch(sql).await
 }
 
 impl DkOpen {
     /// A catalog read, in the console history
     pub(in crate::db) async fn rows(&self, sql: &str, params: &[&str]) -> Result<TextRows, String> {
-        console::sent(console::with_binds(sql, params, Marks::Dollar)).run(read(&self.db, sql, params), rows_text, String::clone).await
+        console::sent(console::with_binds(sql, params, Marks::Dollar)).run(self.db.read(sql, params), rows_text, String::clone).await
     }
 }
 
@@ -464,7 +216,7 @@ impl Kept for DkOpen {
 
 /// "5 tables and 2 views in main"
 async fn contents(db: &Db) -> Result<String, String> {
-    let n = async |sql: &str| read(db, sql, &[]).await.map(|r| first(&r).parse::<usize>().unwrap_or(0));
+    let n = async |sql: &str| db.read(sql, &[]).await.map(|r| first(&r).parse::<usize>().unwrap_or(0));
     let tables = n("select count(*) from duckdb_tables() where database_name = current_database() and schema_name = 'main' and not temporary").await?;
     let views =
         n("select count(*) from duckdb_views() where database_name = current_database() and schema_name = 'main' and not internal and not temporary").await?;
@@ -482,7 +234,6 @@ pub async fn test(conn: &Conn) -> Result<TestResult, String> {
         let (_, v) = Db::start(false).await?;
         let ms = t.elapsed().as_millis() as u64;
         let note = format!("There's no file at {} yet. Connect makes an empty DuckDB database there.", path.display());
-        let v = if v.starts_with('v') { v } else { format!("v{v}") };
         return Ok(TestResult { server: format!("DuckDB {v}"), ms, note: Some(note), mismatch: Some(Mismatch::NoFile) });
     }
     if is_sqlite(&path) {

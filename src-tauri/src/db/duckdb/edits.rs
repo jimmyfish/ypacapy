@@ -1,24 +1,17 @@
 //! DuckDB's grid saves and the column editor's ALTERs, through edits.rs's save(): one transaction on a session of its
 //! own in the helper. DuckDB's DDL is transactional, so the column editor's statements land all together or not at all.
 
+use super::helper::Session;
 use super::run::{run_error, DkErr};
 use super::*;
 use crate::db::edits::{save, timed, transaction, Applied, TX};
 use crate::db::sql_run::Failed;
 use crate::db::sql_run::RunErr;
 
-/// The save's session on the file's helper
-struct Save {
-    db: Arc<Db>,
-    sid: u64,
-}
-
-/// One statement on the save's session: the rows it changed (0 for DDL)
-async fn exec(c: &mut Save, sql: &str) -> Result<u64, DkErr> {
-    match c.db.call(Op::Execute { sid: c.sid, sql: sql.to_string() }).await.map_err(DkErr)? {
-        Reply::Changed { n } => Ok(n),
-        _ => Err(DkErr(unexpected())),
-    }
+/// One statement on the save's session: the rows it changed (0 for DDL). A shared reference as transaction's state,
+/// so the timeout can interrupt the session while the transaction holds it.
+async fn exec(c: &mut &Session, sql: &str) -> Result<u64, DkErr> {
+    c.execute(sql).await.map_err(DkErr)
 }
 
 /// The grid's changes (or the column editor's ALTERs) in one transaction: each change must hit exactly one row, or
@@ -26,16 +19,12 @@ async fn exec(c: &mut Save, sql: &str) -> Result<u64, DkErr> {
 /// closing (after it, in the helper's order) rolls the transaction back.
 pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let apply = async |open: &DkOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<DkErr>, Failed<DkErr>> {
-        let sid = match open.db.call(Op::Session { schema: None, progress: false }).await.map_err(DkErr)? {
-            Reply::Session { sid } => sid,
-            _ => return Err(Failed::Run(DkErr(unexpected()))),
-        };
-        let mut c = Save { db: open.db.clone(), sid };
+        let session = open.db.session(None, false).await.map_err(DkErr)?;
+        let mut c = &session;
         let work = transaction(&mut c, &TX, req, |c, s| Box::pin(exec(c, s)), DkErr::text);
-        // the statement stops between chunks; the session's close, queued behind it, rolls the rest back
-        let out = timed(timeout_s, &req.token, work, || open.db.tell(Op::Interrupt { sid })).await;
-        open.db.tell(Op::Close { sid });
-        out.map_err(Failed::Run)
+        // the statement stops between chunks; the session's close (it's dropped after), queued behind it, rolls the
+        // rest back
+        timed(timeout_s, &req.token, work, || session.interrupt()).await.map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }

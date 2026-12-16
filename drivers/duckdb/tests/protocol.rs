@@ -8,7 +8,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
-use ypacapy_duckdb_proto::{Answer, Op, Reply, Request, Response, PROTOCOL};
+use ypacapy_duckdb_proto::{Answer, Job, Op, Reply, Request, Response, PROTOCOL};
 
 const BIN: &str = env!("CARGO_BIN_EXE_ypacapy-duckdb");
 
@@ -202,19 +202,21 @@ fn open_query_and_types() {
     let sid = h.session();
 
     assert!(matches!(
-        h.ok(Op::Batch {
+        h.ok(Op::On {
             sid,
-            sql: "create table t (id integer primary key, s varchar, l varchar[], st struct(a int, b varchar), d decimal(38,2), tz timestamptz);\n\
-                  insert into t values (1, 'x', ['a', 'b'], {'a': 1, 'b': 'q'}, 1.5, '2026-12-05 14:02:11+07'), (2, null, [], null, null, null);\n\
-                  create schema staging;\n\
-                  create table staging.s (n integer);\n\
-                  insert into staging.s values (7)"
-                .into()
+            job: Job::Batch {
+                sql: "create table t (id integer primary key, s varchar, l varchar[], st struct(a int, b varchar), d decimal(38,2), tz timestamptz);\n\
+                      insert into t values (1, 'x', ['a', 'b'], {'a': 1, 'b': 'q'}, 1.5, '2026-12-05 14:02:11+07'), (2, null, [], null, null, null);\n\
+                      create schema staging;\n\
+                      create table staging.s (n integer);\n\
+                      insert into staging.s values (7)"
+                    .into()
+            }
         }),
         Reply::Done
     ));
 
-    let (cols, r, truncated) = table(h.ok(Op::Query { sid, sql: "select * from t order by id".into(), cap: 100 }));
+    let (cols, r, truncated) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select * from t order by id".into(), cap: 100 } }));
     let types: Vec<&str> = cols.iter().map(|(_, t)| t.as_str()).collect();
     assert_eq!(types, ["integer", "varchar", "varchar[]", "struct(a integer, b varchar)", "decimal(38,2)", "timestamp with time zone"]);
     assert_eq!(cols[0].0, "id");
@@ -224,20 +226,23 @@ fn open_query_and_types() {
 
     // a sum is a hugeint, every digit kept
     let (cols, r, _) =
-        table(h.ok(Op::Query { sid, sql: "select sum(id) as n, 170141183460469231731687303715884105727::hugeint as big from t".into(), cap: 100 }));
+        table(h.ok(Op::On {
+            sid,
+            job: Job::Query { sql: "select sum(id) as n, 170141183460469231731687303715884105727::hugeint as big from t".into(), cap: 100 },
+        }));
     assert_eq!(cols, [("n".to_string(), "hugeint".to_string()), ("big".to_string(), "hugeint".to_string())]);
     assert_eq!(r, [vec![s("3"), s("170141183460469231731687303715884105727")]]);
 
     // the cap: rows past it never come over, and the table says so
-    let (_, r, truncated) = table(h.ok(Op::Query { sid, sql: "select * from range(10)".into(), cap: 3 }));
+    let (_, r, truncated) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select * from range(10)".into(), cap: 3 } }));
     assert_eq!((r.len(), truncated), (3, true));
-    let (_, r, truncated) = table(h.ok(Op::Query { sid, sql: "select * from range(3)".into(), cap: 3 }));
+    let (_, r, truncated) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select * from range(3)".into(), cap: 3 } }));
     assert_eq!((r.len(), truncated), (3, false));
 
     // Execute counts what it changed
-    let Reply::Changed { n } = h.ok(Op::Execute { sid, sql: "update t set s = 'y'".into() }) else { panic!("not Changed") };
+    let Reply::Changed { n } = h.ok(Op::On { sid, job: Job::Execute { sql: "update t set s = 'y'".into() } }) else { panic!("not Changed") };
     assert_eq!(n, 2);
-    let Reply::Changed { n } = h.ok(Op::Execute { sid, sql: "delete from t where id = 99".into() }) else { panic!("not Changed") };
+    let Reply::Changed { n } = h.ok(Op::On { sid, job: Job::Execute { sql: "delete from t where id = 99".into() } }) else { panic!("not Changed") };
     assert_eq!(n, 0);
 
     // Read: the catalog, its $1 bound, rows as text
@@ -248,17 +253,17 @@ fn open_query_and_types() {
     assert_eq!(r, [vec![s("y")]]);
 
     // an error is DuckDB's words, and the session carries on
-    let e = h.err(Op::Query { sid, sql: "select * from nope".into(), cap: 10 });
+    let e = h.err(Op::On { sid, job: Job::Query { sql: "select * from nope".into(), cap: 10 } });
     assert!(e.contains("nope"), "{e}");
-    let (_, r, _) = table(h.ok(Op::Query { sid, sql: "select 1".into(), cap: 10 }));
+    let (_, r, _) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select 1".into(), cap: 10 } }));
     assert_eq!(r, [vec![s("1")]]);
 
     // a session opened on a schema reads its tables unqualified
     let Reply::Session { sid: sid2 } = h.ok(Op::Session { schema: Some("staging".into()), progress: false }) else { panic!() };
-    let (_, r, _) = table(h.ok(Op::Query { sid: sid2, sql: "select n from s".into(), cap: 10 }));
+    let (_, r, _) = table(h.ok(Op::On { sid: sid2, job: Job::Query { sql: "select n from s".into(), cap: 10 } }));
     assert_eq!(r, [vec![s("7")]]);
-    assert!(matches!(h.ok(Op::Close { sid: sid2 }), Reply::Done));
-    assert!(matches!(h.ok(Op::Close { sid }), Reply::Done));
+    assert!(matches!(h.ok(Op::On { sid: sid2, job: Job::Close }), Reply::Done));
+    assert!(matches!(h.ok(Op::On { sid, job: Job::Close }), Reply::Done));
 
     assert!(h.finish().success());
     drop(dir);
@@ -286,15 +291,15 @@ fn read_only_refuses_writes() {
         let mut h = Helper::start();
         h.open(&path, false);
         let sid = h.session();
-        h.ok(Op::Batch { sid, sql: "create table t (n integer); insert into t values (1)".into() });
+        h.ok(Op::On { sid, job: Job::Batch { sql: "create table t (n integer); insert into t values (1)".into() } });
         assert!(h.finish().success());
     }
     let mut h = Helper::start();
     h.open(&path, true);
     let sid = h.session();
-    let (_, r, _) = table(h.ok(Op::Query { sid, sql: "select count(*) from t".into(), cap: 10 }));
+    let (_, r, _) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select count(*) from t".into(), cap: 10 } }));
     assert_eq!(r, [vec![s("1")]]);
-    let e = h.err(Op::Execute { sid, sql: "insert into t values (2)".into() });
+    let e = h.err(Op::On { sid, job: Job::Execute { sql: "insert into t values (2)".into() } });
     assert!(e.contains("read-only"), "{e}");
     drop(h);
     drop(dir);
@@ -310,7 +315,7 @@ fn interrupt_stops_a_running_query() {
     h.open(&path, false);
     let sid = h.session();
     let t0 = Instant::now();
-    let q = h.send(Op::Query { sid, sql: "select count(*) from range(10000000000)".into(), cap: 10 });
+    let q = h.send(Op::On { sid, job: Job::Query { sql: "select count(*) from range(10000000000)".into(), cap: 10 } });
     std::thread::sleep(Duration::from_millis(300));
     let i = h.send(Op::Interrupt { sid });
     assert!(matches!(h.wait(i), Answer::Ok(Reply::Done)));
@@ -318,7 +323,7 @@ fn interrupt_stops_a_running_query() {
     assert!(e.to_lowercase().contains("interrupt"), "{e}");
     assert!(t0.elapsed() < Duration::from_secs(10), "{:?}", t0.elapsed());
     // the session is still good afterwards
-    let (_, r, _) = table(h.ok(Op::Query { sid, sql: "select 42".into(), cap: 10 }));
+    let (_, r, _) = table(h.ok(Op::On { sid, job: Job::Query { sql: "select 42".into(), cap: 10 } }));
     assert_eq!(r, [vec![s("42")]]);
     assert!(h.finish().success());
     drop(dir);
@@ -332,7 +337,7 @@ fn progress_answers_while_a_query_runs() {
     let mut h = Helper::start();
     h.open(&path, false);
     let Reply::Session { sid } = h.ok(Op::Session { schema: None, progress: true }) else { panic!() };
-    let q = h.send(Op::Query { sid, sql: "select count(*) from range(10000000000)".into(), cap: 10 });
+    let q = h.send(Op::On { sid, job: Job::Query { sql: "select count(*) from range(10000000000)".into(), cap: 10 } });
     std::thread::sleep(Duration::from_millis(300));
     let t0 = Instant::now();
     let p = h.send(Op::Progress { sid });
@@ -355,14 +360,14 @@ fn eof_on_stdin_exits_zero() {
     let mut h = Helper::start();
     h.open(&path, false);
     let sid = h.session();
-    h.ok(Op::Batch { sid, sql: "create table t (n integer); insert into t values (5)".into() });
+    h.ok(Op::On { sid, job: Job::Batch { sql: "create table t (n integer); insert into t values (5)".into() } });
     let status = h.finish();
     assert_eq!(status.code(), Some(0), "{status:?}");
     // the write lock went with it: another helper opens the file read-write and sees the row
     let mut again = Helper::start();
     again.open(&path, false);
     let sid = again.session();
-    let (_, r, _) = table(again.ok(Op::Query { sid, sql: "select n from t".into(), cap: 10 }));
+    let (_, r, _) = table(again.ok(Op::On { sid, job: Job::Query { sql: "select n from t".into(), cap: 10 } }));
     assert_eq!(r, [vec![s("5")]]);
     assert!(again.finish().success());
     drop(dir);

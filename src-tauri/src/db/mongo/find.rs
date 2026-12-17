@@ -42,7 +42,7 @@ impl Find {
         f
     }
 
-    /// The find command explain() reads the plan of: the filter, projection, sort, limit, hint and maxTimeMS
+    /// The find command explain() reads the plan of: the filter, projection, sort, skip, limit, hint and maxTimeMS
     pub fn command(&self, coll: &str) -> Document {
         let mut find = doc! { "find": coll, "filter": self.filter.clone() };
         if let Some(p) = &self.projection {
@@ -51,8 +51,15 @@ impl Find {
         if let Some(s) = &self.sort {
             find.insert("sort", s.clone());
         }
+        if let Some(s) = self.skip {
+            find.insert("skip", s as i64);
+        }
+        // a negative limit is one batch of its size: the find command takes only a positive limit
         if let Some(l) = self.limit {
-            find.insert("limit", l);
+            find.insert("limit", l.abs());
+            if l < 0 {
+                find.insert("singleBatch", true);
+            }
         }
         match &self.hint {
             Some(Hint::Name(n)) => {

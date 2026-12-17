@@ -205,8 +205,8 @@ export const PG_SQL = sqlDialect({ fold: "lower", quote: "double" });
 export const CQL = sqlDialect({ fold: "lower", quote: "double" });
 /** MySQL and MariaDB: backticks, names kept as written; a string's backslashes doubled */
 export const MY_SQL = sqlDialect({ fold: null, quote: "backtick", str: (s) => sqlStr(s.replace(/\\/g, "\\\\")) });
-/** ClickHouse: backticks, names kept as written (and case sensitive) */
-export const CH_SQL = sqlDialect({ fold: null, quote: "backtick" });
+/** ClickHouse: backticks, names kept as written (and case sensitive); a string's backslashes doubled (\ is an escape) */
+export const CH_SQL = sqlDialect({ fold: null, quote: "backtick", str: (s) => sqlStr(s.replace(/\\/g, "\\\\")) });
 
 /**
  * SQL Server has no limit: the first page is top (n); later pages are offset … fetch, which needs an order by, so

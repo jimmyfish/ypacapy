@@ -120,7 +120,8 @@ fn json(v: &CqlValue) -> Value {
         CqlValue::TinyInt(n) => (*n).into(),
         CqlValue::Counter(c) => c.0.into(),
         CqlValue::Double(f) => serde_json::Number::from_f64(*f).map(Value::Number).unwrap_or_else(|| Value::String(f.to_string())),
-        CqlValue::Float(f) => serde_json::Number::from_f64(*f as f64).map(Value::Number).unwrap_or_else(|| Value::String(f.to_string())),
+        // the f32's own shortest text (0.1, not 0.10000000149011612); NaN and ±Inf as strings
+        CqlValue::Float(f) => f.to_string().parse::<serde_json::Number>().map(Value::Number).unwrap_or_else(|_| Value::String(f.to_string())),
         CqlValue::List(xs) | CqlValue::Set(xs) | CqlValue::Vector(xs) => Value::Array(xs.iter().map(json).collect()),
         CqlValue::Tuple(xs) => Value::Array(xs.iter().map(|x| x.as_ref().map(json).unwrap_or(Value::Null)).collect()),
         CqlValue::Map(pairs) => {

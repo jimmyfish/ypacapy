@@ -9,6 +9,7 @@ pub(in crate::db) use sqlx::postgres::{PgConnectOptions, PgDatabaseError, PgErro
 pub(in crate::db) use sqlx::sqlite::{SqliteConnectOptions, SqliteError, SqlitePool, SqlitePoolOptions, SqliteQueryResult, SqliteRow};
 pub(in crate::db) use sqlx::{Column, Either, Executor, Row, TypeInfo, ValueRef};
 
+use super::sql_run::Failed;
 use super::supabase::{self, TxPooler};
 use super::*;
 use crate::conns::SslMode;
@@ -143,9 +144,11 @@ pub(in crate::db) trait RawExec: Send {
     fn run<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<(), sqlx::Error>>;
     /// rows the statement(s) changed
     fn changed<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<u64, sqlx::Error>>;
+    /// the session is still inside a transaction (a run's begin with no commit)
+    fn left_open(&mut self) -> BoxFuture<'_, Result<bool, sqlx::Error>>;
 }
 macro_rules! impl_raw {
-    ($conn:ty, $row:ty, $done:ty) => {
+    ($conn:ty, $row:ty, $done:ty, $left_open:path) => {
         impl RawExec for $conn {
             type Row = $row;
             type Done = $done;
@@ -184,12 +187,42 @@ macro_rules! impl_raw {
                     Ok(n)
                 })
             }
+            fn left_open(&mut self) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+                $left_open(self)
+            }
         }
     };
 }
-impl_raw!(sqlx::PgConnection, PgRow, PgQueryResult);
-impl_raw!(sqlx::MySqlConnection, MySqlRow, MySqlQueryResult);
-impl_raw!(sqlx::SqliteConnection, SqliteRow, SqliteQueryResult);
+impl_raw!(sqlx::PgConnection, PgRow, PgQueryResult, status_open);
+impl_raw!(sqlx::MySqlConnection, MySqlRow, MySqlQueryResult, status_open);
+impl_raw!(sqlx::SqliteConnection, SqliteRow, SqliteQueryResult, lite_open);
+
+/// PostgreSQL (CockroachDB, Supabase) and MySQL (MariaDB): the server tells the driver after every statement whether
+/// its session is in a transaction (ReadyForQuery's status, the OK packet's SERVER_STATUS_IN_TRANS), and sqlx only
+/// lets that out through begin_with, which runs its statement and fails with BeginFailed when that leaves no
+/// transaction open. `select 1` changes nothing either way. Its own Transaction, when there is one, is dropped here:
+/// the caller closes the connection.
+fn status_open<C: sqlx::Connection>(c: &mut C) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+    Box::pin(async move {
+        match c.begin_with("select 1").await {
+            Ok(_) => Ok(true),
+            Err(sqlx::Error::BeginFailed) => Ok(false),
+            Err(e) => Err(e),
+        }
+    })
+}
+
+/// SQLite: sqlx keeps its autocommit reading to itself, and its begin_with would count a transaction that isn't
+/// there. BEGIN fails inside a transaction; outside one it's undone at once (deferred, so it takes no lock).
+fn lite_open(c: &mut sqlx::SqliteConnection) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+    Box::pin(async move {
+        match c.run("begin; rollback").await {
+            Ok(()) => Ok(false),
+            Err(sqlx::Error::Database(_)) => Ok(true),
+            Err(e) => Err(e),
+        }
+    })
+}
 
 pub(in crate::db) trait Affected {
     fn affected(&self) -> u64;
@@ -373,12 +406,28 @@ pub(in crate::db) fn err_text(e: &sqlx::Error) -> String {
     }
 }
 
-/// The connection is gone, or never answered: the wire, TLS, the pool
+/// The connection is gone, or never answered: the wire, TLS, the pool. A run's or a save's PoolTimedOut with every
+/// connection open is the pool busy, not gone: `failed` makes it Failed::Busy before it gets here.
 pub(in crate::db) fn is_lost(e: &sqlx::Error) -> bool {
     matches!(
         e,
         sqlx::Error::Io(_) | sqlx::Error::Tls(_) | sqlx::Error::Protocol(_) | sqlx::Error::PoolTimedOut | sqlx::Error::PoolClosed | sqlx::Error::WorkerCrashed
     )
+}
+
+/// A run's or a save's error on `pool`. PoolTimedOut while the pool has all its connections open: they stayed out on
+/// other runs for the whole wait, the run's own error as SQL Server's and Oracle's (Failed::Busy), never a lost
+/// connection, which would close the pool, the tunnel and the runs still going. With fewer open, none could be opened:
+/// the connection is gone (is_lost).
+pub(in crate::db) fn failed(pool: &Pool, e: sqlx::Error) -> Failed<sqlx::Error> {
+    let full = on_pool!(pool, p => {
+        let max = p.options().get_max_connections();
+        (p.size() >= max).then(|| (max, p.options().get_acquire_timeout()))
+    });
+    match full.filter(|_| matches!(e, sqlx::Error::PoolTimedOut)) {
+        Some((max, wait)) => Failed::Busy(format!("All {max} connections stayed busy for {} s.", wait.as_secs())),
+        None => Failed::Run(e),
+    }
 }
 
 /// One pool's check: `select 1` on each idle connection. One that doesn't answer is closed, and a fresh one is

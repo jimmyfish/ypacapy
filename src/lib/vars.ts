@@ -3,9 +3,9 @@
  * tokenizer that colours it (dialect.ts TOKEN), so nothing inside strings, quoted names, comments or dollar-quoted
  * bodies counts, says how each value goes in, and writes the text with the values filled in.
  */
-import { TOKEN, notVar, sqlStr } from "./dialect";
+import { PLAIN_SQL, TOKEN, notVar } from "./dialect";
 import type { Engine } from "../types";
-import { myWire } from "./sql";
+import { caps } from "./caps";
 
 export interface SqlVar {
   /** the name without : or ${} */
@@ -61,9 +61,9 @@ export function goesIn(v: SqlVar, val: VarValue | undefined, engine: Engine): Go
   if (val?.asTyped) return { kind: "sql", text: s, how: "typed" };
   if (/^null$/i.test(s)) return { kind: "sql", text: "NULL", how: "null" };
   if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(s)) return { kind: "sql", text: s, how: "number" };
-  // MySQL and MariaDB read \ in a string as an escape by default
-  const lit = myWire(engine) ? s.replace(/\\/g, "\\\\") : s;
-  return { kind: "sql", text: sqlStr(lit), how: "text" };
+  // the engine's own string literal: MySQL, MariaDB and ClickHouse read \ in a string as an escape by default; SQL
+  // Server's N'…' keeps text outside the database's code page
+  return { kind: "sql", text: (caps(engine).sql ?? PLAIN_SQL).str(s), how: "text" };
 }
 
 /** the text with every use replaced by its value; uses of a missing value are left as written */

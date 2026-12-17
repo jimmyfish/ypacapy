@@ -113,12 +113,11 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.next = next_offset(list.len());
         }
         RedisType::Zset => {
-            let mut q = ::redis::cmd("ZRANGE");
+            // ZREVRANGE, not ZRANGE … REV: REV needs Redis 6.2
+            let name = if r.ascending { "ZRANGE" } else { "ZREVRANGE" };
+            let mut q = ::redis::cmd(name);
             q.arg(key).arg(offset).arg(offset + page - 1);
-            if !r.ascending {
-                q.arg("REV");
-            }
-            let list = console::sent(format!("ZRANGE {k} {offset} {}{} WITHSCORES", offset + page - 1, if r.ascending { "" } else { " REV" }))
+            let list = console::sent(format!("{name} {k} {offset} {} WITHSCORES", offset + page - 1))
                 .run(q.arg("WITHSCORES").query_async::<Vec<Value>>(c), |l| console::count(l.len() / 2, "member"), err_text)
                 .await?;
             p.columns = vec![col("rank", "integer"), col("member", "string"), col("score", "double")];
@@ -126,16 +125,24 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             p.next = next_offset(list.len() / 2);
         }
         RedisType::Stream => {
-            let start = r.after.as_deref().map(|id| format!("({id}")).unwrap_or_else(|| "+".into());
-            let line = format!("XREVRANGE {k} {} - COUNT {page}", arg_text(start.as_bytes()));
+            // after a page: the last id as an inclusive start, one more asked for and the cursor's own entry dropped;
+            // the exclusive "(id" needs Redis 6.2
+            let start = r.after.clone().unwrap_or_else(|| "+".into());
+            let count = if r.after.is_some() { page + 1 } else { page };
+            let line = format!("XREVRANGE {k} {} - COUNT {count}", arg_text(start.as_bytes()));
             let list = console::sent(line)
                 .run(
-                    ::redis::cmd("XREVRANGE").arg(key).arg(start).arg("-").arg("COUNT").arg(page).query_async::<Vec<Value>>(c),
+                    ::redis::cmd("XREVRANGE").arg(key).arg(&start).arg("-").arg("COUNT").arg(count).query_async::<Vec<Value>>(c),
                     |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }),
                     err_text,
                 )
                 .await?;
-            let (cols, rows) = entries(&list).unwrap_or_default();
+            let (cols, mut rows) = entries(&list).unwrap_or_default();
+            if r.after.is_some() && rows.first().is_some_and(|x| x[0].as_deref() == Some(start.as_str())) {
+                rows.remove(0);
+            }
+            // the cursor's entry gone since: one row too many
+            rows.truncate(page as usize);
             p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
             (p.columns, p.rows) = (cols, rows);
         }

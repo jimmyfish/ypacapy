@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 
 use super::*;
 
+mod call_do;
 mod cases;
 mod cassandra;
 mod clickhouse;

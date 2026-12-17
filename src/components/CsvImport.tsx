@@ -272,7 +272,7 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
   const go = async () => {
     if (!cols || !file || errs || asking.current) return;
     asking.current = true;
-    const plan = importPlan(engine, { schema, table }, cols, picks, file, emptyAs);
+    const plan = importPlan(engine, { schema, table }, cols, picks, file, emptyAs, 500, Object.fromEntries(enums.map((b) => [b.name, b.enumValues])));
     runRef.current = { id: "", plan, stopped: false };
     // what the guard would ask of an INSERT on this connection; nothing (None): it runs as is
     const a = plan.statements[0] ? await api.guardAsk(connId, plan.statements[0]).catch(() => null) : null;

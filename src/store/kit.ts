@@ -173,10 +173,12 @@ type UnsavedCtx = { edits: State["edits"]; colEdits: State["colEdits"]; diagrams
  * What closing the tab loses: a query's text, a diagram's layout, or changes: rows changed in its grid
  * (edits, by tab id) and its column editor's drafts (colEdits), counted. null: nothing.
  */
-export type TabLoss = { kind: "query" } | { kind: "diagram" } | { kind: "changes"; rows: number; cols: number };
+export type TabLoss = { kind: "query" } | { kind: "diagram" } | { kind: "value" } | { kind: "changes"; rows: number; cols: number };
 export function tabLoss(tab: Tab, ctx: UnsavedCtx): TabLoss | null {
   if (tab.kind === "query" && isDirty(tab)) return { kind: "query" };
   if (tab.kind === "diagram" && diagramChanged(tab, ctx.diagrams?.[diagramKey(tab)])) return { kind: "diagram" };
+  // a Redis string being edited, changed
+  if (tab.kind === "key" && tab.draft && tab.draft.text !== tab.draft.from) return { kind: "value" };
   const rows = editsIn(ctx.edits, tab.id);
   const cols = changeCount(ctx.colEdits[tab.id] ?? []);
   return rows + cols ? { kind: "changes", rows, cols } : null;

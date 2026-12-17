@@ -186,8 +186,10 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const d = tab.data;
   const type = d?.type ?? session?.keys?.keys.find((k) => k.key === tab.key)?.type ?? "";
   const set: ResultSet | undefined = useMemo(() => (d?.columns.length ? { columns: d.columns, rows: d.rows, truncated: false } : undefined), [d]);
-  /** a string being edited: its text, and whether it started as pretty JSON (saved compact again when it was compact) */
-  const [draft, setDraft] = useState<{ text: string; pretty: boolean } | null>(null);
+  /** a string being edited: its text, and whether it started as pretty JSON (saved compact again when it was compact).
+   *  Kept on the tab, so it's still there when the tab comes back to the front */
+  const draft = tab.draft ?? null;
+  const setDraft = (next: KeyTab["draft"] | null) => st.updateTab(tab.id, "key", { draft: next ?? undefined });
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState<string | null>(null);
   // Edit puts the caret at the top of the value
@@ -212,7 +214,8 @@ export function KeyPane({ tab }: { tab: KeyTab }) {
   const startStr = () => {
     if (!d || !canEditStr) return;
     const pretty = (tab.as ?? "json") === "json" ? prettyJson(d.value ?? "") : null;
-    setDraft({ text: pretty ?? d.value ?? "", pretty: pretty !== null });
+    const text = pretty ?? d.value ?? "";
+    setDraft({ text, pretty: pretty !== null, from: text });
     setSaveErr(null);
   };
   /** what Save writes: pretty JSON goes back compact when the value was compact */

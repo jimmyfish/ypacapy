@@ -136,6 +136,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   // while a test runs the form is locked: every field turns into a placeholder and takes no input, so what's tested
   // is what was typed. The tabs still switch (look, don't touch); Save waits; Stop test and Cancel still work
   const testing = test.testing;
+  // a save in flight: a second Save or Save & Connect (a double-click) waits for it instead of saving another copy
+  const savingRef = useRef(false);
+  const [saving, setSaving] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
   useEffect(() => {
     formRef.current?.querySelectorAll<HTMLElement>(".cxn-id, .cx-panel").forEach((el) => {
@@ -257,12 +260,14 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     if (action === "test" && test.stop()) return;
     if (action === "test") return runTest();
     // a Review never saves: its changes go back to the list, and the list's Save saves them
-    if (review) return;
+    if (review || savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
     const c = build();
     // Save & Connect through a tunnel: the SSH server's key first (a new one asks, a changed one stops), then save
     const ssh = action === "connect" ? sshFor(draft) : undefined;
-    if (ssh && !(await test.pass(ssh.gate))) return;
     try {
+      if (ssh && !(await test.pass(ssh.gate))) return;
       // the password as connSecret says (a new connection without one stores none; an edit keeps the keychain's when
       // the field is empty). Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
@@ -274,6 +279,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
       });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
     }
   };
 
@@ -629,10 +637,10 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
               <button type="button" className="btn" onClick={onClose}>
                 Cancel
               </button>
-              <button type="submit" className="btn" value="save" disabled={testing}>
+              <button type="submit" className="btn" value="save" disabled={testing || saving}>
                 Save
               </button>
-              <button type="submit" className="btn btn--primary" value="connect" disabled={testing}>
+              <button type="submit" className="btn btn--primary" value="connect" disabled={testing || saving}>
                 <PlugZap {...ico} />
                 Save &amp; Connect
               </button>

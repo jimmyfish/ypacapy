@@ -60,3 +60,27 @@ async fn console_against_a_server() {
     assert_eq!(st.indexes[0].0, "_id_");
     open.client.database("ypacapy_test").drop().await.unwrap();
 }
+
+/// A find's skip and limit as the command explain() sends: skip as written, a negative limit as its size in one batch
+#[test]
+fn find_command_keeps_skip_and_a_negative_limit_is_one_batch() {
+    use mongodb::bson::Bson;
+    let num = |b: Option<&Bson>| match b {
+        Some(Bson::Int32(n)) => Some(*n as i64),
+        Some(Bson::Int64(n)) => Some(*n),
+        Some(Bson::Double(f)) => Some(*f as i64),
+        _ => None,
+    };
+    let f = super::find::Find { filter: doc! { "s": "paid" }, skip: Some(500), limit: Some(10), ..Default::default() };
+    let c = f.command("orders");
+    assert_eq!(c.get_str("find").unwrap(), "orders");
+    assert_eq!(num(c.get("skip")), Some(500), "{c}");
+    assert_eq!(num(c.get("limit")), Some(10), "{c}");
+    assert!(c.get("singleBatch").is_none(), "{c}");
+
+    let f = super::find::Find { filter: doc! {}, limit: Some(-5), ..Default::default() };
+    let c = f.command("orders");
+    assert_eq!(num(c.get("limit")), Some(5), "{c}");
+    assert!(c.get_bool("singleBatch").unwrap(), "{c}");
+    assert!(c.get("skip").is_none(), "{c}");
+}

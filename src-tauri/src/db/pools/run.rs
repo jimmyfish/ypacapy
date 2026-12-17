@@ -44,7 +44,8 @@ pub(in crate::db) async fn execute(
     timeout_s: u64,
 ) -> Result<Exec, sqlx::Error> {
     let mut g = Gathered::new(vec![]);
-    Ok(match execute_into(open, schema, sql, cap, token, timeout_s, &mut g).await? {
+    let c = crate::guard::classify(sql, open.dialect.engine);
+    Ok(match execute_into(open, schema, sql, cap, one_read(&c), token, timeout_s, &mut g).await? {
         Some(stop) => Exec::Cancelled { timeout: stop.timed_out() },
         None => Exec::Done(g.col),
     })
@@ -59,11 +60,19 @@ pub(in crate::db) async fn execute(
 /// run's error reads too); the tab's schema is set in the run's own text (TxSent::wrap), its SET kept out of
 /// `g.col`; there's no session id to ask for, since the backend behind the pooler changes, so Cancel and the timeout
 /// only close the connection.
+/// `cap`: the rows a set keeps. `stop_at_cap` (one_read): the run is one statement that only reads, so a set past `cap`
+/// ends it there; any other run reads every set to its end, keeping `cap` rows of each, so the statements after it and
+/// a commit run as written and the run tells honestly how they went.
+/// A run that leaves a transaction open (begin with no commit) has its connection closed, which rolls it back, and a
+/// note says so: the pool hands that connection to whatever asks next, which would end the person's transaction for
+/// them or carry on inside it.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::db) async fn execute_into(
     open: &Open,
     schema: Option<&str>,
     sql: &str,
     cap: usize,
+    stop_at_cap: bool,
     token: CancellationToken,
     timeout_s: u64,
     g: &mut Gathered<Option<TxSent>>,
@@ -76,7 +85,7 @@ pub(in crate::db) async fn execute_into(
         Backend::Pooled(t) => (None, Some(t)),
     };
     g.own = pooler.map(|t| t.start(schema));
-    let Gathered { col: c, own: tx, .. } = g;
+    let Gathered { col: c, own: tx, notes } = g;
     let setup = cancel.map(|cancel| match pg_schema {
         Some(s) => format!("set search_path to {}; {}", quote_ident(d.engine, s), cancel.session_id),
         None => cancel.session_id.to_string(),
@@ -107,8 +116,12 @@ pub(in crate::db) async fn execute_into(
                             let set = cur.get_or_insert_with(|| ResultSet::from_row(&row));
                             if set.rows.len() >= cap {
                                 set.truncated = true;
-                                cut = true;
-                                break;
+                                if stop_at_cap {
+                                    cut = true;
+                                    break;
+                                }
+                                // the rest of this set is read and dropped: what comes after it has to run
+                                continue;
                             }
                             set.rows.push(row.cells());
                         }
@@ -127,6 +140,17 @@ pub(in crate::db) async fn execute_into(
                 // rows left unread on the wire: do not hand this connection to the next run
                 if cut {
                     pc.close_on_drop();
+                } else {
+                    // a transaction the run left open: closed, so nothing else on the pool commits or rolls it back.
+                    // A check that fails or hangs closes it too, without the note: the run itself went through.
+                    match tokio::time::timeout(BEAT_WAIT, pc.left_open()).await {
+                        Ok(Ok(false)) => {}
+                        Ok(Ok(true)) => {
+                            pc.close_on_drop();
+                            notes.push(Note::new(NoteKind::Note, LEFT_OPEN));
+                        }
+                        _ => pc.close_on_drop(),
+                    }
                 }
                 (Ok(None), None)
             }
@@ -156,6 +180,16 @@ pub(in crate::db) async fn execute_into(
         pg_types::name(&open.pool, &mut c.sets).await;
     }
     Ok(res)
+}
+
+/// The note for a run that left its transaction open
+pub(in crate::db) const LEFT_OPEN: &str = "The run left a transaction open, so ypacapy rolled it back. Begin and commit have to be in the same run.";
+
+/// Whether a set past the row cap may end the run (execute_into's `stop_at_cap`): it's one statement and the guard
+/// read no write in it. Anything else reads to the end, so a write after the set, or the set's own (delete … returning),
+/// isn't cut off.
+pub(in crate::db) fn one_read(c: &crate::guard::Classified) -> bool {
+    c.count == 1 && c.kinds.is_empty() && !c.unreadable
 }
 
 /// What stops the statement on the session `id`, on the engine's dialect (see Cancel::stop)
@@ -264,14 +298,16 @@ pub(in crate::db) async fn sqlx_run(req: RunRequest, conn: Conn, cx: Ctx<'_>) ->
     run.last_is_query = Some(run.c.last_is_query);
     let database = run.database.clone();
     let typed = run.text.clone();
+    let stop_at_cap = one_read(&run.c);
     // Gathered's own: the run on Supabase's Transaction pooler (its lead SET, an earlier run's), made as it starts
     let run_on = async |o: &Open, r: &SqlRun<'_>, token, g: &mut Gathered<Option<TxSent>>| {
-        execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await.map_err(Failed::Run)
+        execute_into(o, schema.as_deref(), &sql, limit.unwrap_or(HARD_CAP), stop_at_cap, token, r.timeout_s, g).await.map_err(|e| failed(&o.pool, e))
     };
     let then = |ran: &Ran<Failed<sqlx::Error>>, g: &mut Gathered<Option<TxSent>>| {
-        // Messages: what each statement did, as the server counted it (an error keeps none, as before)
+        // Messages: what each statement did, as the server counted it (an error keeps none, as before), then the
+        // run's own notes (a transaction it left open)
         if ran.is_ok() {
-            g.notes = infos(g.col.messages());
+            g.notes.splice(0..0, infos(g.col.messages()));
         }
         Finish { limit, ..Default::default() }
     };

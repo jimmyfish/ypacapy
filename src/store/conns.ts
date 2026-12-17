@@ -24,6 +24,10 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     await get().refreshConns();
   };
 
+  /** connections saved after an edit and reconnected: they open on their (maybe changed) default database, not the
+   *  one the session had switched to */
+  const freshDb = new Set<string>();
+
   /** the connection's session goes: its pool, everything kept for its tabs (dropTabs: their ids come back when the
    *  workspace is read again, so nothing may wait under them), and its place in the tabs bar */
   const close = async (id: string) => {
@@ -69,7 +73,10 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       const saved = await api.saveConnection(c, password, opts.sshSecret ?? null);
       await get().refreshConns();
       opts.saved?.();
-      if (opts.reconnect && get().sessions[saved.id]) void get().reconnect(saved.id);
+      if (opts.reconnect && get().sessions[saved.id]) {
+        freshDb.add(saved.id);
+        void get().reconnect(saved.id);
+      }
       else if (opts.open) void get().openConn(saved.id);
       return saved;
     },
@@ -111,6 +118,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     async openConn(id, opts = {}) {
       set((st) => ({ view: "conn", currentId: id, openIds: st.openIds.includes(id) ? st.openIds : [...st.openIds, id] }));
       const existing = get().sessions[id];
+      const fresh = freshDb.delete(id);
       if (existing && existing.status !== "error" && !opts.force) return;
       // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
       const link: Link = existing?.info ? "reconnecting" : "connecting";
@@ -125,7 +133,8 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       void api.touchConnection(id).then(() => get().refreshConns());
       const opensConsole = readsOf(id).console;
       try {
-        const info = await api.openConnection(id);
+        // a session that was open comes back on the database it was switched to (a re-run after it goes there too)
+        const info = await api.openConnection(id, existing?.info && !fresh ? existing.database || undefined : undefined);
         const schema = info.defaultSchema;
         // a reconnect back on the database it had keeps its tree and what's unfolded; a first open or another
         // database starts over

@@ -71,6 +71,16 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
     setQd({ mode: "similar", point: String(id), ...(name !== undefined ? { using: name } : {}) });
     void st.readTable(tab.id, { offset: 0 });
   };
+  // asked first, like a Redis key's Delete; then it runs behind the write guard (which asks again on Low and Strict)
+  const askDelete = (id: QdPoint["id"]) =>
+    st.openModal({
+      kind: "confirm",
+      title: "Delete this point?",
+      message: `Capy deletes point ${id} from ${tab.table} on ${conn.name}.`,
+      final: true,
+      subject: { icon: "table-2", name: String(id), meta: tab.table, mono: true },
+      onConfirm: () => void deletePoint(id),
+    });
   const deletePoint = async (id: QdPoint["id"]) => {
     const e = await st.restWrite(conn.id, deletePointReq(tab.table, id), { help: `It deletes 1 point from ${tab.table}.`, label: "Delete" });
     if (e === null) {
@@ -161,7 +171,7 @@ export function QCollectionPane({ tab }: { tab: TableTab }) {
       onOpen={() => void asRequest()}
       total={browse ? { text: filterText, narrowed: !!filterText, count: () => st.tabRead(conn.id, api.qdCount(conn.id, tab.table, filterText || undefined)) } : undefined}
       hasNext={!!qt.more}
-      cards={<PointCards key={runIdOf(tab.run)} tab={tab} connId={conn.id} points={points} docs={docs} vectors={vectors} using={using} onSimilar={similar} onDelete={(id) => void deletePoint(id)} />}
+      cards={<PointCards key={runIdOf(tab.run)} tab={tab} connId={conn.id} points={points} docs={docs} vectors={vectors} using={using} onSimilar={similar} onDelete={askDelete} />}
       // order_by on a field without a range index: the index it needs, behind the write guard
       error={({ page }, shown) =>
         shown(

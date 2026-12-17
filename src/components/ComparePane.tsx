@@ -68,8 +68,11 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
   const toName = toConn?.name ?? "To";
   const fromName = fromConn?.name ?? "From";
 
+  // each side's latest pick: an answer that lands after a newer pick on its side is dropped
+  const picks = useRef({ from: 0, to: 0 });
   // a side's connection changed: its database and schema follow the other side's names where it has them
   const pickConn = async (key: "from" | "to", connId: string) => {
+    const seq = ++picks.current[key];
     if (!connId) {
       if (key === "from") st.setCompareSide(tab.id, "from", null);
       return;
@@ -89,13 +92,14 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
         schema = pickSchema(o.schemas, other?.schema);
       }
     } catch (e) {
-      st.showToast(errText(e));
-    } finally {
-      setPicking(false);
+      if (seq === picks.current[key]) st.showToast(errText(e));
     }
+    if (seq !== picks.current[key]) return;
+    setPicking(false);
     st.setCompareSide(tab.id, key, { connId, database, schema });
   };
   const pickDb = async (key: "from" | "to", side: CompareSide, database: string) => {
+    const seq = ++picks.current[key];
     const other = key === "from" ? tab.to : tab.from;
     setPicking(true);
     let schema = side.schema;
@@ -103,10 +107,10 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
       const o = await st.compareOptions(side.connId, database);
       schema = pickSchema(o.schemas, other?.schema ?? side.schema);
     } catch (e) {
-      st.showToast(errText(e));
-    } finally {
-      setPicking(false);
+      if (seq === picks.current[key]) st.showToast(errText(e));
     }
+    if (seq !== picks.current[key]) return;
+    setPicking(false);
     st.setCompareSide(tab.id, key, { ...side, database, schema });
   };
 

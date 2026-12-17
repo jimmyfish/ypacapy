@@ -52,7 +52,8 @@ use tokens::{is_word, Piece};
 write_kinds! {
     /// Every statement kind that writes, in What to protect's order. Ask to confirm asks about all of them;
     /// passphrase protection about the ones in a connection's What to protect. SELECT never asks.
-    /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it.
+    /// EXEC is SQL Server's: a procedure runs whatever it holds, and ypacapy can't see inside it. PostgreSQL's CALL and
+    /// DO and MySQL's CALL read as EXEC too, though their What to protect doesn't list it: they always ask.
     /// SET CLUSTER SETTING is CockroachDB's: it changes a setting for the whole cluster, every database and user.
     /// OPTIMIZE and SYSTEM are ClickHouse's: OPTIMIZE … FINAL rewrites a whole table, SYSTEM runs the server itself.
     /// COPY … TO, INSTALL and LOAD are DuckDB's: COPY … TO (and EXPORT DATABASE) writes files on this Mac, INSTALL
@@ -594,8 +595,8 @@ mod lists {
     pub(super) const ORACLE: &[Kind] = &[Insert, Update, Delete, PlSql, Merge, Purge, Flashback, Alter, Drop, Truncate, Create, Grant, Revoke];
 }
 
-static POSTGRES: EngineGuard = plain(&PostgreSqlDialect {});
-static MYSQL: EngineGuard = plain(&MySqlDialect {});
+static POSTGRES: EngineGuard = EngineGuard { lead: PG_LEAD, ..plain(&PostgreSqlDialect {}) };
+static MYSQL: EngineGuard = EngineGuard { lead: MYSQL_LEAD, ..plain(&MySqlDialect {}) };
 static SQLITE: EngineGuard = plain(&SQLiteDialect {});
 // CockroachDB's SQL is PostgreSQL's with additions (UPSERT, SHOW …, table@index): what the dialect can't parse is read
 // by its words, which know those
@@ -641,10 +642,20 @@ static ORACLE: EngineGuard = EngineGuard {
 /// CockroachDB's own writes, which PostgreSQL's dialect can't parse, by their first words: UPSERT and IMPORT INTO
 /// write rows, SET and RESET CLUSTER SETTING change a setting for the whole cluster. The rest reads as PostgreSQL.
 const CRDB_LEAD: &[Lead] = &[
+    lead(&["CALL|DO"], &[Kind::Exec], Rows::No),
     lead(&["UPSERT"], &[Kind::Insert], Rows::No),
     lead(&["IMPORT", "INTO"], &[Kind::Insert], Rows::No),
     lead(&["SET|RESET", "CLUSTER", "SETTING"], &[Kind::ClusterSetting], Rows::No),
 ];
+
+/// PostgreSQL's (and Supabase's) CALL runs a procedure and DO an anonymous block: either runs whatever it holds, which
+/// ypacapy can't see (a DO body is one dollar-quoted string). EXEC, as SQL Server's: not in What to protect's list, so
+/// it always asks (Vocab::asks). The dialect parses CALL but not DO; the rule reads both, parsed or not.
+const PG_LEAD: &[Lead] = &[lead(&["CALL|DO"], &[Kind::Exec], Rows::No)];
+
+/// MySQL's (and MariaDB's) CALL runs a procedure: EXEC, as PostgreSQL's. MySQL's DO only evaluates expressions, as a
+/// SELECT that returns nothing: it asks nothing, as SELECT doesn't.
+const MYSQL_LEAD: &[Lead] = &[lead(&["CALL"], &[Kind::Exec], Rows::No)];
 
 // ---------- classifying ----------
 

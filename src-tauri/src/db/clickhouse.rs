@@ -171,6 +171,8 @@ impl CHOpen {
             ("default_format".into(), FORMAT.into()),
             ("output_format_json_quote_64bit_integers".into(), "1".into()),
             ("output_format_json_quote_decimals".into(), "1".into()),
+            // NaN and ±Inf as "nan", "inf", "-inf": without it they come back as null
+            ("output_format_json_quote_denormals".into(), "1".into()),
             ("send_progress_in_http_headers".into(), "0".into()),
             ("cancel_http_readonly_queries_on_client_close".into(), "1".into()),
         ];

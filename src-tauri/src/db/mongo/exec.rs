@@ -250,7 +250,8 @@ async fn find(on: &On<'_>) -> Result<Out, ExecErr> {
             f.skip = Some(f.skip.unwrap_or(0) + on.offset);
         }
     }
-    let cap = f.limit.map(|l| l.unsigned_abs() as usize).unwrap_or(HARD_CAP);
+    // limit(0) is Mongo's no limit; any limit stays under the hard cap
+    let cap = f.limit.filter(|&l| l != 0).map(|l| (l.unsigned_abs() as usize).min(HARD_CAP)).unwrap_or(HARD_CAP);
     let (docs, cut) = collect(f.on(&on.coll, on.max_time).await?, cap).await?;
     let mut msgs = vec![format!("{} returned{}", plural_docs(docs.len() as u64), if cut { ", more were left unread" } else { "" })];
     if added {

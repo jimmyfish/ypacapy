@@ -236,10 +236,10 @@ function boolText(engine: Engine, v: string): string {
   return yes ? "1" : "0";
 }
 
-export function importPlan(engine: Engine, target: { schema: string | null; table: string }, cols: TableColumn[], picks: Pick[], f: CsvFile, emptyAs: EmptyAs, batch = 500): ImportPlan {
+export function importPlan(engine: Engine, target: { schema: string | null; table: string }, cols: TableColumn[], picks: Pick[], f: CsvFile, emptyAs: EmptyAs, batch = 500, enumValues: Record<string, string[] | undefined> = {}): ImportPlan {
   const from = target.schema === null ? quoteIdent(engine, target.table) : qualified(engine, target.schema, target.table);
   const sql = caps(engine).sql ?? PLAIN_SQL;
-  const used = cols.map((c, i) => ({ c, at: picks[i] ?? -1, k: kindOf(engine, c) })).filter((u) => u.at >= 0);
+  const used = cols.map((c, i) => ({ c, at: picks[i] ?? -1, k: kindOf(engine, c, enumValues[c.name]) })).filter((u) => u.at >= 0);
   const names = used.map((u) => quoteIdent(engine, u.c.name)).join(", ");
   const { rows } = dataRows(f);
   const tuple = (row: string[]) =>
@@ -251,6 +251,9 @@ export function importPlan(engine: Engine, target: { schema: string | null; tabl
       })
       .join(", ")})`;
   const wrap = used.some((u) => isIdentity(engine, u.c));
+  // Postgres and Supabase refuse ids for a GENERATED ALWAYS identity column without it (harmless for BY DEFAULT);
+  // CockroachDB left out until it's checked there
+  const over = pgWire(engine) && engine !== "cockroach" && used.some((u) => identity(u.c)) ? " overriding system value" : "";
   const statements: string[] = [];
   const counts: number[] = [];
   const size = Math.max(1, Math.floor(batch));
@@ -258,7 +261,7 @@ export function importPlan(engine: Engine, target: { schema: string | null; tabl
     const part = rows.slice(s, s + size);
     let st: string;
     if (engine === "oracle") st = `insert all ${part.map((r) => `into ${from} (${names}) values ${tuple(r)}`).join(" ")} select 1 from dual`;
-    else st = `insert into ${from} (${names}) values ${part.map(tuple).join(", ")}`;
+    else st = `insert into ${from} (${names})${over} values ${part.map(tuple).join(", ")}`;
     if (wrap) st = `set identity_insert ${from} on; ${st}; set identity_insert ${from} off`;
     statements.push(st);
     counts.push(part.length);
@@ -272,7 +275,7 @@ export function importPlan(engine: Engine, target: { schema: string | null; tabl
       return `select setval(s, m) from (select pg_get_serial_sequence(${sqlStr(from)}, ${sqlStr(u.c.name)})::regclass as s, (select max(${c}) from ${from}) as m) x where ${where}`;
     });
   const afterCommit = seqs.length ? seqs.join("; ") : null;
-  let summary = `insert into ${from}\n  (${names})\nvalues (…), (…), …\n\n-- ${fmt(rows.length)} rows from ${f.name}\n-- ${fmt(size)} rows a statement, one transaction`;
+  let summary = `insert into ${from}\n  (${names})${over}\nvalues (…), (…), …\n\n-- ${fmt(rows.length)} rows from ${f.name}\n-- ${fmt(size)} rows a statement, one transaction`;
   if (afterCommit) summary += `\n-- then, after the commit:\n${afterCommit}`;
   return { statements, counts, afterCommit, rows: rows.length, summary };
 }

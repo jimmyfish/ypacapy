@@ -386,19 +386,39 @@ function compareDefs(cx: Ctx, kind: "view" | "routine", from: SnapObject[], to: 
 
 // ---------- enums (Postgres family) ----------
 
+/** an enum's name without its schema: Rust sends quote_ident(schema) || '.' || quote_ident(type), each side with its
+ *  own schema, so From's and To's copies only match by the type's own name (unquoted) */
+function bareEnum(full: string): string {
+  const unq = (s: string) => (s.startsWith('"') && s.endsWith('"') && s.length > 1 ? s.slice(1, -1).replace(/""/g, '"') : s);
+  let i = 0;
+  if (full.startsWith('"')) {
+    // a quoted schema: up to its closing quote ("" inside is one quote)
+    for (i = 1; i < full.length; i++) {
+      if (full[i] !== '"') continue;
+      if (full[i + 1] === '"') i++;
+      else break;
+    }
+    i++;
+  } else i = full.indexOf(".");
+  return full[i] === "." ? unq(full.slice(i + 1)) : unq(full);
+}
+
 function compareEnums(cx: Ctx, from: SnapEnum[], to: SnapEnum[], objects: CmpObject[], same: CompareResult["same"]) {
-  const fm = byName(from), tm = byName(to);
+  const bare = (xs: SnapEnum[]) => xs.map((e) => ({ ...e, name: bareEnum(e.name) }));
+  const fm = byName(bare(from)), tm = byName(bare(to));
   const list = (vs: string[]) => vs.map(lit).join(", ");
   for (const name of sorted(new Set([...fm.keys(), ...tm.keys()]))) {
     const a = fm.get(name), b = tm.get(name);
     const id = `${name}:type`;
+    // written in To's schema, as tables are (the schemas may be named differently)
+    const qn = qualified(cx.engine, cx.schema, name);
     if (a && !b) {
-      addChange(cx, { id, obj: name, label: `Create type ${name}`, section: "type", sql: [`CREATE TYPE ${name} AS ENUM (${list(a.values)});`] });
+      addChange(cx, { id, obj: name, label: `Create type ${name}`, section: "type", sql: [`CREATE TYPE ${qn} AS ENUM (${list(a.values)});`] });
       objects.push({ name, kind: "enum", side: "from", summary: plural(a.values.length, "value"), changes: [id], values: a.values.map((value) => ({ value, added: true })) });
       continue;
     }
     if (!a && b) {
-      addChange(cx, { id, obj: name, label: `Drop type ${name}`, section: "drop", drop: true, sql: [`DROP TYPE ${name};`] });
+      addChange(cx, { id, obj: name, label: `Drop type ${name}`, section: "drop", drop: true, sql: [`DROP TYPE ${qn};`] });
       objects.push({ name, kind: "enum", side: "to", summary: plural(b.values.length, "value"), changes: [id], values: b.values.map((value) => ({ value, removed: true })) });
       continue;
     }
@@ -413,7 +433,7 @@ function compareEnums(cx: Ctx, from: SnapEnum[], to: SnapEnum[], objects: CmpObj
     if (adds.length) {
       const sql = adds.map((v) => {
         const i = fv.indexOf(v);
-        return `ALTER TYPE ${name} ADD VALUE ${lit(v)} ${i > 0 ? `AFTER ${lit(fv[i - 1])}` : `BEFORE ${lit(tv[0])}`};`;
+        return `ALTER TYPE ${qn} ADD VALUE ${lit(v)} ${i > 0 ? `AFTER ${lit(fv[i - 1])}` : `BEFORE ${lit(tv[0])}`};`;
       });
       ids.push(addChange(cx, { id, obj: name, label: `Add value${adds.length > 1 ? "s" : ""} ${adds.map(lit).join(", ")}`, section: "type", sql }));
     }

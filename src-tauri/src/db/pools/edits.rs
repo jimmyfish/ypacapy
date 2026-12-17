@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::db::edits::{save, timed, transaction, Applied, EditOutcome, EditRequest, TX};
-use crate::db::sql_run::Failed;
 
 /// All statements in one transaction; each must change exactly one row, or nothing is kept. DDL changes no
 /// rows: it only has to run. (MySQL commits DDL on its own; the column editor sends it one ALTER.)
@@ -41,6 +40,6 @@ impl<DB: sqlx::Database> Drop for Settled<DB> {
 /// A save on a sqlx pool (PostgreSQL, MySQL, SQLite, CockroachDB)
 pub(in crate::db) async fn sqlx_apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<EditOutcome, String> {
     let d = Dialect::of_conn(conn)?;
-    let on = async |open: &Open, req: &EditRequest, timeout_s: u64| apply(open, req, timeout_s).await.map_err(Failed::Run);
+    let on = async |open: &Open, req: &EditRequest, timeout_s: u64| apply(open, req, timeout_s).await.map_err(|e| failed(&open.pool, e));
     save(req, conn, cx, on, |e, stmt, ms| run_error(e, stmt, d, conn, ms)).await
 }

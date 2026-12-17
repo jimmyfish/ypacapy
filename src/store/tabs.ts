@@ -57,6 +57,19 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): 
       });
       return;
     }
+    if (loss?.kind === "value") {
+      get().openModal({
+        kind: "confirm",
+        title: `Close ${tabName(tab)}?`,
+        message: "You lose your unsaved edit to its value.",
+        confirmLabel: "Close",
+        icon: tabSubject(tab).icon,
+        actionIcon: "x",
+        subject: { ...tabSubject(tab), meta: "unsaved edit" },
+        onConfirm: () => get().closeTab(tabId, true),
+      });
+      return;
+    }
     if (loss?.kind === "changes") {
       const { rows: rowsPending, cols: colsPending } = loss;
       const pending = rowsPending + colsPending;

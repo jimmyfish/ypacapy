@@ -199,6 +199,9 @@ export interface KeyTab {
    *  page itself is data), an error's message in place of the page */
   run: RunState;
   data?: KeyPage;
+  /** string: the value being edited (from: the text it started as; pretty: it started as pretty JSON). Kept on the
+   *  tab so a tab switch keeps it and close asks; not saved with the workspace */
+  draft?: { text: string; pretty: boolean; from: string };
 }
 /** Where a diagram's box is, in diagram units */
 export interface DiagramPoint {

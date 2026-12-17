@@ -59,7 +59,8 @@ const schemaTree = ({ get, patchSession }: Ctx): TreeReads => ({
     const s = get().sessions[id];
     if (how === "refresh" && s?.status === "open")
       void api.openConnection(id, s.database || undefined).then(
-        (info) => patchSession(id, () => ({ info })),
+        // switched to another database meanwhile: that one's schemas aren't these
+        (info) => patchSession(id, (x) => (x.database === s.database ? { info } : {})),
         () => {},
       );
     const reads = schemas.map((schema) => get().loadSchema(schema, id).then((ok) => (ok || s?.tree[schema]?.state !== "loaded" ? null : schema)));

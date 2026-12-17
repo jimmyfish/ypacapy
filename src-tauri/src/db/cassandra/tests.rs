@@ -301,3 +301,14 @@ async fn cassandra_runs() {
     let e = client::test::<COpen>(&lost, pw.clone()).await.unwrap_err();
     assert!(e.contains("There's no keyspace no_such_ks"), "{e}");
 }
+
+/// A float inside a collection reads as the float it is, not its widened double's digits; NaN has no JSON number and
+/// stays a string
+#[test]
+fn floats_in_a_collection_keep_their_own_digits() {
+    assert_eq!(cell(&CqlValue::List(vec![CqlValue::Float(0.1f32)])), "[0.1]");
+    assert_eq!(cell(&CqlValue::List(vec![CqlValue::Float(1.5f32), CqlValue::Float(-2.25f32)])), "[1.5,-2.25]");
+    assert_eq!(cell(&CqlValue::List(vec![CqlValue::Float(f32::NAN)])), r#"["NaN"]"#);
+    // a double keeps its own digits as before
+    assert_eq!(cell(&CqlValue::List(vec![CqlValue::Double(0.1)])), "[0.1]");
+}

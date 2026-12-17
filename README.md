@@ -28,7 +28,7 @@ Everything's on the [latest release](https://github.com/jimmyfish/ypacapy/releas
 xattr -cr /Applications/ypacapy.app
 ```
 
-Windows and Linux builds are paused for now: 0.1.7 is macOS only, so take those from [0.1.6](https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6).
+Windows and Linux builds are paused for now: 0.1.7 and 0.1.8 are macOS only, so take those from [0.1.6](https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6).
 
 **Windows** (x64 or Arm64). Run `ypacapy_<version>_x64-setup.exe` (or `_arm64-setup.exe`). It isn't code-signed, so SmartScreen will stop it the first time: click **More info**, then **Run anyway**. It installs for your user only, no admin needed, and fetches WebView2 if Windows doesn't have it already. Passwords go in Credential Manager.
 
@@ -43,6 +43,8 @@ chmod +x ypacapy_<version>_amd64.AppImage && ./ypacapy_<version>_amd64.AppImage
 Saved passwords need a Secret Service keyring running: GNOME Keyring, KWallet or KeePassXC (with Secret Service on).
 
 It updates itself after that, on every platform.
+
+DuckDB comes as a separate driver (about 20 MB), downloaded from the same release the first time you open a DuckDB connection and checked against the update key. Settings > Drivers shows it, updates it and removes it.
 
 ## <img src="docs/assets/icons/sparkles.svg" width="24" height="24" align="top" alt="" /> On every connection
 
@@ -115,7 +117,7 @@ On Windows and Linux it's `Ctrl` where macOS uses `⌘`, and the app says so.
 
 ## <img src="docs/assets/icons/database.svg" width="24" height="24" align="top" alt="" /> Where's my data?
 
-- The data folder holds `settings.toml`, `connections.toml` (no passwords) and `ypacapy.db` (history, saved queries, tabs, diagrams). It's `~/.config/ypacapy/` on macOS and Linux (`$XDG_CONFIG_HOME/ypacapy` if that's set) and `%APPDATA%\ypacapy` on Windows.
+- The data folder holds `settings.toml`, `connections.toml` (no passwords) and `ypacapy.db` (history, saved queries, tabs, diagrams). It's `~/.config/ypacapy/` on macOS and Linux (`$XDG_CONFIG_HOME/ypacapy` if that's set) and `%APPDATA%\ypacapy` on Windows. The DuckDB driver goes in `~/Library/Application Support/ypacapy/drivers` on macOS.
 - Passwords and the passphrase hash go in the system keyring under service `ypacapy`: the macOS login Keychain (not synced to iCloud), Windows Credential Manager (this PC only) or the Secret Service on Linux. Nothing secret is written to a file.
 
 Dev builds (`bun tauri dev`) use the same folder and keyring service as the app. To keep them apart, put `CONFIG_DIR=/some/folder` in a `.env` at the repo root (or in the environment): dev then uses that folder and keyring service `ypacapy_dev`. Release builds ignore `CONFIG_DIR`.

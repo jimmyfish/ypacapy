@@ -4,6 +4,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.8] - 2026-12-17
+
 ### Added
 
 - **Settings > Drivers.** A list of the engines that come as a download of their own, DuckDB for now. Each row says where its driver stands: not installed, downloading with a progress bar and Cancel, installed (with DuckDB's version and the ypacapy release it came from), or an update waiting. Open an installed one for where it is on disk with Show in Finder, Update with ypacapy, and Remove, which closes its connections; you can install it again anytime.
@@ -18,6 +20,18 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **Import from the clipboard reads a .env with JSON in a value.** A quoted value that runs over lines, like `ADMIN_CONFIGS='{ "realm": { … } }'`, made the whole text read as YAML, so it said nothing looked like a connection. Its lines no longer count toward the guess, and the `DB_…` connections around it come through.
 - **Task manager names a running Sizes tab by its title.** It used to call it Diagram.
 - **A save over a dropped connection marks it disconnected.** Saving grid edits, the column editor's changes or a CSV import when the connection is gone now marks it disconnected, as a query that finds it gone does.
+- **A run that leaves a transaction open doesn't pass it on.** On PostgreSQL, Supabase, CockroachDB, MySQL, MariaDB and SQLite, a run that ends with a `begin` still open closes its connection and says the transaction was rolled back, instead of handing it to the next query.
+- **The row limit stops only a single read.** Hitting it used to stop a script early; now later statements and the commit still run.
+- **A full pool is busy, not lost.** Waiting too long for a free connection no longer drops the connection and its SSH tunnel. Stop and the statement timeout now also cover that wait.
+- **`CALL` and `DO` ask.** The write guard treats `CALL` (PostgreSQL family, MySQL, MariaDB) and `DO` (PostgreSQL family) as running code, so it always asks. DuckDB's `CALL` still reads rows.
+- **Engine fixes.** A MongoDB find keeps the 10,000-row cap under a limit of its own, and `explain()` keeps skip and a negative limit. Redis sorted sets and stream pages work on servers before 6.2. ClickHouse `NaN` and `Inf` no longer come back as null. Cassandra floats inside collections keep their own digits.
+- **Reconnect keeps the database you were on,** and a late Refresh can't bring back the old database's schemas.
+- **CSV import into identity columns.** It sends `OVERRIDING SYSTEM VALUE` on PostgreSQL, Supabase and CockroachDB, and trims PostgreSQL enum values as its check does.
+- **Query variables quote for each dialect:** `N'…'` on SQL Server, doubled backslashes on ClickHouse.
+- **Schema compare** matches enums across schemas with different names, and a late pick can't overwrite a newer one.
+- **Smaller fixes.** A Redis string edit survives a tab switch and `⌘W` asks about it. Save can't run twice. Deleting a Qdrant point asks first.
+- **Big results scroll smoothly.** The result grid draws only the rows in view, so a large result no longer slows the app.
+- **Dialogs keep the keyboard.** Tab and Shift-Tab stay inside the open dialog, and focus goes back where it was when it closes.
 
 ## [0.1.7] - 2026-12-14
 
@@ -298,7 +312,8 @@ First release.
 - **About dialog.** Shows the version, the update state and, in dev builds, the git commit, branch and tag.
 - **Release pipeline.** GitHub Actions builds Apple silicon and Intel bundles from a version tag into a draft release, with `latest.json` for the updater. The notes are taken from this file.
 
-[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.7...HEAD
+[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.8...HEAD
+[0.1.8]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.8
 [0.1.7]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.7
 [0.1.6]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6
 [0.1.5]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.5

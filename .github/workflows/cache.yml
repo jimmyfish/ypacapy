@@ -85,6 +85,14 @@ jobs:
           workspaces: src-tauri
           shared-key: ${{ matrix.os }}-${{ matrix.target }}-vendor-${{ steps.vendor.outputs.tree }}
 
+      # The DuckDB driver's own cache, in its own target dir (CARGO_TARGET_DIR below). In
+      # src-tauri/target, the cache above pruned it before saving: rust-cache keeps only the
+      # dependencies of the workspace it is given, and the app doesn't depend on DuckDB.
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: drivers/duckdb -> target
+          shared-key: duckdb-${{ matrix.os }}-${{ matrix.target }}
+
       - run: bun install --frozen-lockfile
 
       # The same cargo build tauri-action runs (release profile, same target and
@@ -92,8 +100,9 @@ jobs:
       - run: bun tauri build --target ${{ matrix.target }} --no-bundle
 
       # The DuckDB driver, as release.yml builds it: DuckDB's C++ is most of the build time,
-      # and the app no longer compiles it. Its .cargo/config.toml points its target dir at
-      # src-tauri/target, so the cache above keeps it (cargo reads that file only when run
-      # from drivers/duckdb).
+      # and the app no longer compiles it. CARGO_TARGET_DIR wins over its .cargo/config.toml
+      # (src-tauri/target), so it builds where its own cache above keeps it.
       - run: cargo build --release --locked --target ${{ matrix.target }}
         working-directory: drivers/duckdb
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/drivers/duckdb/target

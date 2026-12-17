@@ -150,6 +150,15 @@ jobs:
           shared-key: ${{ matrix.os }}-${{ matrix.target }}-vendor-${{ steps.vendor.outputs.tree }}
           save-if: false
 
+      # The DuckDB driver's own cache, in its own target dir (CARGO_TARGET_DIR below), as cache.yml saves
+      # it. In src-tauri/target, rust-cache pruned it before saving: rust-cache keeps only the
+      # dependencies of the workspace it is given, and the app doesn't depend on DuckDB.
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: drivers/duckdb -> target
+          shared-key: duckdb-${{ matrix.os }}-${{ matrix.target }}
+          save-if: false
+
       - run: bun install --frozen-lockfile
 
       # v1 writes latest.json's download URLs as GitHub API asset URLs, which the updater
@@ -171,15 +180,16 @@ jobs:
           # today; it keeps windows-{arch} on the setup.exe if an .msi is ever added.
           updaterJsonPreferNsis: true
 
-      # The DuckDB driver, a Cargo workspace of its own (the app never links DuckDB). Run
-      # from its directory so its .cargo/config.toml applies: it builds into src-tauri/target,
-      # next to the app, under the same release profile. --locked: its own Cargo.lock.
+      # The DuckDB driver, a Cargo workspace of its own (the app never links DuckDB). It builds
+      # into drivers/duckdb/target, where its cache above lives: CARGO_TARGET_DIR wins over its
+      # .cargo/config.toml (src-tauri/target). --locked: its own Cargo.lock.
       # YPACAPY_RELEASE: the release it ships in, which its --version reports and Settings
       # shows ("from ypacapy 0.1.8"), since its id is a hash nobody reads.
       - name: Build the DuckDB driver
         working-directory: drivers/duckdb
         env:
           YPACAPY_RELEASE: ${{ github.ref_name }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/drivers/duckdb/target
         run: cargo build --release --locked --target ${{ matrix.target }}
 
       # One file per target: the binary at the archive's root, then the updater key's
@@ -204,7 +214,7 @@ jobs:
           set -euo pipefail
           exe=ypacapy-duckdb
           if [ "${{ matrix.os }}" = windows ]; then exe=ypacapy-duckdb.exe; fi
-          dir="src-tauri/target/$TARGET/release"
+          dir="drivers/duckdb/target/$TARGET/release"
           # Ad-hoc, as the app is (tauri.conf.json's signingIdentity "-"): Apple Silicon
           # runs no unsigned code, and the strip after linking can leave the linker's
           # signature stale. There is no Developer ID, so nothing to notarize with.

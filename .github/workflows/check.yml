@@ -1,4 +1,4 @@
-# Checks every push to a release branch (v0.1.5 …):
+# Checks every push to master and every pull request:
 # package.json, Cargo.toml and tauri.conf.json agree on the version, the frontend
 # typechecks, passes Biome lint and its tests, Rust (the app and the DuckDB driver in
 # drivers/duckdb) passes clippy and its tests on Linux
@@ -9,7 +9,9 @@ name: check
 
 on:
   push:
-    branches: ["v*"]
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read

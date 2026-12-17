@@ -155,10 +155,25 @@ async fn sqlite_keys_say_where_they_point() {
 
 // ---------- DuckDB: duckdb_constraints on a file in a temp folder ----------
 
+/// The DuckDB driver binary the tests start isn't built (drivers/duckdb's `cargo test` leaves it in target/debug):
+/// the test skips, saying why. Never on CI (`CI` set), which builds it first: there it runs and fails as before.
+pub(super) fn no_duckdb_driver(test: &str) -> bool {
+    let path = crate::drivers::duckdb_path();
+    if path.as_ref().is_ok_and(|p| p.is_file()) || std::env::var_os("CI").is_some() {
+        return false;
+    }
+    let path = path.map_or_else(|e| e, |p| p.display().to_string());
+    eprintln!("{test}: skipped, no DuckDB driver at {path} (run `cargo test` in drivers/duckdb to build it)");
+    true
+}
+
 /// A single and a composite key read through the real DuckDB pool: the target's schema is the table's own (main),
 /// its columns in key order, the display text as before
 #[tokio::test]
 async fn duckdb_keys_say_where_they_point() {
+    if no_duckdb_driver("duckdb_keys_say_where_they_point") {
+        return;
+    }
     let dir = std::env::temp_dir().join(format!("ypacapy-fk-duckdb-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();

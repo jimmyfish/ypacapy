@@ -56,10 +56,12 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
   const mates = conns.filter((c) => sameCompareEngine(engine, c.engine));
   const busy = tab.run.status === "running";
   const error = runError(tab.run);
-  const [picking, setPicking] = useState(false);
+  // one flag per side: a pick finishing on one side mustn't clear the other side's wait
+  const [picking, setPicking] = useState({ from: false, to: false });
+  const setSidePicking = (key: "from" | "to", on: boolean) => setPicking((p) => ({ ...p, [key]: on }));
   const from = tab.from;
   const sameSide = !!from && from.connId === tab.to.connId && from.database === tab.to.database && from.schema === tab.to.schema;
-  const canRun = !!from && !!from.schema && !!tab.to.schema && !sameSide && !busy && !picking;
+  const canRun = !!from && !!from.schema && !!tab.to.schema && !sameSide && !busy && !picking.from && !picking.to;
   const run = () => {
     if (canRun) void st.runCompare(tab.id);
   };
@@ -74,12 +76,13 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
   const pickConn = async (key: "from" | "to", connId: string) => {
     const seq = ++picks.current[key];
     if (!connId) {
+      setSidePicking(key, false);
       if (key === "from") st.setCompareSide(tab.id, "from", null);
       return;
     }
     const c = conns.find((x) => x.id === connId);
     const other = key === "from" ? tab.to : tab.from;
-    setPicking(true);
+    setSidePicking(key, true);
     let database = c?.database ?? "";
     let schema = other?.schema ?? "";
     try {
@@ -95,13 +98,13 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
       if (seq === picks.current[key]) st.showToast(errText(e));
     }
     if (seq !== picks.current[key]) return;
-    setPicking(false);
+    setSidePicking(key, false);
     st.setCompareSide(tab.id, key, { connId, database, schema });
   };
   const pickDb = async (key: "from" | "to", side: CompareSide, database: string) => {
     const seq = ++picks.current[key];
     const other = key === "from" ? tab.to : tab.from;
-    setPicking(true);
+    setSidePicking(key, true);
     let schema = side.schema;
     try {
       const o = await st.compareOptions(side.connId, database);
@@ -110,7 +113,7 @@ export function ComparePane({ tab }: { tab: CompareTab }) {
       if (seq === picks.current[key]) st.showToast(errText(e));
     }
     if (seq !== picks.current[key]) return;
-    setPicking(false);
+    setSidePicking(key, false);
     st.setCompareSide(tab.id, key, { ...side, database, schema });
   };
 

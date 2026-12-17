@@ -93,10 +93,20 @@ pub(in crate::db) async fn execute_into(
     let sent = tx.as_ref().map_or_else(|| sql.to_string(), |t| t.wrap(sql));
     // res: whether the timeout (true) or Cancel stopped it
     let (res, pid) = on_pool!(&open.pool, p => {
-        let mut pc = p.acquire().await?;
-        let pid = match &setup {
-            Some(s) => console::again("Connect", console::sent(s.as_str()).run(pc.rows(s), rows_text, err_text)).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
-            None => None,
+        // the wait for a pool slot and the setup race Cancel and the timeout too: Stop pressed while every
+        // connection is busy ends the run now, not when connect_wait runs out
+        let ready = async {
+            let mut pc = p.acquire().await?;
+            let pid = match &setup {
+                Some(s) => console::again("Connect", console::sent(s.as_str()).run(pc.rows(s), rows_text, err_text)).await?.first().and_then(|r| r.cells().into_iter().next().flatten()),
+                None => None,
+            };
+            Ok::<_, sqlx::Error>((pc, pid))
+        };
+        let (mut pc, pid) = match race(ready, &token, timeout_s).await {
+            Ok(r) => r?,
+            // nothing ran yet: no session to cancel on the server
+            Err(stop) => return Ok(Some(stop)),
         };
         c.mark = console::start();
         let outcome = {

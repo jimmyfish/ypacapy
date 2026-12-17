@@ -578,6 +578,8 @@ mod fk_tests;
 #[cfg(test)]
 mod host_tests;
 #[cfg(test)]
+mod review_live_tests;
+#[cfg(test)]
 mod seed_tests;
 #[cfg(test)]
 mod tests;

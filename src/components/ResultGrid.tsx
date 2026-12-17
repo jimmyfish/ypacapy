@@ -1,5 +1,5 @@
 import "./ResultGrid.css";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isDyType, kindOf } from "../lib/cells";
 import { TYPE_ICON } from "../lib/typeIcons";
 import { copyText, useCopied } from "../lib/copyText";
@@ -17,6 +17,7 @@ import { Toolbar } from "./ResultTools";
 import { ArrowDown, ArrowUp, ArrowUpDown, Braces, Brackets, Check, CircleAlert, CircleDot, CircleSlash, Columns3, Copy, Hash, KeyRound, Link, Lock, Plus, Shredder, ToggleLeft, Type, Undo2, icoC, ico } from "./Icon";
 import { isMod, keyLabel } from "../lib/platform";
 import { fkLabel, fkValues, type FkLink, type FollowReq } from "../lib/fk";
+import { rowWindow } from "../lib/rowWindow";
 
 export interface ColKey {
   primary?: boolean;
@@ -27,6 +28,11 @@ export interface ColKey {
 const MAX_PINNED = 4;
 /** narrowest a frozen column gets in a small window; below it nothing is frozen */
 const MIN_PIN_W = 80;
+
+/** rows drawn beyond the view on either side, so a scroll shows drawn rows before the window moves */
+const OVERSCAN = 20;
+/** a row's height (34px cell + its 1px rule) until one is measured */
+const ROW_H = 35;
 
 /** DynamoDB's types read as the other engines' do: N a number, M braces, L and the sets brackets, BOOL the toggle */
 const dyIcon = (t: string): typeof Hash => (/^N\b/.test(t) ? Hash : /^M\b/.test(t) ? Braces : /^(L|SS|NS|BS)\b/.test(t) ? Brackets : /^BOOL\b/.test(t) ? ToggleLeft : /^NULL\b/.test(t) ? CircleSlash : Type);
@@ -95,6 +101,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   const setSel = (at: Cell | null) => setSelAt({ cols: set.columns, set, at });
   const [ctx, setCtx] = useState<{ x: number; y: number; r: number; c: number } | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLTableElement>(null);
   const showToast = useStore((s) => s.showToast);
 
   // ---- editing ----
@@ -149,12 +156,112 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     }).concat(extra);
   }, [set, sort, kinds, onOrderBy, addedN]);
 
-  // keep the selected cell in view
-  useEffect(() => {
-    if (!sel || !wrap.current) return;
-    const td = wrap.current.querySelector(`tbody tr:nth-child(${sel.r + 1}) td[data-c="${sel.c}"]`);
-    (td as HTMLElement | null)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [sel]);
+  // ---- the rows drawn ----
+  // Only the rows in view (and OVERSCAN either side) are in the DOM; spacer rows keep the scroll height exact. Rows
+  // are one line (nowrap), so one measured row gives every row's height; it's measured again when the grid resizes
+  // (a font or density change makes the table taller). The picked row and the row being edited are always drawn, so
+  // ⌥↓, the menu and an editor (its draft, an enum box's filter) survive scrolling away.
+  const [rowH, setRowH] = useState(ROW_H);
+  const metrics = useRef({ rowH: ROW_H, headH: 0, width: 0 });
+  const [win, setWin] = useState(() => rowWindow(0, 800, ROW_H, order.length, OVERSCAN));
+  const count = order.length;
+  const countRef = useRef(count);
+  countRef.current = count;
+  /** the window for the current scroll position; a new state only when it moves */
+  const slide = useCallback(() => {
+    const w = wrap.current;
+    if (!w) return;
+    const { rowH: h, headH } = metrics.current;
+    const next = rowWindow(Math.max(0, w.scrollTop - headH), w.clientHeight, h, countRef.current, OVERSCAN);
+    setWin((cur) => (cur.start === next.start && cur.end === next.end ? cur : next));
+  }, []);
+  // a column's width, once seen, holds while the rows under it change (auto layout sizes columns by the rows drawn):
+  // no column jumps narrower and back as rows scroll past. A new result or a new pane width starts over.
+  const widest = useRef<{ cols: ResultSet["columns"] | null; w: Record<number, number> }>({ cols: null, w: {} });
+  const unhold = useCallback(() => {
+    widest.current = { cols: null, w: {} };
+    for (const th of table.current?.querySelectorAll<HTMLElement>("thead th[data-c]") ?? []) th.style.minWidth = "";
+  }, []);
+  useLayoutEffect(() => {
+    const w = wrap.current;
+    const t = table.current;
+    if (!w || !t) return;
+    const measure = () => {
+      const m = metrics.current;
+      m.headH = t.tHead?.getBoundingClientRect().height ?? 0;
+      const tr = [...t.querySelectorAll<HTMLElement>("tbody tr[data-n]")].find((x) => !x.querySelector(".cell-editing"));
+      const h = tr?.getBoundingClientRect().height ?? 0;
+      if (h > 0 && Math.abs(h - m.rowH) > 0.25) {
+        m.rowH = h;
+        setRowH(h);
+      }
+      if (w.clientWidth !== m.width) {
+        if (m.width) unhold();
+        m.width = w.clientWidth;
+      }
+      slide();
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(w);
+    ro.observe(t);
+    return () => ro.disconnect();
+  }, [slide, unhold]);
+  // more or fewer rows (a page, a new item, a save): the window again
+  // biome-ignore lint/correctness/useExhaustiveDependencies: count is the trigger; slide reads it from its ref
+  useLayoutEffect(slide, [count, slide]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the window and the columns are the triggers: new rows drawn, a width to hold
+  useLayoutEffect(() => {
+    const t = table.current;
+    if (!t) return;
+    if (widest.current.cols !== set.columns) {
+      unhold();
+      widest.current.cols = set.columns;
+    }
+    const held = widest.current.w;
+    for (const th of t.querySelectorAll<HTMLElement>("thead th[data-c]")) {
+      const c = Number(th.dataset.c);
+      // a frozen column keeps its cap in a narrow window (--pin-max), so it isn't held
+      if (pins[c]) continue;
+      const cs = getComputedStyle(th);
+      const w = th.getBoundingClientRect().width - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
+      if (w > (held[c] ?? 0) + 0.5) {
+        held[c] = w;
+        th.style.minWidth = `${w}px`;
+      }
+    }
+  }, [win, set.columns, pins]);
+
+  // the display rows drawn, in order: the window, the picked row, the row being edited
+  const editDr = useMemo(() => (editing ? order.indexOf(editing.r) : -1), [editing, order]);
+  const drawn = useMemo(() => {
+    const end = Math.min(win.end, count);
+    const out: number[] = [];
+    for (let i = win.start; i < end; i++) out.push(i);
+    for (const x of [sel?.r ?? -1, editDr]) if (x >= 0 && x < count && (x < win.start || x >= end) && !out.includes(x)) out.push(x);
+    return out.sort((a, b) => a - b);
+  }, [win, count, sel, editDr]);
+
+  // keep the selected cell in view: the row by its place (it may not be drawn yet), then, once drawn, the cell
+  const reveal = useRef<Cell | null>(null);
+  useLayoutEffect(() => {
+    const w = wrap.current;
+    if (!sel || !w) return;
+    const { rowH: h, headH } = metrics.current;
+    const top = sel.r * h;
+    const body = w.clientHeight - headH;
+    if (top < w.scrollTop) w.scrollTop = top;
+    else if (top + h > w.scrollTop + body) w.scrollTop = top + h - body;
+    reveal.current = sel;
+    slide();
+  }, [sel, slide]);
+  useLayoutEffect(() => {
+    const at = reveal.current;
+    const td = at && tdAt(at.r, at.c);
+    if (!td) return;
+    reveal.current = null;
+    td.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 
   /** a cell's value as shown: the edit if there is one */
   const cur = (r: number, c: number): string | null | undefined => {
@@ -328,7 +435,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     const values = fkValues(link, (i) => cur(r, i));
     return values && { r, link, values };
   };
-  const tdAt = (dr: number, c: number) => wrap.current?.querySelector<HTMLElement>(`tbody tr:nth-child(${dr + 1}) td[data-c="${c}"]`) ?? null;
+  const tdAt = (dr: number, c: number) => (order[dr] === undefined ? null : (wrap.current?.querySelector<HTMLElement>(`tbody tr[data-n="${order[dr]}"] td[data-c="${c}"]`) ?? null));
   /** opens what the cell points at, under the cell (toTab: its table's tab instead); false when it points at nothing */
   const followAt = (dr: number, c: number, toTab = false) => {
     const at = fkAt(dr, c);
@@ -388,8 +495,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   const cellAt = (e: React.MouseEvent) => {
     const td = (e.target as HTMLElement).closest("td");
     const tr = td?.closest("tr");
-    if (!td || !tr?.parentElement || tr.parentElement.tagName !== "TBODY" || td.dataset.c === undefined) return null;
-    return { r: [...tr.parentElement.children].indexOf(tr), c: Number(td.dataset.c) };
+    if (!td || !tr?.parentElement || tr.parentElement.tagName !== "TBODY" || td.dataset.c === undefined || tr.dataset.n === undefined) return null;
+    return { r: order.indexOf(Number(tr.dataset.n)), c: Number(td.dataset.c) };
   };
   const onClick = (e: React.MouseEvent) => {
     const at = cellAt(e);
@@ -424,7 +531,6 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   // The frozen columns get at most half the visible width between them: in a narrow window a wide key is cut
   // short (… and the full value in the inspector) rather than unfrozen. Only when each would get less than
   // MIN_PIN_W is nothing frozen. Then their left edges, measured, as --pl0..--pl3.
-  const table = useRef<HTMLTableElement>(null);
   const [fits, setFits] = useState(true);
   // biome-ignore lint/correctness/useExhaustiveDependencies: set is the trigger: a new result draws new heads, which are measured and observed again
   useLayoutEffect(() => {
@@ -585,7 +691,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     <>
       <Toolbar>{tools}</Toolbar>
       {/* biome-ignore lint/a11y/useSemanticElements lint/a11y/noNoninteractiveElementInteractions lint/a11y/noNoninteractiveTabindex: the focusable scroll area that takes the grid's keys and clicks for its cells (onKey moves the cell); a <section> would change wrap's element type and CSS hooks */}
-      <div className="grid-wrap" role="region" tabIndex={0} aria-label={label} ref={wrap} onKeyDown={onKey} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
+      <div className="grid-wrap" role="region" tabIndex={0} aria-label={label} ref={wrap} onScroll={slide} onKeyDown={onKey} onClick={onClick} onDoubleClick={onDoubleClick} onContextMenu={onContextMenu}>
         <table className={`grid${pin ? " pin" : ""}${view.length === 1 ? " one" : ""}`} ref={table}>
           <thead>
             <tr>
@@ -629,11 +735,17 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
             </tr>
           </thead>
           <tbody>
-            {/* TODO: virtualise rows; today every row is in the DOM (at most the row limit, or 10,000 when none could be added) */}
-            {order.map((ri, di) => {
+            {drawn.flatMap((di, k) => {
+              const ri = order[di];
+              const gap = di - (k ? drawn[k - 1] + 1 : 0);
+              const pad = gap > 0 && (
+                <tr key={`pad-${di}`} className="grid-pad">
+                  <td colSpan={view.length} style={{ height: gap * rowH }} />
+                </tr>
+              );
               // DynamoDB: a new item, every value it was given green, the rest absent
               const rec = ri >= set.rows.length ? (edits.added?.[ri - set.rows.length] ?? {}) : undefined;
-              return (
+              const row = (
                 <GridRow
                   key={ri}
                   row={rec ? set.columns.map((_, c) => rec[c] ?? null) : set.rows[ri]}
@@ -654,7 +766,13 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
                   fk={follow?.links}
                 />
               );
+              return pad ? [pad, row] : [row];
             })}
+            {drawn.length > 0 && drawn[drawn.length - 1] < count - 1 && (
+              <tr className="grid-pad">
+                <td colSpan={view.length} style={{ height: (count - 1 - drawn[drawn.length - 1]) * rowH }} />
+              </tr>
+            )}
           </tbody>
         </table>
       </div>

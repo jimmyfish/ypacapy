@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type Ref } from "react";
 import type { AskTone } from "../store";
 
 /*
@@ -7,13 +7,49 @@ import type { AskTone } from "../store";
  * phase, skipping a key something inside already used (defaultPrevented): an open menu or popover closes itself first
  * (useDismiss, on document, so it hears the key before this listener on window), a filter clears itself first.
  */
-const open: { close: () => void }[] = [];
+const open: { close: () => void; box: () => HTMLElement | null }[] = [];
 const onKey = (e: KeyboardEvent) => {
+  if (e.key === "Tab") return trap(e);
   if (e.key !== "Escape" || e.defaultPrevented) return;
   const top = open[open.length - 1];
   if (!top) return;
   e.preventDefault();
   top.close();
+};
+
+/*
+ * Tab and ⇧Tab stay in the dialog on top: the last field goes round to the first and back, and focus that got out
+ * (a press on the backdrop) comes back in. The trap moves focus itself, over the list below, rather than leave it to
+ * the browser: WKWebView's Tab skips buttons unless "Press Tab to highlight each item" is on. A key something inside
+ * already used (an editor's indent) is left alone.
+ */
+const FOCUSABLE =
+  'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex]:not([tabindex="-1"]), [contenteditable]:not([contenteditable="false"])';
+const focusables = (box: HTMLElement) =>
+  Array.from(box.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+    (el) =>
+      !el.matches(':disabled, [tabindex="-1"], [inert] *') &&
+      el.getClientRects().length > 0 &&
+      getComputedStyle(el).visibility !== "hidden" &&
+      // a radio group is one stop, as the browser has it: the checked one, or each when none is
+      !(el instanceof HTMLInputElement && el.type === "radio" && !el.checked && box.querySelector(`input[type="radio"][name="${CSS.escape(el.name)}"]:checked`)),
+  );
+const trap = (e: KeyboardEvent) => {
+  const box = open[open.length - 1]?.box();
+  if (!box || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  e.preventDefault();
+  const all = focusables(box);
+  if (!all.length) return;
+  const at = document.activeElement instanceof HTMLElement && box.contains(document.activeElement) ? document.activeElement : null;
+  const n = all.length;
+  let i = at ? all.indexOf(at) : -1;
+  if (at && i < 0) {
+    // focus on something inside that isn't a stop (the box, a row): go on from where it sits
+    const after = all.findIndex((el) => at.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+    i = (after < 0 ? n : after) - (e.shiftKey ? 0 : 1);
+  }
+  const next = !at ? (e.shiftKey ? n - 1 : 0) : (((e.shiftKey ? i - 1 : i + 1) % n) + n) % n;
+  all[next].focus();
 };
 
 /**
@@ -77,20 +113,31 @@ export function Dialog({
   // the latest onClose, for the Escape list
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // the backdrop, for the trap: the box is its child
+  const back = useRef<HTMLDivElement>(null);
+  // what had focus as the dialog opened, read while it renders: by its effect an autoFocus field has taken it
+  const [opener] = useState(() => document.activeElement);
   useEffect(() => {
-    const me = { close: () => closeRef.current() };
+    const me = { close: () => closeRef.current(), box: () => back.current?.firstElementChild as HTMLElement | null };
     if (!open.length) window.addEventListener("keydown", onKey);
     open.push(me);
     return () => {
       open.splice(open.indexOf(me), 1);
       if (!open.length) window.removeEventListener("keydown", onKey);
+      // focus goes back where it was, once the dialogs that open in this one's place (openModal) have mounted, and only
+      // when focus went with this dialog (to the body) and the opener is still there, under the dialog now on top if any
+      queueMicrotask(() => {
+        const top = open[open.length - 1]?.box();
+        const lost = !document.activeElement || document.activeElement === document.body;
+        if (lost && opener instanceof HTMLElement && opener !== document.body && opener.isConnected && (!top || top.contains(opener))) opener.focus();
+      });
     };
-  }, []);
+  }, [opener]);
 
   const asksHead = !head && title !== undefined;
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: the backdrop only catches clicks outside the dialog to close it; Escape is handled by the keydown listener above
-    <div role="presentation" className={`backdrop${backdrop ? ` ${backdrop}` : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={back} role="presentation" className={`backdrop${backdrop ? ` ${backdrop}` : ""}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={boxRef}
         className={bare ? className : `dialog${className ? ` ${className}` : ""}`}

@@ -55,7 +55,7 @@ describe("importPlan: identity column, overriding system value", () => {
   const id: TableColumn = { ...col("id", "int8", false, null, true), identity: true };
   const ids = file([["id"], ["1"], ["2"]]);
 
-  for (const engine of ["postgres", "supabase"] as const) {
+  for (const engine of ["postgres", "supabase", "cockroach"] as const) {
     test(`${engine}: a picked identity column writes overriding system value before values`, () => {
       const s = lower(importPlan(engine, T, [id], [0], ids, "null").statements[0]);
       expect(s).toMatch(/^insert into [^(]*\([^)]*\) overriding system value values /);

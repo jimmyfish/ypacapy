@@ -67,6 +67,9 @@ fn dk_conn(id: &str, file: &Path, read_only: bool) -> Conn {
 /// COPY, errors, the timeout), the tree, read only and an SQLite file. `cargo test duckdb`
 #[tokio::test]
 async fn duckdb_runs() {
+    if super::super::fk_tests::no_duckdb_driver("duckdb_runs") {
+        return;
+    }
     let dir = Scratch::new("duckdb");
     let path = dir.0.join("funnels.duckdb");
     let c = dk_conn("dk-1", &path, false);
@@ -244,6 +247,9 @@ async fn duckdb_runs() {
 #[tokio::test]
 async fn another_program_holds_it() {
     use std::io::{BufRead, BufReader, Write};
+    if super::super::fk_tests::no_duckdb_driver("another_program_holds_it") {
+        return;
+    }
     let dir = Scratch::new("duckdb-lock");
     let path = dir.0.join("held.duckdb");
     let mut child = std::process::Command::new(crate::drivers::duckdb_path().unwrap())
@@ -276,6 +282,9 @@ async fn another_program_holds_it() {
 /// tells a key's index from one CREATE INDEX made. `cargo test duckdb`
 #[tokio::test]
 async fn duckdb_edits_and_diagram() {
+    if super::super::fk_tests::no_duckdb_driver("duckdb_edits_and_diagram") {
+        return;
+    }
     let dir = Scratch::new("duckdb-edits");
     let path = dir.0.join("shelter.duckdb");
     let c = dk_conn("dk-ed", &path, false);

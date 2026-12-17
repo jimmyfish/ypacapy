@@ -130,19 +130,19 @@ pub(super) async fn read_key(c: &mut MultiplexedConnection, r: &KeyRequest, page
             let start = r.after.clone().unwrap_or_else(|| "+".into());
             let count = if r.after.is_some() { page + 1 } else { page };
             let line = format!("XREVRANGE {k} {} - COUNT {count}", arg_text(start.as_bytes()));
-            let list = console::sent(line)
-                .run(
-                    ::redis::cmd("XREVRANGE").arg(key).arg(&start).arg("-").arg("COUNT").arg(count).query_async::<Vec<Value>>(c),
-                    |l| format!("{} entr{}", l.len(), if l.len() == 1 { "y" } else { "ies" }),
-                    err_text,
-                )
-                .await?;
-            let (cols, mut rows) = entries(&list).unwrap_or_default();
-            if r.after.is_some() && rows.first().is_some_and(|x| x[0].as_deref() == Some(start.as_str())) {
-                rows.remove(0);
-            }
-            // the cursor's entry gone since: one row too many
-            rows.truncate(page as usize);
+            // the rows kept worked out inside the call, so the console counts those, not the reply's page + 1
+            let call = async {
+                let list = ::redis::cmd("XREVRANGE").arg(key).arg(&start).arg("-").arg("COUNT").arg(count).query_async::<Vec<Value>>(c).await?;
+                let (cols, mut rows) = entries(&list).unwrap_or_default();
+                if r.after.is_some() && rows.first().is_some_and(|x| x[0].as_deref() == Some(start.as_str())) {
+                    rows.remove(0);
+                }
+                // the cursor's entry gone since: one row too many
+                rows.truncate(page as usize);
+                Ok::<_, ::redis::RedisError>((cols, rows))
+            };
+            let (cols, rows) =
+                console::sent(line).run(call, |(_, rows)| format!("{} entr{}", rows.len(), if rows.len() == 1 { "y" } else { "ies" }), err_text).await?;
             p.next = if (rows.len() as i64) < page { None } else { rows.last().and_then(|r| r[0].clone()) };
             (p.columns, p.rows) = (cols, rows);
         }

@@ -251,9 +251,9 @@ export function importPlan(engine: Engine, target: { schema: string | null; tabl
       })
       .join(", ")})`;
   const wrap = used.some((u) => isIdentity(engine, u.c));
-  // Postgres and Supabase refuse ids for a GENERATED ALWAYS identity column without it (harmless for BY DEFAULT);
-  // CockroachDB left out until it's checked there
-  const over = pgWire(engine) && engine !== "cockroach" && used.some((u) => identity(u.c)) ? " overriding system value" : "";
+  // the Postgres family (CockroachDB too) refuses ids for a GENERATED ALWAYS identity column without it (harmless for
+  // BY DEFAULT)
+  const over = pgWire(engine) && used.some((u) => identity(u.c)) ? " overriding system value" : "";
   const statements: string[] = [];
   const counts: number[] = [];
   const size = Math.max(1, Math.floor(batch));

@@ -120,3 +120,50 @@ async fn against_a_server() {
     assert_eq!(gone.kind, "none");
     let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
 }
+
+/// Redis before 6.2 has no ZRANGE … REV and no exclusive `(id` in XREVRANGE: a sorted set read descending and a
+/// stream's second page work there. Database 15, flushed.
+/// docker run -d --name capy-redis6 -p 6380:6379 redis:6.0-alpine; YPACAPY_TEST_REDIS6=host:port (default localhost:6380)
+/// cargo test --lib redis_six -- --ignored
+#[tokio::test]
+#[ignore]
+async fn redis_six_reads_zsets_and_stream_pages() {
+    let host = std::env::var("YPACAPY_TEST_REDIS6").unwrap_or_else(|_| "localhost:6380".into());
+    let (h, p) = host.split_once(':').unwrap_or((&host, "6380"));
+    let conn: Conn =
+        toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"redis\"\nhost = \"{h}\"\nport = {p}\ndatabase = \"15\"\nconnectTimeout = 5\n"))
+            .unwrap();
+    let open = connect(&conn, None).await.expect("a Redis at YPACAPY_TEST_REDIS6");
+    let mut con = open.browse();
+    let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
+    let _: () = ::redis::cmd("ZADD").arg("z").arg(1).arg("a").arg(2).arg("b").arg(3).arg("c").query_async(&mut con).await.unwrap();
+    for i in 1..=5 {
+        let _: String = ::redis::cmd("XADD").arg("s").arg(format!("{i}-0")).arg("n").arg(i).query_async(&mut con).await.unwrap();
+    }
+    let req = |key: &str, ascending: bool, after: Option<String>| KeyRequest {
+        run_id: String::new(),
+        conn_id: String::new(),
+        key: key.into(),
+        cursor: None,
+        offset: None,
+        after,
+        pattern: None,
+        ascending,
+    };
+    let members = |p: &KeyPage| p.rows.iter().map(|r| r[1].clone().unwrap_or_default()).collect::<Vec<_>>();
+    let down = read_key(&mut con, &req("z", false, None), 20).await.expect("a zset read descending on Redis 6.0");
+    assert_eq!(members(&down), ["c", "b", "a"]);
+    let up = read_key(&mut con, &req("z", true, None), 20).await.unwrap();
+    assert_eq!(members(&up), ["a", "b", "c"]);
+
+    // newest first, two a page: 5 4 | 3 2 | 1
+    let ids = |p: &KeyPage| p.rows.iter().map(|r| r[0].clone().unwrap_or_default()).collect::<Vec<_>>();
+    let one = read_key(&mut con, &req("s", false, None), 2).await.unwrap();
+    assert_eq!(ids(&one), ["5-0", "4-0"]);
+    let two = read_key(&mut con, &req("s", false, one.next.clone()), 2).await.expect("a stream's second page on Redis 6.0");
+    assert_eq!(ids(&two), ["3-0", "2-0"]);
+    let three = read_key(&mut con, &req("s", false, two.next.clone()), 2).await.unwrap();
+    assert_eq!(ids(&three), ["1-0"]);
+    assert_eq!(three.next, None);
+    let _: () = ::redis::cmd("FLUSHDB").query_async(&mut con).await.unwrap();
+}

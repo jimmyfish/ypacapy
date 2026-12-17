@@ -312,3 +312,12 @@ th[aria-sort="descending"] .sort-ico {
     transition: none;
   }
 }
+/* Only the rows in view are drawn (lib/rowWindow.ts); a spacer row stands for the rows above and below, its height
+   set inline, so the scroll height stays exact. It has no look of its own: no rule, no hover. */
+.grid tbody tr.grid-pad td,
+.grid tbody tr.grid-pad:hover td {
+  padding: 0;
+  border: 0;
+  background: none;
+  max-width: none;
+}

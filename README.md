@@ -55,6 +55,7 @@ DuckDB comes as a separate driver (about 20 MB), downloaded from the same releas
 - **Local only.** No account, no sync, no telemetry. Passwords in the system keyring: the macOS Keychain, Windows Credential Manager or the Secret Service on Linux.
 - **SSH tunnel.** Reach a database behind a jump host: a key file, a password or your SSH agent, Hosts from `~/.ssh/config`, or paste your `ssh -L` command. Host keys go through `~/.ssh/known_hosts`, and a changed one stops the connection before anything is sent.
 - **Import from the clipboard.** Copy a `.env`, a YAML config, Infisical rows or JSON, or a URL, and press `⌘V` on Home. One connection fills the dialog; several open a list to pick from.
+- **Export and import connections.** Export… on Home writes the connections you tick to a `.ypacapy` file. Passwords stay out unless you lock them in with a passphrase for that file only (Argon2id, AES-256-GCM), which ypacapy doesn't keep. Import lists what the file holds first and never replaces a connection already on Home.
 
 ## <img src="docs/assets/icons/folder-tree.svg" width="24" height="24" align="top" alt="" /> Engines
 
@@ -118,7 +119,7 @@ On Windows and Linux it's `Ctrl` where macOS uses `⌘`, and the app says so.
 ## <img src="docs/assets/icons/database.svg" width="24" height="24" align="top" alt="" /> Where's my data?
 
 - The data folder holds `settings.toml`, `connections.toml` (no passwords) and `ypacapy.db` (history, saved queries, tabs, diagrams). It's `~/.config/ypacapy/` on macOS and Linux (`$XDG_CONFIG_HOME/ypacapy` if that's set) and `%APPDATA%\ypacapy` on Windows. The DuckDB driver goes in `~/Library/Application Support/ypacapy/drivers` on macOS.
-- Passwords and the passphrase hash go in the system keyring under service `ypacapy`: the macOS login Keychain (not synced to iCloud), Windows Credential Manager (this PC only) or the Secret Service on Linux. Nothing secret is written to a file.
+- Passwords and the passphrase hash go in the system keyring under service `ypacapy`: the macOS login Keychain (not synced to iCloud), Windows Credential Manager (this PC only) or the Secret Service on Linux. Nothing secret is written to a file, except passwords you put in an exported `.ypacapy` file, locked with that file's passphrase.
 
 Dev builds (`bun tauri dev`) use the same folder and keyring service as the app. To keep them apart, put `CONFIG_DIR=/some/folder` in a `.env` at the repo root (or in the environment): dev then uses that folder and keyring service `ypacapy_dev`. Release builds ignore `CONFIG_DIR`.
 
@@ -152,7 +153,7 @@ vendor/oracledb               oracledb with ypacapy's Breaker patch (Cancel); se
 src-tauri/src/guard.rs        write guard; guard/ holds the SQL Server, Oracle, ClickHouse, Cassandra, DuckDB and DynamoDB parts
 src-tauri/src/auth.rs         passphrase and Touch ID
 src-tauri/src/console.rs      console history
-src-tauri/src/conns.rs        connections.toml; conns/ holds the engines, the model, the file and the commands
+src-tauri/src/conns.rs        connections.toml; conns/ holds the engines, the model, the file, the commands and Export/Import (transfer.rs)
 src-tauri/src/store.rs        ypacapy.db
 src-tauri/src/keychain.rs     Keychain, Credential Manager, Secret Service
 src-tauri/src/clipboard.rs    clipboard read for Import from clipboard

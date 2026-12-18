@@ -1,4 +1,6 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { api, errText } from "../lib/api";
+import { OS } from "../lib/platform";
 import { toConn } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { newConnLevel } from "../lib/connDefaults";
@@ -9,10 +11,13 @@ import { flushWorkspace, forgetWritten, readWorkspace, restored } from "./worksp
 import { forgetScan } from "./redis";
 import type { AskEffect, Ctx, State } from "./types";
 
-/** The saved connections (save, import, delete, copy, group, pin) and their sessions (open, close, reconnect). */
+/** The toast's button after an export: it opens the file's folder with the file picked out, in this OS's words. */
+export const revealLabel = () => (OS === "mac" ? "Show in Finder" : OS === "windows" ? "Show in Explorer" : "Open folder");
+
+/** The saved connections (save, import, export, delete, copy, group, pin) and their sessions (open, close, reconnect). */
 export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTabs }: Ctx): Pick<
   State,
-  "saveImported" | "saveConn" | "refreshConns" | "deleteConn" | "duplicateConn" | "setGroup" | "setPinned" | "openConns" | "openConn" | "closeConns" | "closeConn" | "reconnect"
+  "saveImported" | "exportConns" | "importConnsFile" | "saveConn" | "refreshConns" | "deleteConn" | "duplicateConn" | "setGroup" | "setPinned" | "openConns" | "openConn" | "closeConns" | "closeConn" | "reconnect"
 > => {
   /** a change to the saved connections: a failure is a toast, and the list is read again either way */
   const connOp = async (change: () => Promise<unknown>) => {
@@ -67,6 +72,22 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       }
       await get().refreshConns();
       get().showToast(errors.length ? `Saved ${saved} of ${cands.length}. ${errors[0]}` : saved === 1 ? "Saved 1 connection" : `Saved ${saved} connections`);
+    },
+
+    exportConns(ids, title) {
+      get().openModal({ kind: "exportConns", ids, title });
+    },
+
+    async importConnsFile(path) {
+      // the filter is a hint: any file can be picked, and one ypacapy can't read opens the dialog saying so
+      const f = path ?? (await openDialog({ multiple: false, directory: false, title: "Import connections", filters: [{ name: "ypacapy connections", extensions: ["ypacapy"] }] }).catch(() => null));
+      if (typeof f !== "string") return;
+      try {
+        const read = await api.readConnectionsFile(f);
+        get().openModal({ kind: "importConns", path: f, read });
+      } catch (e) {
+        get().showToast(errText(e));
+      }
     },
 
     async saveConn(c, password, opts = {}) {

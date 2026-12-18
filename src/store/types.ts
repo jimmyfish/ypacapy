@@ -6,6 +6,7 @@ import type { VarValue } from "../lib/vars";
 import type { FkLink, PeekResult } from "../lib/fk";
 import type { FamilyReads } from "./families";
 import type { PassStatus } from "../bindings/PassStatus";
+import type { FileRead } from "../bindings/FileRead";
 import type { Approval, Ask, CompareSide, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
@@ -122,7 +123,15 @@ export type Modal =
   /** Show DDL on a view or a routine (T28): its statement in a code dialog, read when it opens (DdlDialog.tsx) */
   | { kind: "ddl"; connId: string; database: string; schema: string; name: string; what: "view" | "routine" }
   /** Import a CSV (T32) into a table that's there, from the file at path (CsvImport.tsx); its state stays in the dialog */
-  | { kind: "csvImport"; connId: string; schema: string; table: string; path: string };
+  | { kind: "csvImport"; connId: string; schema: string; table: string; path: string }
+  /** Export connections (ExportConns.tsx): ids, only these ticked (a group's or a card's menu), with title as the
+   *  heading ("Export Production"); none: all ticked, "Export connections" */
+  | { kind: "exportConns"; ids?: string[]; title?: string }
+  /** Import connections from the .ypacapy file at path (ImportConns.tsx): what it holds, or "bad" / "newer" */
+  | { kind: "importConns"; path: string; read: FileRead };
+
+/** A toast's button (Show in Finder after an export): its label, and what a click does before the toast goes */
+export type ToastAction = { label: string; run: () => void };
 
 /** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
 export type WriteWhat = { help: string; label: string; safe?: boolean };
@@ -142,6 +151,8 @@ export interface State {
   /** the open dialogs, the last on top; seq is new each time one opens, so a dialog opened again starts over */
   modals: { seq: number; m: Modal }[];
   toast: string | null;
+  /** the toast's button, while it has one */
+  toastAction: ToastAction | null;
   history: HistoryEntry[];
   saved: Saved[];
   pass: PassStatus;
@@ -171,7 +182,10 @@ export interface State {
   closeModal(seq?: number): void;
   /** the guard's ask on top approved: it closes without its onCancel, then onApprove runs */
   approveGuard(a: Approval): void;
-  showToast(msg: string): void;
+  /** a toast for 3.5 s; with an action (a button in it), 8 s */
+  showToast(msg: string, action?: ToastAction): void;
+  /** while held (the pointer on the toast) it doesn't go; let go, its time starts again */
+  holdToast(on: boolean): void;
   setSide(v: SideView): void;
 
   refreshConns(): Promise<void>;
@@ -189,6 +203,11 @@ export interface State {
    * colors: each one's colour, as the import list drew its tile; missing = the next ones in turn. kept: what a row's
    * Review kept, by index: that row saves its built connection and password instead of the clipboard's */
   saveImported(cands: ImportCandidate[], colors?: number[], kept?: (ReviewKept | undefined)[]): Promise<void>;
+  /** opens Export connections: ids, only these ticked, title its heading; none, every connection ticked */
+  exportConns(ids?: string[], title?: string): void;
+  /** Import from a .ypacapy file: path, or the file picker's (cancelled: nothing). Opens the import dialog with what
+   *  the file holds, or that it can't be read; a failed read is a toast */
+  importConnsFile(path?: string): Promise<void>;
   deleteConn(id: string): Promise<void>;
   /** copies a connection (and its keychain password) next to it */
   duplicateConn(id: string): Promise<void>;

@@ -23,7 +23,7 @@ import { compareActions } from "./store/compare";
 import { explainActions } from "./store/explain";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
 
-export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, PassKind, StrictAsk, WriteWhat } from "./store/types";
+export type { SettingsSection, SideView, AskTone, AskIcon, AskSubject, AskEffect, AskAlt, Modal, PassKind, StrictAsk, ToastAction, WriteWhat } from "./store/types";
 export { uid, isDirty, editsAt } from "./store/kit";
 
 /** each dialog opened gets a new number: Modals keys it by that, so one opened again starts over */
@@ -120,6 +120,13 @@ export const useStore = create<State>()((set, get) => {
   };
   const reads = familyReads(ctx);
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  // how long the toast showing lasts, and whether the pointer holds it
+  let toastMs = 3500;
+  let toastHeld = false;
+  const toastTime = () => {
+    clearTimeout(toastTimer);
+    if (!toastHeld) toastTimer = setTimeout(() => set({ toast: null, toastAction: null }), toastMs);
+  };
 
   return {
     loaded: false,
@@ -133,6 +140,7 @@ export const useStore = create<State>()((set, get) => {
     side: "schema",
     modals: [],
     toast: null,
+    toastAction: null,
     history: [],
     saved: [],
     pass: { set: false, touchIdAvailable: false, resetAvailable: false },
@@ -239,10 +247,20 @@ export const useStore = create<State>()((set, get) => {
       m.onApprove(a);
     },
 
-    showToast(msg) {
-      set({ toast: msg });
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => set({ toast: null }), 3500);
+    showToast(msg, action) {
+      // a button in it needs time to be read and reached
+      toastMs = action ? 8000 : 3500;
+      // one showing in place of another keeps the hold (the pointer is still on it); a new one starts free
+      if (!get().toast) toastHeld = false;
+      set({ toast: msg, toastAction: action ?? null });
+      toastTime();
+    },
+
+    holdToast(on) {
+      if (toastHeld === on) return;
+      toastHeld = on;
+      if (on) clearTimeout(toastTimer);
+      else if (get().toast) toastTime();
     },
 
     setSide(v) {

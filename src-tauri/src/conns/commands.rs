@@ -171,7 +171,7 @@ pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Resu
 }
 
 /// "<name> copy", or "<name> copy N" with the first N no connection uses.
-fn copy_name(name: &str, all: &[Conn]) -> String {
+pub(super) fn copy_name(name: &str, all: &[Conn]) -> String {
     let taken = |n: &str| all.iter().any(|c| c.name == n);
     let first = format!("{name} copy");
     if !taken(&first) {
@@ -181,7 +181,7 @@ fn copy_name(name: &str, all: &[Conn]) -> String {
 }
 
 /// A group name as stored: trimmed, and None when that leaves nothing.
-fn clean_group(g: Option<String>) -> Option<String> {
+pub(super) fn clean_group(g: Option<String>) -> Option<String> {
     g.map(|g| g.trim().to_string()).filter(|g| !g.is_empty())
 }
 

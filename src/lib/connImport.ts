@@ -344,6 +344,8 @@ export interface ImportSeed {
   unused: string[];
   /** opened from a row's Review on the import list: the form saves nothing, and its changes go back to the row */
   review?: ImportReview;
+  /** a Review from a .ypacapy file (ImportConns): its name, said where the clipboard's Review says the clipboard */
+  file?: string;
 }
 
 /** What Review on the import list kept for a row: the form as it was at Back to the list, not saved yet */

@@ -1,0 +1,134 @@
+/* ImportConns.tsx: Import connections from a .ypacapy file (preview .hallmark/preview/export.html, i-*). Ported from
+ * the preview's .xp-* rules as .imc-*. The rows are the clipboard import's (.imp-* in ImportModal.css); the dialog is
+ * .dialog.auth for its passphrase field and .dialog.imp for its size, raised here over both. */
+.dialog.auth.imc {
+  width: 620px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+/* the file under the title: its name, when and by what it was exported, Pick another file… */
+.dialog .imc-head .auth-head-text p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+}
+.imc-head .auth-head-text p > .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--color-muted);
+}
+.imc-file-meta {
+  color: var(--color-muted);
+}
+.dialog.imc .imp-list {
+  max-height: min(52vh, 460px);
+  overflow-y: auto;
+}
+.dialog.imc .imp-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-sm);
+}
+.imc-locked .ico {
+  width: 13px;
+  height: 13px;
+}
+/* the lock above the list: the passphrase and Unlock, or the line that says how it went */
+.imc-unlock {
+  margin: 0 0 var(--space-md);
+  padding: var(--space-sm);
+  border: 1px solid color-mix(in srgb, var(--color-link) 30%, var(--color-rule));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--color-accent-soft) 40%, var(--color-paper));
+}
+.dialog .imc-unlock-h {
+  display: flex;
+  gap: var(--space-2xs);
+  margin: 0 0 var(--space-xs);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.imc-unlock-h .ico {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  margin-top: 2px;
+  color: var(--color-link);
+}
+.imc-unlock-h strong {
+  color: var(--color-ink);
+}
+.imc-unlock-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: var(--space-xs);
+}
+.dialog .imc-unlock-row .auth-field {
+  margin: 0;
+}
+.dialog .imc-unlock-btn {
+  height: 40px;
+}
+.dialog .imc-unlock .auth-err {
+  margin: var(--space-2xs) 0 0;
+}
+.imc-unlock .imc-skip {
+  display: block;
+  margin-top: var(--space-xs);
+  font-size: var(--text-sm);
+}
+.dialog .imc-unlocked {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: 0 0 var(--space-sm);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.imc-unlocked .ico {
+  flex-shrink: 0;
+  width: 15px;
+  height: 15px;
+  color: var(--color-ok);
+}
+.imc-unlocked--skip .ico {
+  color: var(--color-muted);
+}
+.imc-unlocked .link {
+  margin-left: auto;
+}
+.imc-err {
+  margin-top: var(--space-sm);
+}
+.dialog .imc-foot-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.imc-foot-note .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--color-ok);
+}
+/* the lock's panel and its lines come in, rather than snap in */
+.imc-unlock,
+.dialog .imc-unlocked {
+  animation: imc-in var(--dur-short) var(--ease-out);
+}
+@keyframes imc-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .imc-unlock,
+  .dialog .imc-unlocked {
+    animation: none;
+  }
+}

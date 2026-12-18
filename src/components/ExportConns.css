@@ -1,0 +1,245 @@
+/* ExportConns.tsx: Export connections, the checklist by group with the passwords switch (preview
+ * .hallmark/preview/export.html, x-*). Ported from the preview's .xp-* rules as .exc-*. The fold button, the tick, the
+ * footer and its gap are the clipboard import's (.imp-raw-btn, .imp-check, .imp-foot, .imp-gap in ImportModal.css).
+ * Where a shared rule in styles.css would win at equal specificity (.dialog p, .dialog label, .dialog.auth), the rule
+ * here is raised above it. */
+.dialog.auth.exc {
+  width: 620px;
+  max-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+.exc-list {
+  display: grid;
+  gap: var(--space-2xs);
+  max-height: 300px;
+  margin: 0;
+  padding: var(--space-2xs);
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--color-rule);
+  border-radius: 12px;
+  background: var(--color-paper);
+}
+.exc-group + .exc-group {
+  padding-top: var(--space-2xs);
+  border-top: 1px solid var(--color-rule);
+}
+.exc-ghead {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: var(--space-2xs) var(--space-xs);
+}
+.dialog .exc-ghead label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+.exc-ghead label .ico {
+  width: 15px;
+  height: 15px;
+  color: var(--color-muted);
+}
+.exc-gn {
+  margin-left: auto;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.exc-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.exc-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 11rem) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-xs);
+  padding: 3px var(--space-xs) 3px calc(var(--space-xs) + 22px);
+  border-radius: 8px;
+  transition: background-color 0.15s;
+}
+.exc-row:hover {
+  background: var(--color-paper-2);
+}
+.exc-list .exc-check {
+  margin: 0;
+}
+.exc-row .exc-tile {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+}
+.exc-tile .engine-ico,
+.exc-tile .ico {
+  width: 14px;
+  height: 14px;
+}
+.dialog .exc-name {
+  display: block;
+  overflow: hidden;
+  margin: 0;
+  color: var(--color-ink);
+  font-size: var(--text-md);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.exc-where {
+  overflow: hidden;
+  color: var(--color-muted);
+  font: var(--text-code) var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.exc-marks {
+  display: inline-flex;
+  gap: var(--space-2xs);
+  color: var(--color-muted);
+}
+.exc-marks .ico {
+  width: 14px;
+  height: 14px;
+}
+.exc-row:has(.exc-check:not(:checked)) :is(.exc-name, .exc-where, .exc-marks, .exc-tile) {
+  opacity: 0.5;
+}
+.exc-what-btn {
+  margin-top: var(--space-xs);
+}
+/* a fold opens from nothing to its own height and back; shut, it's out of focus and the accessibility tree */
+.exc-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--dur-short) var(--ease-in-out),
+    visibility 0s linear var(--dur-short);
+}
+.exc-fold[data-open] {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--dur-short) var(--ease-out),
+    visibility 0s;
+}
+.exc-fold-in {
+  min-height: 0;
+  overflow: hidden;
+}
+.exc-what {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-md);
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-sm);
+  border-radius: 10px;
+  background: var(--color-paper-2);
+  color: var(--color-ink-2);
+  font-size: var(--text-sm);
+}
+.dialog .exc-what p {
+  margin: 0;
+}
+.dialog .exc-what .exc-what-h {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin-bottom: 2px;
+  color: var(--color-ink);
+  font-weight: 600;
+}
+.exc-what-h .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--color-ok);
+}
+.exc-what-h--out .ico {
+  color: var(--color-muted);
+}
+.exc-secret {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-rule);
+}
+.dialog .exc-sw {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin: 0;
+  cursor: pointer;
+}
+.exc-sw-text {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+}
+.exc-sw-text strong {
+  color: var(--color-ink);
+  font-size: var(--text-md);
+}
+.exc-sw-desc {
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+.exc-pass {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: var(--space-sm);
+  /* room for the fields' focus ring inside the fold, which clips */
+  padding: var(--space-sm) 3px 3px;
+}
+.dialog .exc-pass .auth-field {
+  margin-bottom: var(--space-xs);
+}
+.exc-pass .auth-match,
+.exc-pass .exc-warn,
+.exc-span {
+  grid-column: 1 / -1;
+}
+.dialog .exc-warn {
+  display: flex;
+  gap: var(--space-2xs);
+  margin: var(--space-2xs) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.exc-warn .ico {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+  margin-top: 3px;
+  color: var(--color-link);
+}
+.exc-err {
+  margin-top: var(--space-sm);
+}
+.dialog .exc-foot-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  margin: 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm);
+}
+.exc-foot-note .ico {
+  width: 14px;
+  height: 14px;
+  color: var(--color-ok);
+}
+@media (prefers-reduced-motion: reduce) {
+  .exc-row,
+  .exc-fold,
+  .exc-fold[data-open] {
+    transition: none;
+  }
+}

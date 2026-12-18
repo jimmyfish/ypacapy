@@ -4,6 +4,7 @@
 //! - file: reading and writing connections.toml, and the parsed copy find() reads
 //! - protection: Strict's lock on lowering a connection
 //! - commands: what the app calls (Save, Duplicate, Remove, groups, pins, levels)
+//! - transfer: Export and Import of connections, a .ypacapy file with the passwords locked by a passphrase of its own
 
 pub mod commands;
 #[cfg(test)]
@@ -14,6 +15,9 @@ mod model;
 mod protection;
 #[cfg(test)]
 mod ssh_tests;
+pub mod transfer;
+#[cfg(test)]
+mod transfer_tests;
 
 pub use engine::{Engine, Sqlx};
 pub use file::{find, load, migrate_legacy, ConnLock};

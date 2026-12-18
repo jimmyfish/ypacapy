@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useStore } from "../store";
 import { errText } from "../lib/api";
 import { connUrl, parseUrl, serverOf } from "../lib/connUrl";
-import { buildConn, connSecret, draftTls, newDraft, reviewChanges, sshSecretOf, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT, type SshDraft } from "../lib/connDraft";
+import { buildConn, connSecret, draftTls, newDraft, optionsOf, reviewChanges, sshSecretOf, urlPatch, urlParts, type ConnDraft, type ConnOptions as ConnOptionsT, type SshDraft } from "../lib/connDraft";
 import { newConnLevel } from "../lib/connDefaults";
 import { addrOf, connSpec, dbField as dbFieldOf } from "../lib/connSpec";
 import { caps, PORTS } from "../lib/caps";
@@ -61,6 +61,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const cand = imported?.cand;
   // opened from a row's Review on the import list: nothing saves here, the changes go back to the row
   const review = imported?.review;
+  // a Review from a .ypacapy file (ImportConns): the file's name where the clipboard's Review says the clipboard
+  const fromFile = imported?.file;
   const seed: Partial<Conn> = conn ?? (cand ? { ...cand.conn, name: cand.name, engine: cand.engine ?? undefined } : {});
   // the import's marks: filled fields and the ones the clipboard didn't have; editing a field drops its mark
   const impMiss = new Set<ImpField>((cand?.missing ?? []).flatMap((m) => MISS_FIELDS[m] ?? []));
@@ -92,9 +94,11 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const [tab, setTab] = useState<ConnTab>("general");
   // what the clipboard (or the connection being edited) fills in; a new one's level from Settings › Security (Low when
   // that says Strict but no passphrase is set). A Review starts in the colour the list drew the row in
-  const [origin] = useState<ConnDraft>(() =>
-    newDraft(seed, { conn, color: review?.color ?? (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) }),
-  );
+  const [origin] = useState<ConnDraft>(() => {
+    const d = newDraft(seed, { conn, color: review?.color ?? (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) });
+    // a connection from a .ypacapy file brings its own security level and Options, as an edit's do
+    return fromFile ? { ...d, opts: optionsOf(seed as Conn, d.engine, d.opts.level) } : d;
+  });
   // where the fields start: what an earlier Review of this row kept, or the clipboard's values
   const start = review?.kept?.draft ?? origin;
   // the fields, and the URL while it is being typed (null shows the one built from the fields)
@@ -322,7 +326,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
       title={conn ? "Edit connection" : review && cand ? `Review ${cand.name}` : "New connection"}
       sub={
         review
-          ? `Connection ${review.n} of ${review.of} from the clipboard. Nothing saves here: your changes go back to the list, and Save there saves them.`
+          ? `Connection ${review.n} of ${review.of} from ${fromFile ?? "the clipboard"}. Nothing saves here: your changes go back to the list, and ${fromFile ? "Import" : "Save"} there saves them.`
           : `Everything stays on ${COPY.here}, in ${COPY.dataDir}.`
       }
       headEnd={
@@ -341,7 +345,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     >
       {/* what an import filled, from which keys, and what wasn't there. Values are never repeated here, so it can't
           show the password. A Review's changes show in it, so it's back while there are some, even after Hide */}
-      {cand && imported && (impNote || changed.length > 0) && <ConnImportNote imported={imported} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} changed={changed} onUndo={undo} />}
+      {cand && imported && (impNote || changed.length > 0) && <ConnImportNote imported={imported} from={fromFile} guess={impMiss.has("engine")} onHide={() => setImpNote(false)} changed={changed} onUndo={undo} />}
       <form ref={formRef} onSubmit={submit} noValidate data-testing={testing || undefined} aria-busy={testing || undefined}>
         <div className="cxn-id">
           <div className="cxn-f">

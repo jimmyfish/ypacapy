@@ -27,6 +27,8 @@ mod menu {
     pub const SETTINGS: &str = "settings";
     pub const ABOUT: &str = "about";
     pub const CHECK_UPDATES: &str = "check_updates";
+    pub const IMPORT_CONNS: &str = "import_conns";
+    pub const EXPORT_CONNS: &str = "export_conns";
 
     /// ⌘W closes the tab, ⇧⌘W the connection in front (both handled by the frontend); "Close Window" has no key.
     pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
@@ -58,6 +60,9 @@ mod menu {
             "File",
             true,
             &[
+                &MenuItem::with_id(app, IMPORT_CONNS, "Import Connections…", true, None::<&str>)?,
+                &MenuItem::with_id(app, EXPORT_CONNS, "Export Connections…", true, None::<&str>)?,
+                &PredefinedMenuItem::separator(app)?,
                 &MenuItem::with_id(app, CLOSE_TAB, "Close Tab", true, Some("CmdOrCtrl+W"))?,
                 &MenuItem::with_id(app, CLOSE_CONN, "Close Connection", true, Some("CmdOrCtrl+Shift+W"))?,
                 &MenuItem::with_id(app, CLOSE_WINDOW, "Close Window", true, None::<&str>)?,
@@ -102,6 +107,12 @@ mod menu {
             }
             CHECK_UPDATES => {
                 let _ = app.emit("menu:check-updates", ());
+            }
+            IMPORT_CONNS => {
+                let _ = app.emit("menu:import-conns", ());
+            }
+            EXPORT_CONNS => {
+                let _ = app.emit("menu:export-conns", ());
             }
             CLOSE_WINDOW => {
                 if let Some(w) = app.get_webview_window("main") {
@@ -173,6 +184,11 @@ pub fn run() {
             conns::commands::set_level,
             conns::commands::set_group,
             conns::commands::set_pinned,
+            conns::transfer::connection_secrets,
+            conns::transfer::export_connections,
+            conns::transfer::read_connections_file,
+            conns::transfer::unlock_connections_file,
+            conns::transfer::import_connections,
             db::test_connection,
             ssh::commands::ssh_config_hosts,
             ssh::commands::ssh_host_key,

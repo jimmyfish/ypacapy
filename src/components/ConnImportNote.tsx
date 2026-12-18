@@ -1,15 +1,16 @@
 import "./ConnImportNote.css";
 import { useState } from "react";
 import { MISSING_LABEL, type ImportSeed } from "../lib/connImport";
-import { ClipboardCheck, Pencil, TriangleAlert, X, ico, icoC } from "./Icon";
+import { ClipboardCheck, FileDown, Pencil, TriangleAlert, X, ico, icoC } from "./Icon";
 
 /** "a", "a and b", "a, b and c" */
 const andList = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
 
 /** The note under New connection's head after an import: what it filled, from which keys, and what wasn't there. `guess`:
  *  the engine wasn't there, so the form's PostgreSQL is a guess. In a Review from the import list, `changed` names what
- *  differs from the clipboard's values and `onUndo` puts them back. */
-export function ConnImportNote({ imported, guess, onHide, changed = [], onUndo }: { imported: ImportSeed; guess: boolean; onHide: () => void; changed?: string[]; onUndo?: () => void }) {
+ *  differs from the clipboard's values and `onUndo` puts them back. `from`: a .ypacapy file's name, when the import came
+ *  from one (it has no keys to show) */
+export function ConnImportNote({ imported, from, guess, onHide, changed = [], onUndo }: { imported: ImportSeed; from?: string; guess: boolean; onHide: () => void; changed?: string[]; onUndo?: () => void }) {
   const { cand } = imported;
   // its keys list starts closed
   const [impKeys, setImpKeys] = useState(false);
@@ -18,10 +19,10 @@ export function ConnImportNote({ imported, guess, onHide, changed = [], onUndo }
   return (
     <div className="cxn-imp" role="status">
       <div className="cxn-imp-top">
-        <ClipboardCheck {...icoC("cxn-imp-ico")} />
+        {from ? <FileDown {...icoC("cxn-imp-ico")} /> : <ClipboardCheck {...icoC("cxn-imp-ico")} />}
         <p>
-          <strong>Filled from the clipboard.</strong>{" "}
-          {cand.keys.length === 0 ? (
+          <strong>Filled from {from ?? "the clipboard"}.</strong>{" "}
+          {from ? null : cand.keys.length === 0 ? (
             <>From {impFrom}.</>
           ) : (
             <>
@@ -36,9 +37,11 @@ export function ConnImportNote({ imported, guess, onHide, changed = [], onUndo }
             </>
           )}
         </p>
-        <button type="button" className="btn btn--quiet cxn-imp-more" aria-expanded={impKeys} aria-controls="c-imp-map" onClick={() => setImpKeys(!impKeys)}>
-          {impKeys ? "Hide keys" : "Show keys"}
-        </button>
+        {!from && (
+          <button type="button" className="btn btn--quiet cxn-imp-more" aria-expanded={impKeys} aria-controls="c-imp-map" onClick={() => setImpKeys(!impKeys)}>
+            {impKeys ? "Hide keys" : "Show keys"}
+          </button>
+        )}
         <button type="button" className="icon-btn cxn-imp-x" aria-label="Hide this note" title="Hide this note" onClick={onHide}>
           <X {...ico} />
         </button>
@@ -79,7 +82,7 @@ export function ConnImportNote({ imported, guess, onHide, changed = [], onUndo }
           <Pencil {...ico} />
           <span>You changed {andList(changed)} here. It goes back to the list unsaved.</span>
           <button type="button" className="btn btn--quiet" onClick={onUndo}>
-            Put back the clipboard's values
+            {from ? "Put back the file's values" : "Put back the clipboard's values"}
           </button>
         </p>
       )}

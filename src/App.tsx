@@ -30,7 +30,7 @@ import { listenDrivers, updateDriverQuietly } from "./drivers";
 import { DriverInstall } from "./components/DriverInstall";
 import type { LinkEvent } from "./bindings/LinkEvent";
 import { family } from "./lib/engines";
-import { Bookmark, Database, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
+import { Bookmark, Database, FolderOpen, HistoryIcon, House, ListTree, Settings2, SquareCode, X, ico, icoLg } from "./components/Icon";
 import { EmptyState, Keys } from "./components/EmptyState";
 import { isMac, isMod, isOtherMod, keyLabel } from "./lib/platform";
 import { calm } from "./lib/motion";
@@ -242,6 +242,7 @@ export default function App() {
   const loaded = useStore((s) => s.loaded);
   const appView = useStore((s) => s.view);
   const toast = useStore((s) => s.toast);
+  const toastAction = useStore((s) => s.toastAction);
   const side = useStore((s) => s.side);
   const settings = useStore((s) => s.settings);
   // while the edge is dragged the width lives here; it is saved to settings on release
@@ -339,6 +340,9 @@ export default function App() {
       // "About ypacapy" opens our own dialog instead of the native panel
       listen("menu:about", () => useStore.getState().openModal({ kind: "about" })),
       listen("menu:check-updates", checkUpdates),
+      // File > Import connections… and Export connections…
+      listen("menu:import-conns", () => void useStore.getState().importConnsFile()),
+      listen("menu:export-conns", () => useStore.getState().exportConns()),
     ];
     return () => {
       for (const p of offs) p.then((off) => off());
@@ -411,8 +415,25 @@ export default function App() {
       )}
       <Modals />
       {toast && (
-        <div className="toast" role="status">
-          {toast}
+        // the pointer on it holds it, so its button can be reached
+        // biome-ignore lint/a11y/noNoninteractiveElementInteractions: hover only pauses the toast's timer; nothing happens on it
+        <div className={toastAction ? "toast toast--act" : "toast"} role="status" onMouseEnter={() => useStore.getState().holdToast(true)} onMouseLeave={() => useStore.getState().holdToast(false)}>
+          {toastAction ? <span className="toast-msg">{toast}</span> : toast}
+          {toastAction && (
+            <button
+              type="button"
+              className="toast-act"
+              onClick={() => {
+                toastAction.run();
+                // the toast goes with the click; the pointer leaves with it, so the hold does too
+                useStore.setState({ toast: null, toastAction: null });
+                useStore.getState().holdToast(false);
+              }}
+            >
+              <FolderOpen {...ico} />
+              {toastAction.label}
+            </button>
+          )}
         </div>
       )}
     </div>

@@ -7,6 +7,12 @@ import type { QdPointsPage } from "../bindings/QdPointsPage";
 import type { QdPointsReq } from "../bindings/QdPointsReq";
 import type { RequestPreview } from "../bindings/RequestPreview";
 import type { ScanPage } from "../bindings/ScanPage";
+import type { SecretFlags } from "../bindings/SecretFlags";
+import type { ExportDone } from "../bindings/ExportDone";
+import type { FileRead } from "../bindings/FileRead";
+import type { UnlockedSecret } from "../bindings/UnlockedSecret";
+import type { ImportPick } from "../bindings/ImportPick";
+import type { ImportDone } from "../bindings/ImportDone";
 
 /** Every Tauri command, typed. Rust errors arrive as strings. */
 export const api = {
@@ -16,6 +22,17 @@ export const api = {
   listConnections: () => invoke<Conn[]>("list_connections"),
   /** Import from clipboard: the clipboard's text, read once; "" when it holds no text */
   readClipboard: () => invoke<string>("read_clipboard"),
+  /** Export: which secrets each connection has in the keychain (flags only; no secret leaves it here) */
+  connectionSecrets: (ids: string[]) => invoke<SecretFlags[]>("connection_secrets", { ids }),
+  /** Export: these connections' settings to a .ypacapy file at path; with a passphrase their keychain secrets go in too,
+   *  locked with it */
+  exportConnections: (ids: string[], passphrase: string | null, path: string) => invoke<ExportDone>("export_connections", { ids, passphrase, path }),
+  /** Import: what a .ypacapy file holds, settings only (the secrets stay locked); "bad" or "newer" when it can't be read */
+  readConnectionsFile: (path: string) => invoke<FileRead>("read_connections_file", { path }),
+  /** Import: opens the file's locked secrets with its passphrase; a wrong one comes back as Err */
+  unlockConnectionsFile: (path: string, passphrase: string) => invoke<UnlockedSecret[]>("unlock_connections_file", { path, passphrase }),
+  /** Import: saves the picked ones as new connections (secrets to the keychain); passphrase null brings no secrets */
+  importConnections: (path: string, picks: ImportPick[], passphrase: string | null) => invoke<ImportDone>("import_connections", { path, picks, passphrase }),
   /** sshSecret: the key passphrase or SSH password; null keeps the keychain's, "" clears it (as password does) */
   saveConnection: (conn: Conn, password: string | null, sshSecret: string | null) => invoke<Conn>("save_connection", { conn, password, sshSecret }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),

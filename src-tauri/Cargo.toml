@@ -22,7 +22,8 @@ tauri-plugin-opener = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# raw_value: an exported connections file locks its passwords to the exact text of its connections (transfer.rs)
+serde_json = { version = "1", features = ["raw_value"] }
 tokio = { version = "1", features = ["sync", "time", "macros", "rt", "net", "io-util", "process"] }
 # compat: tiberius speaks futures-io, tokio's TcpStream speaks tokio-io
 tokio-util = { version = "0.7", features = ["compat"] }
@@ -95,6 +96,10 @@ toml = "0.9"
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }
 sha2 = "0.10"
 getrandom = "0.3"
+# Export connections: a file's passwords are locked with AES-256-GCM under a key Argon2id makes from the file's own
+# passphrase. The versions other crates here already build.
+argon2 = { version = "0.6", default-features = false, features = ["alloc"] }
+aes-gcm = { version = "0.11", default-features = false, features = ["aes", "alloc"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Connection passwords and the passphrase hash in the macOS login keychain.

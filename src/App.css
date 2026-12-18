@@ -260,3 +260,44 @@ body.col-resizing * {
   color: var(--color-paper);
   box-shadow: 0 8px 24px var(--color-shadow);
 }
+/* a toast with a button in it (Show in Finder after an export): the message, then the button at its right */
+.toast.toast--act {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  padding-right: var(--space-xs);
+}
+.toast-msg {
+  white-space: nowrap;
+}
+.toast .toast-act {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  height: 28px;
+  padding: 0 var(--space-sm);
+  border: none;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--color-paper) 16%, transparent);
+  color: var(--color-paper);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s;
+}
+.toast .toast-act:hover {
+  background: color-mix(in srgb, var(--color-paper) 26%, transparent);
+}
+.toast .toast-act:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.toast .toast-act .ico {
+  width: 15px;
+  height: 15px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast .toast-act {
+    transition: none;
+  }
+}

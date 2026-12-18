@@ -1,5 +1,6 @@
 import "./Home.css";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { topModal, useStore } from "../store";
 import { caps, ENGINE_LABEL, ENGINE_NAME, ENGINES } from "../lib/caps";
 import { when } from "../lib/time";
@@ -10,8 +11,9 @@ import type { Conn } from "../types";
 import { ConnTile } from "./ConnTile";
 import { EmptyState, QueryChip } from "./EmptyState";
 import { EngineIcon } from "./EngineIcon";
-import { MenuButton, SEP } from "./MenuList";
-import { ChevronRight, ClipboardPaste, Copy, Ellipsis, EllipsisVertical, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
+import { MenuButton, MenuList, SEP } from "./MenuList";
+import { useDismiss } from "../lib/usePopover";
+import { ChevronDown, ChevronRight, ClipboardPaste, Copy, Download, Ellipsis, EllipsisVertical, FileDown, Folder, FolderInput, FolderMinus, FolderPlus, Pencil, Pin, PinOff, PlugZap, Plus, Search, SearchX, Settings2, Shredder, X, ico, icoC } from "./Icon";
 import { basename, COPY, isMac, isMod, isOtherMod, keyLabel } from "../lib/platform";
 
 /** host or folder (gives way with an ellipsis) and the tail that always shows: port and database, or the file name */
@@ -74,6 +76,40 @@ function GroupRename({ initial, onDone }: { initial: string; onDone: (name: stri
       }}
       onBlur={(e) => finish(e.currentTarget.value)}
     />
+  );
+}
+
+/** a connections file ypacapy exported (Export connections), by its name */
+const isConnsFile = (p: string) => p.toLowerCase().endsWith(".ypacapy");
+
+/** Home's Import: a menu of where from, the clipboard (⌘V does the same on Home) or a .ypacapy file. */
+function ImportMenu() {
+  const [open, setOpen] = useState(false);
+  const close = () => setOpen(false);
+  const ref = useDismiss(open, close);
+  useEffect(() => {
+    if (open) ref.current?.querySelector<HTMLButtonElement>(".menu button")?.focus();
+  }, [open, ref]);
+  const st = useStore.getState();
+  return (
+    <div className="menu-anchor" ref={ref}>
+      <button type="button" className="btn home-import" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <FolderInput {...ico} />
+        Import
+        <ChevronDown {...icoC("home-chev")} />
+      </button>
+      {open && (
+        <MenuList
+          label="Import connections"
+          className="home-imp-menu"
+          onDone={close}
+          items={[
+            { label: "From the clipboard", icon: <ClipboardPaste {...ico} />, kbd: keyLabel("⌘V"), run: () => void st.importClipboard() },
+            { label: "From a .ypacapy file…", icon: <FileDown {...ico} />, run: () => void st.importConnsFile() },
+          ]}
+        />
+      )}
+    </div>
   );
 }
 
@@ -142,6 +178,30 @@ export function Home() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // a .ypacapy file dropped on Home imports it, while no dialog is open (CsvImport's own drop runs only on a table tab)
+  useEffect(() => {
+    let gone = false;
+    let off: (() => void) | undefined;
+    getCurrentWebview()
+      .onDragDropEvent(({ payload: e }) => {
+        if (e.type !== "drop") return;
+        const f = e.paths.find(isConnsFile);
+        const s = useStore.getState();
+        if (f && s.view === "home" && !topModal(s)) void s.importConnsFile(f);
+      })
+      .then(
+        (u) => {
+          if (gone) u();
+          else off = u;
+        },
+        () => undefined,
+      );
+    return () => {
+      gone = true;
+      off?.();
+    };
   }, []);
 
   const setFold = (group: string, fold: boolean) => {
@@ -302,7 +362,7 @@ export function Home() {
           {c.lastOpened ? `Opened ${when(c.lastOpened)}` : "Not opened yet"}
         </span>
         <span className="card-actions">
-          {/* every action in one "…": Edit, Duplicate, Pin, Move to group, Remove */}
+          {/* every action in one "…": Edit, Duplicate, Export, Pin, Move to group, Remove */}
           <MenuButton
             label={`More actions for ${c.name}`}
             title="More actions"
@@ -313,6 +373,7 @@ export function Home() {
             items={[
               { label: "Edit connection", icon: <Settings2 {...ico} />, run: () => st.openModal({ kind: "connect", conn: c }) },
               { label: "Duplicate", icon: <Copy {...ico} />, run: () => void st.duplicateConn(c.id) },
+              { label: "Export…", icon: <Download {...ico} />, run: () => st.exportConns([c.id], `Export ${c.name}`) },
               c.pinned ? { label: "Unpin", icon: <PinOff {...ico} />, run: () => void st.setPinned(c.id, false) } : { label: "Pin to top", icon: <Pin {...ico} />, run: () => void st.setPinned(c.id, true) },
               SEP,
               { note: "Move to group" },
@@ -393,10 +454,13 @@ export function Home() {
               </div>
             )}
             {/* shown with no connections too: an import is a quick way to the first one */}
-            <button type="button" className="btn home-import" title={`${keyLabel("⌘V")} on Home does the same`} onClick={() => void st.importClipboard()}>
-              <ClipboardPaste {...ico} />
-              Import from clipboard
-            </button>
+            <ImportMenu />
+            {conns.length > 0 && (
+              <button type="button" className="btn home-export" onClick={() => st.exportConns()}>
+                <Download {...ico} />
+                Export…
+              </button>
+            )}
             {/* with no connections the welcome below has the button */}
             {conns.length > 0 && (
               <button type="button" className="btn btn--primary" onClick={() => st.openModal({ kind: "connect" })}>
@@ -507,6 +571,7 @@ export function Home() {
                         items={[
                           { label: "New connection here", icon: <Plus {...ico} />, run: () => st.openModal({ kind: "connect", group: g }) },
                           { label: "Rename group", icon: <Pencil {...ico} />, run: () => setRenaming(g) },
+                          { label: "Export this group…", icon: <Download {...ico} />, run: () => st.exportConns(list.map((c) => c.id), `Export ${g}`) },
                           ...(live.length ? [{ label: `Close ${live.length} open`, icon: <X {...ico} />, run: () => void st.closeConns(live.map((c) => c.id)) }] : []),
                           SEP,
                           { label: "Ungroup", icon: <FolderMinus {...ico} />, run: () => ungroup(g, list) },

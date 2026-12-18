@@ -40,9 +40,29 @@
   display: flex;
   gap: var(--space-xs);
 }
-/* Import from clipboard: the clipboard in the link colour, so it reads apart from New connection */
-.home-actions .home-import .ico {
+/* Import and Export: their icons in the link colour, so they read apart from New connection */
+.home-actions .home-import .ico,
+.home-actions .home-export .ico {
   color: var(--color-link);
+}
+/* Import's menu: the chevron after the word, quiet; the menu opens from the button's left edge */
+.home-actions .home-import .home-chev {
+  width: 12px;
+  height: 12px;
+  margin-left: 2px;
+  color: var(--color-muted);
+}
+.home-actions .home-imp-menu {
+  left: 0;
+  right: auto;
+}
+/* ⌘V at the right, as the right-click menus show theirs */
+.home-imp-menu kbd {
+  margin-left: auto;
+}
+/* the right-click menus' gap between name and shortcut */
+.home-imp-menu .menu-name {
+  margin-right: var(--space-md);
 }
 .projects {
   display: grid;

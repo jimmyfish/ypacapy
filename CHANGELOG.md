@@ -4,6 +4,10 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+### Added
+
+- **Export and import connections.** Home's Export… writes the connections you tick to a `.ypacapy` file, from the whole list, a group's menu or a card's menu, and the toast's Show in Finder opens its folder. Import is now a menu: From the clipboard (as before, `⌘V`) or From a .ypacapy file…; dropping a `.ypacapy` file on Home or File > Import Connections… does the same. By default only the settings go: no password leaves the keychain. Turn on Put passwords in the file and they're locked with a passphrase for that file only (Argon2id and AES-256-GCM), which ypacapy doesn't keep; change any setting in the file and they won't unlock. Import lists what the file holds before you unlock it, so you can also import without the passwords and type each one at its first connect. A connection already on Home stays unticked, and ticking it adds a copy; nothing on Home is ever replaced. Files a connection points at (a `.sqlite` file, an SSH key) aren't copied: a path that isn't on this Mac gets a warning, and the pencil fixes it before Import.
+
 ## [0.1.8] - 2026-12-17
 
 ### Added

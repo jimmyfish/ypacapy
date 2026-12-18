@@ -8920,7 +8920,9 @@ dependencies = [
 name = "ypacapy"
 version = "0.1.8"
 dependencies = [
+ "aes-gcm",
  "arboard",
+ "argon2",
  "async-trait",
  "aws-config",
  "aws-credential-types",

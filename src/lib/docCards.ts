@@ -22,6 +22,8 @@ const EMPTY: Partial<Record<Field["type"], () => string>> = {
   objectId: hex24,
 };
 
+const escStr = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}'`;
+
 /** a scalar in mongosh's words, from the draft (what is shown when not editing); json: as JSON writes it (Elasticsearch) */
 export function scalarText(f: Field, json?: boolean): string {
   if (f.locked !== undefined) return f.locked;
@@ -29,7 +31,7 @@ export function scalarText(f: Field, json?: boolean): string {
   if (f.orig && f.orig.type === f.type && f.orig.text === f.text && typeOf(f.orig.value) === f.type) return shellInline(f.orig.value);
   switch (f.type) {
     case "string":
-      return `'${f.text}'`;
+      return escStr(f.text);
     case "int64":
       return `Long('${f.text}')`;
     case "decimal128":

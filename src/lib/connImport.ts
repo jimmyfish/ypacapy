@@ -43,6 +43,8 @@ export interface ImportCandidate {
   conn: Partial<Conn>;
   /** undefined or "": no password (a missing key, an empty value, or null) */
   password?: string;
+  /** DynamoDB with temporary keys: the session token, stored in the keychain (never on Conn) */
+  sessionToken?: string;
   /** why there is no password when a key said so: "REDIS_PASSWORD=null means none" */
   passwordNote?: string;
   /** the prefix as written: "DB_", "SOURCE_DB_", "database", "" for a bare URL */
@@ -228,7 +230,7 @@ function awsKeys(r: ImportResult, entries: Entry[]) {
       c.conn.user = id.value.trim();
       c.password = secret.value;
       const token = found.get("Session token");
-      if (token) c.conn.sessionToken = token.value.trim();
+      if (token) c.sessionToken = token.value.trim();
     }
     for (const [to, e] of found) {
       if (c.keys.some((k) => k.key === e.key)) continue;
@@ -259,7 +261,7 @@ function addGroup(r: ImportResult, entries: Entry[], infos: KeyInfo[], bare = fa
 
 /** two candidates that would save as the same connection: engine, every field and the password */
 function sameConn(a: ImportCandidate, b: ImportCandidate): boolean {
-  if (!a.engine || a.engine !== b.engine || (a.password ?? "") !== (b.password ?? "")) return false;
+  if (!a.engine || a.engine !== b.engine || (a.password ?? "") !== (b.password ?? "") || (a.sessionToken ?? "") !== (b.sessionToken ?? "")) return false;
   const ka = Object.keys(a.conn) as (keyof Conn)[];
   const kb = Object.keys(b.conn) as (keyof Conn)[];
   return ka.length === kb.length && ka.every((k) => a.conn[k] === b.conn[k]);
@@ -360,6 +362,8 @@ export interface ReviewKept {
   secret: string | null;
   /** the SSH key passphrase or password that Save stores (sshSecretOf's save): null stores none */
   sshSecret?: string | null;
+  /** DynamoDB's session token that Save stores (connSecret's sessionSave): null stores none */
+  sessionToken?: string | null;
   /** what differs from the clipboard's values, as reviewChanges words it: "Name", "Host" */
   changed: string[];
 }

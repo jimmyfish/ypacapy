@@ -11,6 +11,7 @@ use aes_gcm::{Aes256Gcm, Nonce};
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine as _;
+use futures_util::{StreamExt, TryStreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
 use tauri::State;
@@ -224,8 +225,10 @@ impl Parsed {
     }
 }
 
-/// Whether two connections reach the same thing: the same engine, and for a file-based one the same file, else the
-/// same host, port, database and user (None equals None). Import calls one like that a duplicate.
+/// Whether two connections reach the same thing: the same engine, and each engine's own target fields (file for
+/// SQLite/DuckDB; endpoint, region, profile and user for DynamoDB; cloud_id for Elastic/OpenSearch Cloud; TNS
+/// descriptor for Oracle; named instance for SQL Server; else host, port, database and user). Import calls one like
+/// that a duplicate.
 pub fn same_target(a: &Conn, b: &Conn) -> bool {
     if a.engine != b.engine {
         return false;
@@ -233,7 +236,15 @@ pub fn same_target(a: &Conn, b: &Conn) -> bool {
     if a.engine.file_based() {
         return a.file == b.file;
     }
-    a.host == b.host && a.port == b.port && a.database == b.database && a.user == b.user
+    match a.engine {
+        super::Engine::Dynamodb => a.endpoint == b.endpoint && a.region == b.region && a.aws_profile == b.aws_profile && a.user == b.user,
+        super::Engine::Elasticsearch | super::Engine::Opensearch if a.cloud_id.is_some() || b.cloud_id.is_some() => {
+            a.cloud_id == b.cloud_id && a.user == b.user
+        }
+        super::Engine::Oracle if a.descriptor.is_some() || b.descriptor.is_some() => a.descriptor == b.descriptor && a.user == b.user,
+        super::Engine::Mssql => a.host == b.host && a.port == b.port && a.instance == b.instance && a.database == b.database && a.user == b.user,
+        _ => a.host == b.host && a.port == b.port && a.database == b.database && a.user == b.user,
+    }
 }
 
 /// One connection of a file, as Import lists it
@@ -383,18 +394,21 @@ async fn unlock_off(parsed: Parsed, passphrase: String) -> Result<(Parsed, Secre
 /// The keychain items a connection has, read the way connecting reads them
 async fn secrets_of(id: &str) -> Result<SecretSet, String> {
     let [password, session, ssh] = keychain::secret_accounts(id);
-    Ok(SecretSet { password: keychain::get(&password).await?, session: keychain::get(&session).await?, ssh: keychain::get(&ssh).await? })
+    let (password, session, ssh) = tokio::try_join!(keychain::get(&password), keychain::get(&session), keychain::get(&ssh))?;
+    Ok(SecretSet { password, session, ssh })
 }
 
 /// Export's dialog: which keychain items each connection has
 #[tauri::command]
 pub async fn connection_secrets(ids: Vec<String>) -> Result<Vec<SecretFlags>, String> {
-    let mut out = Vec::with_capacity(ids.len());
-    for id in ids {
-        let s = secrets_of(&id).await?;
-        out.push(SecretFlags { password: s.password.is_some(), ssh: s.ssh.is_some(), session: s.session.is_some(), id });
-    }
-    Ok(out)
+    futures_util::stream::iter(ids)
+        .map(|id| async move {
+            let s = secrets_of(&id).await?;
+            Ok::<_, String>(SecretFlags { password: s.password.is_some(), ssh: s.ssh.is_some(), session: s.session.is_some(), id })
+        })
+        .buffered(8)
+        .try_collect()
+        .await
 }
 
 /// Writes the connections ticked to `path`, in Home's order. With a passphrase their keychain items go in too, locked
@@ -411,10 +425,18 @@ pub async fn export_connections(ids: Vec<String>, passphrase: Option<String>, pa
     let passphrase = passphrase.filter(|p| !p.is_empty());
     let mut secrets = Secrets::new();
     if passphrase.is_some() {
-        for c in &conns {
-            let s = secrets_of(&c.id).await?;
+        let conn_ids: Vec<String> = conns.iter().map(|c| c.id.clone()).collect();
+        let fetched: Vec<(String, SecretSet)> = futures_util::stream::iter(conn_ids)
+            .map(|id| async move {
+                let s = secrets_of(&id).await?;
+                Ok::<_, String>((id, s))
+            })
+            .buffered(8)
+            .try_collect()
+            .await?;
+        for (id, s) in fetched {
             if s != SecretSet::default() {
-                secrets.insert(c.id.clone(), s);
+                secrets.insert(id, s);
             }
         }
     }
@@ -494,8 +516,6 @@ pub async fn import_connections(path: String, picks: Vec<ImportPick>, passphrase
             created_at: Some(now_ms()),
             last_opened: None,
             group: clean_group(c.group.take()),
-            // the session token comes from the file's lock, never from the window
-            session_token: None,
             ..c
         };
         let file = secrets.get(&pick.id).cloned().unwrap_or_default();

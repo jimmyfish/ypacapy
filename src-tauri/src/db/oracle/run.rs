@@ -473,7 +473,7 @@ fn one(c: &Connection, st: &Stmt, w: &Work, stop: &AtomicBool) -> Result<(Answer
     let mut cut = false;
     for row in &mut cursor {
         if stop.load(Ordering::SeqCst) {
-            break;
+            return Err(Halt::Stopped { timeout: false });
         }
         let mut row = row?;
         if set.rows.len() >= cap {

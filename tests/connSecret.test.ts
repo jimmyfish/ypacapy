@@ -7,7 +7,7 @@ import { connSecret, newDraft } from "../src/lib/connDraft";
 import type { Conn, Engine } from "../src/types";
 
 /** the dialog's fields for a connection seeded with `seed` (engine postgres unless it says) */
-const draft = (seed: Partial<Conn> = {}) => newDraft(seed, { color: 1, level: "none" });
+const draft = (seed: Partial<Conn> = {}, sessionToken?: string) => newDraft(seed, { color: 1, level: "none", sessionToken });
 
 /** a saved connection, as an edit opens it */
 const saved = (engine: Engine, more: Partial<Conn> = {}): Conn => ({ id: "c1", name: "saved", engine, color: 1, ...more }) as Conn;
@@ -31,9 +31,9 @@ describe("connSecret: a server's password", () => {
     expect(connSecret(draft(conn), { conn, password: "new" })).toMatchObject({ save: "new", test: "new" });
   });
 
-  test("anything but DynamoDB leaves buildConn's session token alone", () => {
+  test("anything but DynamoDB sends no session token", () => {
     const conn = saved("postgres");
-    expect(connSecret(draft(conn), { conn, password: "pw" }).token).toStrictEqual({});
+    expect(connSecret(draft(conn), { conn, password: "pw" })).toMatchObject({ sessionSave: null, sessionTest: null });
   });
 });
 
@@ -50,48 +50,40 @@ describe("connSecret: a file on this Mac", () => {
 describe("connSecret: DynamoDB", () => {
   test("a new profile keeps no secret and tests without one", () => {
     const s = connSecret(draft({ engine: "dynamodb", awsAuth: "profile" }), { password: "typed" });
-    expect(s).toMatchObject({ save: "", test: null });
-    // a new connection: buildConn's token stands
-    expect(s.token).toStrictEqual({});
+    expect(s).toMatchObject({ save: "", test: null, sessionSave: null, sessionTest: null });
   });
 
-  test("a new access key stores the secret typed", () => {
-    const s = connSecret(draft({ engine: "dynamodb", awsAuth: "keys", sessionToken: "tok" }), { password: "secret" });
-    expect(s).toMatchObject({ save: "secret", test: "secret" });
-    // a new connection: buildConn's token (the one typed) stands
-    expect(s.token).toStrictEqual({});
+  test("a new access key stores the secret and session token typed", () => {
+    const s = connSecret(draft({ engine: "dynamodb", awsAuth: "keys" }, "tok"), { password: "secret" });
+    expect(s).toMatchObject({ save: "secret", test: "secret", sessionSave: "tok", sessionTest: "tok" });
   });
 
   test("an edit from an access key to a profile drops the kept secret and its token", () => {
     const conn = saved("dynamodb", { awsAuth: "keys" });
     const s = connSecret(draft({ ...conn, awsAuth: "profile" }), { conn, password: "" });
-    expect(s).toMatchObject({ save: "", test: null });
-    expect(s.token).toStrictEqual({ sessionToken: "" });
+    expect(s).toMatchObject({ save: "", test: null, sessionSave: "", sessionTest: null });
   });
 
   test("an edit that stays on a profile changes nothing in the keychain", () => {
     const conn = saved("dynamodb", { awsAuth: "profile" });
     const s = connSecret(draft(conn), { conn, password: "" });
-    expect(s.save).toBeNull();
-    expect(s.token).toStrictEqual({ sessionToken: undefined });
+    expect(s).toMatchObject({ save: null, sessionSave: null, sessionTest: null });
   });
 
   test("an edit on an access key: a token typed is sent trimmed", () => {
     const conn = saved("dynamodb", { awsAuth: "keys" });
-    const s = connSecret(draft({ ...conn, sessionToken: "  tok  " }), { conn, password: "" });
-    expect(s).toMatchObject({ save: null, test: null });
-    expect(s.token).toStrictEqual({ sessionToken: "tok" });
+    const s = connSecret(draft(conn, "  tok  "), { conn, password: "" });
+    expect(s).toMatchObject({ save: null, test: null, sessionSave: "tok", sessionTest: "tok" });
   });
 
   test("an edit on an access key: a new secret typed without a token drops the old secret's token", () => {
     const conn = saved("dynamodb", { awsAuth: "keys" });
     const s = connSecret(draft(conn), { conn, password: "new" });
-    expect(s).toMatchObject({ save: "new", test: "new" });
-    expect(s.token).toStrictEqual({ sessionToken: "" });
+    expect(s).toMatchObject({ save: "new", test: "new", sessionSave: "", sessionTest: null });
   });
 
   test("an edit on an access key with neither a token nor a secret typed keeps both", () => {
     const conn = saved("dynamodb", { awsAuth: "keys" });
-    expect(connSecret(draft(conn), { conn, password: "" }).token).toStrictEqual({ sessionToken: undefined });
+    expect(connSecret(draft(conn), { conn, password: "" })).toMatchObject({ sessionSave: null, sessionTest: null });
   });
 });

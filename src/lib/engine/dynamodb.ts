@@ -578,7 +578,7 @@ export const dynamodb: EngineDef = {
     tail: () => "",
     // a profile unless it was saved with an access key; the session token is never read back (the keychain keeps it),
     // so an edit starts it empty: Unchanged
-    draft: (seed) => ({ awsAuth: seed.awsAuth ?? "profile", awsProfile: seed.awsProfile ?? "", region: seed.region ?? "", endpoint: seed.endpoint ?? "", sessionToken: seed.sessionToken ?? "" }),
+    draft: (seed) => ({ awsAuth: seed.awsAuth ?? "profile", awsProfile: seed.awsProfile ?? "", region: seed.region ?? "", endpoint: seed.endpoint ?? "", sessionToken: "" }),
     own: (d) => {
       const keys = d.awsAuth === "keys";
       return {
@@ -586,8 +586,6 @@ export const dynamodb: EngineDef = {
         awsProfile: keys ? undefined : optStr(d.awsProfile),
         // the access key ID is the user; its secret is the password, in the keychain
         user: keys ? optStr(d.user) : undefined,
-        // only travels to Rust (Test, Save), which keeps it in the keychain
-        sessionToken: keys ? optStr(d.sessionToken) : undefined,
         region: optStr(d.region),
         endpoint: optStr(d.endpoint),
       };

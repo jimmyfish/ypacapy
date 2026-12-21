@@ -125,13 +125,26 @@ pub struct Ctx<'a> {
 }
 
 #[derive(Default)]
+struct LostState {
+    conns: HashMap<String, Conn>,
+    /// bumped on every `drop_conn(id)` and `open_connection(id)` so an in-flight heartbeat `reopen` notices a
+    /// lifecycle change while it was opening
+    epochs: HashMap<String, u64>,
+    /// in-flight heartbeat reopens by connection id, cancelled immediately by `drop_conn` or `open_connection`
+    reopening: HashMap<String, CancellationToken>,
+    /// connections whose last lifecycle event was `drop_conn` (cleared by `open_connection` and `lose`), so a
+    /// stale heartbeat `reopen` that finished right as `drop_conn` ran cleans up without killing a newer open
+    closed: HashSet<String>,
+}
+
+#[derive(Default)]
 pub struct DbState {
     /// What every engine keeps open, by its open type and key (each engine's `Kept` impl says what one is: a sqlx
     /// pool per connection and database, one MongoDB client per connection, …)
     opens: kept::Opens,
     runs: std::sync::Mutex<HashMap<String, CancellationToken>>,
     /// connections a run lost (their pools or clients dropped), by id: the heartbeat opens them again
-    lost: std::sync::Mutex<HashMap<String, Conn>>,
+    lost: std::sync::Mutex<LostState>,
 }
 
 // ---------- values: every cell is read as the text the database gives ----------
@@ -277,21 +290,41 @@ impl DbState {
         kept::open::<K>(self, conn, database).await
     }
 
-    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again. `lost` is held
-    /// across the swap, so a heartbeat tick finds the connection open or lost, never neither.
+    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again.
     pub(super) fn lose(&self, conn: &Conn) {
-        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.close_all(&conn.id);
-        lost.insert(conn.id.clone(), conn.clone());
+        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lost.closed.remove(&conn.id);
+        lost.conns.insert(conn.id.clone(), conn.clone());
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {
         driver(conn.engine).reopen(self, conn).await
     }
+    /// The user is opening (or re-opening) the connection: cancel any in-flight heartbeat reopen and mark it not closed
+    /// so a stale heartbeat cannot tear down the newly opened connection.
+    fn begin_open(&self, id: &str) {
+        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        lost.closed.remove(id);
+        lost.conns.remove(id);
+        if let Some(t) = lost.reopening.remove(id) {
+            t.cancel();
+        }
+        let epoch = lost.epochs.entry(id.to_string()).or_insert(0);
+        *epoch = epoch.wrapping_add(1);
+    }
     /// The connection closed (its tab, or Reconnect before opening again): nothing open, and not lost either
     fn drop_conn(&self, id: &str) {
-        let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        lost.remove(id);
+        {
+            let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            lost.conns.remove(id);
+            lost.closed.insert(id.to_string());
+            if let Some(t) = lost.reopening.remove(id) {
+                t.cancel();
+            }
+            let epoch = lost.epochs.entry(id.to_string()).or_insert(0);
+            *epoch = epoch.wrapping_add(1);
+        }
         self.close_all(id);
     }
     /// Drop everything the connection has open, on every engine (only its own has anything), and its SSH tunnel
@@ -312,6 +345,7 @@ pub async fn test_connection(
     conn: Conn,
     password: Option<String>,
     ssh_secret: Option<String>,
+    session_token: Option<String>,
     test_id: Option<String>,
     state: State<'_, DbState>,
 ) -> Result<TestResult, String> {
@@ -327,7 +361,12 @@ pub async fn test_connection(
         }
         None => (CancellationToken::new(), None),
     };
-    let work = console::scope(&conn.id, Who::App, "Test", crate::ssh::test_scope(&conn, ssh_secret, driver(conn.engine).test(&conn, password)));
+    let work = console::scope(
+        &conn.id,
+        Who::App,
+        "Test",
+        crate::conns::session_token_scope(session_token, crate::ssh::test_scope(&conn, ssh_secret, driver(conn.engine).test(&conn, password))),
+    );
     // dropping the attempt closes whatever it had opened
     let out = tokio::select! {
         r = work => r,
@@ -344,6 +383,7 @@ pub async fn open_connection(id: String, database: Option<String>, state: State<
 
 async fn open_connection_in(id: &str, database: Option<String>, state: &DbState) -> Result<OpenInfo, String> {
     let conn = conns::find(id)?;
+    state.begin_open(id);
     // a database its SSH server couldn't reach is said as that, not as the driver's dropped connection
     driver(conn.engine).open_info(state, &conn, &database.unwrap_or_default()).await.map_err(|e| crate::ssh::refusal_or(id, e))
 }
@@ -543,26 +583,66 @@ pub fn start_heartbeat(app: AppHandle) {
             let mut beat = Beat { app: &app, down: &mut down };
             // the ones a run lost: down by definition, so this check is a reconnect. Every reopen at once, each up to
             // BEAT_WAIT; what they found is told after.
-            let lost: Vec<Conn> = state.lost.lock().map(|l| l.values().filter(|c| c.heartbeat.unwrap_or(global)).cloned().collect()).unwrap_or_default();
-            for c in &lost {
+            let lost: Vec<(Conn, u64, CancellationToken)> = state
+                .lost
+                .lock()
+                .map(|mut l| {
+                    let items: Vec<(Conn, u64, CancellationToken)> = l
+                        .conns
+                        .values()
+                        .filter(|c| c.heartbeat.unwrap_or(global))
+                        .map(|c| (c.clone(), l.epochs.get(&c.id).copied().unwrap_or(0), CancellationToken::new()))
+                        .collect();
+                    for (c, _, token) in &items {
+                        if let Some(prev) = l.reopening.insert(c.id.clone(), token.clone()) {
+                            prev.cancel();
+                        }
+                    }
+                    items
+                })
+                .unwrap_or_default();
+            for (c, _, _) in &lost {
                 beat.down.insert(c.id.clone());
                 beat.start(&c.id);
             }
             // the spawned loop has no console scope of its own: one per connection checked
             // each one leaves lost as soon as its own reopen answers: a run that loses it again while the others are
-            // still reopening puts it back, and that stays
-            let reopened = join_all(lost.iter().map(|c| async {
-                let up = matches!(console::scope(&c.id, Who::App, "Heartbeat", tokio::time::timeout(BEAT_WAIT, state.reopen(c))).await, Ok(Ok(())));
-                if up {
-                    if let Ok(mut l) = state.lost.lock() {
-                        l.remove(&c.id);
+            // still reopening puts it back, and that stays. If drop_conn or open_connection runs while reopen is in
+            // flight, token cancels reopen immediately; if reopen finished right as drop_conn ran (and no new open
+            // followed), close_all cleans it up without touching a newer open.
+            let reopened = join_all(lost.iter().map(|(c, epoch, token)| async {
+                let work = console::scope(&c.id, Who::App, "Heartbeat", tokio::time::timeout(BEAT_WAIT, state.reopen(c)));
+                let up = tokio::select! {
+                    biased;
+                    _ = token.cancelled() => None,
+                    r = work => Some(matches!(r, Ok(Ok(())))),
+                };
+                let (stale, should_close) = {
+                    let mut l = state.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let changed = l.epochs.get(&c.id).copied().unwrap_or(0) != *epoch;
+                    if !changed {
+                        l.reopening.remove(&c.id);
+                        if up == Some(true) {
+                            l.conns.remove(&c.id);
+                        }
                     }
+                    (changed, changed && up == Some(true) && l.closed.contains(&c.id))
+                };
+                if stale {
+                    if should_close {
+                        state.close_all(&c.id);
+                    }
+                    return (c.id.clone(), None);
                 }
                 (c.id.clone(), up)
             }))
             .await;
             for (id, up) in reopened {
-                beat.done(&id, Some(up));
+                if let Some(up) = up {
+                    beat.done(&id, Some(up));
+                } else {
+                    beat.down.remove(&id);
+                }
             }
             // every driver's open connections at once
             let checked = join_all(driver::ALL.iter().map(|d| d.heartbeat(&state, global, &beat))).await;
@@ -577,6 +657,8 @@ pub fn start_heartbeat(app: AppHandle) {
 mod fk_tests;
 #[cfg(test)]
 mod host_tests;
+#[cfg(test)]
+mod quality_review_tests;
 #[cfg(test)]
 mod review_live_tests;
 #[cfg(test)]

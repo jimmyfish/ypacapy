@@ -29,3 +29,18 @@ fn no_request_and_a_bad_body() {
     assert!(says.starts_with("The body isn't JSON: "), "{says}");
     assert!(says.ends_with(" at line 2\n{ \"a\" 1 }"), "{says}");
 }
+
+#[test]
+fn triple_quoted_body_keeps_comments_and_method_lines() {
+    let src = "POST _scripts/my_script\n{\n  \"script\": {\n    \"source\": \"\"\"\n// comment line\n# hash comment\nGET /other\nreturn 1;\n\"\"\"\n  }\n}\n";
+    let calls = parsed(src).expect("single request with triple-quoted body");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].req.method, "POST");
+    assert_eq!(calls[0].req.path, "_scripts/my_script");
+    let body: serde_json::Value = serde_json::from_str(calls[0].req.body.as_deref().expect("body")).expect("valid json");
+    let source = body["script"]["source"].as_str().expect("string source");
+    assert!(source.contains("// comment line"), "{source:?}");
+    assert!(source.contains("# hash comment"), "{source:?}");
+    assert!(source.contains("GET /other"), "{source:?}");
+    assert!(source.contains("return 1;"), "{source:?}");
+}

@@ -24,7 +24,7 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
         let work = transaction(&mut c, &TX, req, |c, s| Box::pin(exec(c, s)), DkErr::text);
         // the statement stops between chunks; the session's close (it's dropped after), queued behind it, rolls the
         // rest back
-        timed(timeout_s, &req.token, work, || session.interrupt()).await.map_err(Failed::Run)
+        timed(timeout_s, &req.token, work, || session.interrupt()).await.map(|(a, _)| a).map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }

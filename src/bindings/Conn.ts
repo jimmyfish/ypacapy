@@ -198,11 +198,6 @@ endpoint?: string,
  */
 strongReads?: boolean, 
 /**
- * DynamoDB with keys: the session token of temporary credentials. It only travels from the app to here (Test,
- * Save); Save moves it into the keychain (session_account), so it is never written to connections.toml.
- */
-sessionToken?: string, 
-/**
  * SSH tab: the tunnel this connection goes through; missing = none
  */
 ssh?: SshTunnel, 

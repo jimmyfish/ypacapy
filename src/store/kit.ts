@@ -67,6 +67,41 @@ export const readDone = (ms: number): RunOutcome => ({ kind: "done", sets: [], m
  *  Anything else (a catalog read's words) isn't known to be lost; the heartbeat finds that out. */
 export const lostRead = (e: unknown): boolean => isLost(e) || (!!e && typeof e === "object" && "recover" in e && lostRun(e as RunOutcome));
 
+/**
+ * A tab's background catalog read (DDL, sizes, diagram, schema compare): starts a run the Task manager shows and
+ * Stop/Close can end, drops its answer if a newer run superseded it, marks a lost connection when `connId` is given,
+ * and lands the tab's patch with its done or error outcome.
+ */
+export async function runTabTask<K extends TabKind, R>(
+  { tabOf, patchTab, markLost }: Pick<Ctx, "tabOf" | "patchTab" | "markLost">,
+  opts: {
+    tabId: string;
+    kind: K;
+    text: string;
+    connId?: string;
+    run: () => Promise<R>;
+    apply: (result: R, now: TabOf<K>) => Partial<TabOf<K>>;
+    onError?: (e: unknown) => RunOutcome;
+  },
+): Promise<void> {
+  const { tabId, kind, text, connId, run, apply, onError = failed } = opts;
+  const runId = uid();
+  const t0 = Date.now();
+  patchTab(tabId, kind, { run: { status: "running", runId, startedAt: t0, text } } as Partial<TabOf<K>>);
+  const live = () => {
+    const now = tabOf(tabId, kind);
+    return now?.run.status === "running" && now.run.runId === runId ? now : undefined;
+  };
+  try {
+    const result = await run();
+    const now = live();
+    if (now) patchTab(tabId, kind, { ...apply(result, now), run: { status: "done", runId, outcome: readDone(Date.now() - t0) } } as Partial<TabOf<K>>);
+  } catch (e) {
+    if (connId) markLost(connId, e);
+    if (live()) patchTab(tabId, kind, { run: { status: "done", runId, outcome: onError(e) } } as Partial<TabOf<K>>);
+  }
+}
+
 /** a result set's grid edits not yet saved */
 export const editsAt = (st: Pick<State, "edits">, tabId: string, setIdx: number): Edits | undefined => st.edits[tabId]?.[setIdx];
 

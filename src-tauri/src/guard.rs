@@ -368,6 +368,25 @@ impl Classified {
             .collect()
     }
 
+    /// Each non-empty statement cut of `sql` (the same cuts `split` gives), without re-tokenizing
+    pub fn cut_texts<'a>(&'a self, sql: &'a str) -> Vec<&'a str> {
+        self.cuts.iter().filter(|c| !c.text.is_empty()).map(|c| &sql[c.text.clone()]).collect()
+    }
+
+    /// Each non-empty statement cut of `sql` with whether its last statement answers with rows and whether any
+    /// statement in it is COPY … TO, without re-tokenizing or re-classifying
+    pub fn cut_stmts<'a>(&'a self, sql: &'a str) -> Vec<(&'a str, bool, bool)> {
+        self.cuts
+            .iter()
+            .enumerate()
+            .filter(|(_, cut)| !cut.text.is_empty())
+            .map(|(i, cut)| {
+                let mine = || self.stmts.iter().filter(move |s| s.cut == i);
+                (&sql[cut.text.clone()], mine().next_back().is_some_and(|s| s.rows), mine().any(|s| s.kinds.contains(&Kind::CopyTo)))
+            })
+            .collect()
+    }
+
     /// The text of each statement that answers with rows, in run order: one per result set the run gives back. A
     /// statement runs from where the one before it in its cut ended (its cut's start for the first) to its own end,
     /// the semicolon and blanks before it left off.

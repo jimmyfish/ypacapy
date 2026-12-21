@@ -95,7 +95,7 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   // what the clipboard (or the connection being edited) fills in; a new one's level from Settings › Security (Low when
   // that says Strict but no passphrase is set). A Review starts in the colour the list drew the row in
   const [origin] = useState<ConnDraft>(() => {
-    const d = newDraft(seed, { conn, color: review?.color ?? (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet) });
+    const d = newDraft(seed, { conn, color: review?.color ?? (conns.length % CONN_COLOR_COUNT) + 1, group: initialGroup, imported: !!cand, missing: cand?.missing, level: newConnLevel(settings, passSet), sessionToken: cand?.sessionToken });
     // a connection from a .ypacapy file brings its own security level and Options, as an edit's do
     return fromFile ? { ...d, opts: optionsOf(seed as Conn, d.engine, d.opts.level) } : d;
   });
@@ -221,12 +221,9 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     if (placeholder) setLine({ kind: "mismatch", text: `The URL still says ${SUPABASE_PASSWORD_PLACEHOLDER}. Type the database password in Password, and ypacapy keeps it in the keychain.` });
   };
 
-  // d: the fields to build from, when they're newer than this render's (a test line's fix, then a test). DynamoDB's
-  // session token, on an edit, is what connSecret says
-  const build = (d: ConnDraft = draft): Conn => ({
-    ...buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn }),
-    ...connSecret(d, { conn, password }).token,
-  });
+  // d: the fields to build from, when they're newer than this render's (a test line's fix, then a test)
+  const build = (d: ConnDraft = draft): Conn =>
+    buildConn(d, { id: conn?.id ?? "", tls: d === draft ? tlsNow : tlsOf(d), cloud: cloudOn });
 
   /** Tests the fields as d has them */
   const runTest = (d: ConnDraft = draft) => {
@@ -236,7 +233,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
     const server = serverOf(c);
     // a file opens, DynamoDB signs in, Elastic Cloud's Cloud ID, Oracle's service: the engine's own words (connSpec)
     const text = spec.test?.testing?.(c, server) ?? `Connecting to ${server}`;
-    return void test.run(c, connSecret(d, { conn, password }).test, text, sshFor(d));
+    const secrets = connSecret(d, { conn, password });
+    return void test.run(c, secrets.test, text, sshFor(d), secrets.sessionTest);
   };
 
   // a test line's fix (Oracle's Connect by SID after ORA-12514): the fields change, and the test runs again on them
@@ -275,11 +273,13 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
       // the password as connSecret says (a new connection without one stores none; an edit keeps the keychain's when
       // the field is empty). Save & connect opens it (reconnecting a live session so it picks up the change);
       // Save only stores it, but a live session still reconnects so it runs on what was saved
-      await useStore.getState().saveConn(c, connSecret(draft, { conn, password }).save, {
+      const secrets = connSecret(draft, { conn, password });
+      await useStore.getState().saveConn(c, secrets.save, {
         saved: action === "connect" ? () => useStore.getState().openModal(null) : onClose,
         reconnect: true,
         open: action === "connect",
         sshSecret: sshSecretOf(draft, conn).save,
+        sessionToken: secrets.sessionSave,
       });
     } catch (err) {
       setLine({ kind: "fail", text: errText(err) });
@@ -295,7 +295,8 @@ export function ConnectModal({ conn, group: initialGroup, imported: seedIn, onCl
   const leave = (next: boolean) => {
     if (!review) return;
     test.stop();
-    const kept: ReviewKept | null = changed.length ? { draft, password, conn: build(), secret: connSecret(draft, { password }).save, sshSecret: sshSecretOf(draft).save, changed } : null;
+    const secrets = connSecret(draft, { password });
+    const kept: ReviewKept | null = changed.length ? { draft, password, conn: build(), secret: secrets.save, sshSecret: sshSecretOf(draft).save, sessionToken: secrets.sessionSave, changed } : null;
     onClose();
     review.leave(kept, next);
   };

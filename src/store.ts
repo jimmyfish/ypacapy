@@ -8,7 +8,7 @@ import { parseImport } from "./lib/connImport";
 import { forgetPages, type RestSpec } from "./lib/tabPages";
 import { family } from "./lib/engines";
 import type { Ctx, Modal, State } from "./store/types";
-import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, rereadSchemas, uid, withoutTabs } from "./store/kit";
+import { askDiscardOf, askGuard, docCols, editsIn, failed, isKind, landRun, lostLink, lostRead, lostRunLink, newQuery, rereadSchemas, uid, withoutTabs, withTab } from "./store/kit";
 import { droppedTables, sameOrFresh } from "./lib/treeMerge";
 import { flushSoon, flushWorkspace, restored } from "./store/workspace";
 import { tabActions } from "./store/tabs";
@@ -17,8 +17,8 @@ import { connActions } from "./store/conns";
 import { familyReads, forgetInfoReads, tableActions } from "./store/families";
 import { redisActions, scanInstead } from "./store/redis";
 import { diagramActions } from "./store/diagrams";
-import { sizesActions } from "./store/sizes";
-import { ddlActions } from "./store/ddl";
+import { sizesActions, forgetTableSize } from "./store/sizes";
+import { ddlActions, forgetTableDdl } from "./store/ddl";
 import { compareActions } from "./store/compare";
 import { explainActions } from "./store/explain";
 import { lostRun, type ColumnsEntry, type Conn, type QueryTab, type Session, type Settings, type Tab, type TableTab } from "./types";
@@ -76,6 +76,8 @@ export const useStore = create<State>()((set, get) => {
   const dropTabs: Ctx["dropTabs"] = (ids, also) => {
     forgetPages(ids);
     forgetInfoReads(ids);
+    forgetTableDdl(ids);
+    forgetTableSize(ids);
     set((st) => ({ ...withoutTabs(st, ids), ...also?.(st) }));
   };
   /** a new read replaces the rows the changes were made on: ask first */
@@ -119,6 +121,7 @@ export const useStore = create<State>()((set, get) => {
     loadTree,
   };
   const reads = familyReads(ctx);
+  const schemaReqs = new Map<string, string>();
   let toastTimer: ReturnType<typeof setTimeout> | undefined;
   // how long the toast showing lasts, and whether the pointer holds it
   let toastMs = 3500;
@@ -308,6 +311,7 @@ export const useStore = create<State>()((set, get) => {
       patchSession(id, () => ({ database: db, tree: {}, columns: {} }));
       try {
         const info = await api.openConnection(id, db);
+        if (get().sessions[id]?.database !== db) return;
         const conn = get().conns.find((c) => c.id === id);
         // MySQL and ClickHouse: a database is a schema, so the picked one becomes the open schema too
         const schema = dbIsSchema(conn?.engine) ? db : info.defaultSchema;
@@ -362,10 +366,15 @@ export const useStore = create<State>()((set, get) => {
       const s = get().sessions[id];
       if (!s) return false;
       const { database } = s;
+      const key = `${id}\0${database}\0${schema}`;
+      const req = uid();
+      schemaReqs.set(key, req);
       // a schema already loaded stays on screen while it reads again
       if (s.tree[schema]?.state !== "loaded") patchSession(id, (x) => ({ tree: { ...x.tree, [schema]: { state: "loading" } } }));
-      // the session as the answer lands; one for a database the session has left since (setDatabase) is dropped
+      // the session as the answer lands; one for a database the session has left since (setDatabase), or superseded by
+      // a newer read of the same schema, is dropped
       const landing = () => {
+        if (schemaReqs.get(key) !== req) return undefined;
         const x = get().sessions[id];
         return x?.database === database ? x : undefined;
       };
@@ -373,6 +382,7 @@ export const useStore = create<State>()((set, get) => {
         const fresh = await api.loadSchema(id, database, schema);
         const x = landing();
         if (!x) return true;
+        schemaReqs.delete(key);
         const old = x.tree[schema]?.data;
         // nothing changed changes nothing; a change replaces the schema's data, the tree staying on screen
         const data = old ? sameOrFresh(old, fresh) : fresh;
@@ -388,7 +398,10 @@ export const useStore = create<State>()((set, get) => {
         markLost(id, e);
         // a loaded schema keeps what it had
         const x = landing();
-        if (x && x.tree[schema]?.state !== "loaded") patchSession(id, (y) => ({ tree: { ...y.tree, [schema]: { state: "error", error: errText(e) } } }));
+        if (x) {
+          schemaReqs.delete(key);
+          if (x.tree[schema]?.state !== "loaded") patchSession(id, (y) => ({ tree: { ...y.tree, [schema]: { state: "error", error: errText(e) } } }));
+        }
         return false;
       }
     },
@@ -419,6 +432,7 @@ export const useStore = create<State>()((set, get) => {
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
+      forgetTableDdl(s.tabs.filter((t) => t.kind === "table").map((t) => t.id));
       // a table's DDL read before may be stale too: dropped, so its DDL view reads it again when it shows
       patchSession(id, (x) => ({ columns: {}, tabs: x.tabs.map((t) => (t.kind === "table" && (t.ddl || t.ddlError) ? { ...t, ddl: undefined, ddlError: undefined } : t)) }));
       loadTree(id, "refresh", Object.keys(s.tree));
@@ -461,21 +475,29 @@ export const useStore = create<State>()((set, get) => {
       if (t?.kind !== "query") return;
       // merged: a statement that uses other names doesn't drop the values of the rest
       const all = { ...t.varValues, ...values };
-      patchTab(tabId, "query", { varValues: all });
       const id = t.savedId;
-      if (!id) return;
-      const vars = Object.fromEntries(Object.entries(all).map(([k, v]) => [k, { value: v.value, asTyped: !!v.asTyped }]));
-      set({ saved: get().saved.map((q) => (q.id === id ? { ...q, vars } : q)) });
-      api.saveQueryVars(id, vars).catch((e) => get().showToast(errText(e)));
+      const vars = id ? Object.fromEntries(Object.entries(all).map(([k, v]) => [k, { value: v.value, asTyped: !!v.asTyped }])) : undefined;
+      set((st) => ({
+        ...withTab(st, tabId, "query", (tab) => ({ ...tab, varValues: all })),
+        ...(id && vars ? { saved: st.saved.map((q) => (q.id === id ? { ...q, vars } : q)) } : {}),
+      }));
+      if (id && vars) api.saveQueryVars(id, vars).catch((e) => get().showToast(errText(e)));
     },
 
     openTable(schema, table, opts = {}) {
       const id = get().currentId;
       if (!id) return;
       const s = get().sessions[id];
-      const hit = s.tabs.find((t) => t.kind === "table" && t.schema === schema && t.table === table);
+      const hit = s.tabs.find((t): t is TableTab => t.kind === "table" && t.schema === schema && t.table === table);
       if (hit) {
-        patchSession(id, () => ({ activeTabId: hit.id }));
+        const patch: Partial<TableTab> = {
+          ...(opts.view ? { view: opts.view } : {}),
+          ...(!hit.treeKind && opts.treeKind ? { treeKind: opts.treeKind } : {}),
+        };
+        patchSession(id, (x) => ({
+          activeTabId: hit.id,
+          ...(Object.keys(patch).length ? { tabs: x.tabs.map((t) => (t.id === hit.id && isKind(t, "table") ? { ...t, ...patch } : t)) } : {}),
+        }));
         const where = opts.where;
         if (where === undefined) return;
         // an FK followed to an open tab: its where, from the first page in the table's own order; the where only
@@ -489,8 +511,8 @@ export const useStore = create<State>()((set, get) => {
       }
       // what the tree says it is, where its schema is read: an engine that reads rowids reads them for a table only,
       // so its first page needn't wait for the Info to say
-      const treeKind = s.tree[schema]?.data?.tables.find((x) => x.name === table)?.kind;
-      const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: opts.where ?? "", offset: 0, view: "rows", run: { status: "idle" } };
+      const treeKind = s.tree[schema]?.data?.tables.find((x) => x.name === table)?.kind ?? opts.treeKind;
+      const t: TableTab = { id: uid(), kind: "table", schema, table, ...(treeKind ? { treeKind } : {}), where: opts.where ?? "", offset: 0, view: opts.view ?? "rows", run: { status: "idle" } };
       patchSession(id, (x) => ({ tabs: [...x.tabs, t], activeTabId: t.id }));
       // side by side: a page that needs the Info first (families.ts) waits on this same read, never a second one
       // keepView: the first page doesn't take the tab back to its rows, so Show sizes and Show DDL can open it on theirs

@@ -4,7 +4,7 @@ import { OS } from "../lib/platform";
 import { toConn } from "../lib/connImport";
 import { CONN_COLOR_COUNT } from "../lib/connColors";
 import { newConnLevel } from "../lib/connDefaults";
-import type { Link, Tab } from "../types";
+import type { Link, Session, Tab } from "../types";
 import { emptySession, newQuery, rereadSchemas, tabLoss } from "./kit";
 import { tabSubject } from "./tabKinds";
 import { flushWorkspace, forgetWritten, readWorkspace, restored } from "./workspace";
@@ -32,10 +32,88 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
   /** connections saved after an edit and reconnected: they open on their (maybe changed) default database, not the
    *  one the session had switched to */
   const freshDb = new Set<string>();
+  /** per-connection open generation: incremented on every openConn start and close, so a stale openConn drops its
+   *  result and closes any pool it opened after a close */
+  const openEpochs = new Map<string, number>();
+  const bumpOpen = (id: string) => {
+    const next = (openEpochs.get(id) ?? 0) + 1;
+    openEpochs.set(id, next);
+    return next;
+  };
+
+  /** initial session stub while a connection is opening or reconnecting */
+  const openingStub = (existing: Session | undefined): Session => {
+    // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
+    const link: Link = existing?.info ? "reconnecting" : "connecting";
+    // reconnecting, the tree stays on screen meanwhile: back on the same database it's kept and merged below
+    const kept = existing?.info ? { database: existing.database, tree: existing.tree, expanded: existing.expanded } : {};
+    return { ...emptySession(), ...kept, tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt };
+  };
+
+  /** runs the async workspace restore + openConnection after the connecting stub is in state */
+  const connectSession = async (id: string, existing: Session | undefined, fresh: boolean, epoch: number) => {
+    if (!restored.has(id)) {
+      const ws = await readWorkspace(id);
+      if (openEpochs.get(id) !== epoch) return;
+      patchSession(id, (s) => ({ tabs: [...ws.tabs, ...s.tabs], activeTabId: s.activeTabId ?? ws.active, diagrams: { ...ws.diagrams, ...s.diagrams } }));
+      restored.add(id);
+    }
+    void api.touchConnection(id).then(() => get().refreshConns()).catch(() => {});
+    const opensConsole = readsOf(id).console;
+    try {
+      // a session that was open comes back on the database it was switched to (a re-run after it goes there too)
+      const info = await api.openConnection(id, existing?.info && !fresh ? existing.database || undefined : undefined);
+      if (openEpochs.get(id) !== epoch) {
+        if (!get().sessions[id]) void api.closeConnection(id).catch(() => {});
+        return;
+      }
+      const schema = info.defaultSchema;
+      // a reconnect back on the database it had keeps its tree and what's unfolded; a first open or another
+      // database starts over
+      const same = !!existing?.info && info.database === existing.database;
+      patchSession(id, (s) => ({
+        status: "open",
+        error: undefined,
+        link: "connected",
+        downAt: undefined,
+        info,
+        database: info.database,
+        schema,
+        tree: same ? s.tree : {},
+        columns: {},
+        expanded: same ? s.expanded : schema ? { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } : {},
+        // MongoDB opens on the empty state: nothing is read until a collection is picked. Redis on its console
+        ...(s.tabs.length || !opensConsole
+          ? {}
+          : (() => {
+              const t = newQuery(1);
+              return { tabs: [t], activeTabId: t.id };
+            })()),
+      }));
+      // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own. A kept tree reads its
+      // schemas again, a loaded one merging
+      const s = get().sessions[id];
+      loadTree(id, "open", same && s ? rereadSchemas(s.tree, schema) : schema ? [schema] : []);
+      // pinned table tabs kept from last time read their rows and columns now that the pool is open
+      for (const t of get().sessions[id]?.tabs ?? []) {
+        if (t.kind === "key") {
+          if (t.run.status === "idle") void get().readKey(t.id);
+          continue;
+        }
+        if (t.kind !== "table" || t.run.status !== "idle" || t.info) continue;
+        void get().readTable(t.id);
+        void get().loadTableInfo(t.id);
+      }
+    } catch (e) {
+      if (openEpochs.get(id) !== epoch) return;
+      patchSession(id, (s) => ({ status: "error", error: errText(e), link: "disconnected", downAt: s.downAt ?? Date.now() }));
+    }
+  };
 
   /** the connection's session goes: its pool, everything kept for its tabs (dropTabs: their ids come back when the
    *  workspace is read again, so nothing may wait under them), and its place in the tabs bar */
   const close = async (id: string) => {
+    bumpOpen(id);
     await flushWorkspace(id, get().sessions[id], get().showToast);
     restored.delete(id);
     await api.closeConnection(id).catch(() => {});
@@ -63,8 +141,8 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
         if (!c.engine && !k) continue;
         try {
           // the clipboard has no SSH secret: only a Review can have typed one
-          if (k) await api.saveConnection(k.conn, k.secret ?? "", k.sshSecret ?? null);
-          else await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "", null);
+          if (k) await api.saveConnection(k.conn, k.secret ?? "", k.sshSecret ?? null, k.sessionToken ?? null);
+          else await api.saveConnection(toConn(c, colors?.[i] ?? ((conns.length + i) % CONN_COLOR_COUNT) + 1, level), c.password || "", null, c.sessionToken ?? null);
           saved++;
         } catch (e) {
           errors.push(`${k?.conn.name ?? c.name}: ${errText(e)}`);
@@ -91,7 +169,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     },
 
     async saveConn(c, password, opts = {}) {
-      const saved = await api.saveConnection(c, password, opts.sshSecret ?? null);
+      const saved = await api.saveConnection(c, password, opts.sshSecret ?? null, opts.sessionToken ?? null);
       await get().refreshConns();
       opts.saved?.();
       if (opts.reconnect && get().sessions[saved.id]) {
@@ -113,6 +191,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     async deleteConn(id) {
       // Delete asked first: its tabs go with it, unsaved changes and all
       await get().closeConn(id, true);
+      openEpochs.delete(id);
       forgetWritten(id);
       await connOp(async () => {
         await api.saveWorkspace(id, null);
@@ -132,70 +211,36 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
 
     openConns(ids) {
       if (!ids.length) return;
-      for (const id of ids) void get().openConn(id);
-      set({ currentId: ids[0] });
+      const unique = [...new Set(ids)];
+      const cur = get().sessions;
+      const toOpen: { id: string; existing: Session | undefined; fresh: boolean; epoch: number }[] = [];
+      for (const id of unique) {
+        const existing = cur[id];
+        const fresh = freshDb.delete(id);
+        if (existing && existing.status !== "error") continue;
+        toOpen.push({ id, existing, fresh, epoch: bumpOpen(id) });
+      }
+      set((st) => {
+        const openIds = [...st.openIds, ...unique.filter((id) => !st.openIds.includes(id))];
+        const sessions = toOpen.length ? { ...st.sessions } : st.sessions;
+        for (const item of toOpen) sessions[item.id] = openingStub(item.existing);
+        return { view: "conn", currentId: ids[0], openIds, sessions };
+      });
+      for (const item of toOpen) void connectSession(item.id, item.existing, item.fresh, item.epoch);
     },
 
     async openConn(id, opts = {}) {
-      set((st) => ({ view: "conn", currentId: id, openIds: st.openIds.includes(id) ? st.openIds : [...st.openIds, id] }));
       const existing = get().sessions[id];
       const fresh = freshDb.delete(id);
-      if (existing && existing.status !== "error" && !opts.force) return;
-      // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
-      const link: Link = existing?.info ? "reconnecting" : "connecting";
-      // reconnecting, the tree stays on screen meanwhile: back on the same database it's kept and merged below
-      const kept = existing?.info ? { database: existing.database, tree: existing.tree, expanded: existing.expanded } : {};
-      set((st) => ({ sessions: { ...st.sessions, [id]: { ...emptySession(), ...kept, tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt } } }));
-      if (!restored.has(id)) {
-        const ws = await readWorkspace(id);
-        patchSession(id, (s) => ({ tabs: [...ws.tabs, ...s.tabs], activeTabId: s.activeTabId ?? ws.active, diagrams: { ...ws.diagrams, ...s.diagrams } }));
-        restored.add(id);
-      }
-      void api.touchConnection(id).then(() => get().refreshConns());
-      const opensConsole = readsOf(id).console;
-      try {
-        // a session that was open comes back on the database it was switched to (a re-run after it goes there too)
-        const info = await api.openConnection(id, existing?.info && !fresh ? existing.database || undefined : undefined);
-        const schema = info.defaultSchema;
-        // a reconnect back on the database it had keeps its tree and what's unfolded; a first open or another
-        // database starts over
-        const same = !!existing?.info && info.database === existing.database;
-        patchSession(id, (s) => ({
-          status: "open",
-          error: undefined,
-          link: "connected",
-          downAt: undefined,
-          info,
-          database: info.database,
-          schema,
-          tree: same ? s.tree : {},
-          columns: {},
-          expanded: same ? s.expanded : schema ? { [schema]: true, [`${schema}/tables`]: true, [`${schema}/views`]: true } : {},
-          // MongoDB opens on the empty state: nothing is read until a collection is picked. Redis on its console
-          ...(s.tabs.length || !opensConsole
-            ? {}
-            : (() => {
-                const t = newQuery(1);
-                return { tabs: [t], activeTabId: t.id };
-              })()),
-        }));
-        // the tree's first read: the open schema, Redis's first SCAN, a REST engine's own. A kept tree reads its
-        // schemas again, a loaded one merging
-        const s = get().sessions[id];
-        loadTree(id, "open", same && s ? rereadSchemas(s.tree, schema) : schema ? [schema] : []);
-        // pinned table tabs kept from last time read their rows and columns now that the pool is open
-        for (const t of get().sessions[id]?.tabs ?? []) {
-          if (t.kind === "key") {
-            if (t.run.status === "idle") void get().readKey(t.id);
-            continue;
-          }
-          if (t.kind !== "table" || t.run.status !== "idle" || t.info) continue;
-          void get().readTable(t.id);
-          void get().loadTableInfo(t.id);
-        }
-      } catch (e) {
-        patchSession(id, (s) => ({ status: "error", error: errText(e), link: "disconnected", downAt: s.downAt ?? Date.now() }));
-      }
+      const shouldOpen = !existing || existing.status === "error" || !!opts.force;
+      const epoch = shouldOpen ? bumpOpen(id) : 0;
+      set((st) => ({
+        view: "conn",
+        currentId: id,
+        openIds: st.openIds.includes(id) ? st.openIds : [...st.openIds, id],
+        ...(shouldOpen ? { sessions: { ...st.sessions, [id]: openingStub(existing) } } : {}),
+      }));
+      if (shouldOpen) await connectSession(id, existing, fresh, epoch);
     },
 
     async closeConns(ids, force) {

@@ -2,7 +2,7 @@ import { api, errText } from "../lib/api";
 import { dbIsSchema } from "../lib/caps";
 import { compareSnapshots, defaultTicks, setObjTick, setTick } from "../lib/compare";
 import type { CompareSide, CompareTab, RunOutcome, SchemaSnapshot } from "../types";
-import { failed, isKind, readDone, uid } from "./kit";
+import { failed, isKind, runTabTask, uid } from "./kit";
 import type { Ctx, State } from "./types";
 
 /** "conn / db / schema" of a side, for the script's head (no database part where the engine has none) */
@@ -72,48 +72,37 @@ export const compareActions = ({ get, set, patchSession, tabOf, patchTab, markLo
       const tab = tabOf(tabId, "compare");
       if (!tab?.from) return;
       const { from, to } = tab;
-      // a run like a DDL read: the Task manager shows it, Stop ends it, and a run started since (or a side changed)
-      // drops this one's answer when it lands
-      const runId = uid();
-      const t0 = Date.now();
-      patchTab(tabId, "compare", { run: { status: "running", runId, startedAt: t0, text: `Compare ${to.schema}` } });
-      const live = () => {
-        const now = tabOf(tabId, "compare");
-        return now?.run.status === "running" && now.run.runId === runId;
-      };
-      const read = (s: CompareSide) => api.schemaSnapshot(s.connId, s.database, s.schema);
-      const [f, t] = await Promise.allSettled([read(from), read(to)]);
-      closeUnopened(tabId, [from.connId, to.connId]);
-      // each side's error says whose it is
-      const errs: string[] = [];
-      const fail = (r: PromiseSettledResult<SchemaSnapshot>, s: CompareSide, which: string) => {
-        if (r.status === "fulfilled") return;
-        markLost(s.connId, r.reason);
-        errs.push(`${which} (${connName(s.connId)}): ${errText(r.reason)}`);
-      };
-      fail(f, from, "From");
-      fail(t, to, "To");
-      if (!live()) return;
-      if (f.status !== "fulfilled" || t.status !== "fulfilled") {
-        patchTab(tabId, "compare", { run: { status: "done", runId, outcome: cmpFailed(errs.join("\n")) } });
-        return;
-      }
-      try {
-        const names = { from: sideName(connName(from.connId), from), to: sideName(connName(to.connId), to) };
-        const engine = engineOf(to.connId) ?? engineOf(from.connId);
-        if (!engine) throw new Error("The connection is gone.");
-        // the script changes To, so it names To's schema
-        const result = compareSnapshots(engine, to.schema, f.value, t.value, names);
-        patchTab(tabId, "compare", {
-          result,
-          names,
-          ticked: [...defaultTicks(result)],
-          picked: result.objects[0]?.name,
-          run: { status: "done", runId, outcome: readDone(Date.now() - t0) },
-        });
-      } catch (e) {
-        patchTab(tabId, "compare", { run: { status: "done", runId, outcome: cmpFailed(e) } });
-      }
+      await runTabTask(
+        { tabOf, patchTab, markLost },
+        {
+          tabId,
+          kind: "compare",
+          text: `Compare ${to.schema}`,
+          onError: cmpFailed,
+          async run() {
+            const read = (s: CompareSide) => api.schemaSnapshot(s.connId, s.database, s.schema);
+            const [f, t] = await Promise.allSettled([read(from), read(to)]);
+            closeUnopened(tabId, [from.connId, to.connId]);
+            // each side's error says whose it is
+            const errs: string[] = [];
+            const fail = (r: PromiseSettledResult<SchemaSnapshot>, s: CompareSide, which: string) => {
+              if (r.status === "fulfilled") return;
+              markLost(s.connId, r.reason);
+              errs.push(`${which} (${connName(s.connId)}): ${errText(r.reason)}`);
+            };
+            fail(f, from, "From");
+            fail(t, to, "To");
+            if (f.status !== "fulfilled" || t.status !== "fulfilled") throw errs.join("\n");
+            const names = { from: sideName(connName(from.connId), from), to: sideName(connName(to.connId), to) };
+            const engine = engineOf(to.connId) ?? engineOf(from.connId);
+            if (!engine) throw new Error("The connection is gone.");
+            // the script changes To, so it names To's schema
+            const result = compareSnapshots(engine, to.schema, f.value, t.value, names);
+            return { result, names, ticked: [...defaultTicks(result)], picked: result.objects[0]?.name };
+          },
+          apply: (patch) => patch,
+        },
+      );
     },
 
     setCompareTick(tabId, id, on) {
@@ -152,8 +141,12 @@ export const compareActions = ({ get, set, patchSession, tabOf, patchTab, markLo
       // the open session's own word when it's on that database; else open_connection's (a pool per connection and
       // database: an open session's stays as it is)
       if (s?.status === "open" && s.info && (database === undefined || database === s.database)) return { databases: s.info.databases, schemas: s.info.schemas };
-      const info = await api.openConnection(connId, database);
-      return { databases: info.databases, schemas: info.schemas };
+      try {
+        const info = await api.openConnection(connId, database);
+        return { databases: info.databases, schemas: info.schemas };
+      } finally {
+        closeUnopened("", [connId]);
+      }
     },
   };
 };

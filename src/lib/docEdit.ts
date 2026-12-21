@@ -6,6 +6,7 @@
  * console cannot write back (binary data that is not a UUID, the deprecated types) are locked.
  */
 import { isObj, shellInline, typeOf, type BsonType, type Obj } from "./bson";
+import { mongoColl } from "./mongosh";
 
 /** the types a field can be set to, in the order the type menu lists them */
 export const EDIT_TYPES = ["string", "int32", "int64", "double", "decimal128", "bool", "date", "objectId", "null", "object", "array"] as const;
@@ -115,15 +116,26 @@ export function uncopyable(fields: Field[]): string | null {
 const q = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'").replace(/\n/g, "\\n")}'`;
 const keyText = (k: string) => (/^[A-Za-z_$][\w$]*$/.test(k) ? k : q(k));
 
+const INT32_MIN = -2147483648n;
+const INT32_MAX = 2147483647n;
+const INT64_MIN = -9223372036854775808n;
+const INT64_MAX = 9223372036854775807n;
+
 /** why a field's text is not a value of its type, or null */
 export function invalid(f: Field): string | null {
   if (f.removed || f.locked !== undefined) return null;
   const t = f.text.trim();
   switch (f.type) {
-    case "int32":
-      return /^-?\d+$/.test(t) && Math.abs(Number(t)) <= 2147483647 ? null : "A whole number up to 2,147,483,647";
-    case "int64":
-      return /^-?\d+$/.test(t) && t.replace("-", "").length <= 19 ? null : "A whole number";
+    case "int32": {
+      if (!/^-?\d+$/.test(t)) return "A whole number between -2,147,483,648 and 2,147,483,647";
+      const v = BigInt(t);
+      return v >= INT32_MIN && v <= INT32_MAX ? null : "A whole number between -2,147,483,648 and 2,147,483,647";
+    }
+    case "int64": {
+      if (!/^-?\d+$/.test(t)) return "A 64-bit whole number";
+      const v = BigInt(t);
+      return v >= INT64_MIN && v <= INT64_MAX ? null : "A 64-bit whole number";
+    }
     case "double":
       return t !== "" && Number.isFinite(Number(t)) ? null : "A number";
     case "decimal128":
@@ -243,7 +255,6 @@ export function updateOf(fields: Field[]): { set: [string, string][]; unset: str
 }
 
 const pathText = (p: string) => (/^[A-Za-z_$][\w$]*$/.test(p) ? p : q(p));
-const coll = (name: string) => (/^[A-Za-z_][\w]*$/.test(name) ? `db.${name}` : `db.getCollection(${q(name)})`);
 /** the filter that picks one document: its _id as read */
 export const idFilter = (id: unknown) => `{ _id: ${shellInline(id)} }`;
 
@@ -252,15 +263,15 @@ export function updateCommand(collection: string, id: unknown, fields: Field[]):
   const ops: string[] = [];
   if (set.length) ops.push(`$set: { ${set.map(([p, v]) => `${pathText(p)}: ${v}`).join(", ")} }`);
   if (unset.length) ops.push(`$unset: { ${unset.map((p) => `${pathText(p)}: ''`).join(", ")} }`);
-  return `${coll(collection)}.updateOne(\n  ${idFilter(id)},\n  { ${ops.join(",\n    ")} }\n)`;
+  return `${mongoColl(collection)}.updateOne(\n  ${idFilter(id)},\n  { ${ops.join(",\n    ")} }\n)`;
 }
 
-export const deleteCommand = (collection: string, id: unknown) => `${coll(collection)}.deleteOne(\n  ${idFilter(id)}\n)`;
+export const deleteCommand = (collection: string, id: unknown) => `${mongoColl(collection)}.deleteOne(\n  ${idFilter(id)}\n)`;
 
 /** a duplicate: the draft without _id, top-level fields one to a line */
 export function insertCommand(collection: string, fields: Field[]): string {
   const kept = fields.filter((f) => !f.removed && f.key !== "_id");
-  return `${coll(collection)}.insertOne({\n${kept.map((f) => `  ${keyText(f.key)}: ${literal(f)}`).join(",\n")}\n})`;
+  return `${mongoColl(collection)}.insertOne({\n${kept.map((f) => `  ${keyText(f.key)}: ${literal(f)}`).join(",\n")}\n})`;
 }
 
 /** a copy of a draft as a new document: nothing in it was read, so everything in it is new */

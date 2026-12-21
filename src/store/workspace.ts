@@ -1,5 +1,5 @@
 import { api, errText } from "../lib/api";
-import type { KeyTab, QueryTab, SavedDiagram, Session, Tab, TableTab } from "../types";
+import type { KeyTab, QdFind, QdTab, QueryTab, SavedDiagram, Session, Tab, TableTab } from "../types";
 import { uid } from "./kit";
 
 /**
@@ -8,7 +8,7 @@ import { uid } from "./kit";
  * A table entry has `kind: "table"` and no `sql`, so a build that knows only query tabs skips it.
  */
 type KeptQuery = { kind?: "query"; id: string; title: string; sql: string; savedId?: string; savedFolder?: string; savedSql?: string; pinned?: boolean; fold?: QueryTab["fold"]; varValues?: QueryTab["varValues"] };
-type KeptTable = { kind: "table"; id: string; schema: string; table: string; treeKind?: TableTab["treeKind"]; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"] };
+type KeptTable = { kind: "table"; id: string; schema: string; table: string; treeKind?: TableTab["treeKind"]; where: string; order?: TableTab["order"]; view: TableTab["view"]; pinned?: boolean; project?: string; sort?: string; limit?: string; as?: TableTab["as"]; qd?: QdFind };
 /** Redis: a pinned key tab */
 type KeptKey = { kind: "key"; id: string; key: string; pattern?: string; ascending?: boolean; as?: KeyTab["as"]; pinned?: boolean };
 interface Workspace {
@@ -25,6 +25,36 @@ export const restored = new Set<string>();
 const saveTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const lastWritten = new Map<string, string>();
 
+function keptQd(qd?: QdTab): QdFind | undefined {
+  if (!qd?.find) return undefined;
+  const { mode, point, vector, using, threshold, vectors } = qd.find;
+  return {
+    mode,
+    ...(point ? { point } : {}),
+    ...(vector ? { vector } : {}),
+    ...(using ? { using } : {}),
+    ...(threshold ? { threshold } : {}),
+    ...(vectors ? { vectors: true } : {}),
+  };
+}
+
+function readQd(v: unknown): QdTab | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const q = v as Partial<QdFind>;
+  const mode = q.mode === "similar" || q.mode === "vector" ? q.mode : q.mode === "browse" ? "browse" : null;
+  if (!mode) return undefined;
+  return {
+    find: {
+      mode,
+      ...(typeof q.point === "string" && q.point ? { point: q.point } : {}),
+      ...(typeof q.vector === "string" && q.vector ? { vector: q.vector } : {}),
+      ...(typeof q.using === "string" && q.using ? { using: q.using } : {}),
+      ...(typeof q.threshold === "string" && q.threshold ? { threshold: q.threshold } : {}),
+      ...(q.vectors === true ? { vectors: true } : {}),
+    },
+  };
+}
+
 function workspaceOf(s: Session): string {
   const kept = s.tabs.filter((t) => t.pinned || (t.kind === "query" && (!!t.savedId || t.sql.trim() !== "")));
   const active = kept.find((t) => t.id === s.activeTabId)?.id ?? kept[kept.length - 1]?.id ?? null;
@@ -37,7 +67,7 @@ function workspaceOf(s: Session): string {
         : t.kind === "key"
           ? { kind: "key", id: t.id, key: t.key, pattern: t.pattern || undefined, ascending: t.ascending || undefined, as: t.as, pinned: true }
           : t.kind === "table"
-            ? { kind: "table", id: t.id, schema: t.schema, table: t.table, treeKind: t.treeKind, where: t.where, order: t.order, view: t.view, pinned: true, project: t.project || undefined, sort: t.sort || undefined, limit: t.limit || undefined, as: t.as === "json" ? "json" : undefined }
+            ? { kind: "table", id: t.id, schema: t.schema, table: t.table, treeKind: t.treeKind, where: t.where, order: t.order, view: t.view, pinned: true, project: t.project || undefined, sort: t.sort || undefined, limit: t.limit || undefined, as: t.as === "json" ? "json" : undefined, qd: keptQd(t.qd) }
             : null,
     ).filter((t): t is KeptQuery | KeptTable | KeptKey => t !== null),
     ...(s.diagrams && Object.keys(s.diagrams).length ? { diagrams: s.diagrams } : {}),
@@ -88,6 +118,7 @@ export async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: 
         if (typeof t.schema !== "string" || typeof t.table !== "string" || !t.table) continue;
         const view = t.view === "columns" || t.view === "indexes" || t.view === "size" || t.view === "ddl" ? t.view : "rows";
         const str = (v: unknown) => (typeof v === "string" && v ? { v } : null);
+        const qd = readQd(t.qd);
         tabs.push({
           id: t.id || uid(),
           kind: "table",
@@ -103,6 +134,7 @@ export async function readWorkspace(id: string): Promise<{ tabs: Tab[]; active: 
           ...(str(t.sort) ? { sort: t.sort } : {}),
           ...(str(t.limit) ? { limit: t.limit } : {}),
           ...(t.as === "json" ? { as: "json" as const } : {}),
+          ...(qd ? { qd } : {}),
           ...pinned,
           run: { status: "idle" },
         });

@@ -396,8 +396,8 @@ impl<'a> Parser<'a> {
                     }
                     _ => (None, None),
                 };
-                match (t, i) {
-                    (Some(t), Some(i)) => Ok(Bson::Timestamp(Timestamp { time: t as u32, increment: i as u32 })),
+                match (t.and_then(|v| u32::try_from(v).ok()), i.and_then(|v| u32::try_from(v).ok())) {
+                    (Some(time), Some(increment)) => Ok(Bson::Timestamp(Timestamp { time, increment })),
                     _ => err("Timestamp() takes seconds and an increment", at),
                 }
             }
@@ -463,7 +463,7 @@ fn date(s: &str) -> Option<DateTime> {
         }
     };
     // seconds are optional in mongosh: 2026-10-19T10:00
-    let full = if full.len() >= 16 && full.as_bytes().get(16).is_some_and(|b| !b.is_ascii_digit() && *b != b':') {
+    let full = if full.is_ascii() && full.len() >= 16 && full.as_bytes().get(16).is_some_and(|b| !b.is_ascii_digit() && *b != b':') {
         format!("{}:00{}", &full[..16], &full[16..])
     } else {
         full

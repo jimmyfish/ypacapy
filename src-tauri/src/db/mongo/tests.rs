@@ -1,4 +1,4 @@
-use super::exec::{exec, ExecErr, Out};
+use super::exec::{exec, plan, Out};
 use super::*;
 
 /// A MongoDB to run against, with nothing in it worth keeping: it uses the database ypacapy_test.
@@ -8,10 +8,11 @@ fn conn() -> Conn {
     toml::from_str(&format!("id = \"\"\nname = \"test\"\nengine = \"mongo\"\nhost = \"{host}\"\nconnectTimeout = 5\n")).unwrap()
 }
 
-async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, ExecErr> {
+async fn run(state: &DbState, c: &Conn, src: &str, limit: usize) -> Result<Out, MError> {
     let open = state.open::<MOpen>(c, "").await.unwrap();
     let cmd = shell::parse_command(src).unwrap();
-    exec(&open.client.database("ypacapy_test"), &open.client, &cmd, limit, 0, Duration::from_secs(10)).await
+    let p = plan(&cmd, limit, 0, Duration::from_secs(10)).unwrap();
+    exec(&open.client.database("ypacapy_test"), &open.client, p).await
 }
 
 #[tokio::test]
@@ -42,7 +43,7 @@ async fn console_against_a_server() {
     assert!(m.ddl && m.docs.is_none());
 
     // the server's own error, by its code name
-    let Err(ExecErr::Mongo(e)) = run(&state, &c, "db.orders.find({ s: { $inn: ['paid'] } })", 10).await else { panic!("the server's error") };
+    let Err(e) = run(&state, &c, "db.orders.find({ s: { $inn: ['paid'] } })", 10).await else { panic!("the server's error") };
     assert_eq!(code_name(&e), Some("BadValue"));
 
     let d = run(&state, &c, "db.orders.deleteMany({ s: 'lost' })", 0).await.unwrap();

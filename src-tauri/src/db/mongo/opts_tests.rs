@@ -7,7 +7,7 @@ use mongodb::event::command::CommandEvent;
 use mongodb::event::EventHandler;
 use mongodb::options::ServerAddress;
 
-use super::exec::{exec, ExecErr};
+use super::exec::{exec, plan};
 use super::*;
 
 fn conn_at(host: &str, port: Option<u16>) -> Conn {
@@ -79,10 +79,10 @@ async fn sent(src: &str) -> (Result<(), String>, Vec<Document>) {
     db.collection::<Document>("opts").insert_one(doc! { "n": 1 }).await.expect("a MongoDB at YPACAPY_TEST_MONGO");
     let cmd = shell::parse_command(src).unwrap();
     // the statement timeout is far above the maxTimeMS asked for, so the one sent is the statement's own
-    let r = exec(&db, &client, &cmd, 50, 0, Duration::from_secs(60)).await.map(|_| ()).map_err(|e| match e {
-        ExecErr::Usage(m) => m,
-        ExecErr::Mongo(e) => panic!("{src}: {}", err_text(&e)),
-    });
+    let r = match plan(&cmd, 50, 0, Duration::from_secs(60)) {
+        Ok(p) => exec(&db, &client, p).await.map(|_| ()).map_err(|e| panic!("{src}: {}", err_text(&e))),
+        Err(m) => Err(m),
+    };
     let cmds = seen.lock().unwrap().clone();
     (r, cmds)
 }

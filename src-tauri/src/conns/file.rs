@@ -18,6 +18,12 @@ struct ConnFile {
     connections: Vec<Conn>,
 }
 
+#[derive(Serialize)]
+struct ConnFileRef<'a> {
+    #[serde(rename = "connection")]
+    connections: &'a [Conn],
+}
+
 /// Serialises read-modify-write of connections.toml. An async lock, so a Save holds it across its keychain changes
 /// and the file write: two Saves of one connection never interleave their secrets.
 #[derive(Default)]
@@ -151,25 +157,21 @@ fn to_level(c: &mut Conn, has_pass: bool, app_list: &Option<Vec<String>>) {
 }
 
 /// Writes the file, the only writer of it, and keeps what it wrote as the parsed copy.
-fn store(conns: Vec<Conn>) -> Result<(), String> {
+fn store(mut conns: Vec<Conn>) -> Result<(), String> {
+    for c in &mut conns {
+        c.guard = None;
+        c.pass_protect = false;
+    }
     let p = path()?;
-    let text = toml::to_string_pretty(&ConnFile { connections: conns }).map_err(|e| e.to_string())?;
+    let text = toml::to_string_pretty(&ConnFileRef { connections: &conns }).map_err(|e| e.to_string())?;
     if let Err(e) = write_atomic(&p, &format!("# ypacapy connections. Passwords are in the system keychain, never here.\n\n{text}")) {
         // what is on disk now is unknown: the next find() reads it
         remember(p, Err(()), vec![]);
         return Err(e);
     }
-    match conns_back(&text) {
-        Some(all) => remember(p.clone(), stamp(&p), all),
-        None => remember(p, Err(()), vec![]),
-    }
+    let st = stamp(&p);
+    remember(p, st, conns);
     Ok(())
-}
-
-/// The connections just written, as a read of the file gives them: serialising skips the never-written fields
-/// (session_token, the legacy guard), so the parsed copy is the round trip, not the Vec that went in.
-fn conns_back(text: &str) -> Option<Vec<Conn>> {
-    toml::from_str::<ConnFile>(text).ok().map(|f| f.connections)
 }
 
 /// Every connection changed by `f` and written back, by a caller already holding the lock (a Save, across its
@@ -208,15 +210,5 @@ mod tests {
         to_level(&mut c, true, &None);
         let text = toml::to_string(&c).unwrap();
         assert!(text.contains("level = \"strict\"") && !text.contains("guard") && !text.contains("passProtect"));
-    }
-
-    #[test]
-    fn the_parsed_copy_is_what_a_read_gives() {
-        let mut c: Conn = toml::from_str("id = \"x\"\nname = \"x\"\nengine = \"dynamodb\"\n").unwrap();
-        c.session_token = Some("secret".into());
-        let text = toml::to_string_pretty(&ConnFile { connections: vec![c] }).unwrap();
-        let back = conns_back(&text).unwrap();
-        assert_eq!(back.len(), 1);
-        assert_eq!(back[0].session_token, None);
     }
 }

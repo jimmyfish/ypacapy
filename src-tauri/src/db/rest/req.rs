@@ -104,8 +104,7 @@ pub fn parse_with(src: &str, ex: &Examples) -> Result<Vec<Req>, TextErr> {
     let mut body: Vec<&str> = vec![];
     let finish = |out: &mut Vec<Req>, body: &mut Vec<&str>| -> Result<(), TextErr> {
         let Some(r) = out.last_mut() else { return Ok(()) };
-        let lines: Vec<&str> = body.drain(..).filter(|l| !comment(l)).collect();
-        let text = lines.join("\n");
+        let text = body.drain(..).collect::<Vec<_>>().join("\n");
         if text.trim().is_empty() {
             return Ok(());
         }
@@ -124,19 +123,28 @@ pub fn parse_with(src: &str, ex: &Examples) -> Result<Vec<Req>, TextErr> {
         }
         Ok(())
     };
+    let mut in_triple = false;
     for (n, line) in src.lines().enumerate() {
-        if let Some((method, path)) = method_line(line) {
-            finish(&mut out, &mut body)?;
-            out.push(Req { method, path, body: None, line: n });
-            continue;
-        }
-        if out.is_empty() {
-            if line.trim().is_empty() || comment(line) {
+        if !in_triple {
+            if let Some((method, path)) = method_line(line) {
+                finish(&mut out, &mut body)?;
+                out.push(Req { method, path, body: None, line: n });
                 continue;
             }
-            return Err(TextErr::new(format!("A request starts with a method and a path, such as {}", ex.request), n, None));
+            if out.is_empty() {
+                if line.trim().is_empty() || comment(line) {
+                    continue;
+                }
+                return Err(TextErr::new(format!("A request starts with a method and a path, such as {}", ex.request), n, None));
+            }
+            if comment(line) {
+                continue;
+            }
         }
         body.push(line);
+        if line.matches("\"\"\"").count() % 2 == 1 {
+            in_triple = !in_triple;
+        }
     }
     finish(&mut out, &mut body)?;
     if out.is_empty() {

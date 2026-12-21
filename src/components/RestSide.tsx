@@ -7,8 +7,9 @@ import { copyText } from "../lib/copyText";
 import { qdRowWaits } from "../lib/qdTab";
 import type { EsIndex, LoadStatus, QdCollection, Session } from "../types";
 import { Row, SEP, type MenuItem } from "./SideRow";
-import { Activity, Braces, Camera, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, RefreshCw, Search, SearchX, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
-import { EmptyState, QueryChip } from "./EmptyState";
+import { SideFrame } from "./SideFrame";
+import { Activity, Braces, Camera, ChevronRight, Copy, Eye, EyeOff, Folder, Info, Layers, Link, ListTree, Settings2, Shredder, SquareCode, icoC, ico } from "./Icon";
+import { EmptyState } from "./EmptyState";
 
 /**
  * The sidebars of the engines whose tree is a few flat groups, read in one go: Elasticsearch and OpenSearch
@@ -67,8 +68,7 @@ function flatTree(id: string, session: Session, q: string, words: { count: strin
   };
 }
 
-/** The frame both trees sit in: the head, the filter and Refresh (and any tool of the engine's), the tree's state
- *  lines, its rows, the empty and no-match states, and the footer */
+/** The frame both trees sit in: SideFrame plus the single-shot load/error notes and loaded gate */
 function Frame({
   title,
   filter,
@@ -101,42 +101,23 @@ function Frame({
 }) {
   const what = title.toLowerCase();
   return (
-    <>
-      <div className="side-head">
-        <h2>{title}</h2>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input className="field" placeholder={`Filter ${what}`} aria-label={filterAria} autoComplete="off" spellCheck={false} value={filter} onChange={(e) => setFilter(e.target.value)} />
-        </div>
-        {tools}
-        <button type="button" className="icon-btn icon-btn--outline" title="Read the tree again" aria-label={`Refresh ${what}`} onClick={() => useStore.getState().refreshTree()}>
-          <RefreshCw {...ico} />
-        </button>
-      </div>
-      <div className="tree">
-        {session.status === "opening" && <div className="tree-note">Connecting…</div>}
-        {load?.state === "loading" && !loaded && <div className="tree-note">Reading {what}…</div>}
-        {load?.state === "error" && <div className="tree-note err">{load.error}</div>}
-        {loaded && !nothing && children}
-        {empty}
-        {nothing && (
-          <EmptyState
-            size="sm"
-            tone="match"
-            icon={SearchX}
-            title={
-              <>
-                Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
-              </>
-            }
-            line={nothingLine}
-          />
-        )}
-      </div>
-      {foot && <div className="side-foot">{foot}</div>}
-    </>
+    <SideFrame
+      title={title}
+      filter={filter}
+      onFilter={setFilter}
+      filterPlaceholder={`Filter ${what}`}
+      filterAria={filterAria}
+      tools={tools}
+      refresh={{ title: "Read the tree again", label: `Refresh ${what}`, onClick: () => useStore.getState().refreshTree() }}
+      connecting={session.status === "opening"}
+      noMatch={nothing ? { line: nothingLine } : false}
+      foot={foot}
+    >
+      {load?.state === "loading" && !loaded && <div className="tree-note">Reading {what}…</div>}
+      {load?.state === "error" && <div className="tree-note err">{load.error}</div>}
+      {loaded && !nothing && children}
+      {empty}
+    </SideFrame>
   );
 }
 

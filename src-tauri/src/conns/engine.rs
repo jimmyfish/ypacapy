@@ -41,10 +41,12 @@ pub enum Engine {
 /// How an engine quotes an identifier (a schema or table name written into SQL)
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Quote {
-    /// "name", a " inside doubled: standard SQL, and what every engine but MySQL's reads
+    /// "name", a " inside doubled: standard SQL
     Double,
-    /// `name`, a ` inside doubled: MySQL and MariaDB
+    /// `name`, a ` inside doubled: MySQL, MariaDB and ClickHouse
     Backtick,
+    /// [name], a ] inside doubled: SQL Server
+    Bracket,
 }
 
 impl Quote {
@@ -52,6 +54,7 @@ impl Quote {
         match self {
             Quote::Double => format!("\"{}\"", s.replace('"', "\"\"")),
             Quote::Backtick => format!("`{}`", s.replace('`', "``")),
+            Quote::Bracket => format!("[{}]", s.replace(']', "]]")),
         }
     }
 }
@@ -89,10 +92,10 @@ static MONGO: EngineSpec = EngineSpec { label: "MongoDB", port: 27017, ..SERVER 
 static REDIS: EngineSpec = EngineSpec { label: "Redis", port: 6379, ..SERVER };
 static ELASTICSEARCH: EngineSpec = EngineSpec { label: "Elasticsearch", port: 9200, ..SERVER };
 static OPENSEARCH: EngineSpec = EngineSpec { label: "OpenSearch", ..ELASTICSEARCH };
-static MSSQL: EngineSpec = EngineSpec { label: "SQL Server", port: 1433, ..SERVER };
+static MSSQL: EngineSpec = EngineSpec { label: "SQL Server", port: 1433, quote: Quote::Bracket, ..SERVER };
 static QDRANT: EngineSpec = EngineSpec { label: "Qdrant", port: 6333, ..SERVER };
 static COCKROACH: EngineSpec = EngineSpec { label: "CockroachDB", port: 26257, sqlx: Some(Sqlx::Cockroach), pins_database: true, ..SERVER };
-static CLICKHOUSE: EngineSpec = EngineSpec { label: "ClickHouse", port: 8123, ..SERVER };
+static CLICKHOUSE: EngineSpec = EngineSpec { label: "ClickHouse", port: 8123, quote: Quote::Backtick, ..SERVER };
 static CASSANDRA: EngineSpec = EngineSpec { label: "Cassandra", port: 9042, ..SERVER };
 static DUCKDB: EngineSpec = EngineSpec { label: "DuckDB", file_based: true, port: 5432, ..SERVER };
 // an HTTPS endpoint, never dialled by port: aws-config picks the region's endpoint (or the connection's own)
@@ -211,13 +214,17 @@ mod tests {
     }
 
     #[test]
-    fn two_quoting_styles() {
+    fn quoting_styles() {
         assert_eq!(Engine::Mariadb.quote_ident("a`b"), "`a``b`");
         assert_eq!(Engine::Mysql.quote_ident("x\"y"), "`x\"y`");
+        assert_eq!(Engine::Clickhouse.quote_ident("a`b"), "`a``b`");
+        assert_eq!(Engine::Mssql.quote_ident("a]b"), "[a]]b]");
         assert_eq!(Engine::Postgres.quote_ident("a\"b"), "\"a\"\"b\"");
         assert_eq!(Engine::Oracle.quote_ident("a`b"), "\"a`b\"");
         let backtick: Vec<_> = ALL.into_iter().filter(|e| e.spec().quote == Quote::Backtick).collect();
-        assert_eq!(backtick, [Engine::Mysql, Engine::Mariadb]);
+        assert_eq!(backtick, [Engine::Mysql, Engine::Mariadb, Engine::Clickhouse]);
+        let bracket: Vec<_> = ALL.into_iter().filter(|e| e.spec().quote == Quote::Bracket).collect();
+        assert_eq!(bracket, [Engine::Mssql]);
     }
 
     /// Writes src/bindings/engineFacts.ts beside ts-rs's bindings: each engine's row as the window reads it (its name,

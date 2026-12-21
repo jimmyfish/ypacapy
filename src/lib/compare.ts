@@ -19,6 +19,7 @@ import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 export type CmpSide = "from" | "changed" | "to";
 export type CmpKind = "table" | "view" | "routine" | "enum";
 export type CmpSection = "type" | "table" | "col" | "idx" | "fk" | "view" | "routine" | "cmt" | "drop";
+export type CmpDropKind = "fk" | "idx" | "col" | "view" | "routine" | "table" | "type";
 export interface CmpChange {
   /** stable: "orders:col:coupon_code", "orders:idx:orders_coupon_code_idx", "gift_cards:table" */
   id: string;
@@ -30,6 +31,8 @@ export interface CmpChange {
   reason?: string;
   /** removes something only To has: starts unticked, goes in the Drops section */
   drop: boolean;
+  /** what a drop removes, for ordering drops without parsing id */
+  dropKind?: CmpDropKind;
   /** can fail on the rows To already has (a column becoming not null) */
   warn?: string;
   /** the id of a change this one needs (an index on a new column needs that column's add) */
@@ -200,7 +203,7 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
     } else if (!a && b) {
       const d = { ...draftsOf([b])[0], drop: true };
       const why = !dialect ? noAlterReason(engine) : dialect.noDrop(b, ti, caps(engine).name);
-      ch = { id: `${name}:col:${n}`, obj: name, label: `Drop column ${n}`, section: "drop", drop: true, sql: why ? [] : colSql(cx, name, d), reason: why ?? undefined };
+      ch = { id: `${name}:col:${n}`, obj: name, label: `Drop column ${n}`, section: "drop", drop: true, dropKind: "col", sql: why ? [] : colSql(cx, name, d), reason: why ?? undefined };
       counts.drop++;
     } else if (a && b) {
       const fields = fieldsDiffer(a, b);
@@ -245,7 +248,7 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
     const sql = why ? [] : a && b ? [dropIdx(n), makeIdx(a)] : a ? [makeIdx(a)] : [dropIdx(n)];
     const id = addChange(cx, {
       id: `${name}:idx:${n}`, obj: name, label: `${a && b ? "Change" : a ? "Create" : "Drop"} index ${n}`,
-      section: b && !a ? "drop" : "idx", drop: !a, sql, reason: why, needs: a ? needsOf(idxCols(a.columns)) : undefined,
+      section: b && !a ? "drop" : "idx", drop: !a, dropKind: a ? undefined : "idx", sql, reason: why, needs: a ? needsOf(idxCols(a.columns)) : undefined,
     });
     if (a) counts.idx++;
     else counts.drop++;
@@ -271,7 +274,7 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
     const sql = fkWhy ? [] : a && b ? [dropFk(n), makeFk(a)] : a ? [makeFk(a)] : [dropFk(n)];
     const id = addChange(cx, {
       id: `${name}:fk:${n}`, obj: name, label: `${a && b ? "Change" : a ? "Add" : "Drop"} foreign key ${n}`,
-      section: b && !a ? "drop" : "fk", drop: !a, sql, reason: fkWhy, needs: a ? needsOf(a.from, a.target.table) : undefined,
+      section: b && !a ? "drop" : "fk", drop: !a, dropKind: a ? undefined : "fk", sql, reason: fkWhy, needs: a ? needsOf(a.from, a.target.table) : undefined,
     });
     if (a) counts.fk++;
     else counts.drop++;
@@ -378,7 +381,7 @@ function compareDefs(cx: Ctx, kind: "view" | "routine", from: SnapObject[], to: 
       continue;
     }
     if (a && !b) addChange(cx, { id, obj: name, label: `Create ${k} ${name}`, section: kind, sql: [a.ddl.trim()] });
-    else if (!a && b) addChange(cx, { id, obj: name, label: `Drop ${k} ${name}`, section: "drop", drop: true, sql: [dropObject(cx, k, name)] });
+    else if (!a && b) addChange(cx, { id, obj: name, label: `Drop ${k} ${name}`, section: "drop", drop: true, dropKind: kind, sql: [dropObject(cx, k, name)] });
     else addChange(cx, { id, obj: name, label: `Replace ${name}`, section: kind, sql: replaceable(cx.engine, k) ? [orReplace(a!.ddl.trim())] : [dropObject(cx, k, name), a!.ddl.trim()] });
     objects.push({ name, kind, side: a && b ? "changed" : a ? "from" : "to", summary: "Definition", changes: [id], fromDdl: a?.ddl, toDdl: b?.ddl });
   }
@@ -418,7 +421,7 @@ function compareEnums(cx: Ctx, from: SnapEnum[], to: SnapEnum[], objects: CmpObj
       continue;
     }
     if (!a && b) {
-      addChange(cx, { id, obj: name, label: `Drop type ${name}`, section: "drop", drop: true, sql: [`DROP TYPE ${qn};`] });
+      addChange(cx, { id, obj: name, label: `Drop type ${name}`, section: "drop", drop: true, dropKind: "type", sql: [`DROP TYPE ${qn};`] });
       objects.push({ name, kind: "enum", side: "to", summary: plural(b.values.length, "value"), changes: [id], values: b.values.map((value) => ({ value, removed: true })) });
       continue;
     }
@@ -470,7 +473,7 @@ export function compareSnapshots(engine: Engine, schema: string, from: SchemaSna
     const f = ft.get(name), t = tt.get(name);
     if (!t) continue;
     if (!f) {
-      const id = addChange(cx, { id: `${name}:table`, obj: name, label: `Drop table ${name}`, section: "drop", drop: true, sql: [`DROP TABLE ${qualified(engine, schema, name)};`] });
+      const id = addChange(cx, { id: `${name}:table`, obj: name, label: `Drop table ${name}`, section: "drop", drop: true, dropKind: "table", sql: [`DROP TABLE ${qualified(engine, schema, name)};`] });
       objects.push({ name, kind: "table", side: "to", summary: plural(t.info.columns.length, "column"), changes: [id], toDdl: t.ddl, columns: t.info.columns.map((c) => ({ name: c.name, from: "", to: colText(c, myWire(engine)) })) });
       continue;
     }
@@ -537,13 +540,16 @@ const SECTIONS: [CmpSection, string][] = [
   ["drop", "-- Drops: these take their data with them"],
 ];
 /** drops in an order that can run: keys and indexes before columns, views before the tables under them, types last */
-const DROP_RANK: Record<string, number> = { fk: 0, idx: 1, col: 2, view: 3, routine: 3, table: 4, type: 5 };
-const dropRank = (c: CmpChange) => DROP_RANK[c.id.split(":")[1]] ?? 3;
+const DROP_RANK: Record<CmpDropKind, number> = { fk: 0, idx: 1, col: 2, view: 3, routine: 3, table: 4, type: 5 };
+const dropRank = (c: CmpChange) => {
+  const k = c.dropKind ?? (c.id.startsWith(`${c.obj}:`) ? c.id.slice(c.obj.length + 1).split(":")[0] : c.id.split(":")[1]);
+  return DROP_RANK[k as CmpDropKind] ?? 3;
+};
 
 /** begin/commit where the engine takes DDL in a transaction; null: each statement lands on its own */
 function txOf(e: Engine): [string, string] | null {
   if (pgLike(e) || e === "sqlite" || e === "duckdb") return ["begin;", "commit;"];
-  if (e === "mssql") return ["begin transaction;", "commit;"];
+  if (e === "mssql") return ["set xact_abort on;\nbegin transaction;", "commit;"];
   return null;
 }
 

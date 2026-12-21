@@ -210,8 +210,7 @@ fn hostile_kdf_params() {
 #[test]
 // a DynamoDB session token never goes into the settings, even without passwords
 fn session_token_not_in_settings() {
-    let mut c = conn("events_dyn", "dynamodb", "user = \"AKIAEXAMPLE\"");
-    c.session_token = Some("tok-9f3e7a".into());
+    let c = conn("events_dyn", "dynamodb", "user = \"AKIAEXAMPLE\"\nsessionToken = \"tok-9f3e7a\"");
     let text = write_file(&[c], None, FAST, APP, NOW).unwrap();
     assert!(!text.contains("tok-9f3e7a"));
     assert!(!text.contains("sessionToken"));
@@ -272,4 +271,49 @@ fn import_plan() {
     assert_eq!(missing[2], ["~/x.sqlite"]);
     // the key file, then the CA file; the client cert is here and an empty key path is no path
     assert_eq!(missing[3], ["~/.ssh/legacy", "~/certs/ca.pem"]);
+}
+
+#[test]
+// same_target and import duplicate detection distinguish engine-specific target fields
+fn same_target_engine_specific_fields() {
+    // DynamoDB: endpoint, region, and awsProfile distinguish targets
+    let d_base = conn("dyn_a", "dynamodb", "endpoint = \"http://localhost:8000\"\nregion = \"us-east-1\"\nawsProfile = \"dev\"");
+    let d_same = conn("dyn_same", "dynamodb", "endpoint = \"http://localhost:8000\"\nregion = \"us-east-1\"\nawsProfile = \"dev\"");
+    let d_endpoint = conn("dyn_ep", "dynamodb", "endpoint = \"http://localhost:8001\"\nregion = \"us-east-1\"\nawsProfile = \"dev\"");
+    let d_region = conn("dyn_reg", "dynamodb", "endpoint = \"http://localhost:8000\"\nregion = \"eu-west-1\"\nawsProfile = \"dev\"");
+    let d_profile = conn("dyn_prof", "dynamodb", "endpoint = \"http://localhost:8000\"\nregion = \"us-east-1\"\nawsProfile = \"prod\"");
+    assert!(same_target(&d_base, &d_same));
+    assert!(!same_target(&d_base, &d_endpoint));
+    assert!(!same_target(&d_base, &d_region));
+    assert!(!same_target(&d_base, &d_profile));
+
+    // Elasticsearch Cloud: cloudId distinguishes deployments
+    let es_a = conn("es_a", "elasticsearch", "cloudId = \"prod:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbzpkZWZhdWx0\"");
+    let es_same = conn("es_same", "elasticsearch", "cloudId = \"prod:dXMtZWFzdC0xLmF3cy5mb3VuZC5pbzpkZWZhdWx0\"");
+    let es_b = conn("es_b", "elasticsearch", "cloudId = \"staging:ZXUtd2VzdC0xLmF3cy5mb3VuZC5pbzpkZWZhdWx0\"");
+    assert!(same_target(&es_a, &es_same));
+    assert!(!same_target(&es_a, &es_b));
+
+    // Oracle TNS: descriptor distinguishes targets
+    let ora_a = conn("ora_a", "oracle", "descriptor = \"(DESCRIPTION=(ADDRESS=(HOST=db1)(PORT=1521)))\"\nuser = \"app\"");
+    let ora_same = conn("ora_same", "oracle", "descriptor = \"(DESCRIPTION=(ADDRESS=(HOST=db1)(PORT=1521)))\"\nuser = \"app\"");
+    let ora_b = conn("ora_b", "oracle", "descriptor = \"(DESCRIPTION=(ADDRESS=(HOST=db2)(PORT=1521)))\"\nuser = \"app\"");
+    assert!(same_target(&ora_a, &ora_same));
+    assert!(!same_target(&ora_a, &ora_b));
+
+    // MSSQL named instances: instance distinguishes targets on the same host
+    let ms_a = conn("ms_a", "mssql", "host = \"sql.internal\"\ndatabase = \"shop\"\nuser = \"sa\"\ninstance = \"SQLEXPRESS\"");
+    let ms_same = conn("ms_same", "mssql", "host = \"sql.internal\"\ndatabase = \"shop\"\nuser = \"sa\"\ninstance = \"SQLEXPRESS\"");
+    let ms_b = conn("ms_b", "mssql", "host = \"sql.internal\"\ndatabase = \"shop\"\nuser = \"sa\"\ninstance = \"REPORTING\"");
+    let ms_none = conn("ms_none", "mssql", "host = \"sql.internal\"\ndatabase = \"shop\"\nuser = \"sa\"");
+    assert!(same_target(&ms_a, &ms_same));
+    assert!(!same_target(&ms_a, &ms_b));
+    assert!(!same_target(&ms_a, &ms_none));
+
+    // Import plan flags only true twins as duplicates
+    let home = vec![d_base, es_a, ora_a, ms_a];
+    let file = vec![d_same, d_endpoint, d_region, d_profile, es_b, ora_b, ms_b, ms_none];
+    let rows = plan(&file, &home, &|_| true);
+    let dupes: Vec<_> = rows.iter().map(|r| r.dupe_of.as_deref()).collect();
+    assert_eq!(dupes, [Some("dyn_a"), None, None, None, None, None, None, None]);
 }

@@ -213,7 +213,11 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
 /// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be opened is
 /// a failed connect, every client busy the run's error (SOpen::lease): the run never sent a batch.
 async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
-    let mut lease = open.lease().await?;
+    // Cancel while it waits for a client: nothing ran
+    let mut lease = tokio::select! {
+        l = open.lease() => l?,
+        _ = token.cancelled() => return Ok(Some(Stop::new(Why::Cancel))),
+    };
     let outcome = race(run_batches(&mut lease, batches, cap, g), &token, timeout_s).await;
     if batches.iter().any(|b| b.uses_database) {
         lease.spoil();

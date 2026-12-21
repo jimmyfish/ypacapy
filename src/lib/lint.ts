@@ -8,10 +8,10 @@
  */
 import type { Engine } from "../types";
 import type { RunError } from "../bindings/RunError";
-import { KEYWORDS } from "./dialect";
+import { KEYWORDS, runs } from "./dialect";
 import { caps } from "./caps";
 import { myWire, pgWire, quoteIdent } from "./sql";
-import { closestLabel, distance, enumMistakes, findSchema, findTable, isName, same, sqlName, statements, tableRefs, tokens, unquote, type Ref, type Source, type Tok } from "./complete";
+import { enumOf, findColumn, findSchema, findTable, isName, leftColumn, rightColumn, same, sqlName, statements, tableRefs, tokens, unquote, type Ref, type Source, type Tok } from "./complete";
 
 export type Mistake =
   | { kind: "keyword"; from: number; to: number; word: string; fix: string | null }
@@ -48,6 +48,70 @@ const OP = /^[=<>!+\-*/%|&^~]$/;
 const STOPS = new Set(["from", "limit", "offset", "window", "fetch", "for", "into", "using", "values", "union", "intersect", "except", "minus", "connect", "start", "lock", "with", "settings", "format"]);
 const JOIN_WORDS = new Set(["join", "inner", "left", "right", "full", "outer", "cross", "natural"]);
 const FROM_END = new Set(["where", "group", "order", "having", "limit", "offset", "window", "qualify", "fetch", "for", "union", "intersect", "except", "minus", "returning", "set", "into"]);
+
+/** an edit distance (Damerau-Levenshtein, adjacent swaps count one), case ignored */
+function distance(a: string, b: string): number {
+  a = a.toLowerCase();
+  b = b.toLowerCase();
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++)
+    for (let j = 1; j <= b.length; j++) {
+      const c = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  return d[a.length][b.length];
+}
+
+/** the label closest to value, 2 edits at most and closer than every other; null when none is */
+export function closestLabel(value: string, labels: string[]): string | null {
+  let best: string | null = null;
+  let min = 3;
+  let tie = false;
+  for (const l of labels) {
+    const n = distance(value, l);
+    if (n < min) [best, min, tie] = [l, n, false];
+    else if (n === min) tie = true;
+  }
+  return tie ? null : best;
+}
+
+/** quoted values compared with an enum column (=, <>, !=, in (…)) that aren't one of its labels. from/to cover the
+ *  quotes; fix: the closest label. Only columns already read count: this reads nothing */
+export function enumMistakes(text: string, src: Source): { from: number; to: number; value: string; type: string; fix: string | null }[] {
+  const out: { from: number; to: number; value: string; type: string; fix: string | null }[] = [];
+  if (!text.includes("'")) return out;
+  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
+  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
+  for (const [start, end] of statements(text, keywords)) {
+    const stmt = text.slice(start, end);
+    if (!stmt.includes("'")) continue;
+    const toks = tokens(stmt, keywords);
+    let refs: Ref[] | null = null;
+    let pos = 0;
+    for (const [cls, t] of runs(stmt, keywords)) {
+      const at = pos;
+      pos += t.length;
+      if (cls !== "q-s" || t[0] !== "'" || t.length < 2 || !t.endsWith("'") || t.includes("\n")) continue;
+      let n = toks.findIndex((k) => k.pos >= at);
+      if (n < 0) n = toks.length;
+      const prev = toks[n - 1];
+      const next = toks[n];
+      const cmp = (prev && !stmt.slice(prev.end, at).trim() ? leftColumn(toks, n, named) : null) ?? (next && !stmt.slice(pos, next.pos).trim() ? rightColumn(toks, n, named) : null);
+      if (!cmp) continue;
+      refs ??= tableRefs(toks, src, named, -1);
+      const found = findColumn(src, refs, cmp.qual, cmp.name);
+      const labels = Array.isArray(found) ? null : enumOf(found.col);
+      const value = t.slice(1, -1).replace(/''/g, "'");
+      // MySQL and MariaDB compare an enum's labels ignoring case
+      const loose = myWire(src.engine);
+      if (!labels || Array.isArray(found) || (loose ? labels.some((l) => l.toLowerCase() === value.toLowerCase()) : labels.includes(value))) continue;
+      out.push({ from: start + at, to: start + pos, value, type: found.col.type, fix: closestLabel(value, labels) });
+    }
+  }
+  return out;
+}
 
 /** the word as a keyword, in the case it was typed: FRM → FROM, frm → from, Frm → From */
 function keepCase(word: string, kw: string): string {

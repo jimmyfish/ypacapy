@@ -2,11 +2,7 @@
 //! the server didn't carry out the same way: the statement timeout, a lost connection (`lost_box`), the server's
 //! error (`server_box`).
 
-use std::future::Future;
-use std::pin::pin;
-use std::task::Poll;
-
-use super::exec::{collect, exec, plural_docs, ExecErr, Out};
+use super::exec::{collect, exec, plan, plural_docs, Out};
 use super::find::Find;
 use super::shell::{Command, MongoGuard, MongoKind};
 use super::*;
@@ -33,13 +29,18 @@ struct Session {
     no_server: bool,
 }
 
+/// Why a call didn't run: an argument Capy can't pass, or the server's error
+enum Refusal {
+    Usage(String),
+    Mongo(MError),
+}
+
 impl Steps for MongoSteps {
     type Open = MOpen;
     type Session = Session;
     type Item = Command;
     type Reply = Out;
-    /// an argument Capy can't pass, or the server's error
-    type Refusal = ExecErr;
+    type Refusal = Refusal;
     type Guard = MongoGuard;
     const NOUN: &'static str = "call";
 
@@ -60,7 +61,7 @@ impl Steps for MongoSteps {
             0
         }
     }
-    async fn session(open: &MOpen, begun: &Begun<'_>) -> Result<Session, Fault<ExecErr>> {
+    async fn session(open: &MOpen, begun: &Begun<'_>) -> Result<Session, Fault<Refusal>> {
         let (req, conn) = (&begun.req, begun.conn());
         Ok(Session {
             db: open.client.database(&database_of(conn, req.database.as_deref())),
@@ -71,35 +72,29 @@ impl Steps for MongoSteps {
             no_server: false,
         })
     }
-    /// Console history: the text as typed, one entry. A call Capy refuses is refused before anything is sent, before
-    /// the call first waits: no entry for it, as for the parse and the guard.
-    async fn send(open: &MOpen, s: &mut Session, cmd: &Command, write: bool) -> Result<Out, Fault<ExecErr>> {
+    /// Console history: the text as typed, one entry. A call Capy refuses is refused synchronously by `plan()` before
+    /// anything is sent or logged, as for the parse and the guard.
+    async fn send(open: &MOpen, s: &mut Session, cmd: &Command, write: bool) -> Result<Out, Fault<Refusal>> {
+        let p = plan(cmd, s.row_limit, s.offset, s.max_time).map_err(|m| Fault::Server(Refusal::Usage(m)))?;
         let l = console::sent(s.text.clone()).flag_if(write, console::Flag::Write);
-        let mut work = pin!(exec(&s.db, &open.client, cmd, s.row_limit, s.offset, s.max_time));
-        let r = match std::future::poll_fn(|cx| Poll::Ready(work.as_mut().poll(cx))).await {
-            Poll::Ready(Err(ExecErr::Usage(m))) => return Err(Fault::Server(ExecErr::Usage(m))),
-            Poll::Ready(r) => {
-                logged(l, &r).send();
-                r
-            }
-            Poll::Pending => l.run_with(work, logged).await,
-        };
-        r.map_err(|e| match e {
-            ExecErr::Mongo(e) if timed_out(&e) => Fault::Stopped(Why::Timeout),
-            ExecErr::Mongo(e) if lost(&e) => {
+        l.run_with(exec(&s.db, &open.client, p), logged).await.map_err(|e| {
+            if timed_out(&e) {
+                Fault::Stopped(Why::Timeout)
+            } else if lost(&e) {
                 s.no_server = no_server(&e);
                 Fault::Lost(said(&e))
+            } else {
+                Fault::Server(Refusal::Mongo(e))
             }
-            e => Fault::Server(e),
         })
     }
     fn lost(session: Option<&Session>, conn: &Conn, message: String, _ran: Option<String>) -> RunError {
         lost_box(conn, message, session.is_some_and(|s| s.no_server))
     }
-    async fn refused(_open: &MOpen, _sql: &str, _cmd: &Command, refusal: ExecErr, _ran: Option<String>) -> Ended {
+    async fn refused(_open: &MOpen, _sql: &str, _cmd: &Command, refusal: Refusal, _ran: Option<String>) -> Ended {
         match refusal {
-            ExecErr::Usage(m) => Ended::NotSent(m),
-            ExecErr::Mongo(e) => Ended::Error(server_box(&e)),
+            Refusal::Usage(m) => Ended::NotSent(m),
+            Refusal::Mongo(e) => Ended::Error(server_box(&e)),
         }
     }
     fn shown(_open: &MOpen, _conn: &Conn, _cmd: &Command, _write: bool, out: &Out, _ms: u64) -> Shown {
@@ -121,16 +116,15 @@ impl Steps for MongoSteps {
 }
 
 /// A call's console history entry, once the server answered
-fn logged(l: console::Log, r: &Result<Out, ExecErr>) -> console::Log {
+fn logged(l: console::Log, r: &Result<Out, MError>) -> console::Log {
     match r {
         Ok(out) => l.result(match (out.affected, &out.docs) {
             (Some(n), _) => format!("{n} affected"),
             (None, Some((docs, _))) => console::count(docs.len(), "doc"),
             _ => out.messages.first().cloned().unwrap_or_else(|| "ok".into()),
         }),
-        Err(ExecErr::Mongo(e)) if timed_out(e) => l.cancelled(true),
-        Err(ExecErr::Mongo(e)) => l.err(said(e)),
-        Err(ExecErr::Usage(m)) => l.err(m.clone()),
+        Err(e) if timed_out(e) => l.cancelled(true),
+        Err(e) => l.err(said(e)),
     }
 }
 
@@ -201,7 +195,7 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
     };
     let coll = open.client.database(&database_of(&conn, req.database.as_deref())).collection::<Document>(&req.collection);
     let f = find.on(&coll, max_time(timeout_s));
-    let res = race(async { collect(f.await?, limit as usize).await }, &token, 0).await;
+    let res = race(async { collect(f.await?, limit as usize).await }, &token, MongoSteps::wait_s(timeout_s)).await;
     drop(running);
     let ms = t.elapsed().as_millis() as u64;
     if let Some(text) = text {

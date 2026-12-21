@@ -249,7 +249,7 @@ fn heartbeat_of(conn: &Conn) -> Option<bool> {
 }
 
 /// A connection's open one for `database`, opened on demand and kept for the session. One whose connection was
-/// closed while it opened serves this one use, then gets the engine's close (`close_when_free`).
+/// closed while it opened gets the engine's `closed` immediately (deterministic teardown, matching `close`).
 pub(in crate::db) async fn open<K: Kept>(state: &DbState, conn: &Conn, database: &str) -> Result<Arc<K>, OpenErr> {
     let key = K::key(conn, database).map_err(OpenErr::refused)?;
     let (open, owed) = state
@@ -263,24 +263,9 @@ pub(in crate::db) async fn open<K: Kept>(state: &DbState, conn: &Conn, database:
         })
         .await?;
     if owed {
-        close_when_free(open.clone());
+        K::closed(vec![open.clone()]);
     }
     Ok(open)
-}
-
-/// How often an orphan open is looked at, until nothing but the close holds it
-const FREE_CHECK: Duration = Duration::from_millis(250);
-
-/// An open the connection's close missed (it landed after the close): the engine's `closed` once nothing else holds
-/// it, the calls that got it done with their one use (at once, when nothing does). A run's own client isn't shut
-/// under it (MongoDB's shutdown), and a pool or a session isn't left open (sqlx, SQL Server, Oracle).
-fn close_when_free<K: Kept>(open: Arc<K>) {
-    tauri::async_runtime::spawn(async move {
-        while Arc::strong_count(&open) > 1 {
-            tokio::time::sleep(FREE_CHECK).await;
-        }
-        K::closed(vec![open]);
-    });
 }
 
 /// Open the connection again after a drop: its own database, client or console (a file never is)

@@ -230,7 +230,7 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
     setView({ v: "run" });
     const off = await listen<{ runId: string; done: number }>("edit-progress", ({ payload }) => payload.runId === id && setDone(payload.done)).catch(() => undefined);
     // Strict and locked, or a wrong passphrase: the ask again, with the reason
-    const out = await useStore.getState().applyEdits(connId, { database: session.database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit, runId: id, approval, table });
+    const out = await useStore.getState().applyEdits(connId, { database: session.database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit ?? undefined, runId: id, approval, table });
     off?.();
     if (out.kind === "ask") {
       setView({ v: "map" });

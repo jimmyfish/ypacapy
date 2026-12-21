@@ -34,10 +34,16 @@ pub(crate) const DRIVER: &str = env!("DUCKDB_DRIVER_ID");
 const APP: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = "https://github.com/jimmyfish/ypacapy/releases/download";
 
+enum DriverOp {
+    Idle,
+    Installing(CancellationToken),
+    Removing,
+}
+
 static BASE: OnceLock<PathBuf> = OnceLock::new();
-/// The running install, if any: its token is how driver_cancel stops it. One at a time, since both would write the
-/// same folder.
-static INSTALLING: Mutex<Option<CancellationToken>> = Mutex::new(None);
+/// The running install or remove, if any: its token is how driver_cancel stops an install. One operation at a time,
+/// since install and remove operate on the same folder.
+static OP: Mutex<DriverOp> = Mutex::new(DriverOp::Idle);
 
 /// Set once in setup: where drivers live. Tests pass a temp dir.
 pub fn init(base: PathBuf) {
@@ -356,24 +362,39 @@ fn progress(app: &AppHandle, phase: &'static str, read: u64, total: Option<u64>)
     let _ = app.emit("driver:progress", Progress { name: DUCKDB, phase, read, total });
 }
 
-/// Marks the one install running; clears it however the install ends.
-struct Running;
+/// Marks the one install or remove running; clears it back to Idle however it ends.
+struct OpGuard;
 
-impl Running {
-    fn start() -> Result<(Self, CancellationToken), String> {
-        let mut slot = INSTALLING.lock().unwrap_or_else(|e| e.into_inner());
-        if slot.is_some() {
-            return Err("Already installing DuckDB.".into());
+impl OpGuard {
+    fn start_install() -> Result<(Self, CancellationToken), String> {
+        let mut slot = OP.lock().unwrap_or_else(|e| e.into_inner());
+        match &*slot {
+            DriverOp::Idle => {
+                let token = CancellationToken::new();
+                *slot = DriverOp::Installing(token.clone());
+                Ok((OpGuard, token))
+            }
+            DriverOp::Installing(_) => Err("Already installing DuckDB.".into()),
+            DriverOp::Removing => Err("DuckDB is being removed. Wait for that to finish.".into()),
         }
-        let token = CancellationToken::new();
-        *slot = Some(token.clone());
-        Ok((Running, token))
+    }
+
+    fn start_remove() -> Result<Self, String> {
+        let mut slot = OP.lock().unwrap_or_else(|e| e.into_inner());
+        match &*slot {
+            DriverOp::Idle => {
+                *slot = DriverOp::Removing;
+                Ok(OpGuard)
+            }
+            DriverOp::Installing(_) => Err("DuckDB is installing. Cancel that first.".into()),
+            DriverOp::Removing => Err("Already removing DuckDB.".into()),
+        }
     }
 }
 
-impl Drop for Running {
+impl Drop for OpGuard {
     fn drop(&mut self) {
-        *INSTALLING.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *OP.lock().unwrap_or_else(|e| e.into_inner()) = DriverOp::Idle;
     }
 }
 
@@ -382,7 +403,7 @@ const CANCELLED: &str = "Cancelled.";
 #[tauri::command]
 pub async fn driver_install(app: AppHandle, name: String) -> Result<DriverStatus, String> {
     check_name(&name)?;
-    let (_running, token) = Running::start()?;
+    let (_running, token) = OpGuard::start_install()?;
     let base = base()?;
     let target = target_triple(std::env::consts::ARCH, std::env::consts::OS).ok_or("There's no DuckDB driver for this computer.")?;
     let url = asset_url(APP, DRIVER, &target);
@@ -484,7 +505,7 @@ async fn install(app: &AppHandle, base: &Path, url: &str, archive: &Path, partia
 #[tauri::command]
 pub fn driver_cancel(name: String) -> Result<(), String> {
     check_name(&name)?;
-    if let Some(token) = INSTALLING.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+    if let DriverOp::Installing(token) = &*OP.lock().unwrap_or_else(|e| e.into_inner()) {
         token.cancel();
     }
     Ok(())
@@ -496,9 +517,7 @@ pub async fn driver_remove(name: String) -> Result<DriverStatus, String> {
     if dev_override().is_some() {
         return Err(format!("DuckDB comes from {ENV_OVERRIDE} here, so there's nothing to remove."));
     }
-    if INSTALLING.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
-        return Err("DuckDB is installing. Cancel that first.".into());
-    }
+    let _guard = OpGuard::start_remove()?;
     let dir = duckdb_dir(base()?);
     crate::db::duckdb::stop_all().await;
     if dir.exists() {

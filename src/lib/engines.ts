@@ -9,9 +9,9 @@
 
 import { formatSql } from "./sql";
 import { KEYWORDS, highlightSql } from "./dialect";
-import { highlightMongo, mongoStatementAt } from "./mongosh";
-import { highlightRedis, redisCommandAt } from "./rediscli";
-import { ES_DOCS, esRequestAt, formatEs, highlightEs } from "./esreq";
+import { highlightMongo, mongoSpans, mongoStatementAt } from "./mongosh";
+import { highlightRedis, redisCommandAt, redisSpans } from "./rediscli";
+import { ES_DOCS, esRequestAt, esSpans, formatEs, highlightEs } from "./esreq";
 import type { RestSpec } from "./tabPages";
 import { ES_REST } from "./esTab";
 import { QD_REST } from "./qdTab";
@@ -22,6 +22,9 @@ import { keyLabel } from "./platform";
 import { ES_KINDS, MONGO_KINDS, QD_KINDS, REDIS_KINDS, STATEMENTS, type Conn, type DocFormats, type Engine, type ResultSet } from "../types";
 
 export type Family = "sql" | "mongo" | "redis" | "es" | "qd";
+
+/** A statement's lines in the editor, 0-based: its first code line (where its play button sits) to its last */
+export type Span = { from: number; to: number };
 
 /** The query line's chip for the database when there's none to pick, a family's (FamilySpec.ctx) or an engine's own
  *  (caps' ctx): its title on hover, its text, and how it's drawn: after a / like a path, or as a pill right after the
@@ -87,6 +90,9 @@ export interface FamilySpec {
   /** the text at the cursor ⌘↵ runs, found in JS. Missing: SQL's, which QueryPane asks Rust for (guard::statement_at),
    *  whose split is the one the run uses (Oracle's / lines and PL/SQL blocks, SQL Server's GO) */
   at?: (src: string, cursor: number) => string;
+  /** every statement's lines, in order, for the editor's play buttons; each is what `at` runs with the caret on its
+   *  first line. Missing: SQL's, which the editor asks Rust for, as it does for `at` */
+  spans?: (src: string) => Span[];
   /** Format, where the text has a formatter */
   format?: (src: string, engine: Engine) => string;
   /** the editor completes table and column names */
@@ -152,6 +158,7 @@ const MONGO: FamilySpec = {
   hint: () => ({ title: "Write a query for MongoDB", line: "As in mongosh: db.orders.find({ status: 'paid' }). A find or aggregate without a limit of its own gets the row limit from Settings." }),
   syntax: { highlight: highlightMongo, comment: "//" },
   at: mongoStatementAt,
+  spans: mongoSpans,
   complete: false,
   history: null,
   noTab: "Open a collection from the databases, or start a query.",
@@ -183,6 +190,7 @@ const REDIS: FamilySpec = {
   hint: () => ({ title: "Write a command for Redis", line: "As in redis-cli: HGETALL user:3107. One command per line; # starts a comment." }),
   syntax: { highlight: highlightRedis, comment: "#" },
   at: redisCommandAt,
+  spans: redisSpans,
   complete: false,
   history: null,
   noTab: "Open a table from the schema, or start a query.",
@@ -224,7 +232,7 @@ const restResults = (cards: string): ResultsSpec => ({
 });
 
 /** Elasticsearch, OpenSearch and Qdrant share the console's text (a method line, then a JSON body) */
-const restText = { editor: "Request", unit: "request", timeout: "request", syntax: { highlight: highlightEs, comment: "#" }, at: esRequestAt, format: (src: string) => formatEs(src), complete: false, history: "rest" } as const;
+const restText = { editor: "Request", unit: "request", timeout: "request", syntax: { highlight: highlightEs, comment: "#" }, at: esRequestAt, spans: esSpans, format: (src: string) => formatEs(src), complete: false, history: "rest" } as const;
 
 const ES: FamilySpec = {
   ...restText,

@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, Engine, EsTree, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, OpenInfo, RunOutcome, Rows, Saved, SavedVar, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, EditOutcome, EditRequest, Engine, EsTree, ExplainRequest, FindRequest, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, KeyRequest, OpenInfo, RunOutcome, RunRequest, Saved, SavedVar, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
 import type { EsSearchPage } from "../bindings/EsSearchPage";
 import type { EsSearchReq } from "../bindings/EsSearchReq";
 import type { PassStatus } from "../bindings/PassStatus";
@@ -33,8 +33,8 @@ export const api = {
   unlockConnectionsFile: (path: string, passphrase: string) => invoke<UnlockedSecret[]>("unlock_connections_file", { path, passphrase }),
   /** Import: saves the picked ones as new connections (secrets to the keychain); passphrase null brings no secrets */
   importConnections: (path: string, picks: ImportPick[], passphrase: string | null) => invoke<ImportDone>("import_connections", { path, picks, passphrase }),
-  /** sshSecret: the key passphrase or SSH password; null keeps the keychain's, "" clears it (as password does) */
-  saveConnection: (conn: Conn, password: string | null, sshSecret: string | null) => invoke<Conn>("save_connection", { conn, password, sshSecret }),
+  /** sshSecret: the key passphrase or SSH password; sessionToken: DynamoDB's temporary session token; null keeps the keychain's, "" clears it */
+  saveConnection: (conn: Conn, password: string | null, sshSecret: string | null, sessionToken: string | null = null) => invoke<Conn>("save_connection", { conn, password, sshSecret, sessionToken }),
   deleteConnection: (id: string) => invoke<void>("delete_connection", { id }),
   /** a copy with a new id and the same keychain password; returns the copy */
   duplicateConnection: (id: string) => invoke<Conn>("duplicate_connection", { id }),
@@ -44,8 +44,8 @@ export const api = {
   touchConnection: (id: string) => invoke<void>("touch_connection", { id }),
   setLevel: (id: string, level: SecurityLevel, approval?: Approval) => invoke<void>("set_level", { id, level, approval }),
   /** with testId, cancelQuery(testId) stops the test */
-  /** sshSecret: the typed key passphrase or SSH password; null signs in with the keychain's */
-  testConnection: (conn: Conn, password: string | null, testId?: string, sshSecret: string | null = null) => invoke<TestResult>("test_connection", { conn, password, testId, sshSecret }),
+  /** sshSecret: the typed key passphrase or SSH password; sessionToken: DynamoDB's temporary session token; null signs in with the keychain's */
+  testConnection: (conn: Conn, password: string | null, testId?: string, sshSecret: string | null = null, sessionToken: string | null = null) => invoke<TestResult>("test_connection", { conn, password, testId, sshSecret, sessionToken }),
   /** the SSH tab's Host entry picker: ~/.ssh/config's Host entries (no wildcard patterns); no file = none */
   sshConfigHosts: () => invoke<SshConfigHost[]>("ssh_config_hosts"),
   /** the SSH server's host key, against ~/.ssh/known_hosts; nothing signs in. A network error comes back as Err */
@@ -77,8 +77,7 @@ export const api = {
   /** strong: DynamoDB's Reads on the query line (strongly consistent); undefined: the connection's own default.
    *  rowids: a table page whose first column is the hidden ROWID (its dialect's rowid select), which Rust moves into
    *  the set's rowids */
-  runQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; rows?: Rows; approval?: Approval; history: boolean; label?: string; strong?: boolean; rowids?: boolean }) =>
-    invoke<RunOutcome>("run_query", { req }),
+  runQuery: (req: RunRequest) => invoke<RunOutcome>("run_query", { req }),
   /** the statement at the cursor, as the run splits the text (guard::statement_at): [from, to) in the text's own
    *  (UTF-16) indices; null: there's none there */
   statementAt: (text: string, cursor: number, engine: Engine) => invoke<[number, number] | null>("statement_at", { text, cursor, engine }),
@@ -86,11 +85,9 @@ export const api = {
   /** Explain (T30): the engine's EXPLAIN of one statement, as a run (the guard, Cancel by runId, the timeout, history).
    *  analyze: EXPLAIN ANALYZE, a write's inside a transaction rolled back where the tables can. Rejects with why, in
    *  words, when there's nothing to plan; a server's error is the outcome's */
-  explainQuery: (req: { runId: string; connId: string; database?: string; schema?: string; sql: string; analyze: boolean; approval?: Approval }) =>
-    invoke<ExplainOutcome>("explain_query", { req }),
+  explainQuery: (req: ExplainRequest) => invoke<ExplainOutcome>("explain_query", { req }),
   /** MongoDB's collection tab: find(filter, projection).sort().skip().limit(); boxes are read in Rust first */
-  mongoFind: (req: { runId: string; connId: string; database?: string; collection: string; filter: string; projection: string; sort: string; skip?: number; limit?: number }) =>
-    invoke<RunOutcome>("mongo_find", { req }),
+  mongoFind: (req: FindRequest) => invoke<RunOutcome>("mongo_find", { req }),
   /** MongoDB: countDocuments(filter) on a collection, only when asked; the filter is read in Rust first */
   mongoCount: (id: string, database: string, collection: string, filter: string) => invoke<number>("mongo_count", { id, database, collection, filter }),
   /** MongoDB Info: listCollections and $collStats, once */
@@ -98,7 +95,7 @@ export const api = {
   /** Redis's tree: one SCAN step from cursor ("0" starts over), with TYPE and PTTL for each key, and DBSIZE */
   redisScan: (id: string, cursor: string, pattern?: string) => invoke<ScanPage>("redis_scan", { id, cursor, pattern }),
   /** Redis's key tab: one page, read for the key's type; cursor (hash, set), offset (list, zset) or after (stream) */
-  redisKey: (req: { runId: string; connId: string; key: string; cursor?: string; offset?: number; after?: string; pattern?: string; ascending?: boolean }) => invoke<KeyPage>("redis_key", { req }),
+  redisKey: (req: KeyRequest) => invoke<KeyPage>("redis_key", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
   redisKeyInfo: (id: string, key: string) => invoke<KeyInfo>("redis_key_info", { id, key }),
   /** Elasticsearch: indices (_cat/indices, hidden ones marked), data streams, aliases and the cluster's health */
@@ -132,9 +129,7 @@ export const api = {
   /** Import a CSV (T32): runId lets Stop cancel it and names its `edit-progress` events ({ runId, done }); counts: the
    *  rows each statement adds (null: not a batch of rows), so a statement may change other than one row; afterCommit:
    *  run after the commit (a sequence moved past the imported ids), its failure is afterError, not the outcome's */
-  applyEdits: (req: { connId: string; database?: string; statements: string[]; approval?: Approval; ddl?: boolean; table: string; runId?: string; counts?: (number | null)[]; afterCommit?: string | null }) =>
-    // statement: a failed or missed change, the index of its statement in the request
-    invoke<RunOutcome & { statement?: number; afterError?: string }>("apply_edits", { req }),
+  applyEdits: (req: EditRequest) => invoke<EditOutcome>("apply_edits", { req }),
   /** what the write guard would ask before this SQL runs, without running it; null: it runs as is */
   guardAsk: (connId: string, sql: string) => invoke<Omit<Ask, "kind"> | null>("guard_ask", { connId, sql }),
   passphraseStatus: () => invoke<PassStatus>("passphrase_status"),

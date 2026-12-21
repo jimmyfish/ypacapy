@@ -48,16 +48,25 @@ const EXIT_WAIT: Duration = Duration::from_secs(10);
 /// A file's helper, and its exit to wait for after the last connection lets go of it
 type Held = (Weak<Db>, watch::Receiver<bool>);
 
+/// Per-path slot: serialises opening or restarting one file without holding FILES across waits
+type Slot = Arc<tokio::sync::Mutex<Option<Held>>>;
+
 /// The helpers open in this process, by the file's full path: gone once the last connection on one closes and it exits
-static FILES: LazyLock<tokio::sync::Mutex<HashMap<PathBuf, Held>>> = LazyLock::new(Default::default);
+static FILES: LazyLock<tokio::sync::Mutex<HashMap<PathBuf, Slot>>> = LazyLock::new(Default::default);
 
 /// Settings > Drivers is removing or replacing the helper: every one running is killed and forgotten. Their
 /// connections' next run fails as the driver quitting, and the one after starts the new helper.
 pub async fn stop_all() {
-    let mut files = FILES.lock().await;
-    for (db, _) in files.drain().map(|(_, v)| v) {
-        if let Some(db) = db.upgrade() {
-            db.kill();
+    let slots: Vec<Slot> = {
+        let mut files = FILES.lock().await;
+        files.drain().map(|(_, s)| s).collect()
+    };
+    for slot in slots {
+        let mut guard = slot.lock().await;
+        if let Some((db, _)) = guard.take() {
+            if let Some(db) = db.upgrade() {
+                db.kill();
+            }
         }
     }
 }
@@ -129,8 +138,17 @@ async fn open_db(conn: &Conn) -> Result<Arc<Db>, String> {
 /// The database on `path`, opened `read_only` or not, extensions loading on their own or not
 async fn open_file(path: &Path, read_only: bool, extensions: bool) -> Result<Arc<Db>, String> {
     let key = key_of(path);
-    let mut files = FILES.lock().await;
-    if let Some((db, exited)) = files.get(&key) {
+    let slot = {
+        let mut files = FILES.lock().await;
+        files.retain(|k, s| {
+            k == &key
+                || Arc::strong_count(s) > 1
+                || s.try_lock().map_or(true, |g| g.as_ref().is_some_and(|(db, exited)| db.strong_count() > 0 || !*exited.borrow()))
+        });
+        files.entry(key).or_insert_with(|| Arc::new(tokio::sync::Mutex::new(None))).clone()
+    };
+    let mut held = slot.lock().await;
+    if let Some((db, exited)) = held.as_ref() {
         if let Some(db) = db.upgrade().filter(|d| d.alive()) {
             if db.read_only != read_only {
                 return Err(format!(
@@ -144,9 +162,8 @@ async fn open_file(path: &Path, read_only: bool, extensions: bool) -> Result<Arc
         // the last helper on the file may still be letting go of it: DuckDB's lock is its own until it exits
         let mut exited = exited.clone();
         let _ = tokio::time::timeout(EXIT_WAIT, exited.wait_for(|e| *e)).await;
-        files.remove(&key);
+        *held = None;
     }
-    files.retain(|_, (db, exited)| db.strong_count() > 0 || !*exited.borrow());
     if !path.exists() && read_only {
         return Err(format!("There's no file at {}. Read only opens a file that's there; it never makes one.", path.display()));
     }
@@ -157,7 +174,7 @@ async fn open_file(path: &Path, read_only: bool, extensions: bool) -> Result<Arc
     // DuckDB's words when it won't open, the lock's in plain ones
     db.open(path, read_only, extensions).await.map_err(|e| lock_words(&e, path).unwrap_or(e))?;
     let db = Arc::new(db);
-    files.insert(key, (Arc::downgrade(&db), db.exited.clone()));
+    *held = Some((Arc::downgrade(&db), db.exited.clone()));
     Ok(db)
 }
 

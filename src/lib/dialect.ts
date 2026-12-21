@@ -29,8 +29,16 @@ const TYPES = new Set(
 );
 
 // comment | string (an E'…' one reads \' as a quote, as Postgres does) | dollar-quoted | quoted identifier | number | word | variable (8: `:name` 9 / `${name}` 10) | anything else.
-// lib/vars.ts reads the variables with this same pattern, so the colouring and the run form always agree.
+// lib/vars.ts reads the variables with this same pattern, so the colouring and the run form always agree (SQL Server
+// colours with TOKEN_BRACKET below, whose only difference is [bracketed] names).
 export const TOKEN = /(--[^\n]*|\/\*[\s\S]*?(?:\*\/|$))|(\b[Ee]'(?:[^'\\]|\\[\s\S]|'')*'?|'(?:[^']|'')*'?)|(\$([A-Za-z_]\w*)?\$[\s\S]*?(?:\$\4\$|$))|("(?:[^"]|"")*"?|`[^`]*`?)|(\b\d+(?:\.\d+)?(?:[eE][+-]?\d+)?\b)|([A-Za-z_](?:\w|\$(?!\{))*)|(:([A-Za-z_]\w*)(?![\w.])|\$\{([A-Za-z_]\w*)\})/g;
+/** SQL Server's: TOKEN with [bracketed] names as quoted names too. Only SQL Server's dialect reads it: elsewhere [ … ]
+ *  is an array subscript or a list (PostgreSQL's array[:ids], DuckDB's [1, 2]), and a variable inside it is still one */
+const TOKEN_BRACKET = new RegExp(TOKEN.source.replace('|`[^`]*`?)|', '|`[^`]*`?|\\[(?:[^\\]]|\\]\\])*\\])|'), "g");
+/** the keyword sets of dialects that quote names in [brackets] (sqlDialect makes one of its own for each) */
+const BRACKETS = new WeakSet<ReadonlySet<string>>();
+/** the dialect these keywords are from quotes names in [brackets]: SQL Server */
+export const bracketed = (keywords?: ReadonlySet<string>) => !!keywords && BRACKETS.has(keywords);
 
 /** a `:name` match that isn't a variable: the char before it is ':' or a word char (x::int, arr[1:n], a:b).
  *  The caller goes on from the next char, so the name is read again as a plain word. */
@@ -61,10 +69,11 @@ export function runs(src: string, keywords: ReadonlySet<string> = KEYWORDS): Run
       else if (ch === ";") { depth = 0; sel = [false]; list = -1; want = ""; }
     }
   };
-  TOKEN.lastIndex = 0;
-  for (let m = TOKEN.exec(src); m; m = TOKEN.exec(src)) {
+  const tok = bracketed(keywords) ? TOKEN_BRACKET : TOKEN;
+  tok.lastIndex = 0;
+  for (let m = tok.exec(src); m; m = tok.exec(src)) {
     if (notVar(src, m)) {
-      TOKEN.lastIndex = m.index + 1;
+      tok.lastIndex = m.index + 1;
       continue;
     }
     if (m.index > last) {
@@ -191,8 +200,10 @@ export function sqlDialect(
   d: Pick<SqlDialect, "fold" | "quote"> & Partial<Pick<SqlDialect, "page" | "ordersPages" | "rowid" | "str" | "top">> & { own?: string; literal?: (type: string, v: string) => string | undefined },
 ): SqlDialect {
   const { own, literal: typed, str = sqlStr, top = false, ...rest } = d;
-  const keywords = own ? new Set([...KEYWORDS, ...own.split(" ")]) : KEYWORDS;
-  const highlight = own ? (src: string, cur?: number) => highlightSql(src, cur, keywords) : highlightSql;
+  // a set of its own when it has its own words, or quotes in [brackets] (which runs() tells by the set)
+  const keywords = own || d.quote === "bracket" ? new Set([...KEYWORDS, ...(own ? own.split(" ") : [])]) : KEYWORDS;
+  if (d.quote === "bracket") BRACKETS.add(keywords);
+  const highlight = keywords !== KEYWORDS ? (src: string, cur?: number) => highlightSql(src, cur, keywords) : highlightSql;
   const literal = typed ? (type: string, v: string) => typed(type, v) ?? str(v) : (_type: string, v: string) => str(v);
   return { page: limitOffset, ...rest, str, top, literal, keywords, highlight };
 }

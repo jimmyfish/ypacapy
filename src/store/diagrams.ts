@@ -2,7 +2,7 @@ import { api } from "../lib/api";
 import { positionsOf, withLinked } from "../lib/diagram";
 import { diagramCanSave, diagramKey, diagramLayoutOf, diagramModelOf, diagramViews, mergeDiagram } from "../lib/diagramTab";
 import type { DiagramTab } from "../types";
-import { failed, isKind, readDone, uid } from "./kit";
+import { isKind, runTabTask, uid } from "./kit";
 import type { Ctx, State } from "./types";
 
 /** ER diagrams: open one (saved, or the picker), pick its tables, read their catalog, save the layout. */
@@ -70,23 +70,17 @@ export const diagramActions = ({ get, patchSession, sessionOfTab, tabOf, patchTa
     const have = new Set(opts?.reload ? [] : (tab.data?.tables.filter((t) => t.schema === tab.schema).map((t) => t.name) ?? []));
     const want = tab.tables.filter((n) => !have.has(n));
     if (!want.length) return;
-    // a run like a query's: the Task manager shows it and Close or Stop ends it. A read started since (more picks,
-    // Refresh) reads what this one would have too, so this one's answer is dropped when it lands
-    const runId = uid();
-    const t0 = Date.now();
-    patchTab(tabId, "diagram", { run: { status: "running", runId, startedAt: t0, text: `${tab.schema}: ${want.join(", ")}` } });
-    const live = () => {
-      const now = tabOf(tabId, "diagram");
-      return now?.run.status === "running" && now.run.runId === runId ? now : undefined;
-    };
-    try {
-      const d = await api.schemaDiagram(id, tab.database, tab.schema, want);
-      const now = live();
-      if (now) patchTab(tabId, "diagram", { data: opts?.reload ? d : mergeDiagram(now.data, d), run: { status: "done", runId, outcome: readDone(Date.now() - t0) } });
-    } catch (e) {
-      markLost(id, e);
-      if (live()) patchTab(tabId, "diagram", { run: { status: "done", runId, outcome: failed(e) } });
-    }
+    await runTabTask(
+      { tabOf, patchTab, markLost },
+      {
+        tabId,
+        kind: "diagram",
+        connId: id,
+        text: `${tab.schema}: ${want.join(", ")}`,
+        run: () => api.schemaDiagram(id, tab.database, tab.schema, want),
+        apply: (d, now) => ({ data: opts?.reload ? d : mergeDiagram(now.data, d) }),
+      },
+    );
   },
 
   saveDiagram(tabId, view) {
@@ -100,7 +94,9 @@ export const diagramActions = ({ get, patchSession, sessionOfTab, tabOf, patchTa
     if (!model || !diagramCanSave(tab, saved)) return;
     const positions = Object.fromEntries(positionsOf(diagramLayoutOf(tab, model, saved)));
     const v = view ?? diagramViews.get(tabId)?.current ?? tab.view ?? { x: 0, y: 0, k: 1 };
-    patchSession(id, (x) => ({ diagrams: { ...x.diagrams, [key]: { tables: [...tab.tables], positions, view: v, detail: tab.detail, at: Date.now() } } }));
-    patchTab(tabId, "diagram", { moves: {}, auto: undefined, baseline: undefined, view: v });
+    patchSession(id, (x) => ({
+      diagrams: { ...x.diagrams, [key]: { tables: [...tab.tables], positions, view: v, detail: tab.detail, at: Date.now() } },
+      tabs: x.tabs.map((t) => (t.id === tabId && isKind(t, "diagram") ? { ...t, moves: {}, auto: undefined, baseline: undefined, view: v } : t)),
+    }));
   },
 });

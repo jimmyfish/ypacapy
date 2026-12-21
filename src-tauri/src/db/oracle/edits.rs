@@ -37,11 +37,11 @@ pub async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> Result<E
         let mut on = (s.clone(), stop.clone());
         let work = transaction(&mut on, &TX, req, |on, sql| Box::pin(exec(on.0.clone(), on.1.clone(), sql.to_string())), |e: &OrErr| e.to_string());
         let out = timed(open, &s, &stop, &req.token, timeout_s, work).await;
-        if out.is_err() {
+        if !matches!(&out, Ok((_, true))) {
             s.spoil();
         }
         drop(calls);
-        out.map_err(Failed::Run)
+        out.map(|(a, _)| a).map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[])).await
 }
@@ -56,15 +56,15 @@ async fn timed(
     stop: &AtomicBool,
     token: &CancellationToken,
     timeout_s: u64,
-    work: impl Future<Output = Result<Applied<OrErr>, OrErr>>,
-) -> Result<Applied<OrErr>, OrErr> {
+    work: impl Future<Output = Result<(Applied<OrErr>, bool), OrErr>>,
+) -> Result<(Applied<OrErr>, bool), OrErr> {
     match stop_blocking(&open.sessions, s, work, stop, token, timeout_s).await {
         Ok(r) => r,
-        Err((_, _, Some(Ok(done @ Applied::Done(..))))) => Ok(done),
+        Err((_, _, Some(Ok(done @ (Applied::Done(..), _))))) => Ok(done),
         Err((stopped, how, _)) => {
             // the calls still waiting are told as cancelled or timed out
             console::stopped(stopped.timed_out());
-            Ok(Applied::Stopped(if matches!(how, Stopping::Shut) { stopped.closing() } else { stopped }))
+            Ok((Applied::Stopped(if matches!(how, Stopping::Shut) { stopped.closing() } else { stopped }), false))
         }
     }
 }

@@ -13,13 +13,13 @@ pub(in crate::db) async fn apply(open: &Open, req: &EditRequest, timeout_s: u64)
         on_pool!(&open.pool, p => {
             let mut c = Settled { c: p.acquire().await?, settled: false };
             let out = transaction(&mut c, &TX, req, |c, s| c.c.changed(s), err_text).await;
-            // a commit or a rollback that ran leaves the connection clean; anything else (an error on begin or
-            // commit, the timeout dropping this) closes it, which ends the transaction on the server
-            c.settled = out.is_ok();
+            // a commit or a rollback that succeeded leaves the connection clean; anything else (an error on begin or
+            // commit, a failed rollback, the timeout dropping this) closes it, which ends the transaction on the server
+            c.settled = matches!(&out, Ok((_, true)));
             out
         })
     };
-    timed(timeout_s, &req.token, work, || {}).await
+    timed(timeout_s, &req.token, work, || {}).await.map(|(a, _)| a)
 }
 
 /// A pooled connection a save's transaction runs on: closed instead of going back to the pool unless the

@@ -7,9 +7,8 @@
 
 use std::time::Duration;
 
-use super::exec::{exec, ExecErr};
+use super::exec::plan;
 use super::shell::{parse_command, parse_value, DbCall, Method, MongoGuard, Read};
-use super::*;
 use crate::db::kinds::{self, WriteKind};
 
 // ---------- adapters ----------
@@ -36,12 +35,9 @@ async fn refusal(src: &str) -> String {
         Ok(c) => c,
         Err(e) => return e.message,
     };
-    let client = Client::with_options(ClientOptions::parse("mongodb://127.0.0.1:1/").await.unwrap()).unwrap();
-    let db = client.database("ypacapy_test");
-    match exec(&db, &client, &cmd, 50, 0, Duration::from_secs(1)).await {
-        Err(ExecErr::Usage(m)) => m,
-        Err(ExecErr::Mongo(e)) => panic!("{src}: reached for the server: {e}"),
-        Ok(_) => panic!("{src}: ran"),
+    match plan(&cmd, 50, 0, Duration::from_secs(1)) {
+        Err(m) => m,
+        Ok(_) => panic!("{src}: planned without refusal"),
     }
 }
 
@@ -202,4 +198,23 @@ fn a_statement_error_at_the_start() {
         e.says(src),
         "Capy runs one statement at a time. Select the one to run, or remove the rest at line 2, column 14\ndb.a.find(); db.b.find()\n             ^"
     );
+}
+
+#[test]
+fn isodate_non_ascii_returns_parse_error_without_panicking() {
+    // >= 16 bytes with a multi-byte UTF-8 character straddling byte index 16
+    assert!(parse_value(r#"ISODate("2026-01-01éééééé")"#).is_err());
+    assert!(parse_value(r#"ISODate("日本語テスト文字列")"#).is_err());
+}
+
+#[test]
+fn timestamp_out_of_range_returns_parse_error() {
+    assert!(parse_value("Timestamp(-1, 0)").is_err());
+    assert!(parse_value("Timestamp(5000000000, 0)").is_err());
+    assert!(parse_value("Timestamp(0, -1)").is_err());
+    assert!(parse_value("Timestamp(0, 5000000000)").is_err());
+    assert!(parse_value("Timestamp({ t: -1, i: 0 })").is_err());
+    assert!(parse_value("Timestamp({ t: 5000000000, i: 0 })").is_err());
+    assert!(parse_value("Timestamp(0, 1)").is_ok());
+    assert!(parse_value("Timestamp(4294967295, 1)").is_ok());
 }

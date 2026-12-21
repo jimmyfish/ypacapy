@@ -326,29 +326,37 @@ pub(in crate::db) fn build_info(cols: Vec<ColRow>, indexes: Vec<TableIndex>, for
 }
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct RunRequest {
     pub(in crate::db) run_id: String,
     pub(in crate::db) conn_id: String,
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) database: Option<String>,
     /// PostgreSQL: the schema picked in the query line (search_path for this run)
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) schema: Option<String>,
     pub(in crate::db) sql: String,
     /// how the run reads rows; missing: as written
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Rows>", optional))]
     pub(in crate::db) rows: Rows,
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) approval: Option<Approval>,
     /// record the run in history (the console does; table reads do not)
     pub(in crate::db) history: bool,
     /// the console history's label for this run ("orders · Rows" from a table tab); "Console" or "Query" when absent
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) label: Option<String>,
     /// DynamoDB: the query line's Reads, strongly consistent or not; missing = the connection's own (strong_reads)
     #[serde(default)]
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) strong: Option<bool>,
     /// a table tab's page whose first column is the hidden ROWID (Oracle, a table without a key): it goes to the
     /// result set's rowids, not its columns
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub(in crate::db) rowids: bool,
 }
 

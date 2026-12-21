@@ -49,7 +49,6 @@ fn split_line(line: &str, n: usize) -> Result<Vec<Vec<u8>>, TextErr> {
             continue;
         }
         let mut word: Vec<u8> = vec![];
-        let start = i;
         loop {
             if i >= chars.len() || chars[i].is_whitespace() {
                 break;
@@ -125,7 +124,6 @@ fn split_line(line: &str, n: usize) -> Result<Vec<Vec<u8>>, TextErr> {
                 }
             }
         }
-        let _ = start;
         out.push(word);
     }
     Ok(out)
@@ -255,8 +253,6 @@ const ZSETS: &[&str] = &[
     "ZUNIONSTORE",
     "ZDIFFSTORE",
     "GEOADD",
-    "GEORADIUS",
-    "GEORADIUSBYMEMBER",
     "GEOSEARCHSTORE",
 ];
 const STREAMS: &[&str] = &["XADD", "XDEL", "XTRIM", "XGROUP", "XACK", "XCLAIM", "XAUTOCLAIM", "XSETID", "XREADGROUP", "XDELEX", "XACKDEL"];
@@ -502,9 +498,11 @@ const ONLY_ADDS: &[&str] = &[
     "HSETNX",
     "RENAMENX",
     "GEOADD",
-    "CONFIG",
-    "CLIENT",
-    "SCRIPT",
+    "CONFIG SET",
+    "CLIENT PAUSE",
+    "CLIENT UNPAUSE",
+    "CLIENT NO-EVICT",
+    "CLIENT NO-TOUCH",
     "SAVE",
     "BGSAVE",
     "BGREWRITEAOF",
@@ -588,5 +586,9 @@ mod tests {
         assert!(!unknown);
         assert!(is_final(&["DEL".into()]));
         assert!(!is_final(&["LPUSH".into(), "KEYS".into()]));
+        assert!(!is_final(&["CONFIG SET".into(), "CLIENT PAUSE".into()]));
+        assert!(is_final(&["CONFIG RESETSTAT".into()]));
+        assert!(is_final(&["CLIENT KILL".into()]));
+        assert!(is_final(&["SCRIPT FLUSH".into()]));
     }
 }

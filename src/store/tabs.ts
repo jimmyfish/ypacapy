@@ -108,8 +108,40 @@ export const tabActions = ({ get, patchSession, sessionOfTab, dropTabs }: Ctx): 
     if (!closing.length) return;
     const unsaved = closing.filter(([id, , tab]) => tabUnsaved(tab, { edits: get().edits, colEdits: get().colEdits, diagrams: get().sessions[id]?.diagrams }));
     const go = () => {
-      for (const [, , tab] of closing) get().closeTab(tab.id, true);
-      if (focus) get().setActiveTab(focus);
+      const live = closing.flatMap(([, , tab]) => {
+        const hit = sessionOfTab(tab.id);
+        return hit && !hit[2].pinned ? [hit] : [];
+      });
+      const dropIds = new Set<string>();
+      for (const [, , tab] of live) {
+        if (dropIds.has(tab.id)) continue;
+        dropIds.add(tab.id);
+        if (tab.run.status === "running") void api.cancelQuery(tab.run.runId);
+        if (tab.kind === "query" && tab.plan?.status === "running") void api.cancelQuery(tab.plan.runId);
+      }
+      const bySession = new Set(live.map(([id]) => id));
+      if (focus) {
+        const f = sessionOfTab(focus);
+        if (f) bySession.add(f[0]);
+      }
+      if (!bySession.size) return;
+      dropTabs([...dropIds], (st) => {
+        const sessions = { ...st.sessions };
+        for (const id of bySession) {
+          const s = sessions[id];
+          if (!s) continue;
+          const tabs = s.tabs.filter((t) => !dropIds.has(t.id));
+          let activeTabId = s.activeTabId;
+          if (focus && tabs.some((t) => t.id === focus)) {
+            activeTabId = focus;
+          } else if (activeTabId && dropIds.has(activeTabId)) {
+            const i = s.tabs.findIndex((t) => t.id === activeTabId);
+            activeTabId = tabs[Math.min(i, tabs.length - 1)]?.id ?? null;
+          }
+          sessions[id] = { ...s, tabs, activeTabId };
+        }
+        return { sessions };
+      });
     };
     if (!unsaved.length) return go();
     const n = closing.length;

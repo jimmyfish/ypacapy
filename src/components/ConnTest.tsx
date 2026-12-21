@@ -67,7 +67,7 @@ export function useConnTest() {
   };
 
   /** Tests c, showing `text` (what it opens or connects to) while it runs. ssh: through a tunnel, its host key first */
-  const run = async (c: Conn, password: string | null, text: string, ssh?: TestSsh) => {
+  const run = async (c: Conn, password: string | null, text: string, ssh?: TestSsh, sessionToken: string | null = null) => {
     const { engine } = c;
     const spec = connSpec(engine);
     const id = uid();
@@ -80,7 +80,7 @@ export function useConnTest() {
     // an ok line says which server it went through
     const through = (l: TestLine): TestLine => (ssh && l.kind === "ok" ? { ...l, text: `${l.text}. Through ${ssh.label}` } : l);
     try {
-      const r = await api.testConnection(c, password, id, ssh?.secret ?? null);
+      const r = await api.testConnection(c, password, id, ssh?.secret ?? null, sessionToken);
       // the engine that answered, when it's another one this engine shares a driver with (`wire`) or a REST family with
       const answered = (same: (e: Engine) => boolean) => ENGINES.find((e) => e !== engine && same(e) && r.server.startsWith(ENGINE_NAME[e])) ?? null;
       // MySQL's wire only: on PostgreSQL's, CockroachDB has a pool of its own, so it isn't "fine" as the other

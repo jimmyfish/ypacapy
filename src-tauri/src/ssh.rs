@@ -13,6 +13,7 @@ pub(crate) mod config;
 pub(crate) mod known_hosts;
 mod registry;
 mod session;
+mod shared;
 pub(crate) mod socks5;
 mod tunnel;
 

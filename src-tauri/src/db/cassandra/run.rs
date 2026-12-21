@@ -93,13 +93,12 @@ pub(super) type Gathered = sql_run::Gathered;
 /// paging states, Cancel and the timeout as stopping the wait, history.
 pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let run = SqlRun::new(req, Engine::Cassandra, &conn, cx)?;
-    let stmts = guard::split(&run.text, Engine::Cassandra);
     // the console's row limit, or a table tab's page: one SELECT without a LIMIT reads one page by paging state (whose
     // note read_page words)
     let (paged, limit) = (run.adds, run.limit());
     let notes = run.limit_notes("limit", None);
-    let (text, one) = (run.text.clone(), stmts.len() == 1);
-    let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, paged, token, g).await;
+    let (text, one) = (run.text.clone(), run.c.cut_texts(&run.text).len() == 1);
+    let run_on = async |o: &COpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, paged, token, g).await;
     // a next page only while Cassandra gave back a paging state for one
     let then =
         |_: &Ran<Failed<CErr>>, g: &mut Gathered| Finish { limit, more: paged.then(|| g.col.sets.last().is_some_and(|s| s.truncated)), ..Default::default() };
@@ -109,9 +108,9 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
 
 /// The statements in turn. The paged one (the run's only statement, a SELECT without a LIMIT) reads the page at the
 /// run's offset; the rest read up to HARD_CAP rows.
-async fn run_on(o: &COpen, run: &SqlRun<'_>, stmts: &[String], paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<CErr>> {
+async fn run_on(o: &COpen, run: &SqlRun<'_>, paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<CErr>> {
     let mut ks = run.database.clone();
-    for sql in stmts {
+    for sql in run.c.cut_texts(&run.text) {
         if let Some(to) = use_of(sql) {
             match race(o.session(&to), &token, run.timeout_s).await {
                 Ok(r) => r?,

@@ -9,8 +9,8 @@
  */
 import type { ColumnBrief, ColumnsEntry, Engine, TreeTable } from "../types";
 import { estimate } from "./cells";
-import { myWire, quoteIdent } from "./sql";
-import { KEYWORDS, runs } from "./dialect";
+import { quoteIdent } from "./sql";
+import { KEYWORDS, bracketed, runs } from "./dialect";
 import { caps } from "./caps";
 
 /** a table the statement names, with its alias; `known` once it matches a loaded schema's table */
@@ -109,27 +109,34 @@ export interface Tok {
 }
 
 const PIECE = /"(?:[^"]|"")*"|`[^`]*`|[A-Za-z_][\w$]*|\d[\w.]*|\S/g;
+// SQL Server's: [bracketed] names are one piece (dialect.ts bracketed)
+const PIECE_BRACKET = /"(?:[^"]|"")*"|`[^`]*`|\[(?:[^\]]|\]\])*\]|[A-Za-z_][\w$]*|\d[\w.]*|\S/g;
 
 /** words and punctuation outside strings and comments; keywords: the dialect's (its own count too). all: a string
  *  is one token `'` and a variable one token `?`, and each token has its run's class */
 export function tokens(src: string, keywords?: ReadonlySet<string>, all = false): Tok[] {
   const out: Tok[] = [];
   let pos = 0;
+  const piece = bracketed(keywords) ? PIECE_BRACKET : PIECE;
   for (const [cls, t] of runs(src, keywords)) {
     if (all && (cls === "q-s" || cls === "q-v")) {
       const k = cls === "q-s" ? "'" : "?";
       out.push({ t: k, lo: k, pos, end: pos + t.length, cls });
     } else if (cls !== "q-c" && cls !== "q-s") {
-      PIECE.lastIndex = 0;
-      for (let m = PIECE.exec(t); m; m = PIECE.exec(t)) out.push({ t: m[0], lo: m[0].toLowerCase(), pos: pos + m.index, end: pos + m.index + m[0].length, ...(all ? { cls } : {}) });
+      piece.lastIndex = 0;
+      for (let m = piece.exec(t); m; m = piece.exec(t)) out.push({ t: m[0], lo: m[0].toLowerCase(), pos: pos + m.index, end: pos + m.index + m[0].length, ...(all ? { cls } : {}) });
     }
     pos += t.length;
   }
   return out;
 }
 
-export const unquote = (t: string) => (t[0] === '"' ? t.slice(1, -1).replace(/""/g, '"') : t[0] === "`" ? t.slice(1, -1).replace(/``/g, "`") : t);
-export const isName = (k: Tok | undefined, keywords: ReadonlySet<string> = KEYWORDS): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (/^[A-Za-z_]/.test(k.t) && !keywords.has(k.lo)));
+export const unquote = (t: string) =>
+  t[0] === '"' ? t.slice(1, -1).replace(/""/g, '"')
+  : t[0] === "`" ? t.slice(1, -1).replace(/``/g, "`")
+  : t[0] === "[" && t.endsWith("]") ? t.slice(1, -1).replace(/\]\]/g, "]")
+  : t;
+export const isName = (k: Tok | undefined, keywords: ReadonlySet<string> = KEYWORDS): k is Tok => !!k && (k.t[0] === '"' || k.t[0] === "`" || (k.t[0] === "[" && k.t.endsWith("]")) || (/^[A-Za-z_]/.test(k.t) && !keywords.has(k.lo)));
 export const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export function findSchema(src: Source, name: string): string | null {
@@ -205,7 +212,7 @@ function columnAt(toks: Tok[], k: number, named: Named, paren: number): Cmp | nu
 }
 
 /** the column compared with what follows toks[n - 1]: `col =`, `col <>`, `col !=`, `col in (`, `col in (…,` */
-function leftColumn(toks: Tok[], n: number, named: Named): Cmp | null {
+export function leftColumn(toks: Tok[], n: number, named: Named): Cmp | null {
   let k = n - 1;
   const t = toks[k];
   if (!t) return null;
@@ -228,7 +235,7 @@ function leftColumn(toks: Tok[], n: number, named: Named): Cmp | null {
 }
 
 /** the column compared with what comes before toks[j]: `= o.status`, `<> status`, `!= status` */
-function rightColumn(toks: Tok[], j: number, named: Named): Cmp | null {
+export function rightColumn(toks: Tok[], j: number, named: Named): Cmp | null {
   const t = toks[j];
   const u = toks[j + 1];
   let k: number;
@@ -241,7 +248,7 @@ function rightColumn(toks: Tok[], j: number, named: Named): Cmp | null {
 }
 
 /** the column `qual.name` names among the statement's tables, or the tables whose columns aren't read yet */
-function findColumn(src: Pick<Source, "schema" | "tables" | "columns">, refs: Ref[], qual: string | null, name: string): { ref: Ref; col: ColumnBrief } | Ref[] {
+export function findColumn(src: Pick<Source, "schema" | "tables" | "columns">, refs: Ref[], qual: string | null, name: string): { ref: Ref; col: ColumnBrief } | Ref[] {
   let cands = refs;
   if (qual !== null) {
     const r = refs.find((x) => x.alias !== null && same(x.alias, qual)) ?? refs.find((x) => same(x.table, qual));
@@ -261,7 +268,7 @@ function findColumn(src: Pick<Source, "schema" | "tables" | "columns">, refs: Re
   return pending;
 }
 
-const enumOf = (col: ColumnBrief) => (col.enumValues?.length ? col.enumValues : null);
+export const enumOf = (col: ColumnBrief) => (col.enumValues?.length ? col.enumValues : null);
 const quoteLabel = (v: string) => `'${v.replace(/'/g, "''")}'`;
 const STR = /'((?:[^']|'')*)'/g;
 
@@ -320,11 +327,11 @@ export function completeContext(text: string, at: number, src: Source): Ctx | nu
 
   const before = stmt.slice(0, rel);
   if (/[\w$]/.test(stmt[rel] ?? "")) return null; // the caret is inside a word
-  const m = /(?:([A-Za-z_][\w$]*|"(?:[^"]|"")+"|`[^`]+`)\.)?([A-Za-z_][\w$]*)?$/.exec(before)!;
+  const m = /(?:([A-Za-z_][\w$]*|"(?:[^"]|"")+"|`[^`]+`|\[(?:[^\]]|\]\])+\])\.)?([A-Za-z_][\w$]*)?$/.exec(before)!;
   const word = m[2] ?? "";
   const qual = m[1] ? unquote(m[1]) : null;
   const from = rel - m[0].length;
-  if (from > 0 && /[\w$."`]/.test(before[from - 1])) return null; // 12abc, a.b.c
+  if (from > 0 && /[\w$."`\]]/.test(before[from - 1])) return null; // 12abc, a.b.c
   if (!m[0]) {
     const v = values(rel, "", at);
     if (v) return v;
@@ -477,70 +484,6 @@ export function comparedColumn(text: string, at: number, src: Source): { schema:
   const found = findColumn(src, tableRefs(toks, src, named, -1), cmp.qual, cmp.name);
   if (!Array.isArray(found)) return { schema: found.ref.schema, table: found.ref.table, column: found.col.name };
   return found.length === 1 ? { schema: found[0].schema, table: found[0].table, column: cmp.name } : null;
-}
-
-/** an edit distance (Damerau-Levenshtein, adjacent swaps count one), case ignored */
-export function distance(a: string, b: string): number {
-  a = a.toLowerCase();
-  b = b.toLowerCase();
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array<number>(b.length).fill(0)]);
-  for (let j = 1; j <= b.length; j++) d[0][j] = j;
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++) {
-      const c = a[i - 1] === b[j - 1] ? 0 : 1;
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + c);
-      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
-    }
-  return d[a.length][b.length];
-}
-
-/** the label closest to value, 2 edits at most and closer than every other; null when none is */
-export function closestLabel(value: string, labels: string[]): string | null {
-  let best: string | null = null;
-  let min = 3;
-  let tie = false;
-  for (const l of labels) {
-    const n = distance(value, l);
-    if (n < min) [best, min, tie] = [l, n, false];
-    else if (n === min) tie = true;
-  }
-  return tie ? null : best;
-}
-
-/** quoted values compared with an enum column (=, <>, !=, in (…)) that aren't one of its labels. from/to cover the
- *  quotes; fix: the closest label. Only columns already read count: this reads nothing */
-export function enumMistakes(text: string, src: Source): { from: number; to: number; value: string; type: string; fix: string | null }[] {
-  const out: { from: number; to: number; value: string; type: string; fix: string | null }[] = [];
-  if (!text.includes("'")) return out;
-  const keywords = caps(src.engine).sql?.keywords ?? KEYWORDS;
-  const named = (k: Tok | undefined): k is Tok => isName(k, keywords);
-  for (const [start, end] of statements(text, keywords)) {
-    const stmt = text.slice(start, end);
-    if (!stmt.includes("'")) continue;
-    const toks = tokens(stmt, keywords);
-    let refs: Ref[] | null = null;
-    let pos = 0;
-    for (const [cls, t] of runs(stmt, keywords)) {
-      const at = pos;
-      pos += t.length;
-      if (cls !== "q-s" || t[0] !== "'" || t.length < 2 || !t.endsWith("'") || t.includes("\n")) continue;
-      let n = toks.findIndex((k) => k.pos >= at);
-      if (n < 0) n = toks.length;
-      const prev = toks[n - 1];
-      const next = toks[n];
-      const cmp = (prev && !stmt.slice(prev.end, at).trim() ? leftColumn(toks, n, named) : null) ?? (next && !stmt.slice(pos, next.pos).trim() ? rightColumn(toks, n, named) : null);
-      if (!cmp) continue;
-      refs ??= tableRefs(toks, src, named, -1);
-      const found = findColumn(src, refs, cmp.qual, cmp.name);
-      const labels = Array.isArray(found) ? null : enumOf(found.col);
-      const value = t.slice(1, -1).replace(/''/g, "'");
-      // MySQL and MariaDB compare an enum's labels ignoring case
-      const loose = myWire(src.engine);
-      if (!labels || Array.isArray(found) || (loose ? labels.some((l) => l.toLowerCase() === value.toLowerCase()) : labels.includes(value))) continue;
-      out.push({ from: start + at, to: start + pos, value, type: found.col.type, fix: closestLabel(value, labels) });
-    }
-  }
-  return out;
 }
 
 /** DynamoDB: a select in the editor that would read its table with a scan, said before it runs. attrs: what the where

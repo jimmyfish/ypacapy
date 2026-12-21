@@ -7,7 +7,7 @@ import type { FkLink, PeekResult } from "../lib/fk";
 import type { FamilyReads } from "./families";
 import type { PassStatus } from "../bindings/PassStatus";
 import type { FileRead } from "../bindings/FileRead";
-import type { Approval, Ask, CompareSide, Conn, DiagramTab, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TreeTable } from "../types";
+import type { Approval, Ask, CompareSide, Conn, DiagramTab, EditOutcome, EditRequest, Engine, HistoryEntry, Link, ResultSet, Saved, SecurityLevel, Session, Settings, Tab, TabKind, TabOf, TableOrder, TableTab, TreeTable } from "../types";
 
 /** conn-*: the open connection's own settings, shown only when Settings opens from its tab */
 export type SettingsSection = "conn-security" | "conn-queries" | "appearance" | "queries" | "console" | "security" | "data" | "drivers" | "updates";
@@ -136,6 +136,9 @@ export type ToastAction = { label: string; run: () => void };
 /** A write ypacapy makes for you, as the guard's ask says it: what it does, the button's word; safe: not in red */
 export type WriteWhat = { help: string; label: string; safe?: boolean };
 
+/** Options for saveConn: sshSecret/sessionToken null keeps the keychain's, "" clears it. */
+export type SaveOpts = { saved?: () => void; reconnect?: boolean; open?: boolean; sshSecret?: string | null; sessionToken?: string | null };
+
 /** The store: what it holds and every action on it (store.ts makes it; tabs.ts and writes.ts make some of its actions). */
 export interface State {
   loaded: boolean;
@@ -194,8 +197,8 @@ export interface State {
    * live session reconnects so it runs on what was saved; open: one that isn't live opens. A failed save throws,
    * before any of that. Resolves to the connection as saved.
    */
-  /** opts.sshSecret: the key passphrase or SSH password to store; missing or null keeps the keychain's, "" clears it */
-  saveConn(conn: Conn, password: string | null, opts?: { saved?: () => void; reconnect?: boolean; open?: boolean; sshSecret?: string | null }): Promise<Conn>;
+  /** opts.sshSecret/sessionToken: the key passphrase, SSH password or AWS session token to store; missing or null keeps the keychain's, "" clears it */
+  saveConn(conn: Conn, password: string | null, opts?: SaveOpts): Promise<Conn>;
   /** Import from clipboard: reads the clipboard once. One connection opens New connection filled; two or more, or
    * none, open the import list. The text isn't kept. */
   importClipboard(): Promise<void>;
@@ -258,10 +261,7 @@ export interface State {
   /** api.applyEdits (a grid's edits, a table's ALTERs, a CSV import): a thrown call is an error outcome, and a lost
    *  connection marks the session lost. A guard's ask comes back as it is: each caller opens it its own way (its own
    *  write text, over its own dialog) and runs again with the approval */
-  applyEdits(
-    connId: string,
-    req: Omit<Parameters<typeof import("../lib/api").api.applyEdits>[0], "connId">,
-  ): Promise<Awaited<ReturnType<typeof import("../lib/api").api.applyEdits>>>;
+  applyEdits(connId: string, req: Omit<EditRequest, "connId">): Promise<EditOutcome>;
   /** A REST engine's request ypacapy makes for you (Qdrant: a payload index, a point's delete), through the write
    *  guard; one that changed the tree reads the tree again. null: done; a string: why not; undefined: the ask was
    *  cancelled */
@@ -280,7 +280,7 @@ export interface State {
   /** a table's tab, the open one brought forward or a new one read now. where (an FK followed to its tab, T31): the
    *  tab reads with that where from its first page, in the table's own order; an open tab's unsaved edits are asked
    *  about first */
-  openTable(schema: string, table: string, opts?: { where?: string }): void;
+  openTable(schema: string, table: string, opts?: { where?: string; view?: TableTab["view"]; treeKind?: TreeTable["kind"] }): void;
   /** ER diagram of a schema (origin null) or of a table and its links: a saved one opens as saved, else the picker */
   openDiagram(schema: string, origin: string | null): void;
   /** the picker's Show (the picked tables) or Cancel (null) */

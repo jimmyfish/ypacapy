@@ -10,17 +10,29 @@ import { Check, Copy, Download, SquareCode, ico } from "./Icon";
  *  jumps again */
 export type DdlAt = { line: number };
 
+const escAttr = (s: string) => s.replace(/[&"<>]/g, (c) => ({ "&": "&amp;", '"': "&quot;", "<": "&lt;", ">": "&gt;" })[c]!);
+
 /**
  * DDL as a numbered listing in the editor's colours (T28): the table's DDL view, the schema's DDL tab, the view and
  * routine dialog. The whole text is coloured at once, so a comment or string over several lines keeps its colour;
  * the line numbers are a CSS counter, so selecting the text copies none of them.
  */
-export function DdlListing({ text, engine, label, at }: { text: string; engine: Engine | undefined; label: string; at?: DdlAt | null }) {
+export function DdlListing({ text, engine, label, at, lineKinds }: { text: string; engine: Engine | undefined; label: string; at?: DdlAt | null; lineKinds?: readonly string[] }) {
   const pre = useRef<HTMLPreElement>(null);
   const highlight = family(engine).syntax.highlight;
   // the text ends in a newline: without it the last line would be an empty numbered one
   const src = text.endsWith("\n") ? text.slice(0, -1) : text;
-  const html = useMemo(() => highlight(src), [highlight, src]);
+  const baseHtml = useMemo(() => highlight(src), [highlight, src]);
+  const kindKey = lineKinds?.some(Boolean) ? lineKinds.join("\0") : "";
+  const html = useMemo(() => {
+    if (!kindKey) return baseHtml;
+    const kinds = kindKey.split("\0");
+    let i = 0;
+    return baseHtml.replace(/<span class="l(?=[ "])/g, (m) => {
+      const k = kinds[i++];
+      return k ? `<span data-k="${escAttr(k)}" class="l` : m;
+    });
+  }, [baseHtml, kindKey]);
   // the numbers' column fits the last line's number
   const width = { "--ddl-w": `${Math.max(2, String(src.split("\n").length).length)}ch` } as CSSProperties;
 

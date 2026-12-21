@@ -6,15 +6,15 @@
 
 import { isObj } from "./bson";
 import { jsonHtml } from "./jsonTokens";
+import type { Seg } from "./seg";
 import type { AskTarget, DocFormats } from "../types";
+
+export type { Seg };
 
 const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
 const METHOD = /^(\s*)(GET|POST|PUT|DELETE|HEAD|PATCH)(\s+)(\S*)([\s\S]*)$/i;
 const isMethod = (l: string) => /^\s*(GET|POST|PUT|DELETE|HEAD|PATCH)(\s|$)/i.test(l);
 const isComment = (l: string) => /^\s*(#|\/\/)/.test(l);
-
-/** A run of text and its class ("" for none) */
-export type Seg = [cls: string, text: string];
 
 /** A request's method line as typed: indent, method, gap, path, rest. null: the text doesn't start with a method */
 export function requestLine(text: string): [indent: string, method: string, gap: string, path: string, rest: string] | null {

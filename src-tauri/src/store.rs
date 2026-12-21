@@ -1,9 +1,10 @@
 //! ypacapy.db: query history, saved queries and each connection's open tabs, in SQLite next to settings.toml.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePool, SqlitePoolOptions};
+use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use sqlx::Row;
 use tauri::State;
 use tokio::sync::OnceCell;
@@ -54,7 +55,11 @@ impl LocalStore {
         self.0
             .get_or_try_init(|| async {
                 let path = crate::paths::config_dir()?.join("ypacapy.db");
-                let opts = SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+                let opts = SqliteConnectOptions::new()
+                    .filename(&path)
+                    .create_if_missing(true)
+                    .journal_mode(SqliteJournalMode::Wal)
+                    .busy_timeout(Duration::from_secs(5));
                 let pool =
                     SqlitePoolOptions::new().max_connections(2).connect_with(opts).await.map_err(|e| format!("Could not open {}: {e}", path.display()))?;
                 sqlx::raw_sql(SCHEMA).execute(&pool).await.map_err(|e| e.to_string())?;
@@ -66,24 +71,30 @@ impl LocalStore {
                 if !has_vars {
                     sqlx::query("alter table saved add column vars text").execute(&pool).await.map_err(|e| e.to_string())?;
                 }
-                // history of connections removed before removal took their history along (or while the app was
-                // closed); skipped when connections.toml cannot be read or lists nothing, so a bad or missing
-                // file never wipes history
-                if let Some(conns) = crate::conns::load().ok().filter(|c| !c.is_empty()) {
-                    let ids = serde_json::to_string(&conns.iter().map(|c| c.id.as_str()).collect::<Vec<_>>()).map_err(|e| e.to_string())?;
-                    sqlx::query("delete from history where conn_id not in (select value from json_each(?))")
-                        .bind(ids)
-                        .execute(&pool)
-                        .await
-                        .map_err(|e| e.to_string())?;
-                }
                 Ok::<_, String>(pool)
             })
             .await
     }
 
+    /// Removes history belonging to connections no longer in connections.toml. No-op when `ids` is empty so a bad or
+    /// missing file never wipes history.
+    pub async fn prune_history(&self, ids: &[String]) -> Result<(), String> {
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let p = self.pool().await?;
+        let json = serde_json::to_string(ids).map_err(|e| e.to_string())?;
+        sqlx::query("delete from history where conn_id not in (select value from json_each(?))")
+            .bind(json)
+            .execute(p)
+            .await
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub async fn add_history(&self, h: HistoryEntry) -> Result<(), String> {
         let p = self.pool().await?;
+        let mut tx = p.begin().await.map_err(|e| e.to_string())?;
         sqlx::query(
             "insert into history (conn_id, conn_name, engine, database, sql, started_at, ms, rows, status, error) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
@@ -97,14 +108,15 @@ impl LocalStore {
         .bind(h.rows)
         .bind(h.status)
         .bind(h.error)
-        .execute(p)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
         sqlx::query("delete from history where id <= (select id from history order by id desc limit 1 offset ?)")
             .bind(HISTORY_MAX)
-            .execute(p)
+            .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
+        tx.commit().await.map_err(|e| e.to_string())?;
         Ok(())
     }
 

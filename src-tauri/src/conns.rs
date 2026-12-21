@@ -24,6 +24,16 @@ pub use file::{find, load, migrate_legacy, ConnLock};
 pub use model::*;
 pub use protection::strict_to_low;
 
+tokio::task_local! {
+    static SESSION_TOKEN: Option<String>;
+}
+
+/// Runs `work` with an ephemeral DynamoDB session token (Test, before Save), kept off `Conn` so it can never be
+/// serialised into connections.toml.
+pub(crate) async fn session_token_scope<T>(token: Option<String>, work: impl std::future::Future<Output = T>) -> T {
+    SESSION_TOKEN.scope(token, work).await
+}
+
 /// A SQLite connection named "x", Strict or Low, asking about `protect` (None: every kind); for the tests
 #[cfg(test)]
 fn sample(strict: bool, protect: Option<&[&str]>) -> Conn {

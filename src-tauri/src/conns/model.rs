@@ -374,11 +374,6 @@ pub struct Conn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub strong_reads: Option<bool>,
-    /// DynamoDB with keys: the session token of temporary credentials. It only travels from the app to here (Test,
-    /// Save); Save moves it into the keychain (session_account), so it is never written to connections.toml.
-    #[serde(default, skip_serializing)]
-    #[cfg_attr(test, ts(optional))]
-    pub session_token: Option<String>,
     /// SSH tab: the tunnel this connection goes through; missing = none
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
@@ -481,11 +476,11 @@ impl Conn {
     }
 }
 
-/// DynamoDB with keys: the session token to sign in with. The one the dialog sent (Test, before Save) when it isn't
-/// empty, else the one Save put in the keychain; None when there is neither (long-term keys need none).
+/// DynamoDB with keys: the session token to sign in with. The ephemeral one scoped for Test (before Save) when it
+/// isn't empty, else the one Save put in the keychain; None when there is neither (long-term keys need none).
 pub async fn session_token_for(conn: &Conn) -> Result<Option<String>, String> {
-    if let Some(t) = conn.session_token.as_deref().filter(|t| !t.is_empty()) {
-        return Ok(Some(t.to_string()));
+    if let Some(t) = super::SESSION_TOKEN.try_with(Clone::clone).ok().flatten().filter(|t| !t.is_empty()) {
+        return Ok(Some(t));
     }
     if conn.id.is_empty() {
         return Ok(None);
@@ -499,7 +494,7 @@ pub fn now_ms() -> i64 {
 
 pub fn new_id() -> String {
     let mut b = [0u8; 8];
-    let _ = getrandom::fill(&mut b);
+    getrandom::fill(&mut b).expect("system RNG failed");
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
@@ -545,5 +540,16 @@ mod tests {
         assert!(on(c(Engine::Mongo, None, Some("/ca.pem"))));
         // its own choice wins
         assert!(!on(Conn { tls: Some(TlsMode::Off), ..c(Engine::Oracle, Some(2484), None) }));
+    }
+
+    #[tokio::test]
+    async fn session_token_scope_supplies_ephemeral_token() {
+        let mut c = conn(false, None);
+        c.id.clear();
+        assert_eq!(session_token_for(&c).await.unwrap(), None);
+        let got = crate::conns::session_token_scope(Some("tok-123".into()), session_token_for(&c)).await.unwrap();
+        assert_eq!(got.as_deref(), Some("tok-123"));
+        let empty = crate::conns::session_token_scope(Some(String::new()), session_token_for(&c)).await.unwrap();
+        assert_eq!(empty, None);
     }
 }

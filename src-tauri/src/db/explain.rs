@@ -18,15 +18,19 @@ use crate::guard::{Classified, Kind};
 
 /// The one statement Explain plans, from the query tab
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct ExplainRequest {
     pub(in crate::db) run_id: String,
     pub(in crate::db) conn_id: String,
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) database: Option<String>,
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) schema: Option<String>,
     /// the statement at the cursor (or the selection), as written
     pub(in crate::db) sql: String,
     pub(in crate::db) analyze: bool,
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) approval: Option<Approval>,
 }
 
@@ -208,7 +212,7 @@ async fn explain_in(req: ExplainRequest, conn: Conn, cx: Ctx<'_>) -> Result<Expl
     let engine = plan_engine(cx.db, &conn, &key).await;
     let (explain, form) = explain_sql(engine, &sql, analyze)?;
     // the statement as the guard reads it when it's typed: what ANALYZE runs
-    let stmt = guard::classify(&sql, conn.engine);
+    let stmt = guard::classify(&sql, engine);
     let writes = analyze && !stmt.kinds.is_empty();
     let rolled_back = writes && (!engine.my() || my_rolls_back(cx.db, &conn, &key, &sql).await);
     // the run's guard reads what's sent: EXPLAIN ANALYZE (and MariaDB's ANALYZE) of a write asks about the write

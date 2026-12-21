@@ -4,7 +4,8 @@
 // Outside src/ on purpose so tsc (include: ["src"]) doesn't see bun:test. Run: bun test tests/
 
 import { describe, expect, test } from "bun:test";
-import { closestLabel, comparedColumn, completeContext, enumMistakes, suggest, type Source } from "../src/lib/complete";
+import { comparedColumn, completeContext, suggest, type Source } from "../src/lib/complete";
+import { closestLabel, enumMistakes } from "../src/lib/lint";
 
 const LABELS = ["pending", "paid", "shipped", "refunded", "cancelled"];
 

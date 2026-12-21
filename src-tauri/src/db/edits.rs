@@ -7,6 +7,7 @@ use super::*;
 
 /// Changes made in the result grid: one UPDATE or DELETE per row, each keyed by the row's primary key.
 #[derive(Deserialize, Default)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct EditRequest {
     pub(in crate::db) conn_id: String,
@@ -15,6 +16,7 @@ pub struct EditRequest {
     pub(in crate::db) approval: Option<Approval>,
     /// a table's structure (Columns › Review SQL): statements change no rows, and the schema tree is stale after
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     pub(in crate::db) ddl: bool,
     /// the console history's label: the table's name ("orders" gives "orders · Save")
     pub(in crate::db) table: String,
@@ -54,16 +56,15 @@ pub(in crate::db) const TX: TxWords = TxWords { begin: "begin", commit: "commit"
 /// A save's statements in one transaction on `c`, each through `exec` (which also sends the transaction's own
 /// words). Console history: the begin, each statement (flag write; a count other than the one it must change, flag
 /// err), then the commit, or the rollback after the one that missed; after the commit, `after_commit`. With a run id,
-/// each statement done is told as edit-progress. Ok: Done when all applied (the rows changed, or for DDL the
-/// statements run; and after_commit's error), else the miss or the failure that rolled it back; Err: the begin or the
-/// commit failed.
+/// each statement done is told as edit-progress. Ok: `(applied, clean)` where `clean` is true only when commit or
+/// rollback succeeded; Err: the begin or the commit failed.
 pub(in crate::db) async fn transaction<C, E>(
     c: &mut C,
     words: &TxWords,
     req: &EditRequest,
     mut exec: impl for<'a> FnMut(&'a mut C, &'a str) -> BoxFuture<'a, Result<u64, E>>,
     err_text: impl Fn(&E) -> String,
-) -> Result<Applied<E>, E> {
+) -> Result<(Applied<E>, bool), E> {
     console::sent(words.begin).run(exec(c, words.begin), console::ok, &err_text).await?;
     let mut changed = 0;
     for (index, s) in req.statements.iter().enumerate() {
@@ -84,8 +85,8 @@ pub(in crate::db) async fn transaction<C, E>(
         };
         if let Some(m) = missed {
             // nothing is kept: roll back now
-            let _ = console::sent(words.rollback).run(exec(c, words.rollback), console::ok, &err_text).await;
-            return Ok(m);
+            let clean = console::sent(words.rollback).run(exec(c, words.rollback), console::ok, &err_text).await.is_ok();
+            return Ok((m, clean));
         }
         if let Some(run_id) = &req.run_id {
             console::emit("edit-progress", Progress { run_id, done: index as u32 + 1 });
@@ -97,7 +98,7 @@ pub(in crate::db) async fn transaction<C, E>(
         Some(s) => console::sent(s.as_str()).run(exec(c, s), console::ok, &err_text).await.err().map(|e| err_text(&e)),
         None => None,
     };
-    Ok(Applied::Done(if req.ddl { req.statements.len() as u64 } else { changed }, after_error))
+    Ok((Applied::Done(if req.ddl { req.statements.len() as u64 } else { changed }, after_error), true))
 }
 
 /// A save's work against Stop (`token`) and the statement timeout (0: none). When either ends it, `stop` runs (race
@@ -105,14 +106,14 @@ pub(in crate::db) async fn transaction<C, E>(
 pub(in crate::db) async fn timed<E>(
     timeout_s: u64,
     token: &CancellationToken,
-    work: impl std::future::Future<Output = Result<Applied<E>, E>>,
+    work: impl std::future::Future<Output = Result<(Applied<E>, bool), E>>,
     stop: impl FnOnce(),
-) -> Result<Applied<E>, E> {
+) -> Result<(Applied<E>, bool), E> {
     match race(work, token, timeout_s).await {
         Ok(r) => r,
         Err(s) => {
             stop();
-            Ok(Applied::Stopped(s))
+            Ok((Applied::Stopped(s), false))
         }
     }
 }
@@ -120,13 +121,16 @@ pub(in crate::db) async fn timed<E>(
 /// What a save answers: the run's outcome, and for a failed or missed change the index of its statement in the
 /// request, so the grid can mark that row; the server's error when after_commit failed (the save itself stands).
 #[derive(Serialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "camelCase")]
 pub struct EditOutcome {
     #[serde(flatten)]
     pub(in crate::db) outcome: RunOutcome,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) statement: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
     pub(in crate::db) after_error: Option<String>,
 }
 

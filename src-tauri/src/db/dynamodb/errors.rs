@@ -6,7 +6,7 @@ use aws_credential_types::provider::error::CredentialsError;
 use aws_sdk_dynamodb::error::{DisplayErrorContext, ProvideErrorMetadata, SdkError};
 
 use super::partiql::Verb;
-use super::Shape;
+use super::shape::Shape;
 use crate::conns::{AwsAuth, Conn};
 use crate::db::outcome::{Recover, RunError};
 use crate::db::sql_run::{Fault, RunErr, ServerErr};

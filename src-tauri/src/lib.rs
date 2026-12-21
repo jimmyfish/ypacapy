@@ -163,6 +163,18 @@ pub fn run() {
             if let Err(e) = conns::migrate_legacy(&app.state::<conns::ConnLock>()) {
                 eprintln!("ypacapy: could not update connections.toml: {e}");
             }
+            // history of connections removed before removal took their history along (or while the app was
+            // closed); skipped when connections.toml cannot be read or lists nothing, so a bad or missing
+            // file never wipes history
+            if let Some(conns) = conns::load().ok().filter(|c| !c.is_empty()) {
+                let ids: Vec<String> = conns.into_iter().map(|c| c.id).collect();
+                let handle = app.handle().clone();
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = handle.state::<store::LocalStore>().prune_history(&ids).await {
+                        eprintln!("ypacapy: could not prune history: {e}");
+                    }
+                });
+            }
             // console history: what each command sends, told to the window as console-entry
             console::init(app.handle().clone());
             db::start_heartbeat(app.handle().clone());

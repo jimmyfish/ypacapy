@@ -12,7 +12,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
-use super::tunnel::Shared;
+use super::shared::Shared;
 
 const VERSION: u8 = 5;
 /// RFC 1929's method number in the greeting, and its own sub-negotiation version

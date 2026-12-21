@@ -1,8 +1,15 @@
 import { api, errText } from "../lib/api";
 import { caps } from "../lib/caps";
 import type { SizesTab } from "../types";
-import { failed, isKind, readDone, uid } from "./kit";
+import { isKind, runTabTask, uid } from "./kit";
 import type { Ctx, State } from "./types";
+
+const tableSizeReqs = new Map<string, string>();
+
+/** Drops any in-flight table size reads for `tabIds` (tab closed). */
+export const forgetTableSize = (tabIds: string[]) => {
+  for (const id of tabIds) tableSizeReqs.delete(id);
+};
 
 /** Sizes on disk, from the catalog only, never a count (T27): a schema's sizes tab, and a table tab's Size view. Read
  *  on demand only: when the tab opens, Read again, a table tab's Info. */
@@ -30,22 +37,17 @@ export const sizesActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     if (!hit) return;
     const [id, , tab] = hit;
     if (!isKind(tab, "sizes")) return;
-    // a run like a diagram's read: the Task manager shows it, Close or Stop ends it, and a read started since drops
-    // this one's answer when it lands
-    const runId = uid();
-    const t0 = Date.now();
-    patchTab(tabId, "sizes", { run: { status: "running", runId, startedAt: t0, text: `Sizes of ${tab.schema}` } });
-    const live = () => {
-      const now = tabOf(tabId, "sizes");
-      return now?.run.status === "running" && now.run.runId === runId;
-    };
-    try {
-      const data = await api.objectSizes(id, tab.database, tab.schema, null);
-      if (live()) patchTab(tabId, "sizes", { data, run: { status: "done", runId, outcome: readDone(Date.now() - t0) } });
-    } catch (e) {
-      markLost(id, e);
-      if (live()) patchTab(tabId, "sizes", { run: { status: "done", runId, outcome: failed(e) } });
-    }
+    await runTabTask(
+      { tabOf, patchTab, markLost },
+      {
+        tabId,
+        kind: "sizes",
+        connId: id,
+        text: `Sizes of ${tab.schema}`,
+        run: () => api.objectSizes(id, tab.database, tab.schema, null),
+        apply: (data) => ({ data }),
+      },
+    );
   },
 
   async loadTableSize(tabId) {
@@ -56,10 +58,16 @@ export const sizesActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     // views hold no data, and the catalog reads skip foreign tables: the Size view isn't offered for either
     const kind = tab.info?.kind ?? tab.treeKind;
     if (kind === "view" || kind === "foreign") return;
+    const req = uid();
+    tableSizeReqs.set(tabId, req);
     try {
       const size = await api.objectSizes(id, s.database, tab.schema, tab.table);
+      if (tableSizeReqs.get(tabId) !== req) return;
+      tableSizeReqs.delete(tabId);
       patchTab(tabId, "table", { size, sizeError: undefined });
     } catch (e) {
+      if (tableSizeReqs.get(tabId) !== req) return;
+      tableSizeReqs.delete(tabId);
       // the Info's own read marks a lost connection; this one only says why on the Size view
       patchTab(tabId, "table", { size: undefined, sizeError: errText(e) });
     }

@@ -171,9 +171,9 @@ pub fn read() -> Result<String, String> {
     }
 }
 
-/// Opens known_hosts to write, making ~/.ssh (0700) and the file (0600) as ssh would when they aren't there. An
-/// existing file is written in place, so its mode stays and a symlinked one (dotfiles) stays a symlink.
-fn open(append: bool) -> Result<std::fs::File, String> {
+/// Opens known_hosts to append, making ~/.ssh (0700) and the file (0600) as ssh would when they aren't there. An
+/// existing file is appended in place, so its mode stays and a symlinked one (dotfiles) stays a symlink.
+fn open_append() -> Result<std::fs::File, String> {
     let path = path();
     if let Some(dir) = path.parent().filter(|d| !d.exists()) {
         let mut b = std::fs::DirBuilder::new();
@@ -183,15 +183,41 @@ fn open(append: bool) -> Result<std::fs::File, String> {
         b.create(dir).map_err(|e| format!("Couldn't create ~/.ssh: {e}"))?;
     }
     let mut o = std::fs::OpenOptions::new();
-    o.create(true);
-    if append {
-        o.append(true);
-    } else {
-        o.write(true).truncate(true);
-    }
+    o.create(true).append(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
     o.open(&path).map_err(|e| format!("Couldn't write ~/.ssh/known_hosts: {e}"))
+}
+
+/// Writes `contents` to `path` via a temp file in the same directory (0600 on unix, preserving existing permissions)
+/// and renames it into place, so a crash or concurrent reader never sees a truncated file. Follows symlinks so a
+/// symlinked known_hosts (dotfiles) stays a symlink.
+fn write_atomic_file(path: &std::path::Path, contents: &[u8]) -> Result<(), std::io::Error> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static WRITES: AtomicU64 = AtomicU64::new(0);
+    let target = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let perms = std::fs::metadata(&target).ok().map(|m| m.permissions());
+    let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "known_hosts".into());
+    let tmp = target.with_file_name(format!(".{name}.{}.{}.tmp", std::process::id(), WRITES.fetch_add(1, Ordering::Relaxed)));
+    let write = (|| -> Result<(), std::io::Error> {
+        let mut o = std::fs::OpenOptions::new();
+        o.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+        let mut f = o.open(&tmp)?;
+        f.write_all(contents)?;
+        f.sync_all()?;
+        if let Some(p) = perms {
+            let _ = std::fs::set_permissions(&tmp, p);
+        }
+        drop(f);
+        std::fs::rename(&tmp, &target)?;
+        Ok(())
+    })();
+    if write.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    write
 }
 
 /// Trust: adds host:port's key to known_hosts. Appended, not rewritten, so a terminal ssh writing at the same time
@@ -200,19 +226,20 @@ pub fn trust(host: &str, port: u16, key_type: &str, key_b64: &str) -> Result<(),
     let text = read()?;
     let line = append("", host, port, key_type, key_b64);
     let line = if text.is_empty() || text.ends_with('\n') { line } else { format!("\n{line}") };
-    open(true)?.write_all(line.as_bytes()).map_err(|e| format!("Couldn't write ~/.ssh/known_hosts: {e}"))
+    open_append()?.write_all(line.as_bytes()).map_err(|e| format!("Couldn't write ~/.ssh/known_hosts: {e}"))
 }
 
-/// Remove the old key: copies known_hosts to known_hosts.old (as ssh-keygen -R does), then writes it back without
-/// host:port. How many names went; nothing is written when none did.
+/// Remove the old key: copies known_hosts to known_hosts.old (as ssh-keygen -R does), then atomically writes it back
+/// without host:port. How many names went; nothing is written when none did.
 pub fn forget(host: &str, port: u16) -> Result<u32, String> {
     let text = read()?;
     let (left, removed) = remove(&text, host, port);
     if removed == 0 {
         return Ok(0);
     }
-    let old = path().with_file_name("known_hosts.old");
-    std::fs::copy(path(), &old).map_err(|e| format!("Couldn't copy ~/.ssh/known_hosts to known_hosts.old, so nothing was removed: {e}"))?;
-    open(false)?.write_all(left.as_bytes()).map_err(|e| format!("Couldn't write ~/.ssh/known_hosts (known_hosts.old has it as it was): {e}"))?;
+    let p = path();
+    let old = p.with_file_name("known_hosts.old");
+    std::fs::copy(&p, &old).map_err(|e| format!("Couldn't copy ~/.ssh/known_hosts to known_hosts.old, so nothing was removed: {e}"))?;
+    write_atomic_file(&p, left.as_bytes()).map_err(|e| format!("Couldn't write ~/.ssh/known_hosts (known_hosts.old has it as it was): {e}"))?;
     Ok(removed)
 }

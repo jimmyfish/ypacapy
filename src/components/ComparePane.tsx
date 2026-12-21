@@ -593,21 +593,9 @@ const norm = (l: string) => l.trim();
 
 /** DdlListing with some of its lines tinted (add, drop, warn): the marks go on the listing's own line spans */
 function Tinted({ text, engine, label, kinds, className }: { text: string; engine: Engine; label: string; kinds: string[]; className?: string }) {
-  const box = useRef<HTMLDivElement>(null);
-  const key = kinds.join(",");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: text re-renders the listing's lines, key compares kinds by value (a fresh array each render would retint every time)
-  useLayoutEffect(() => {
-    const pre = box.current?.querySelector("pre");
-    if (!pre) return;
-    Array.from(pre.children).forEach((l, i) => {
-      if (kinds[i]) l.setAttribute("data-k", kinds[i]);
-      else l.removeAttribute("data-k");
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [text, key]);
   return (
-    <div ref={box} className={`ddl-card cmp-tinted${className ? ` ${className}` : ""}`}>
-      <DdlListing text={text} engine={engine} label={label} />
+    <div className={`ddl-card cmp-tinted${className ? ` ${className}` : ""}`}>
+      <DdlListing text={text} engine={engine} label={label} lineKinds={kinds} />
     </div>
   );
 }

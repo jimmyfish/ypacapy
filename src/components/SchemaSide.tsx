@@ -10,8 +10,9 @@ import { listOr } from "../lib/words";
 import { mongoColl } from "../lib/mongosh";
 import { EngineIcon } from "./EngineIcon";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
-import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, FolderInput, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, Search, SearchX, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
-import { EmptyState, Obj, QueryChip } from "./EmptyState";
+import { SideFrame } from "./SideFrame";
+import { Braces, Columns3, Copy, Database, Eye, FileCode, Folder, FolderInput, HardDrive, Hash, Info, Layers, Network, Package, RefreshCw, SquareCode, SquareFunction, SquareTerminal, Table2, icoC, ico } from "./Icon";
+import { EmptyState, Obj } from "./EmptyState";
 import { csvImportable, startCsvImport } from "./CsvImport";
 import { driverNeed } from "../lib/driverApi";
 
@@ -284,45 +285,22 @@ export function SchemaSide() {
   );
 
   return (
-    <>
-      <div className="side-head">
-        <h2>{dbs ? `${can.db}s` : region ? "Tables" : "Schema"}</h2>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input
-            className="field"
-            placeholder={`Filter ${tree.leaf}s`}
-            aria-label={`Filter ${objects}`}
-            autoComplete="off"
-            spellCheck={false}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-          />
-        </div>
-        <button type="button" className="icon-btn icon-btn--outline" title={refreshAll} aria-label={refreshAll} onClick={() => st.refreshTree()}>
-          <RefreshCw {...ico} />
-        </button>
-      </div>
-      <div className="tree">
-        {session.status === "opening" && <div className="tree-note">Connecting…</div>}
-        {session.status === "error" && driverNeed(engine, session.error) && noTree}
-        {body}
-        {q && !anyMatch && (
-          <EmptyState
-            size="sm"
-            tone="match"
-            icon={SearchX}
-            title={
-              <>
-                Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
-              </>
-            }
-            line={region ? `Searches the ${names} in this region.` : `Searches ${names} in the ${dbs ? `${top}s` : "schemas"} loaded so far.`}
-          />
-        )}
-      </div>
-    </>
+    <SideFrame
+      title={dbs ? `${can.db}s` : region ? "Tables" : "Schema"}
+      filter={filter}
+      onFilter={setFilter}
+      filterPlaceholder={`Filter ${tree.leaf}s`}
+      filterAria={`Filter ${objects}`}
+      refresh={{ title: refreshAll, label: refreshAll, onClick: () => st.refreshTree() }}
+      connecting={session.status === "opening"}
+      noMatch={
+        q && !anyMatch
+          ? { line: region ? `Searches the ${names} in this region.` : `Searches ${names} in the ${dbs ? `${top}s` : "schemas"} loaded so far.` }
+          : false
+      }
+    >
+      {session.status === "error" && driverNeed(engine, session.error) && noTree}
+      {body}
+    </SideFrame>
   );
 }

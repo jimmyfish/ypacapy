@@ -18,7 +18,7 @@ import {
   type DiagramModel,
   type DiagramTable,
 } from "./diagram";
-import type { Seg } from "./esreq";
+import type { Seg } from "./seg";
 
 const xml = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 

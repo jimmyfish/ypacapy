@@ -1959,7 +1959,6 @@ body.row-resizing * {
 .response .docs {
   margin: 0;
 }
-.res-tools .seg + .res-actions,
 .res-tools .muted + .seg {
   margin-left: auto;
 }
@@ -2013,6 +2012,7 @@ body.row-resizing * {
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* the query boxes scroll without a bar: it sat over a one-line box. The caret, the trackpad and the wheel still scroll */
 .mq-in {
   flex: 1;
   align-self: stretch;
@@ -2027,6 +2027,10 @@ body.row-resizing * {
   outline: none;
   white-space: pre;
   overflow: auto;
+  scrollbar-width: none;
+}
+.mq-in::-webkit-scrollbar {
+  display: none;
 }
 .mq-in::placeholder {
   color: var(--color-placeholder);
@@ -2259,21 +2263,12 @@ body.row-resizing * {
 .res-tools .seg--lead + .muted {
   margin-left: var(--space-sm);
 }
-.res-tools .seg--lead + .res-actions,
-.res-tools .seg--lead + .muted + .res-actions,
 .res-tools .seg--lead + .seg {
   margin-left: var(--space-xs);
 }
 .res-tools .seg--lead + .res-actions,
 .res-tools .seg--lead + .muted + .res-actions {
   margin-left: auto;
-}
-/* the query boxes scroll without a bar: it sat over a one-line box. The caret, the trackpad and the wheel still scroll */
-.mq-in {
-  scrollbar-width: none;
-}
-.mq-in::-webkit-scrollbar {
-  display: none;
 }
 @container mq-bar (max-width: 760px) {
   .mq-actions .btn-label,

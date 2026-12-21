@@ -16,13 +16,13 @@ pub(super) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_>) -> R
         let mut lease = open.lease().await?;
         let work = transaction(&mut lease, &TX, req, |c, s| Box::pin(run_count(c, s)), ms_err);
         let out = timed(timeout_s, &req.token, work, || {}).await;
-        match &out {
-            // stopped mid-statement: closing the connection rolls the transaction back on the server
-            Ok(Applied::Stopped(_)) => lease.spoil(),
-            Err(e) if is_lost(e) => lease.spoil(),
-            _ => {}
+        // anything other than a clean commit or clean rollback (or a stop mid-statement) spoils the lease;
+        // a clean lease resets xact_abort off before going back to idle
+        let clean = matches!(&out, Ok((a, true)) if !matches!(a, Applied::Stopped(_)));
+        if !clean || run_count(&mut lease, "set xact_abort off").await.is_err() {
+            lease.spoil();
         }
-        out.map_err(Failed::Run)
+        out.map(|(a, _)| a).map_err(Failed::Run)
     };
     save(req, conn, cx, apply, |e, _, ms| run_error(e, conn, ms, &[], None, 1)).await
 }

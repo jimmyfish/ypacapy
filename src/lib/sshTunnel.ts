@@ -3,14 +3,17 @@
 // draws them.
 
 import type { Engine, SslMode, TlsMode } from "../types";
+import { caps } from "./caps";
+import { connSpec } from "./connSpec";
 import { COPY } from "./platform";
 import { myWire, pgWire } from "./sql";
 
 /** null when the engine can tunnel; else the SSH tab's line. A file has no network, DynamoDB goes to AWS over HTTPS,
  *  and an SRV name stands for several hosts while a tunnel goes to one */
 export function sshUnavailable(engine: Engine, srv: boolean): string | null {
-  if (engine === "sqlite" || engine === "duckdb") return `${engine === "duckdb" ? "DuckDB" : "SQLite"} opens a file on ${COPY.here}. There's no network to tunnel.`;
-  if (engine === "dynamodb") return "DynamoDB goes to AWS over HTTPS, so there's nothing to tunnel. An Endpoint like DynamoDB Local's is reached directly.";
+  const { addr } = connSpec(engine);
+  if (addr === "file") return `${caps(engine).name} opens a file on ${COPY.here}. There's no network to tunnel.`;
+  if (addr === "aws") return `${caps(engine).name} goes to AWS over HTTPS, so there's nothing to tunnel. An Endpoint like DynamoDB Local's is reached directly.`;
   if (engine === "mongo" && srv) return "An SRV name stands for several hosts, and a tunnel goes to one. To tunnel, turn off SRV record on General and give one host and port.";
   return null;
 }

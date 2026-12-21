@@ -472,6 +472,7 @@ impl EngineDriver for Mongo {
 // ---------- commands: the collection tab and Info ----------
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct FindRequest {
     run_id: String,
@@ -479,10 +480,13 @@ pub struct FindRequest {
     database: Option<String>,
     collection: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     filter: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     projection: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<String>", optional))]
     sort: String,
     skip: Option<u64>,
     limit: Option<i64>,

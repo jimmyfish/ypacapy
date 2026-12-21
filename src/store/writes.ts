@@ -1,6 +1,6 @@
 import { api, errText } from "../lib/api";
 import { family } from "../lib/engines";
-import { lostRun, type Approval, type RunOutcome } from "../types";
+import { lostRun, type Approval, type EditOutcome, type RunOutcome } from "../types";
 import { askGuard, failed, lostRunLink, uid } from "./kit";
 import type { Ctx, State, WriteWhat } from "./types";
 
@@ -32,7 +32,7 @@ export const writeActions = ({ get, patchSession, sessionOfTab, engineOf, loadRe
     async applyEdits(connId, req) {
       const out = await api
         .applyEdits({ connId, ...req })
-        .catch((e): Awaited<ReturnType<typeof api.applyEdits>> => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
+        .catch((e): EditOutcome => ({ kind: "error", title: errText(e), says: null, message: errText(e), hint: null, ms: 0 }));
       if (out.kind === "error" && lostRun(out)) patchSession(connId, lostRunLink);
       return out;
     },

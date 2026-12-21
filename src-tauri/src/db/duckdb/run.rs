@@ -96,24 +96,24 @@ pub(super) fn run_error(e: &DkErr, conn: &Conn, ms: u64, before: &[Note]) -> Run
 /// into the one query without a limit, progress, the interrupt on Cancel and the timeout, history
 pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let run = SqlRun::new(req, Engine::Duckdb, &conn, cx)?;
-    let mut stmts = guard::split(&run.text, Engine::Duckdb);
     let first = format!("No limit of its own, so ypacapy added limit {}.", run.row_limit);
     let (limit, notes) = (run.limit(), run.limit_notes("limit", Some(first)));
-    if run.adds {
-        stmts = vec![sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset())];
-    }
+    let limited = run.adds.then(|| sql_run::limited(&run.text, &run.c, run.row_limit, run.rows.offset()));
     let cap = limit.unwrap_or(HARD_CAP);
-    let sent = run.adds.then(|| stmts.join(";\n"));
-    let run_on = async |o: &DkOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, stmts.clone(), cap, token, g).await;
+    let run_on = async |o: &DkOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, limited.as_deref(), cap, token, g).await;
     let then = |_: &Ran<Failed<DkErr>>, _: &mut Gathered| Finish { limit, ..Default::default() };
-    run.execute(sent.as_deref(), Gathered::new(notes), "", run_on, then, |e, _| words(e, &conn)).await
+    run.execute(limited.as_deref(), Gathered::new(notes), "", run_on, then, |e, _| words(e, &conn)).await
 }
 
 /// The statements in turn; progress to the window meanwhile, the interrupt when Cancel or the timeout stops one. The
 /// session closes after (dropped at the end), once the helper is done with what it still runs.
-async fn run_on(o: &DkOpen, run: &SqlRun<'_>, stmts: Vec<String>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
+async fn run_on(o: &DkOpen, run: &SqlRun<'_>, limited: Option<&str>, cap: usize, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<DkErr>> {
     // a session of the run's own, in the schema picked in the query line, with progress tracking on
     let s = o.db.session(run.schema.as_deref().filter(|n| *n != "main"), true).await.map_err(DkErr)?;
+    let stmts = match limited {
+        Some(sql) => vec![(sql, true, false)],
+        None => run.c.cut_stmts(&run.text),
+    };
     let stop = AtomicBool::new(false);
     let job = statements(&s, &stmts, cap, &stop, g);
     // their progress every tick while they run
@@ -152,15 +152,14 @@ async fn run_on(o: &DkOpen, run: &SqlRun<'_>, stmts: Vec<String>, cap: usize, to
 
 /// Each statement in turn, until one fails or `stop` is set: what each gave to `g.col`, its line to `g.notes`;
 /// Ok(false) when `stop` came before the last one
-async fn statements(s: &Session, stmts: &[String], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
-    for sql in stmts {
+async fn statements(s: &Session, stmts: &[(&str, bool, bool)], cap: usize, stop: &AtomicBool, g: &mut Gathered) -> Result<bool, DkErr> {
+    for &(sql, query, copy_to) in stmts {
         if stop.load(Ordering::Relaxed) {
             return Ok(false);
         }
-        let kind = guard::classify(sql, Engine::Duckdb);
-        let answer = match one(s, sql, cap, kind.last_is_query).await? {
+        let answer = match one(s, sql, cap, query).await? {
             // a COPY … TO counts the rows it wrote
-            Answer::Count(n) if kind.kinds.contains(&guard::Kind::CopyTo) => {
+            Answer::Count(n) if copy_to => {
                 g.notes.push(Note::new(NoteKind::Info, format!("{} copied", console::count(n as usize, "row"))));
                 Answer::Done(None)
             }

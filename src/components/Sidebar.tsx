@@ -8,9 +8,10 @@ import { caps } from "../lib/caps";
 import { family } from "../lib/engines";
 import { COPY } from "../lib/platform";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
+import { SideFrame } from "./SideFrame";
 import { SideLink } from "./ConnStatus";
 import { FAMILY_UI } from "./familyUi";
-import { Bookmark, HistoryIcon, Search, SearchX, Shredder, SquareCode, icoC, ico } from "./Icon";
+import { Bookmark, HistoryIcon, SearchX, Shredder, SquareCode, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 export function Sidebar({ view, onResizeStart }: { view: SideView; onResizeStart: (e: React.MouseEvent) => void }) {
@@ -62,9 +63,9 @@ function HistorySide() {
   };
 
   return (
-    <>
-      <div className="side-head">
-        <h2>History</h2>
+    <SideFrame
+      title="History"
+      headAction={
         <button
           type="button"
           className="btn btn--quiet"
@@ -93,50 +94,47 @@ function HistorySide() {
         >
           Clear
         </button>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input className="field" placeholder={`Search ${name} history`} aria-label={`Search ${name} history`} autoComplete="off" spellCheck={false} value={search} onChange={(e) => setSearch(e.target.value)} />
+      }
+      filter={search}
+      onFilter={setSearch}
+      filterPlaceholder={`Search ${name} history`}
+      filterAria={`Search ${name} history`}
+    >
+      {!history.length && (
+        <EmptyState
+          size="sm"
+          tone={search ? "match" : "yet"}
+          icon={search ? SearchX : HistoryIcon}
+          title={
+            search ? (
+              <>
+                Nothing matches <QueryChip q={search.trim()} label="Clear the search" onClear={() => setSearch("")} />
+              </>
+            ) : (
+              <>
+                No queries on <Obj>{name}</Obj> yet
+              </>
+            )
+          }
+          line={search ? "Searches the SQL text." : `Each query you run is kept here, on ${COPY.here}.`}
+        />
+      )}
+      {days.map(([d, items]) => (
+        <div key={d}>
+          <div className="day">{dayLabel(d)}</div>
+          {items.map((h) => (
+            <div className="row" key={h.id}>
+              <button type="button" className="row-main" title={`${name}${place(h.database) ? ` / ${place(h.database)}` : ""}\n${h.sql}`} onClick={() => void openEntry(h.sql, h.database)}>
+                {h.database && h.database !== picked && <span className="hdb">{h.database}</span>}
+                <span className="name hq">{h.sql.replace(/\s+/g, " ").trim()}</span>
+                <span className="htime">{clockOf(h.startedAt)}</span>
+                <span className={`hstatus ${h.status === "ok" ? "rows" : "fail"}`}>{h.status === "ok" ? (h.rows ?? "ok") : h.status === "error" ? "error" : "cancelled"}</span>
+              </button>
+            </div>
+          ))}
         </div>
-      </div>
-      <div className="tree">
-        {!history.length && (
-          <EmptyState
-            size="sm"
-            tone={search ? "match" : "yet"}
-            icon={search ? SearchX : HistoryIcon}
-            title={
-              search ? (
-                <>
-                  Nothing matches <QueryChip q={search.trim()} label="Clear the search" onClear={() => setSearch("")} />
-                </>
-              ) : (
-                <>
-                  No queries on <Obj>{name}</Obj> yet
-                </>
-              )
-            }
-            line={search ? "Searches the SQL text." : `Each query you run is kept here, on ${COPY.here}.`}
-          />
-        )}
-        {days.map(([d, items]) => (
-          <div key={d}>
-            <div className="day">{dayLabel(d)}</div>
-            {items.map((h) => (
-              <div className="row" key={h.id}>
-                <button type="button" className="row-main" title={`${name}${place(h.database) ? ` / ${place(h.database)}` : ""}\n${h.sql}`} onClick={() => void openEntry(h.sql, h.database)}>
-                  {h.database && h.database !== picked && <span className="hdb">{h.database}</span>}
-                  <span className="name hq">{h.sql.replace(/\s+/g, " ").trim()}</span>
-                  <span className="htime">{clockOf(h.startedAt)}</span>
-                  <span className={`hstatus ${h.status === "ok" ? "rows" : "fail"}`}>{h.status === "ok" ? (h.rows ?? "ok") : h.status === "error" ? "error" : "cancelled"}</span>
-                </button>
-              </div>
-            ))}
-          </div>
-        ))}
-      </div>
-    </>
+      ))}
+    </SideFrame>
   );
 }
 
@@ -184,68 +182,57 @@ function SavedSide() {
   ];
 
   return (
-    <>
-      <div className="side-head">
-        <h2>Saved queries</h2>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input className="field" placeholder="Search saved queries" aria-label="Search saved queries" autoComplete="off" spellCheck={false} value={search} onChange={(e) => setSearch(e.target.value)} />
-        </div>
-      </div>
-      <div className="tree">
-        {!folders.length && (
-          <EmptyState
-            size="sm"
-            tone={q ? "match" : "yet"}
-            icon={q ? SearchX : Bookmark}
-            title={
-              q ? (
-                <>
-                  Nothing matches <QueryChip q={search.trim()} label="Clear the search" onClear={() => setSearch("")} />
-                </>
-              ) : (
-                "No saved queries"
-              )
-            }
-            line={
-              q ? (
-                "Searches names and SQL."
-              ) : (
-                <>
-                  Save a query from its tab with <Keys k="⌘S" /> to keep it here.
-                </>
-              )
-            }
-          />
-        )}
-        {folders.map(([folder, items]) =>
-          folder ? (
-            <div key={folder}>
-              <FolderRow className="collection" open={!closed[folder]} onToggle={() => setClosed({ ...closed, [folder]: !closed[folder] })} label={folder} count={items.length} />
-              {!closed[folder] &&
-                items.map((s) => (
-                  <Row key={s.id} indent={24} current={activeSaved?.kind === "query" && activeSaved.savedId === s.id} name={s.name} items={menu(s)}>
-                    <button type="button" className="row-main" title={s.sql} onClick={() => openSaved(s)}>
-                      <SquareCode {...icoC("kind")} />
-                      <span className="name">{s.name}</span>
-                    </button>
-                  </Row>
-                ))}
-            </div>
-          ) : (
-            items.map((s) => (
-              <Row key={s.id} current={activeSaved?.kind === "query" && activeSaved.savedId === s.id} name={s.name} items={menu(s)}>
-                <button type="button" className="row-main" title={s.sql} onClick={() => openSaved(s)}>
-                  <SquareCode {...icoC("kind")} />
-                  <span className="name">{s.name}</span>
-                </button>
-              </Row>
-            ))
-          ),
-        )}
-      </div>
-    </>
+    <SideFrame title="Saved queries" filter={search} onFilter={setSearch} filterPlaceholder="Search saved queries" filterAria="Search saved queries">
+      {!folders.length && (
+        <EmptyState
+          size="sm"
+          tone={q ? "match" : "yet"}
+          icon={q ? SearchX : Bookmark}
+          title={
+            q ? (
+              <>
+                Nothing matches <QueryChip q={search.trim()} label="Clear the search" onClear={() => setSearch("")} />
+              </>
+            ) : (
+              "No saved queries"
+            )
+          }
+          line={
+            q ? (
+              "Searches names and SQL."
+            ) : (
+              <>
+                Save a query from its tab with <Keys k="⌘S" /> to keep it here.
+              </>
+            )
+          }
+        />
+      )}
+      {folders.map(([folder, items]) =>
+        folder ? (
+          <div key={folder}>
+            <FolderRow className="collection" open={!closed[folder]} onToggle={() => setClosed({ ...closed, [folder]: !closed[folder] })} label={folder} count={items.length} />
+            {!closed[folder] &&
+              items.map((s) => (
+                <Row key={s.id} indent={24} current={activeSaved?.kind === "query" && activeSaved.savedId === s.id} name={s.name} items={menu(s)}>
+                  <button type="button" className="row-main" title={s.sql} onClick={() => openSaved(s)}>
+                    <SquareCode {...icoC("kind")} />
+                    <span className="name">{s.name}</span>
+                  </button>
+                </Row>
+              ))}
+          </div>
+        ) : (
+          items.map((s) => (
+            <Row key={s.id} current={activeSaved?.kind === "query" && activeSaved.savedId === s.id} name={s.name} items={menu(s)}>
+              <button type="button" className="row-main" title={s.sql} onClick={() => openSaved(s)}>
+                <SquareCode {...icoC("kind")} />
+                <span className="name">{s.name}</span>
+              </button>
+            </Row>
+          ))
+        ),
+      )}
+    </SideFrame>
   );
 }

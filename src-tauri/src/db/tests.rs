@@ -133,7 +133,6 @@ pub(super) fn conn(engine: Engine) -> Conn {
         region: None,
         endpoint: None,
         strong_reads: None,
-        session_token: None,
         ssh: None,
         last_opened: None,
         created_at: None,

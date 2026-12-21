@@ -1,8 +1,15 @@
 import { api, errText } from "../lib/api";
 import { caps, isViewKind } from "../lib/caps";
 import type { DdlTab } from "../types";
-import { failed, isKind, readDone, uid } from "./kit";
+import { isKind, runTabTask, uid } from "./kit";
 import type { Ctx, State } from "./types";
+
+const tableDdlReqs = new Map<string, string>();
+
+/** Drops any in-flight table DDL reads for `tabIds` (tab closed, or tree refreshed). */
+export const forgetTableDdl = (tabIds: string[]) => {
+  for (const id of tabIds) tableDdlReqs.delete(id);
+};
 
 /** DDL from the catalog (T28): a schema's DDL tab (or the whole database's), and a table tab's DDL view. Read on
  *  demand only: when the tab opens, Read again, the Whole database switch, the DDL view showing with none. */
@@ -28,23 +35,17 @@ export const ddlActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab, m
     if (!hit) return;
     const [id, , tab] = hit;
     if (!isKind(tab, "ddl")) return;
-    // a run like a sizes read: the Task manager shows it, Close or Stop ends it, and a read started since (the switch
-    // flipped back) drops this one's answer when it lands
-    const runId = uid();
-    const t0 = Date.now();
-    const text = `DDL of ${tab.whole ? tab.database || tab.schema : tab.schema}`;
-    patchTab(tabId, "ddl", { run: { status: "running", runId, startedAt: t0, text } });
-    const live = () => {
-      const now = tabOf(tabId, "ddl");
-      return now?.run.status === "running" && now.run.runId === runId;
-    };
-    try {
-      const data = await api.objectDdl(id, tab.database, tab.schema, tab.whole ? { kind: "database" } : { kind: "schema" });
-      if (live()) patchTab(tabId, "ddl", { data, run: { status: "done", runId, outcome: readDone(Date.now() - t0) } });
-    } catch (e) {
-      markLost(id, e);
-      if (live()) patchTab(tabId, "ddl", { run: { status: "done", runId, outcome: failed(e) } });
-    }
+    await runTabTask(
+      { tabOf, patchTab, markLost },
+      {
+        tabId,
+        kind: "ddl",
+        connId: id,
+        text: `DDL of ${tab.whole ? tab.database || tab.schema : tab.schema}`,
+        run: () => api.objectDdl(id, tab.database, tab.schema, tab.whole ? { kind: "database" } : { kind: "schema" }),
+        apply: (data) => ({ data }),
+      },
+    );
   },
 
   setDdlWhole(tabId, whole) {
@@ -56,13 +57,7 @@ export const ddlActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab, m
   },
 
   openTableDdl(schema, table, treeKind) {
-    get().openTable(schema, table);
-    const id = get().currentId;
-    const s = id ? get().sessions[id] : undefined;
-    const tab = s?.tabs.find((t) => t.id === s.activeTabId);
-    if (!tab || !isKind(tab, "table")) return;
-    // the tree's word on what it is, where openTable found none (its schema unread): the DDL view asks view or table
-    patchTab(tab.id, "table", { view: "ddl", ...(!tab.treeKind && treeKind ? { treeKind } : {}) });
+    get().openTable(schema, table, { view: "ddl", treeKind });
   },
 
   async loadTableDdl(tabId, force) {
@@ -71,14 +66,20 @@ export const ddlActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab, m
     const [id, s, tab] = hit;
     if (!isKind(tab, "table") || !caps(engineOf(id)).ddl) return;
     if (tab.ddl && !force) return;
+    const req = uid();
+    tableDdlReqs.set(tabId, req);
     // Read again: the view shows it's reading
     if (force) patchTab(tabId, "table", { ddl: undefined, ddlError: undefined });
     const kind = tab.info?.kind ?? tab.treeKind;
     const name = tab.table;
     try {
       const ddl = await api.objectDdl(id, s.database, tab.schema, kind && isViewKind(engineOf(id), kind) ? { kind: "view", name } : { kind: "table", name });
+      if (tableDdlReqs.get(tabId) !== req) return;
+      tableDdlReqs.delete(tabId);
       patchTab(tabId, "table", { ddl, ddlError: undefined });
     } catch (e) {
+      if (tableDdlReqs.get(tabId) !== req) return;
+      tableDdlReqs.delete(tabId);
       // the Info's own read marks a lost connection; this one only says why on the DDL view
       patchTab(tabId, "table", { ddl: undefined, ddlError: errText(e) });
     }

@@ -60,7 +60,8 @@ pub(in crate::db) async fn apply_edits(req: EditRequest, conn: &Conn, cx: Ctx<'_
     // the write units the transaction took: save() hands back the outcome only, so the apply step leaves them here
     let mut used = None::<f64>;
     let apply = async |open: &DyOpen, req: &EditRequest, timeout_s: u64| -> Result<Applied<DErr>, Failed<DErr>> {
-        timed(timeout_s, &req.token, transact(open, &req.statements, &mut used), || {}).await.map_err(Failed::Run)
+        let (applied, _) = timed(timeout_s, &req.token, async { transact(open, &req.statements, &mut used).await.map(|a| (a, true)) }, || {}).await.map_err(Failed::Run)?;
+        Ok(applied)
     };
     let region = trimmed(&conn.region);
     let table = req.table.clone();

@@ -14,9 +14,9 @@ import { optNum, optStr } from "./engine/kit";
 /** The form as typed: a Conn's own fields, every one there. The numbers are their text, and TLS is "" until one is
  *  picked (tlsNow is what it will be). The Options rows beside them are `opts`, shaped as those rows take them */
 export type ConnDraft = Required<
-  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "sessionToken" | "oracleSid" | "descriptor">
+  Pick<Conn, "name" | "engine" | "color" | "group" | "file" | "host" | "database" | "user" | "sslMode" | "sslCa" | "appName" | "srv" | "authSource" | "tlsCert" | "tlsKey" | "replicaSet" | "readPref" | "direct" | "keySep" | "cloudId" | "auth" | "pathPrefix" | "instance" | "readIntent" | "readOnly" | "extensions" | "datacenter" | "awsAuth" | "awsProfile" | "region" | "endpoint" | "oracleSid" | "descriptor">
 > &
-  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | ""; ssh: SshDraft; sshSecret: string };
+  Record<"port" | "connectTimeout" | "serverCheck" | "scanCount", string> & { tls: TlsMode | ""; opts: ConnOptions; privilege: OraclePrivilege | ""; ssh: SshDraft; sshSecret: string; sessionToken: string };
 
 /** The SSH tab as typed: the port is its text, a missing key file or Host entry is "". */
 export type SshDraft = { enabled: boolean; host: string; port: string; user: string; auth: SshAuth; keyFile: string; configHost: string };
@@ -174,7 +174,7 @@ export const numText = (n?: number) => (n ? String(n) : "");
  * connection card starts it. imported: filled from the clipboard; missing: what the clipboard didn't have. level: a
  * new one's security level.
  */
-export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; group?: string; imported?: boolean; missing?: readonly MissingField[]; level: SecurityLevel }): ConnDraft {
+export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; group?: string; imported?: boolean; missing?: readonly MissingField[]; level: SecurityLevel; sessionToken?: string }): ConnDraft {
   const { conn } = o;
   const engine: Engine = seed.engine ?? "postgres";
   const miss = new Set(o.missing);
@@ -186,6 +186,7 @@ export function newDraft(seed: Partial<Conn>, o: { conn?: Conn; color: number; g
   for (const e of ENGINES) Object.assign(own, connSpec(e).draft?.(seed));
   return {
     ...own,
+    sessionToken: o.sessionToken ?? own.sessionToken,
     name: seed.name ?? "",
     engine,
     color: conn?.color ?? o.color,
@@ -254,8 +255,10 @@ export interface ConnSecret {
   save: string | null;
   /** the password Test signs in with: null, none */
   test: string | null;
-  /** DynamoDB's session token over the one buildConn put on the Conn, on an edit only; {} leaves buildConn's */
-  token: Partial<Pick<Conn, "sessionToken">>;
+  /** DynamoDB's session token Save stores: null keeps the keychain's, "" clears it */
+  sessionSave: string | null;
+  /** DynamoDB's session token Test signs in with: null uses the keychain's (if saved) */
+  sessionTest: string | null;
 }
 
 /**
@@ -266,19 +269,21 @@ export interface ConnSecret {
  * on this Mac (SQLite, DuckDB) has no password, so nothing changes in the keychain. DynamoDB with a profile keeps no
  * secret: one kept from an access key goes. Test: a DynamoDB profile signs in with no secret of ypacapy's.
  *
- * The session token, on an edit of a DynamoDB connection (Rust keeps it in the keychain: missing keeps it, "" deletes
- * it): a profile has none, so one kept from an access key goes; a new secret typed without a token drops the old
- * secret's token.
+ * The session token (Rust keeps it in the keychain, never on Conn: null keeps it, "" deletes it): a profile has none,
+ * so one kept from an access key goes; on an edit, a new secret typed without a token drops the old secret's token.
  */
 export function connSecret(d: ConnDraft, o: { conn?: Conn; password: string }): ConnSecret {
   const { conn, password } = o;
   const addr = addrOf(d.engine);
-  const profile = addr === "aws" && d.awsAuth !== "keys";
+  const aws = addr === "aws";
+  const profile = aws && d.awsAuth !== "keys";
   const keptKeys = conn?.awsAuth === "keys";
+  const typedToken = d.sessionToken.trim();
   return {
     save: addr === "file" ? null : profile ? (conn ? (keptKeys ? "" : null) : "") : password || (conn ? null : ""),
     test: profile ? null : password || null,
-    token: addr === "aws" && conn ? { sessionToken: profile ? (keptKeys ? "" : undefined) : d.sessionToken.trim() || (password ? "" : undefined) } : {},
+    sessionSave: !aws ? null : profile ? (conn && keptKeys ? "" : null) : typedToken || (conn && password ? "" : null),
+    sessionTest: !aws || profile ? null : typedToken || null,
   };
 }
 

@@ -1,6 +1,7 @@
 //! The connection commands the app calls: Home's list, the connection dialog's Save, Duplicate, Remove, groups,
 //! pins and the tabs bar's security level.
 
+use futures_util::future::{join_all, try_join_all};
 use tauri::State;
 
 use super::file::{change, find, hold, load, update, ConnLock};
@@ -53,8 +54,8 @@ async fn put_back(held: Vec<Held>) {
 }
 
 /// Adds or updates a connection. `password`: Some(non-empty) is stored in the keychain; Some("") on a
-/// new connection means none; None keeps what the keychain has. A DynamoDB connection's session token
-/// (conn.session_token) goes the same way into its own keychain item, never into connections.toml, and so does
+/// new connection means none; None keeps what the keychain has. A DynamoDB connection's `session_token`
+/// goes the same way into its own keychain item, never into connections.toml, and so does
 /// `ssh_secret`, the SSH tab's key passphrase or SSH password (None keeps it, Some("") removes it).
 /// The keychain and the file change together, under the lock: when the file can't be written, the keychain gets back
 /// what it had, and no other Save of the connection runs in between.
@@ -63,6 +64,7 @@ pub async fn save_connection(
     mut conn: Conn,
     password: Option<String>,
     ssh_secret: Option<String>,
+    session_token: Option<String>,
     lock: State<'_, ConnLock>,
     guard: State<'_, crate::guard::GuardState>,
 ) -> Result<Conn, String> {
@@ -89,12 +91,12 @@ pub async fn save_connection(
     let held_lock = hold(&lock).await;
     // asked before the keychain changes, so a refused change leaves it alone
     if locked {
-        if let Ok(old) = find(&conn.id) {
+        if let Some(old) = load()?.into_iter().find(|c| c.id == conn.id) {
             refuse_lowering(&old, &conn)?;
         }
     }
-    // taken out of the connection either way: it is skipped when written, and only DynamoDB's is kept
-    let session = conn.session_token.take().filter(|_| conn.engine == Engine::Dynamodb);
+    // only DynamoDB keeps a session token
+    let session = session_token.filter(|_| conn.engine == Engine::Dynamodb);
     let [account, session_account, ssh_account] = keychain::secret_accounts(&conn.id);
     let changes = [(account, password), (session_account, session), (ssh_account, ssh_secret)].into_iter().filter_map(|(a, s)| Some((a, s?))).collect();
     let held = swap_secrets(changes, is_new).await?;
@@ -125,10 +127,9 @@ pub async fn delete_connection(id: String, lock: State<'_, ConnLock>, store: Sta
         all.retain(|c| c.id != id);
         Ok(())
     })?;
-    for account in keychain::secret_accounts(&id) {
-        let _ = keychain::delete(&account).await;
-    }
     drop(held);
+    let accounts = keychain::secret_accounts(&id);
+    join_all(accounts.iter().map(|account| keychain::delete(account))).await;
     // its query history goes with it; saved queries stay
     store.forget_history(&id).await
 }
@@ -142,16 +143,16 @@ pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Resu
     let held = hold(&lock).await;
     let src = find(&id)?;
     let new_id = new_id();
+    let from = keychain::secret_accounts(&id);
     let to = keychain::secret_accounts(&new_id);
-    let copied = async {
-        for (from, to) in keychain::secret_accounts(&id).iter().zip(&to) {
-            if let Some(secret) = keychain::get(from).await? {
-                keychain::set(to, &secret).await?;
-            }
+    let copied = try_join_all(from.iter().zip(&to).map(|(from, to)| async move {
+        if let Some(secret) = keychain::get(from).await? {
+            keychain::set(to, &secret).await?;
         }
         Ok::<(), String>(())
-    }
-    .await;
+    }))
+    .await
+    .map(|_| ());
     let mut copy = Conn { id: new_id, created_at: Some(now_ms()), last_opened: None, pinned: false, ..src };
     let saved = copied.and_then(|()| {
         change(&held, |all| {
@@ -162,9 +163,7 @@ pub async fn duplicate_connection(id: String, lock: State<'_, ConnLock>) -> Resu
     });
     if let Err(e) = saved {
         // the copy was never listed, so none of its secrets may linger
-        for account in &to {
-            let _ = keychain::delete(account).await;
-        }
+        join_all(to.iter().map(|account| keychain::delete(account))).await;
         return Err(e);
     }
     Ok(copy)

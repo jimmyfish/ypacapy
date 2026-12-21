@@ -95,6 +95,27 @@ pub(in crate::db) trait Cells {
     fn type_oid(&self, i: usize) -> Option<u32>;
 }
 
+/// Raw wire bytes for a non-null value when typed decoding fails (PostgreSQL and MySQL expose them; SQLite's
+/// `Vec<u8>` decode already handles any non-null value).
+trait RawBytes {
+    fn raw_bytes(&self) -> Option<&[u8]>;
+}
+impl RawBytes for sqlx::postgres::PgValueRef<'_> {
+    fn raw_bytes(&self) -> Option<&[u8]> {
+        self.as_bytes().ok()
+    }
+}
+impl RawBytes for sqlx::mysql::MySqlValueRef<'_> {
+    fn raw_bytes(&self) -> Option<&[u8]> {
+        None
+    }
+}
+impl RawBytes for sqlx::sqlite::SqliteValueRef<'_> {
+    fn raw_bytes(&self) -> Option<&[u8]> {
+        None
+    }
+}
+
 macro_rules! impl_cells {
     ($row:ty, $oid:expr) => {
         impl Cells for $row {
@@ -112,7 +133,13 @@ macro_rules! impl_cells {
                         if let Ok(b) = self.try_get_unchecked::<Vec<u8>, _>(i) {
                             return Some(format!("0x{}", hex(&b)));
                         }
-                        Some(String::new())
+                        if let Some(b) = raw.raw_bytes() {
+                            return Some(match std::str::from_utf8(b) {
+                                Ok(s) => s.to_string(),
+                                Err(_) => format!("0x{}", hex(b)),
+                            });
+                        }
+                        Some(format!("<{}>", raw.type_info().name()))
                     })
                     .collect()
             }

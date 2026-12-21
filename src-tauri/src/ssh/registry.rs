@@ -5,16 +5,23 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::{Arc, LazyLock, Mutex};
 
+use tokio_util::sync::CancellationToken;
+
 use super::session;
 use super::tunnel::Tunnel;
 use crate::conns::{Conn, SshAuth};
 use crate::keychain;
 
 /// One slot per connection id. The slot's own lock is held while its tunnel opens, so two drivers asking at once
-/// share one session; another connection's slow SSH server never waits on it.
-type Slot = Arc<tokio::sync::Mutex<Option<Arc<Tunnel>>>>;
+/// share one session; another connection's slow SSH server never waits on it. `cancel` lets `close` abort an
+/// in-flight handshake immediately instead of skipping it while the lock is held.
+#[derive(Default)]
+struct Slot {
+    cancel: CancellationToken,
+    tunnel: tokio::sync::Mutex<Option<Arc<Tunnel>>>,
+}
 
-static TUNNELS: LazyLock<Mutex<HashMap<String, Slot>>> = LazyLock::new(Default::default);
+static TUNNELS: LazyLock<Mutex<HashMap<String, Arc<Slot>>>> = LazyLock::new(Default::default);
 
 tokio::task_local! {
     /// The tunnel a Test opened, answered by tunnel_for inside it
@@ -56,7 +63,14 @@ pub async fn tunnel_for(conn: &Conn) -> Result<Option<Arc<Tunnel>>, String> {
         return Ok(Some(t));
     }
     let slot = TUNNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).entry(conn.id.clone()).or_default().clone();
-    let mut held = slot.lock().await;
+    let mut held = tokio::select! {
+        biased;
+        _ = slot.cancel.cancelled() => return Err("The connection was closed while opening the SSH tunnel.".into()),
+        g = slot.tunnel.lock() => g,
+    };
+    if slot.cancel.is_cancelled() {
+        return Err("The connection was closed while opening the SSH tunnel.".into());
+    }
     let (host, port) = db_target(conn);
     let wanted = (ssh, host, port);
     if let Some(t) = held.as_ref().filter(|t| !t.closed() && t.made_for == wanted) {
@@ -64,7 +78,15 @@ pub async fn tunnel_for(conn: &Conn) -> Result<Option<Arc<Tunnel>>, String> {
     }
     // the old one (if any) goes first, so its session isn't held open beside the new one
     *held = None;
-    let t = Arc::new(open(conn, stored_secret(conn).await?).await?);
+    let opened = tokio::select! {
+        biased;
+        _ = slot.cancel.cancelled() => return Err("The connection was closed while opening the SSH tunnel.".into()),
+        res = async { open(conn, stored_secret(conn).await?).await } => res?,
+    };
+    if slot.cancel.is_cancelled() {
+        return Err("The connection was closed while opening the SSH tunnel.".into());
+    }
+    let t = Arc::new(opened);
     *held = Some(t.clone());
     Ok(Some(t))
 }
@@ -85,13 +107,13 @@ pub async fn test_scope<T>(conn: &Conn, ssh_secret: Option<String>, work: impl F
     out.map_err(|e| tunnel.take_refusal().unwrap_or(e))
 }
 
-/// Drops the connection's tunnel (its tab closed, Reconnect, a lost connection): its listeners and session end once no
-/// driver holds it. Called from DbState::close_all.
+/// Drops the connection's tunnel (its tab closed, Reconnect, a lost connection): cancels any in-flight handshake and
+/// ends its listeners and session once no driver holds it. Called from DbState::close_all.
 pub fn close(conn_id: &str) {
     let slot = TUNNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(conn_id);
-    // a slot whose tunnel is still opening keeps its lock; that opener's tunnel then lives only as long as its user
     if let Some(slot) = slot {
-        if let Ok(mut held) = slot.try_lock() {
+        slot.cancel.cancel();
+        if let Ok(mut held) = slot.tunnel.try_lock() {
             *held = None;
         }
     }
@@ -102,6 +124,6 @@ pub fn close(conn_id: &str) {
 /// doesn't
 pub fn refusal_or(conn_id: &str, err: String) -> String {
     let slot = TUNNELS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(conn_id).cloned();
-    let refusal = slot.and_then(|s| s.try_lock().ok().and_then(|t| t.as_ref().and_then(|t| t.take_refusal())));
+    let refusal = slot.and_then(|s| s.tunnel.try_lock().ok().and_then(|t| t.as_ref().and_then(|t| t.take_refusal())));
     refusal.unwrap_or(err)
 }

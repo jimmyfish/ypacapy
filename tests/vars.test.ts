@@ -220,3 +220,11 @@ describe("fillVars", () => {
     expect(fillVars(sql, findVars(sql), { ":a": { value: "1" } }, "postgres")).toBe("select 1, 1");
   });
 });
+
+// SQL Server's [bracketed] names are SQL Server's only: a PostgreSQL array keeps the variables inside it
+describe("variables inside [ … ]", () => {
+  test("array[:ids] and ARRAY[${v}] are variables", () => {
+    expect(names("select * from t where id = any(array[:ids])")).toEqual(["ids"]);
+    expect(names("select ARRAY[${v}]")).toEqual(["v"]);
+  });
+});

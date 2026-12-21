@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, EditOutcome, EditRequest, Engine, EsTree, ExplainRequest, FindRequest, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, KeyRequest, OpenInfo, RunOutcome, RunRequest, Saved, SavedVar, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
+import { listen } from "@tauri-apps/api/event";
+import type { Approval, Ask, CollInfo, HostKeyCheck, KnownHostKey, SshConfigHost, ColumnBrief, Conn, EditOutcome, EditRequest, Engine, EsTree, ExplainRequest, FindRequest, HistoryEntry, QdCollection, QdInfo, QdPoint, QdTree, KeyInfo, KeyPage, KeyRequest, OpenInfo, PrefixDelete, PrefixOutcome, PrefixProgress, RunOutcome, RunRequest, Saved, SavedVar, SchemaDiagram, SchemaObjects, SecurityLevel, Settings, Sizes, TableInfo, TestResult, Ddl, DdlTarget, ExplainOutcome, SchemaSnapshot } from "../types";
 import type { EsSearchPage } from "../bindings/EsSearchPage";
 import type { EsSearchReq } from "../bindings/EsSearchReq";
 import type { PassStatus } from "../bindings/PassStatus";
@@ -99,6 +100,9 @@ export const api = {
   redisScan: (id: string, cursor: string, pattern?: string) => invoke<ScanPage>("redis_scan", { id, cursor, pattern }),
   /** Redis's key tab: one page, read for the key's type; cursor (hash, set), offset (list, zset) or after (stream) */
   redisKey: (req: KeyRequest) => invoke<KeyPage>("redis_key", { req }),
+  /** Redis, a folder's Delete all keys: SCAN MATCH <prefix>* from 0, each batch UNLINKed, behind the write guard.
+   *  Progress comes as redis:prefix-progress (listenPrefixProgress); cancelQuery(runId) stops it after the batch in flight */
+  redisDeletePrefix: (req: PrefixDelete) => invoke<PrefixOutcome>("redis_delete_prefix", { req }),
   /** Redis Info: TYPE, OBJECT, PTTL, MEMORY USAGE, once */
   redisKeyInfo: (id: string, key: string) => invoke<KeyInfo>("redis_key_info", { id, key }),
   /** Elasticsearch: indices (_cat/indices, hidden ones marked), data streams, aliases and the cluster's health */
@@ -161,3 +165,6 @@ export const api = {
 
 /** An error in words: a string, an Error, or a typed one from Rust ({ kind, message }) */
 export const errText = (e: unknown) => (typeof e === "string" ? e : e && typeof e === "object" && "message" in e ? String(e.message) : String(e));
+
+/** Starts listening for a folder delete's progress (redis_delete_prefix); resolves to the stop once it's listening */
+export const listenPrefixProgress = (on: (p: PrefixProgress) => void) => listen<PrefixProgress>("redis:prefix-progress", ({ payload }) => on(payload));

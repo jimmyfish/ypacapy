@@ -1,8 +1,8 @@
-import { api, errText } from "../lib/api";
+import { api, errText, listenPrefixProgress } from "../lib/api";
 import { family } from "../lib/engines";
 import { keysToScan, redisType } from "../lib/rediscli";
-import type { Ask, Engine, KeyTab } from "../types";
-import { failed, isKind, readDone, uid } from "./kit";
+import type { Ask, Engine, KeyTab, PrefixOutcome, RedisKeys } from "../types";
+import { askGuard, failed, isKind, readDone, uid } from "./kit";
 import type { TreeReads } from "./families";
 import type { AskAlt, Ctx, State } from "./types";
 
@@ -13,6 +13,10 @@ const scanTokens = new Map<string, string>();
 
 /** A closed connection's SCAN token goes: an answer still out is dropped, as one to an older read is */
 export const forgetScan = (connId: string) => scanTokens.delete(connId);
+
+/** What a SCAN's answer keeps of the keys before it: a folder delete still running, and, reading on, the foot line
+ *  of the last one (a read from the start clears that) */
+const carried = (k: RedisKeys | undefined, more: boolean): Pick<RedisKeys, "deleting" | "deleted"> => ({ deleting: k?.deleting, deleted: more ? k?.deleted : undefined });
 
 /** Redis' tree: its keys, read again from the start with the pattern it had */
 export const redisTree = ({ get }: Ctx): TreeReads => ({
@@ -27,7 +31,7 @@ export function scanInstead(engine: Engine | undefined, ask: Ask, sql: string, r
   return scan ? { label: "Use SCAN instead", icon: "search", run: () => run(scan) } : undefined;
 }
 
-export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab, askDiscard, dropEdits, markLost }: Ctx): Pick<State, "scanKeys" | "openKey" | "readKey"> => ({
+export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab, askDiscard, dropEdits, markLost }: Ctx): Pick<State, "scanKeys" | "openKey" | "readKey" | "deletePrefix" | "stopDeletePrefix"> => ({
   async scanKeys(opts = {}) {
     const id = opts.connId ?? get().currentId;
     if (!id) return;
@@ -38,19 +42,80 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     const prev = more && s.keys ? s.keys : { keys: [], cursor: "0", total: s.keys?.total ?? 0, readAt: 0 };
     const token = uid();
     scanTokens.set(id, token);
-    patchSession(id, () => ({ keys: { ...prev, pattern, state: "loading", error: undefined } }));
+    patchSession(id, (x) => ({ keys: { ...prev, ...carried(x.keys, more), pattern, state: "loading", error: undefined } }));
     try {
       const page = await api.redisScan(id, more ? prev.cursor : "0", pattern || undefined);
       // a newer read (Refresh, another pattern) started meanwhile: that one wins
       if (scanTokens.get(id) !== token || !get().sessions[id]) return;
       const seen = new Set(prev.keys.map((k) => k.key));
       const keys = [...prev.keys, ...page.keys.filter((k) => !seen.has(k.key))];
-      patchSession(id, () => ({ keys: { state: "loaded", keys, cursor: page.cursor, total: page.total, pattern, readAt: Date.now() } }));
+      patchSession(id, (x) => ({ keys: { state: "loaded", keys, cursor: page.cursor, total: page.total, pattern, readAt: Date.now(), ...carried(x.keys, more) } }));
     } catch (e) {
       markLost(id, e);
       if (scanTokens.get(id) !== token) return;
-      patchSession(id, () => ({ keys: { ...prev, pattern, state: "error", error: errText(e) } }));
+      patchSession(id, (x) => ({ keys: { ...prev, ...carried(x.keys, more), pattern, state: "error", error: errText(e) } }));
     }
+  },
+
+  async deletePrefix(prefix, approval) {
+    const connId = get().currentId;
+    const s = connId ? get().sessions[connId] : undefined;
+    const conn = get().conns.find((c) => c.id === connId);
+    if (!connId || !s?.keys || !conn || s.keys.deleting) return;
+    const known = s.keys.keys.filter((k) => k.key.startsWith(prefix)).map((k) => k.key);
+    const runId = uid();
+    const setKeys = (f: (k: RedisKeys) => Partial<Pick<RedisKeys, "keys" | "total" | "deleting" | "deleted">>) => patchSession(connId, (x) => (x.keys ? { keys: { ...x.keys, ...f(x.keys) } } : {}));
+    // only this run's: a later one's state is left alone
+    const ours = (k: RedisKeys) => k.deleting?.runId === runId;
+    setKeys(() => ({ deleting: { prefix, runId, gone: 0, pct: 0 }, deleted: undefined }));
+    const off = await listenPrefixProgress((p) => {
+      if (p.runId !== runId) return;
+      // how far through the db's SCAN: never 100 until it's done
+      const pct = p.total > 0 ? Math.min(99, Math.round(((p.steps * p.count) / p.total) * 100)) : 0;
+      setKeys((k) => (ours(k) ? { deleting: { prefix, runId, gone: p.gone, pct } } : {}));
+    });
+    let out: PrefixOutcome;
+    try {
+      out = await api.redisDeletePrefix({ connId, runId, prefix, known, approval: approval ?? null });
+    } catch (e) {
+      markLost(connId, e);
+      setKeys((k) => (ours(k) ? { deleting: undefined, deleted: { prefix, gone: k.deleting?.gone ?? 0, how: "error", error: errText(e) } } : {}));
+      return;
+    } finally {
+      off();
+    }
+    if (out.kind === "ask") {
+      setKeys((k) => (ours(k) ? { deleting: undefined } : {}));
+      askGuard(get, out, conn.name, (a) => void get().deletePrefix(prefix, a), {
+        write: { help: `It deletes every key under ${prefix} on ${conn.name}.`, label: "Delete all keys", cmd: `UNLINK ${prefix}*` },
+      });
+      return;
+    }
+    const done = out;
+    const complete = !done.stopped && !done.error;
+    // a complete run took every key under the prefix, read or not; a cut-short one only those it lists
+    const listed = new Set(done.deleted);
+    const went = (key: string) => (complete ? key.startsWith(prefix) : listed.has(key));
+    const before = get().sessions[connId]?.keys?.keys ?? [];
+    const removed = before.filter((k) => went(k.key)).length;
+    setKeys((k) => ({
+      keys: k.keys.filter((x) => !went(x.key)),
+      ...(done.total >= 0 ? { total: done.total } : {}),
+      deleting: undefined,
+      deleted: complete ? undefined : { prefix, gone: done.gone, how: done.error ? "error" : "stopped", ...(done.error ? { error: done.error } : {}) },
+    }));
+    for (const t of get().sessions[connId]?.tabs ?? []) if (t.kind === "key" && went(t.key)) get().closeTab(t.id, true);
+    if (complete) {
+      const unread = done.gone - removed;
+      get().showToast(`Deleted ${done.gone.toLocaleString()} key${done.gone === 1 ? "" : "s"} under ${prefix}${unread > 0 ? ` (${unread.toLocaleString()} of them the tree hadn't read)` : ""}`);
+    }
+    if (get().side === "history") void get().loadHistory();
+  },
+
+  stopDeletePrefix() {
+    const id = get().currentId;
+    const run = id ? get().sessions[id]?.keys?.deleting : undefined;
+    if (run) void api.cancelQuery(run.runId);
   },
 
   openKey(key) {

@@ -32,6 +32,7 @@ use crate::conns::TlsMode;
 
 pub mod cli;
 mod keys;
+mod prefix;
 mod run;
 mod types;
 mod values;
@@ -45,6 +46,7 @@ pub use run::run;
 pub use values::{raw, text};
 
 use keys::{redis_key_in, redis_key_info_in, redis_scan_in};
+pub use prefix::{PrefixDelete, PrefixOutcome};
 use values::{quoted, summary};
 
 /// A string value is read up to this many bytes; the rest is left on the server
@@ -396,9 +398,27 @@ pub async fn redis_scan(id: String, cursor: String, pattern: Option<String>, sta
     page::tab_read(&state, &id, "Key tree", |open, conn| redis_scan_in(open, conn, cursor, pattern)).await
 }
 
+/// Delete all keys under a prefix (a folder in the tree): the write guard on UNLINK <prefix>*, then SCAN MATCH and
+/// UNLINK in batches on the browse connection, redis:prefix-progress after each. Stop is cancel_query on run_id.
+#[tauri::command]
+pub async fn redis_delete_prefix(
+    req: PrefixDelete,
+    app: AppHandle,
+    state: State<'_, DbState>,
+    settings: State<'_, SettingsState>,
+    guard_state: State<'_, GuardState>,
+    store: State<'_, LocalStore>,
+) -> Result<PrefixOutcome, String> {
+    // the person asked for it, as for Delete key: under their label, not the app's
+    let (conn_id, what) = (req.conn_id.clone(), format!("{}* · Delete", req.prefix));
+    let cx = Ctx { db: &state, settings: &settings, guard: &guard_state, store: &store };
+    console::scope(&conn_id, Who::You, what, prefix::delete(req, &app, cx)).await
+}
+
 // ---------- the key tab ----------
 
 #[derive(Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS), ts(export, optional_fields))]
 #[serde(rename_all = "camelCase")]
 pub struct KeyRequest {
     run_id: String,
@@ -414,6 +434,7 @@ pub struct KeyRequest {
     pattern: Option<String>,
     /// sorted set: lowest score first; the default is highest first
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<bool>", optional))]
     ascending: bool,
 }
 

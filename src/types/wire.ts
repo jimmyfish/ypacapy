@@ -10,6 +10,7 @@
 import type { RunOutcome as RustOutcome } from "../bindings/RunOutcome";
 import type { Conn } from "../bindings/Conn";
 import type { SecurityLevel } from "../bindings/SecurityLevel";
+import type { Approval } from "../bindings/Approval";
 
 export type { Approval } from "../bindings/Approval";
 export type { AwsAuth } from "../bindings/AwsAuth";
@@ -92,6 +93,17 @@ export type RunOutcome = Exclude<RustOutcome, { kind: "error" }> | (Extract<Rust
 
 /** The guard's ask, as the run's outcome carries it */
 export type Ask = Extract<RunOutcome, { kind: "ask" }>;
+
+/** Redis, a folder's Delete all keys (redis_delete_prefix): every key starting with prefix, read or not. known: the
+ *  keys under it the tree has read */
+export type PrefixDelete = { connId: string; runId: string; prefix: string; known: string[]; approval?: Approval | null };
+
+/** The guard's ask, or what went: gone counts every key deleted, deleted lists them; total is DBSIZE read after (-1
+ *  when it couldn't be). stopped: Stop ended it; error: Redis's own words for what ended it */
+export type PrefixOutcome = Ask | { kind: "done"; gone: number; total: number; deleted: string[]; stopped: boolean; error: string | null };
+
+/** redis:prefix-progress, after each batch: steps SCAN calls of count keys each, out of DBSIZE total */
+export type PrefixProgress = { runId: string; gone: number; steps: number; count: number; total: number };
 
 /** settings.toml. Missing = default. */
 export interface Settings {

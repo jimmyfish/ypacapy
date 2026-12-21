@@ -18,3 +18,42 @@
   border-color: var(--color-warn);
   background: var(--color-paper-2);
 }
+/* delete every key in a folder: the run's count and Stop, then how it ended, at the sidebar's foot. The folder's
+   spinner is the tree row's own (.tree .row .spinner), still under reduced motion like every .spinner */
+.side-foot .rd-run .spinner {
+  flex-shrink: 0;
+}
+.side-foot .rd-run code,
+.side-foot .rd-end code,
+.rd-err code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.side-foot .rd-run strong {
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+.side-foot .rd-end .ico {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+/* Redis's own words when it refused part way: red head, the reply, what's left */
+.rd-err {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+.rd-err > strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  color: var(--color-error);
+}
+.rd-err .db-says {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.rd-err-hint {
+  color: var(--color-muted);
+}

@@ -31,6 +31,10 @@ export type RedisKeys = LoadStatus & {
   pattern: string;
   /** ms since the epoch, when the TTLs were read */
   readAt: number;
+  /** a folder's Delete all keys, running: what's gone so far and how far through the db's SCAN it is (0-99) */
+  deleting?: { prefix: string; runId: string; gone: number; pct: number };
+  /** the sidebar foot after a delete that was stopped or failed; a SCAN from the start or the next delete clears it */
+  deleted?: { prefix: string; gone: number; how: "stopped" | "error"; error?: string };
 };
 
 /** one table's columns as autocomplete knows them, by "schema.table" */

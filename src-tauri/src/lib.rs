@@ -228,6 +228,7 @@ pub fn run() {
             db::mongo::mongo_stats,
             db::mongo::mongo_count,
             db::redis::redis_scan,
+            db::redis::redis_delete_prefix,
             db::redis::redis_key,
             db::redis::redis_key_info,
             db::elastic::es_tree,

@@ -17,8 +17,8 @@ export type SideView = "schema" | "history" | "saved";
 export type AskTone = "danger" | "warn";
 /** The icons an ask can name; Ask.tsx draws them */
 export type AskIcon =
-  | "bookmark" | "circle-alert" | "database" | "folder" | "folder-input" | "folder-plus" | "hard-drive" | "history" | "key"
-  | "network" | "pencil" | "save" | "search" | "shredder" | "square-code" | "table-2" | "undo-2" | "unplug" | "x";
+  | "bookmark" | "circle-alert" | "database" | "folder" | "folder-input" | "folder-minus" | "folder-plus" | "hard-drive" | "history"
+  | "key" | "network" | "pencil" | "save" | "scan-search" | "search" | "shredder" | "square-code" | "table-2" | "undo-2" | "unplug" | "x";
 /** What an ask acts on, in a card under its head: a connection (its tile) or a tab, saved query or table (an icon) */
 export interface AskSubject {
   name: string;
@@ -256,6 +256,14 @@ export interface State {
   scanKeys(opts?: { more?: boolean; pattern?: string; connId?: string }): Promise<void>;
   /** Redis: a key in its own tab */
   openKey(key: string): void;
+  /**
+   * Redis, a folder's Delete all keys (asked first): every key in the db starting with prefix, read or not, behind
+   * the write guard, on the current connection. keys.deleting follows it; after, the keys that went leave the keys
+   * read (no rescan). Done: a toast; stopped or failed: keys.deleted, the sidebar's foot. One at a time per connection.
+   */
+  deletePrefix(prefix: string, approval?: Approval): Promise<void>;
+  /** Stop on the current connection's running Delete all keys; it ends after the batch in flight */
+  stopDeletePrefix(): void;
   /** Elasticsearch: Show hidden, for hidden and system indices */
   setEsHidden(on: boolean): void;
   /** api.applyEdits (a grid's edits, a table's ALTERs, a CSV import): a thrown call is an error outcome, and a lost

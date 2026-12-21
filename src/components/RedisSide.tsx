@@ -1,6 +1,6 @@
 import "./RedisSide.css";
 import { useMemo, useState, type ReactNode } from "react";
-import { useCurrent, useStore } from "../store";
+import { useCurrent, useStore, type AskEffect } from "../store";
 import { clockOf } from "../lib/time";
 import { ttlLeft } from "../lib/time";
 import type { ScanKey } from "../types";
@@ -8,7 +8,8 @@ import { copyText } from "../lib/copyText";
 import { readWhole, redisArg } from "../lib/rediscli";
 import { RedisType } from "./RedisType";
 import { FolderRow, Row, SEP, type MenuItem } from "./SideRow";
-import { Copy, Folder, Info, Key, KeyRound, RefreshCw, Search, SearchX, Shredder, SquareCode, Timer, TimerOff, icoC, ico } from "./Icon";
+import { SideFrame } from "./SideFrame";
+import { CircleAlert, CircleStop, Copy, Folder, Info, Key, KeyRound, RefreshCw, SearchX, Shredder, SquareCode, Timer, TimerOff, icoC, ico } from "./Icon";
 import { EmptyState, Keys, Obj, QueryChip } from "./EmptyState";
 
 /** Redis: the keys read so far, put into folders on the key separator. A folder's count is of the keys read. */
@@ -115,11 +116,70 @@ export function RedisSide() {
       </Row>
     );
   };
+  const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  // asked first, then SCAN MATCH <prefix>* and UNLINK in batches behind the write guard (deletePrefix runs it)
+  const askDeletePrefix = (f: KeyFolder) => {
+    const all = (keys?.keys ?? []).filter((k) => k.key.startsWith(f.path));
+    const n = all.length;
+    const subs = new Set<string>();
+    for (const k of all) {
+      const parts = sep ? k.key.slice(f.path.length).split(sep) : [];
+      for (let i = 1; i < parts.length; i++) subs.add(parts.slice(0, i).join(sep));
+    }
+    const folders = subs.size;
+    const partial = !!keys && (keys.cursor !== "0" || !!keys.pattern);
+    const count = conn.scanCount && conn.scanCount > 0 ? conn.scanCount : 1000;
+    const effects: AskEffect[] = [
+      [
+        "off",
+        "key",
+        partial ? `The ${plural(n, "key", "keys")} read so far` : n === 1 ? "The 1 key" : `All ${n.toLocaleString()} keys`,
+        `${n === 1 ? "goes" : "go"}${folders ? `, in ${plural(folders, "folder", "folders")}` : ""}`,
+      ],
+    ];
+    if (partial && keys)
+      effects.push(["off", "scan-search", `Any other key starting ${f.path}`, `goes too. The tree has read ${keys.keys.length.toLocaleString()} of ${keys.total.toLocaleString()} keys`]);
+    effects.push(["keep", "folder", `Keys outside ${f.path}`, "stay"]);
+    st.openModal({
+      kind: "confirm",
+      tone: "danger",
+      icon: "folder-minus",
+      title: `Delete every key under ${f.path}?`,
+      message: `Capy scans ${db} on ${conn.name} for ${f.path}* and deletes what it finds, ${count.toLocaleString()} at a time.`,
+      subject: { icon: "folder", name: f.path, meta: `SCAN MATCH ${f.path}*, then UNLINK`, mono: true },
+      effects,
+      final: true,
+      confirmLabel: "Delete all keys",
+      onConfirm: () => void st.deletePrefix(f.path),
+    });
+  };
+  const folderMenu = (f: KeyFolder): MenuItem[] => [
+    { label: "Copy prefix", icon: <Copy {...ico} />, run: () => copy(f.path) },
+    SEP,
+    {
+      label: "Delete all keys",
+      danger: true,
+      icon: <Shredder {...ico} />,
+      disabled: !!keys?.deleting,
+      title: keys?.deleting ? `Wait for ${keys.deleting.prefix} to finish` : undefined,
+      run: () => askDeletePrefix(f),
+    },
+  ];
   const folder = (f: KeyFolder, indent: number): ReactNode => {
     const open = opened(f.path);
     return (
       <div key={f.path}>
-        <FolderRow indent={indent} open={open} onToggle={() => st.toggle(`k/${f.path}`)} label={f.name} icon={<Folder {...icoC("folder")} />} count={f.count} />
+        <FolderRow
+          indent={indent}
+          open={open}
+          onToggle={() => st.toggle(`k/${f.path}`)}
+          label={f.name}
+          icon={<Folder {...icoC("folder")} />}
+          count={f.count}
+          name={f.path}
+          items={folderMenu(f)}
+          loading={keys?.deleting?.prefix === f.path}
+        />
         {open && (
           <>
             {f.folders.map((x) => folder(x, indent + 16))}
@@ -135,134 +195,153 @@ export function RedisSide() {
   const more = keys && keys.cursor !== "0";
 
   return (
-    <>
-      <div className="side-head">
-        <h2>Keys</h2>
-      </div>
-      <div className="side-tools">
-        <div className="search">
-          <Search {...ico} />
-          <input
-            className="field"
-            placeholder="Filter keys"
-            aria-label="Filter keys"
-            aria-describedby="key-filter-h"
-            autoComplete="off"
-            spellCheck={false}
-            value={filter}
-            onChange={(e) => setFilter(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && scanFor()}
-          />
-        </div>
+    <SideFrame
+      title="Keys"
+      filter={filter}
+      onFilter={setFilter}
+      filterPlaceholder="Filter keys"
+      filterAria="Filter keys"
+      filterHint={{ id: "key-filter-h", text: "Narrows the keys read so far. Enter scans the database for keys that match." }}
+      onFilterKeyDown={(e) => e.key === "Enter" && scanFor()}
+      tools={
         <button type="button" className="icon-btn icon-btn--outline ttl-only" aria-pressed={ttlOnly} title={ttlOnly ? "Show every key" : "Show only keys that expire"} aria-label="Expiring keys only" onClick={() => setTtlOnly(!ttlOnly)}>
           <Timer {...ico} />
         </button>
-        <button type="button" className="icon-btn icon-btn--outline" title="Scan again from the start" aria-label="Scan keys again" onClick={() => void st.scanKeys()}>
-          <RefreshCw {...ico} />
-        </button>
-      </div>
-      <p className="sr-only" id="key-filter-h">
-        Narrows the keys read so far. Enter scans the database for keys that match.
-      </p>
-      <div className="tree">
-        {session.status === "opening" && <div className="tree-note">Connecting…</div>}
-        {session.status === "open" && (
-          <FolderRow
-            className="collection"
-            name={db}
-            items={[{ label: "Scan again", icon: <RefreshCw {...ico} />, run: () => void st.scanKeys() }, { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(db) }]}
-            open={dbOpen}
-            onToggle={() => st.toggle("k/~db")}
-            label={db}
-            count={keys?.total.toLocaleString()}
-            countTitle="DBSIZE"
-            loading={keys?.state === "loading"}
-          />
-        )}
-        {dbOpen && keys?.state === "error" && (
-          <div className="tree-note err" style={{ "--indent": "16px" } as React.CSSProperties}>
-            {keys.error}
-          </div>
-        )}
-        {dbOpen && keys && (
+      }
+      refresh={{ title: "Scan again from the start", label: "Scan keys again", onClick: () => void st.scanKeys() }}
+      connecting={session.status === "opening"}
+      foot={
+        /* what the scan has read, at the sidebar's foot whatever the tree's length */
+        keys && (
           <>
-            {tree.folders.map((f) => folder(f, 16))}
-            {tree.keys.map((k) => leaf(k, 24))}
-            {keys.state === "loaded" && !keys.total && (
-              <EmptyState
-                size="sm"
-                tone="empty"
-                icon={KeyRound}
-                title={
-                  <>
-                    <Obj>{db}</Obj> has no keys
-                  </>
-                }
-              />
+            {keys.pattern && (
+              <div className="scan-more">
+                <span>
+                  Keys matching <code>{keys.pattern}</code>
+                </span>
+                <button type="button" className="link" onClick={() => void st.scanKeys({ pattern: "" })}>
+                  Show all
+                </button>
+              </div>
+            )}
+            {keys.deleting && (
+              <div className="scan-more rd-run">
+                <span className="spinner" role="img" aria-label="Deleting" />
+                <span>
+                  Deleting <code>{keys.deleting.prefix}*</code>: <strong>{keys.deleting.gone.toLocaleString()}</strong> gone, about {Math.round(keys.deleting.pct)}% of {db} scanned
+                </span>
+                <button type="button" className="link" onClick={() => st.stopDeletePrefix()}>
+                  Stop
+                </button>
+              </div>
+            )}
+            {keys.deleted?.how === "stopped" && (
+              <div className="scan-more rd-end">
+                <CircleStop {...ico} />
+                <span>
+                  Stopped. {plural(keys.deleted.gone, "key", "keys")} under <code>{keys.deleted.prefix}</code> {keys.deleted.gone === 1 ? "is" : "are"} gone; the rest stay.
+                </span>
+              </div>
+            )}
+            {keys.deleted?.how === "error" && (
+              <div className="rd-err" role="alert">
+                <strong>
+                  <CircleAlert {...ico} />
+                  Stopped at an error after {plural(keys.deleted.gone, "key", "keys")}
+                </strong>
+                <pre className="db-says">
+                  <span className="bad">{keys.deleted.error}</span>
+                </pre>
+                <span className="rd-err-hint">
+                  The keys deleted before it stay deleted. The rest of <code>{keys.deleted.prefix}</code> is as it was.
+                </span>
+              </div>
+            )}
+            {keys.state !== "error" && (
+              <div className="scan-more">
+                <span>
+                  {ttlOnly
+                    ? `${expiring} of the ${n} keys read expire`
+                    : more
+                      ? `${n.toLocaleString()} of ${keys.total.toLocaleString()} keys read`
+                      : keys.pattern
+                        ? `${n.toLocaleString()} key${n === 1 ? "" : "s"} match`
+                        : `All ${n.toLocaleString()} key${n === 1 ? "" : "s"} read`}
+                </span>
+                {more && (
+                  <button type="button" className="link" disabled={keys.state === "loading"} title="SCAN from where the last call stopped" onClick={() => void st.scanKeys({ more: true })}>
+                    Scan more
+                  </button>
+                )}
+              </div>
             )}
           </>
-        )}
-        {(q || ttlOnly) && keys?.state === "loaded" && n > 0 && !shown.length && (
-          <EmptyState
-            size="sm"
-            tone="match"
-            icon={q ? SearchX : TimerOff}
-            title={
-              q ? (
-                <>
-                  Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
-                </>
-              ) : (
-                "No key read so far expires"
-              )
-            }
-            line={
-              q ? (
-                <>
-                  Searches the keys read so far. <Keys k="↵" /> scans <Obj>{db}</Obj> for keys that match.
-                </>
-              ) : more ? (
-                "Scan more to read more keys."
-              ) : (
-                "None of the keys has a TTL."
-              )
-            }
-          />
-        )}
-      </div>
-      {/* what the scan has read, at the sidebar's foot whatever the tree's length */}
-      {keys && (
-        <div className="side-foot">
-          {keys.pattern && (
-            <div className="scan-more">
-              <span>
-                Keys matching <code>{keys.pattern}</code>
-              </span>
-              <button type="button" className="link" onClick={() => void st.scanKeys({ pattern: "" })}>
-                Show all
-              </button>
-            </div>
-          )}
-          {keys.state !== "error" && (
-            <div className="scan-more">
-              <span>
-                {ttlOnly
-                  ? `${expiring} of the ${n} keys read expire`
-                  : more
-                    ? `${n.toLocaleString()} of ${keys.total.toLocaleString()} keys read`
-                    : keys.pattern
-                      ? `${n.toLocaleString()} key${n === 1 ? "" : "s"} match`
-                      : `All ${n.toLocaleString()} key${n === 1 ? "" : "s"} read`}
-              </span>
-              {more && (
-                <button type="button" className="link" disabled={keys.state === "loading"} title="SCAN from where the last call stopped" onClick={() => void st.scanKeys({ more: true })}>
-                  Scan more
-                </button>
-              )}
-            </div>
-          )}
+        )
+      }
+    >
+      {session.status === "open" && (
+        <FolderRow
+          className="collection"
+          name={db}
+          items={[{ label: "Scan again", icon: <RefreshCw {...ico} />, run: () => void st.scanKeys() }, { label: "Copy name", icon: <Copy {...ico} />, run: () => copy(db) }]}
+          open={dbOpen}
+          onToggle={() => st.toggle("k/~db")}
+          label={db}
+          count={keys?.total.toLocaleString()}
+          countTitle="DBSIZE"
+          loading={keys?.state === "loading"}
+        />
+      )}
+      {dbOpen && keys?.state === "error" && (
+        <div className="tree-note err" style={{ "--indent": "16px" } as React.CSSProperties}>
+          {keys.error}
         </div>
       )}
-    </>
+      {dbOpen && keys && (
+        <>
+          {tree.folders.map((f) => folder(f, 16))}
+          {tree.keys.map((k) => leaf(k, 24))}
+          {keys.state === "loaded" && !keys.total && (
+            <EmptyState
+              size="sm"
+              tone="empty"
+              icon={KeyRound}
+              title={
+                <>
+                  <Obj>{db}</Obj> has no keys
+                </>
+              }
+            />
+          )}
+        </>
+      )}
+      {(q || ttlOnly) && keys?.state === "loaded" && n > 0 && !shown.length && (
+        <EmptyState
+          size="sm"
+          tone="match"
+          icon={q ? SearchX : TimerOff}
+          title={
+            q ? (
+              <>
+                Nothing matches <QueryChip q={filter.trim()} onClear={() => setFilter("")} />
+              </>
+            ) : (
+              "No key read so far expires"
+            )
+          }
+          line={
+            q ? (
+              <>
+                Searches the keys read so far. <Keys k="↵" /> scans <Obj>{db}</Obj> for keys that match.
+              </>
+            ) : more ? (
+              "Scan more to read more keys."
+            ) : (
+              "None of the keys has a TTL."
+            )
+          }
+        />
+      )}
+    </SideFrame>
   );
 }

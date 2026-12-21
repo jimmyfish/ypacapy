@@ -12655,3 +12655,153 @@ tr[data-tone="err"] .csv-pick .field {
     transition: none;
   }
 }
+
+/* ---- Redis: delete every key in a folder (proposal, redisdel.html) ---- */
+/* a key or folder the run deleted leaves the tree, whatever the folder's open state says */
+#tree .row.rd-gone {
+  display: none;
+}
+#tree .row-main .spinner[hidden] {
+  display: none;
+}
+#tree .row-main .spinner {
+  margin-left: var(--space-2xs);
+}
+.side-foot .rd-run code,
+.side-foot .rd-end code,
+.rd-err code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.side-foot .rd-run strong {
+  color: var(--color-ink);
+  font-variant-numeric: tabular-nums;
+}
+.side-foot .rd-end .ico {
+  flex-shrink: 0;
+  color: var(--color-muted);
+}
+/* Redis's own words when it refused part way: red head, the reply, what's left */
+.rd-err {
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-sm);
+  font-size: var(--text-sm);
+}
+.rd-err[hidden] {
+  display: none;
+}
+.rd-err > strong {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2xs);
+  color: var(--color-error);
+}
+.rd-err .db-says {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.rd-err-hint {
+  color: var(--color-muted);
+}
+/* ---- Run from the gutter (proposal, gutter.html): a play on each statement's first line ----
+   The play sits in the gutter's free left edge, beside the line number; the number keeps its place. Quiet at rest,
+   the caret's statement in the accent. Hover bands the lines it would run. Run all is the query line's button. */
+/* the gutter: a play column of its own, then the number, as wide as the file's longest number (two digits at
+   least; the app sets --rg-digits from the line count), so a play never touches a number and the gutter grows by
+   one character at 1,000 lines, 10,000 lines */
+.rg-code {
+  --rg-play: 24px;
+  --rg-num: calc(max(2, var(--rg-digits, 2)) * 1ch);
+  --rg-gutter: calc(var(--rg-play) + var(--rg-num) + var(--space-sm));
+}
+.rg-code .l {
+  position: relative;
+  padding-left: var(--rg-gutter);
+  text-indent: calc(-1 * var(--rg-gutter));
+}
+.rg-code .l::before {
+  box-sizing: content-box;
+  width: var(--rg-num);
+  padding-left: var(--rg-play);
+}
+.rg-play {
+  position: absolute;
+  left: 2px;
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-gutter);
+  opacity: 0.55;
+  text-indent: 0;
+  cursor: pointer;
+  transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
+}
+.rg-play {
+  top: 50%;
+  transform: translateY(-50%);
+}
+.rg-play .ico {
+  width: 11px;
+  height: 11px;
+}
+.rg-play.rg-here {
+  color: var(--color-accent);
+  opacity: 1;
+}
+.rg-play:hover,
+.rg-play.rg-hover {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  opacity: 1;
+}
+.rg-play:active {
+  background: var(--color-accent-soft);
+}
+.rg-play:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+  opacity: 1;
+}
+.rg-play:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.rg-play .rg-spin {
+  display: none;
+}
+.rg-play[aria-busy] .rg-ico {
+  display: none;
+}
+.rg-play[aria-busy] {
+  color: var(--color-accent);
+  opacity: 1;
+  cursor: progress;
+}
+.rg-play[aria-busy] .rg-spin {
+  display: block;
+  animation: upd-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rg-play[aria-busy] .rg-spin {
+    animation-duration: 2.4s;
+  }
+}
+/* what a play would run (or runs now): its lines on a soft band, over the caret line's tint */
+.rg-code .l.rg-band {
+  background: var(--color-accent-soft);
+}
+/* preview-only: an editor scrolled deep into a long file, its numbers starting at 97 or 997 */
+.code.rg-from-96 {
+  counter-reset: ln 96;
+  --rg-digits: 3;
+}
+.code.rg-from-996 {
+  counter-reset: ln 996;
+  --rg-digits: 4;
+}

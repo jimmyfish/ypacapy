@@ -3,6 +3,8 @@
 //! CockroachDB, MySQL and MariaDB say it themselves (crdb_internal.create_statements, SHOW CREATE); SQLite keeps each
 //! statement as it was written.
 
+use futures_util::StreamExt;
+
 use super::*;
 use crate::db::ddl::{one, strip_auto_increment, strip_definer, with_semicolon, Ddl, DdlTarget, Script};
 
@@ -620,7 +622,8 @@ async fn my_routine(pool: &Pool, conn: &Conn, s: &str, ty: &str, name: &str) -> 
 /// MySQL and MariaDB: SHOW CREATE for each object, without AUTO_INCREMENT's next value and DEFINER. A schema is a
 /// database here, so the whole database is the schema.
 async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result<Ddl, String> {
-    let q = |n: &str| quote_ident(conn.engine, n);
+    let engine = conn.engine;
+    let q = move |n: &str| quote_ident(engine, n);
     let head = |name: &str, mut stmts: Vec<String>, source: &str| -> Ddl {
         stmts[0] = format!("-- {} / {s}.{name}\n{}", conn.name, stmts[0]);
         one(&stmts, source)
@@ -662,15 +665,23 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
                 &[s],
             )
             .await?;
+            let got: Vec<(bool, Option<String>)> = futures_util::stream::iter(objects)
+                .map(|r| async move {
+                    let name = col(&r, 0);
+                    let is_view = col(&r, 1) == "VIEW";
+                    let kind = if is_view { "VIEW" } else { "TABLE" };
+                    let create = my_show(pool, &format!("SHOW CREATE {kind} {}.{}", q(s), q(&name)), 1).await.map_err(fail)?;
+                    Ok::<_, String>((is_view, create.map(|c| with_semicolon(&if is_view { strip_definer(&c) } else { strip_auto_increment(&c) }))))
+                })
+                .buffered(4)
+                .try_collect()
+                .await?;
             let (mut tables, mut views) = (vec![], vec![]);
-            for r in &objects {
-                let name = col(r, 0);
-                if col(r, 1) == "VIEW" {
-                    let create = my_show(pool, &format!("SHOW CREATE VIEW {}.{}", q(s), q(&name)), 1).await.map_err(fail)?;
-                    views.extend(create.map(|c| with_semicolon(&strip_definer(&c))));
+            for (is_view, stmt) in got {
+                if is_view {
+                    views.extend(stmt);
                 } else {
-                    let create = my_show(pool, &format!("SHOW CREATE TABLE {}.{}", q(s), q(&name)), 1).await.map_err(fail)?;
-                    tables.extend(create.map(|c| with_semicolon(&strip_auto_increment(&c))));
+                    tables.extend(stmt);
                 }
             }
             // foreign keys stay inside their tables: with the checks off, the tables can come in any order
@@ -684,10 +695,17 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
                 &[s],
             )
             .await?;
+            let got: Vec<(String, String)> = futures_util::stream::iter(routines)
+                .map(|r| async move {
+                    let (name, ty) = (col(&r, 0), col(&r, 1));
+                    let stmt = my_routine(pool, conn, s, &ty, &name).await?;
+                    Ok::<_, String>((ty, stmt))
+                })
+                .buffered(4)
+                .try_collect()
+                .await?;
             let (mut functions, mut procedures) = (vec![], vec![]);
-            for r in &routines {
-                let (name, ty) = (col(r, 0), col(r, 1));
-                let stmt = my_routine(pool, conn, s, &ty, &name).await?;
+            for (ty, stmt) in got {
                 if ty == "FUNCTION" {
                     functions.push(stmt)
                 } else {
@@ -702,11 +720,15 @@ async fn my_ddl(pool: &Pool, conn: &Conn, s: &str, target: &DdlTarget) -> Result
                 )
                 .await?,
             );
-            let mut triggers = vec![];
-            for name in &names {
-                let create = my_show(pool, &format!("SHOW CREATE TRIGGER {}.{}", q(s), q(name)), 2).await.map_err(fail)?;
-                triggers.extend(create.map(|c| with_semicolon(&strip_definer(&c))));
-            }
+            let got: Vec<Option<String>> = futures_util::stream::iter(names)
+                .map(|name| async move {
+                    let create = my_show(pool, &format!("SHOW CREATE TRIGGER {}.{}", q(s), q(&name)), 2).await.map_err(fail)?;
+                    Ok::<_, String>(create.map(|c| with_semicolon(&strip_definer(&c))))
+                })
+                .buffered(4)
+                .try_collect()
+                .await?;
+            let triggers: Vec<String> = got.into_iter().flatten().collect();
             let parts = [("Tables", tables), ("Views", views), ("Functions", functions), ("Procedures", procedures), ("Triggers", triggers)];
             Ok(script(
                 vec![format!("{} / {s}", conn.name)],

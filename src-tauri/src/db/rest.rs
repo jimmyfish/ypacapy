@@ -409,16 +409,37 @@ pub type Table = (Vec<ColMeta>, Vec<Vec<Option<String>>>);
 /// Rows of flattened objects as one table: columns in first-seen order
 pub fn rows_of(items: &[Vec<(String, Value)>]) -> Table {
     let mut cols: Vec<(String, &'static str)> = vec![];
+    let mut index: HashMap<&str, usize> = HashMap::new();
     for it in items {
         for (k, v) in it {
-            match cols.iter_mut().find(|(c, _)| c == k) {
-                Some((_, t)) if *t == "null" => *t = col_type(v),
-                Some(_) => {}
-                None => cols.push((k.clone(), if v.is_null() { "null" } else { col_type(v) })),
+            match index.get(k.as_str()).copied() {
+                Some(i) => {
+                    if cols[i].1 == "null" {
+                        cols[i].1 = col_type(v);
+                    }
+                }
+                None => {
+                    index.insert(k.as_str(), cols.len());
+                    cols.push((k.clone(), if v.is_null() { "null" } else { col_type(v) }));
+                }
             }
         }
     }
-    let rows = items.iter().map(|it| cols.iter().map(|(c, _)| it.iter().find(|(k, _)| k == c).and_then(|(_, v)| cell(v))).collect()).collect();
+    let width = cols.len();
+    let rows = items
+        .iter()
+        .map(|it| {
+            let mut row = vec![None; width];
+            for (k, v) in it {
+                if let Some(&i) = index.get(k.as_str()) {
+                    if row[i].is_none() {
+                        row[i] = cell(v);
+                    }
+                }
+            }
+            row
+        })
+        .collect();
     (cols.into_iter().map(|(c, t)| ColMeta::new(c, if t == "null" { "string" } else { t })).collect(), rows)
 }
 

@@ -242,53 +242,43 @@ pub(in crate::db) async fn postgres(pool: &Pool, s: &str, picked: Option<&[Strin
         among(Marks::Dollar, "cs.relname::text", picked, 2),
         among(Marks::Dollar, "cr.relname::text", picked, 2),
     );
-    let keys = catalog(
-        pool,
-        &format!(
-            "select con.conname::text, ns.nspname::text, cs.relname::text, nr.nspname::text, cr.relname::text, a.attname::text, ra.attname::text \
-             {PG_KEY_FROM} \
-             cross join lateral unnest(con.conkey, con.confkey) with ordinality u(k, rk, o) \
-             join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.k \
-             join pg_attribute ra on ra.attrelid = con.confrelid and ra.attnum = u.rk \
-             where {key_where} \
-             order by 2, 3, 1, u.o"
-        ),
-        &binds,
-    )
-    .await?;
-    let cols = catalog(
-        pool,
-        &format!(
-            "select n.nspname::text, c.relname::text, c.relkind::text, a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, \
-             exists(select 1 from pg_index i where i.indrelid = c.oid and i.indisprimary and a.attnum = any(i.indkey))::text \
-             from pg_class c join pg_namespace n on n.oid = c.relnamespace \
-             join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped \
-             where c.relkind in ('r', 'p', 'f') and not coalesce(c.relispartition, false) \
-             and ((n.nspname::text = $1 and {}) \
-               or c.oid in (select con.confrelid {PG_KEY_FROM} where {key_where} and nr.nspname::text <> $1 \
-                            union select con.conrelid {PG_KEY_FROM} where {key_where} and ns.nspname::text <> $1)) \
-             order by 1, 2, a.attnum",
-            among(Marks::Dollar, "c.relname::text", picked, 2)
-        ),
-        &binds,
-    )
-    .await?;
+    let keys_sql = format!(
+        "select con.conname::text, ns.nspname::text, cs.relname::text, nr.nspname::text, cr.relname::text, a.attname::text, ra.attname::text \
+         {PG_KEY_FROM} \
+         cross join lateral unnest(con.conkey, con.confkey) with ordinality u(k, rk, o) \
+         join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.k \
+         join pg_attribute ra on ra.attrelid = con.confrelid and ra.attnum = u.rk \
+         where {key_where} \
+         order by 2, 3, 1, u.o"
+    );
+    let cols_sql = format!(
+        "select n.nspname::text, c.relname::text, c.relkind::text, a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, \
+         exists(select 1 from pg_index i where i.indrelid = c.oid and i.indisprimary and a.attnum = any(i.indkey))::text \
+         from pg_class c join pg_namespace n on n.oid = c.relnamespace \
+         join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped \
+         where c.relkind in ('r', 'p', 'f') and not coalesce(c.relispartition, false) \
+         and ((n.nspname::text = $1 and {}) \
+           or c.oid in (select con.confrelid {PG_KEY_FROM} where {key_where} and nr.nspname::text <> $1 \
+                        union select con.conrelid {PG_KEY_FROM} where {key_where} and ns.nspname::text <> $1)) \
+         order by 1, 2, a.attnum",
+        among(Marks::Dollar, "c.relname::text", picked, 2)
+    );
     // unique keys of the referencing tables only: they alone decide a key's cardinality
-    let uniques = catalog(
-        pool,
-        &format!(
-            "select n.nspname::text, c.relname::text, ic.relname::text, a.attname::text \
-             from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace \
-             join pg_class ic on ic.oid = i.indexrelid \
-             cross join lateral unnest(i.indkey::int2[]) with ordinality u(k, o) \
-             join pg_attribute a on a.attrelid = c.oid and a.attnum = u.k \
-             where i.indisunique and not i.indisprimary and i.indpred is null and 0 <> all(i.indkey::int2[]) \
-             and c.oid in (select con.conrelid {PG_KEY_FROM} where {key_where}) \
-             order by 1, 2, 3, u.o"
-        ),
-        &binds,
-    )
-    .await?;
+    let uniques_sql = format!(
+        "select n.nspname::text, c.relname::text, ic.relname::text, a.attname::text \
+         from pg_index i join pg_class c on c.oid = i.indrelid join pg_namespace n on n.oid = c.relnamespace \
+         join pg_class ic on ic.oid = i.indexrelid \
+         cross join lateral unnest(i.indkey::int2[]) with ordinality u(k, o) \
+         join pg_attribute a on a.attrelid = c.oid and a.attnum = u.k \
+         where i.indisunique and not i.indisprimary and i.indpred is null and 0 <> all(i.indkey::int2[]) \
+         and c.oid in (select con.conrelid {PG_KEY_FROM} where {key_where}) \
+         order by 1, 2, 3, u.o"
+    );
+    let (keys, cols, uniques) = tokio::try_join!(
+        catalog(pool, &keys_sql, &binds),
+        catalog(pool, &cols_sql, &binds),
+        catalog(pool, &uniques_sql, &binds),
+    )?;
     Ok(assemble(&cols, &keys, &uniques))
 }
 
@@ -299,27 +289,29 @@ const MY_COLS: &str = "select cast(c.TABLE_SCHEMA as char), cast(c.TABLE_NAME as
 pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>, cross: bool) -> Result<SchemaDiagram, sqlx::Error> {
     // every lookup names its schema and the picked tables: MySQL 5.7 opens each table's definition it has to consider
     let binds = with_names(s, picked);
+    let cols_binds = [&[s][..], &binds].concat();
     let in_cols = among(Marks::Question, "c.TABLE_NAME", picked, 0);
-    let mut cols = catalog(
-        pool,
-        &format!(
-            "{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and t.TABLE_TYPE = 'BASE TABLE' and {in_cols} order by c.TABLE_NAME, c.ORDINAL_POSITION"
-        ),
-        &[&[s][..], &binds].concat(),
-    )
-    .await?;
-    let mut keys = catalog(
-        pool,
-        &format!(
-            "select cast(k.CONSTRAINT_NAME as char), cast(k.TABLE_SCHEMA as char), cast(k.TABLE_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char), \
-             cast(k.REFERENCED_TABLE_NAME as char), cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char) \
-             from information_schema.KEY_COLUMN_USAGE k where k.TABLE_SCHEMA = ? and k.REFERENCED_TABLE_NAME is not null and {} \
-             order by k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
-            among(Marks::Question, "k.TABLE_NAME", picked, 0)
-        ),
-        &binds,
-    )
-    .await?;
+    let cols_sql = format!(
+        "{MY_COLS} where c.TABLE_SCHEMA = ? and t.TABLE_SCHEMA = ? and t.TABLE_TYPE = 'BASE TABLE' and {in_cols} order by c.TABLE_NAME, c.ORDINAL_POSITION"
+    );
+    let keys_sql = format!(
+        "select cast(k.CONSTRAINT_NAME as char), cast(k.TABLE_SCHEMA as char), cast(k.TABLE_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char), \
+         cast(k.REFERENCED_TABLE_NAME as char), cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char) \
+         from information_schema.KEY_COLUMN_USAGE k where k.TABLE_SCHEMA = ? and k.REFERENCED_TABLE_NAME is not null and {} \
+         order by k.TABLE_NAME, k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
+        among(Marks::Question, "k.TABLE_NAME", picked, 0)
+    );
+    let uniques_sql = format!(
+        "select cast(TABLE_SCHEMA as char), cast(TABLE_NAME as char), cast(INDEX_NAME as char), cast(COLUMN_NAME as char) \
+         from information_schema.STATISTICS where TABLE_SCHEMA = ? and NON_UNIQUE = 0 and INDEX_NAME <> 'PRIMARY' and COLUMN_NAME is not null and {} \
+         order by TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
+        among(Marks::Question, "TABLE_NAME", picked, 0)
+    );
+    let (mut cols, mut keys, uniques) = tokio::try_join!(
+        catalog(pool, &cols_sql, &cols_binds),
+        catalog(pool, &keys_sql, &binds),
+        catalog(pool, &uniques_sql, &binds),
+    )?;
     // key rows: (name, schema, table, ref schema, ref table, …)
     if !cross {
         keys.retain(|r| col(r, 3) == s);
@@ -337,17 +329,6 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
         .await?;
         cols.extend(more);
     }
-    let uniques = catalog(
-        pool,
-        &format!(
-            "select cast(TABLE_SCHEMA as char), cast(TABLE_NAME as char), cast(INDEX_NAME as char), cast(COLUMN_NAME as char) \
-             from information_schema.STATISTICS where TABLE_SCHEMA = ? and NON_UNIQUE = 0 and INDEX_NAME <> 'PRIMARY' and COLUMN_NAME is not null and {} \
-             order by TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
-            among(Marks::Question, "TABLE_NAME", picked, 0)
-        ),
-        &binds,
-    )
-    .await?;
     Ok(assemble(&cols, &keys, &uniques))
 }
 
@@ -358,34 +339,24 @@ pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]
     let binds = with_names(s, picked);
     let picked_only = format!("m.type = 'table' and {SQLITE_OWN} and {}", among(Marks::Numbered, "m.name", picked, 2));
     // the 8th value is the column's place in the primary key, for keys that reference it without naming columns
-    let cols = catalog(
-        pool,
-        &format!(
-            "select ?1, m.name, m.type, p.name, lower(p.type), cast(p.\"notnull\" = 0 as text), cast(p.pk > 0 as text), p.pk \
-             from {master} m join pragma_table_info(m.name, ?1) p where {picked_only} order by m.name, p.cid"
-        ),
-        &binds,
-    )
-    .await?;
-    let rows = catalog(
-        pool,
-        &format!(
-            "select 'fk_' || p.id, ?1, m.name, ?1, p.\"table\", p.\"from\", p.\"to\" \
-             from {master} m join pragma_foreign_key_list(m.name, ?1) p where {picked_only} order by m.name, p.id, p.seq"
-        ),
-        &binds,
-    )
-    .await?;
-    let uniques = catalog(
-        pool,
-        &format!(
-            "select ?1, m.name, l.name, i.name \
-             from {master} m join pragma_index_list(m.name, ?1) l join pragma_index_info(l.name, ?1) i \
-             where {picked_only} and l.\"unique\" and l.origin <> 'pk' and i.name is not null order by m.name, l.name, i.seqno"
-        ),
-        &binds,
-    )
-    .await?;
+    let cols_sql = format!(
+        "select ?1, m.name, m.type, p.name, lower(p.type), cast(p.\"notnull\" = 0 as text), cast(p.pk > 0 as text), p.pk \
+         from {master} m join pragma_table_info(m.name, ?1) p where {picked_only} order by m.name, p.cid"
+    );
+    let rows_sql = format!(
+        "select 'fk_' || p.id, ?1, m.name, ?1, p.\"table\", p.\"from\", p.\"to\" \
+         from {master} m join pragma_foreign_key_list(m.name, ?1) p where {picked_only} order by m.name, p.id, p.seq"
+    );
+    let uniques_sql = format!(
+        "select ?1, m.name, l.name, i.name \
+         from {master} m join pragma_index_list(m.name, ?1) l join pragma_index_info(l.name, ?1) i \
+         where {picked_only} and l.\"unique\" and l.origin <> 'pk' and i.name is not null order by m.name, l.name, i.seqno"
+    );
+    let (cols, rows, uniques) = tokio::try_join!(
+        catalog(pool, &cols_sql, &binds),
+        catalog(pool, &rows_sql, &binds),
+        catalog(pool, &uniques_sql, &binds),
+    )?;
     let mut d = assemble(&cols, &rows, &uniques);
     for k in &mut d.keys {
         // SQLite matches the referenced table's name without regard to case; an unpicked target stays as written

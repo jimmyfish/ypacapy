@@ -118,11 +118,14 @@ enum Got {
 /// whole snapshot: a compare that silently skipped a table would write a script that drops or recreates it.
 pub(in crate::db) async fn snapshot(state: &DbState, conn: &Conn, database: &str, schema: &str) -> Result<SchemaSnapshot, String> {
     let d = driver(conn.engine);
-    let plan = plan(&d.schema_objects(state, conn, database, schema).await?);
-    let enums = match conn.engine {
-        Engine::Postgres | Engine::Supabase | Engine::Cockroach => pg_enums(state, conn, database, schema).await?,
-        _ => vec![],
+    let enums_fut = async {
+        match conn.engine {
+            Engine::Postgres | Engine::Supabase | Engine::Cockroach => pg_enums(state, conn, database, schema).await,
+            _ => Ok(vec![]),
+        }
     };
+    let (objs, enums) = tokio::try_join!(d.schema_objects(state, conn, database, schema), enums_fut)?;
+    let plan = plan(&objs);
     let jobs = plan
         .tables
         .into_iter()
@@ -152,8 +155,11 @@ async fn read(state: &DbState, conn: &Conn, database: &str, schema: &str, job: J
     let read_ddl = |target: DdlTarget| async move { d.ddl(state, conn, database, schema, &target).await.map(|x| ddl_body(&x.text)) };
     Ok(match job {
         Job::Table(name, kind) => {
-            let info = d.table_info(state, conn, database, schema, &name).await.map_err(|e| failed(&name, e))?;
-            let ddl = read_ddl(DdlTarget::Table { name: name.clone() }).await.map_err(|e| failed(&name, e))?;
+            let (info, ddl) = tokio::try_join!(
+                d.table_info(state, conn, database, schema, &name),
+                read_ddl(DdlTarget::Table { name: name.clone() }),
+            )
+            .map_err(|e| failed(&name, e))?;
             Got::Table(SnapTable { name, kind, info, ddl })
         }
         Job::View(name, kind) => {

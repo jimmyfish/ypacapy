@@ -247,12 +247,17 @@ impl CHOpen {
         let mut set: Option<ResultSet> = None;
         loop {
             // whole lines from what has come so far
-            while let Some(nl) = buf.iter().position(|b| *b == b'\n') {
-                let line: Vec<u8> = buf.drain(..=nl).collect();
-                if take_line(&line, &mut a, &mut set, cap, &mut progress)? {
+            let mut pos = 0;
+            while let Some(rel) = buf[pos..].iter().position(|b| *b == b'\n') {
+                let line = &buf[pos..pos + rel];
+                pos += rel + 1;
+                if take_line(line, &mut a, &mut set, cap, &mut progress)? {
                     a.set = set;
                     return Ok(a);
                 }
+            }
+            if pos > 0 {
+                buf.drain(..pos);
             }
             match resp.chunk().await.map_err(|e| ChErr::from_http(&e))? {
                 Some(chunk) => buf.extend_from_slice(&chunk),
@@ -582,12 +587,11 @@ type Gathered = sql_run::Gathered<Option<ReadStats>>;
 /// KILL QUERY on Cancel and the timeout, history.
 pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome, String> {
     let run = SqlRun::new(req, Engine::Clickhouse, &conn, cx)?;
-    let stmts = guard::split(&run.text, Engine::Clickhouse);
     // the row limit: the `limit` setting on the one query without a limit of its own
     let first = format!("No limit of its own, so ypacapy asked ClickHouse for {} rows (the limit setting).", run.row_limit);
     let (limit, notes) = (run.limit(), run.limit_notes("limit", Some(first)));
     let timeout_s = run.timeout_s;
-    let run_on = async |o: &CHOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, &stmts, token, g).await;
+    let run_on = async |o: &CHOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, r, token, g).await;
     let then = |_: &Ran<Failed<ChErr>>, g: &mut Gathered| Finish { limit, read: g.own.take(), ..Default::default() };
     let word = |s: &ChServer, _: &Option<ReadStats>| words(s, timeout_s);
     run.execute(None, Gathered::new(notes), "", run_on, then, word).await
@@ -635,7 +639,8 @@ impl EngineDriver for Clickhouse {
 
 /// The statements in turn, in one session, each with its own query id: progress to the window, what each read to
 /// Messages, KILL QUERY when Cancel or the timeout stops one
-async fn run_on(o: &CHOpen, run: &SqlRun<'_>, stmts: &[String], token: CancellationToken, g: &mut Gathered) -> Ran<Failed<ChErr>> {
+async fn run_on(o: &CHOpen, run: &SqlRun<'_>, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<ChErr>> {
+    let stmts = run.c.cut_texts(&run.text);
     let session = fresh_id();
     let last = stmts.len().saturating_sub(1);
     // the row limit and the offset of its page, when ypacapy adds it

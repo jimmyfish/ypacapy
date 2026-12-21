@@ -11,16 +11,20 @@ pub(in crate::db) async fn sqlx_schema_objects(state: &DbState, conn: &Conn, dat
 
 pub(in crate::db) async fn schema_objects(open: &Open, s: &str) -> Result<SchemaObjects, String> {
     let (pool, d) = (&open.pool, open.dialect);
-    let tables = match d.tables {
-        Tables::Bound(sql) => catalog(pool, sql, &[s]).await,
-        Tables::Written(sql) => catalog(pool, &sql.replace("{s}", &quote_ident(d.engine, s)), &[]).await,
+    let tables_fut = async {
+        match d.tables {
+            Tables::Bound(sql) => catalog(pool, sql, &[s]).await,
+            Tables::Written(sql) => catalog(pool, &sql.replace("{s}", &quote_ident(d.engine, s)), &[]).await,
+        }
     };
-    let functions = match d.routines {
-        Some(sql) => catalog(pool, sql, &[s]).await,
-        None => Ok(vec![]),
+    let functions_fut = async {
+        match d.routines {
+            Some(sql) => catalog(pool, sql, &[s]).await,
+            None => Ok(vec![]),
+        }
     };
+    let (tables, functions) = tokio::try_join!(tables_fut, functions_fut).map_err(|e| err_text(&e))?;
     let tables = tables
-        .map_err(|e| err_text(&e))?
         .into_iter()
         .map(|r| {
             let kind = match r.get(1).cloned().flatten().unwrap_or_default().as_str() {
@@ -36,7 +40,7 @@ pub(in crate::db) async fn schema_objects(open: &Open, s: &str) -> Result<Schema
             }
         })
         .collect();
-    let functions = first_col(functions.map_err(|e| err_text(&e))?);
+    let functions = first_col(functions);
     Ok(SchemaObjects { tables, functions, ..Default::default() })
 }
 
@@ -44,17 +48,18 @@ pub(in crate::db) async fn schema_objects(open: &Open, s: &str) -> Result<Schema
 /// one), the database's schemas, where it starts
 pub(in crate::db) async fn pg_places(open: &Open, conn: &Conn) -> Result<OpenInfo, sqlx::Error> {
     let pool = &open.pool;
-    let databases = catalog(pool, "select datname::text from pg_database where datallowconn and not datistemplate order by datname", &[]).await?;
-    let cur = raw_rows(pool, "select current_database()::text, coalesce(current_schema()::text, 'public')").await?;
+    // crdb_internal is CockroachDB's own internals, like pg_catalog
+    let (databases, cur, schemas) = tokio::try_join!(
+        catalog(pool, "select datname::text from pg_database where datallowconn and not datistemplate order by datname", &[]),
+        raw_rows(pool, "select current_database()::text, coalesce(current_schema()::text, 'public')"),
+        catalog(
+            pool,
+            "select nspname::text from pg_namespace where nspname !~ '^pg_' and nspname not in ('information_schema', 'crdb_internal') order by nspname",
+            &[],
+        ),
+    )?;
     let def = cur.first().and_then(|r| r.get(1).cloned().flatten()).unwrap_or_else(|| "public".into());
     let cur = first(&cur);
-    // crdb_internal is CockroachDB's own internals, like pg_catalog
-    let schemas = catalog(
-        pool,
-        "select nspname::text from pg_namespace where nspname !~ '^pg_' and nspname not in ('information_schema', 'crdb_internal') order by nspname",
-        &[],
-    )
-    .await?;
     Ok(OpenInfo {
         server: open.server.clone(),
         databases: match pinned(conn) {
@@ -186,45 +191,36 @@ fn names_of(json: &str) -> Vec<String> {
 /// expressions (pg_get_indexdef), a key's its column names, each list read as a JSON array.
 pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<TableInfo, sqlx::Error> {
     const REL: &str = "(quote_ident($1) || '.' || quote_ident($2))::regclass";
-    let cols = catalog(
-        pool,
-        &format!(
-            "select a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid), \
-             (a.attidentity::text <> '')::text \
-             from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum \
-             where a.attrelid = {REL} and a.attnum > 0 and not a.attisdropped order by a.attnum"
-        ),
-        &[s, t],
-    )
-    .await?;
-    let idx = catalog(
-        pool,
-        &format!(
-            "select ic.relname::text, \
-             array_to_json(array(select pg_get_indexdef(i.indexrelid, k, true) || case when i.indoption[k - 1] & 1 = 1 then ' desc' else '' end \
-               from generate_series(1, i.indnatts) k order by k))::text, \
-             am.amname::text, i.indisunique::text, i.indisprimary::text \
-             from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_am am on am.oid = ic.relam \
-             where i.indrelid = {REL} order by i.indisprimary desc, ic.relname"
-        ),
-        &[s, t],
-    )
-    .await?;
-    let fks = catalog(
-        pool,
-        &format!(
-            "select con.conname::text, \
-             array_to_json(array(select a.attname::text from unnest(con.conkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.n order by u.o))::text, \
-             con.confrelid::regclass::text || '.' || array_to_string(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o), ', '), \
-             case con.confdeltype when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade' when 'n' then 'set null' when 'd' then 'set default' else '' end, \
-             rn.nspname::text, rc.relname::text, \
-             array_to_json(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o))::text \
-             from pg_constraint con join pg_class rc on rc.oid = con.confrelid join pg_namespace rn on rn.oid = rc.relnamespace \
-             where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
-        ),
-        &[s, t],
-    )
-    .await?;
+    let cols_sql = format!(
+        "select a.attname::text, format_type(a.atttypid, a.atttypmod), (not a.attnotnull)::text, pg_get_expr(d.adbin, d.adrelid), \
+         (a.attidentity::text <> '')::text \
+         from pg_attribute a left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum \
+         where a.attrelid = {REL} and a.attnum > 0 and not a.attisdropped order by a.attnum"
+    );
+    let idx_sql = format!(
+        "select ic.relname::text, \
+         array_to_json(array(select pg_get_indexdef(i.indexrelid, k, true) || case when i.indoption[k - 1] & 1 = 1 then ' desc' else '' end \
+           from generate_series(1, i.indnatts) k order by k))::text, \
+         am.amname::text, i.indisunique::text, i.indisprimary::text \
+         from pg_index i join pg_class ic on ic.oid = i.indexrelid join pg_am am on am.oid = ic.relam \
+         where i.indrelid = {REL} order by i.indisprimary desc, ic.relname"
+    );
+    let fks_sql = format!(
+        "select con.conname::text, \
+         array_to_json(array(select a.attname::text from unnest(con.conkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.conrelid and a.attnum = u.n order by u.o))::text, \
+         con.confrelid::regclass::text || '.' || array_to_string(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o), ', '), \
+         case con.confdeltype when 'a' then 'no action' when 'r' then 'restrict' when 'c' then 'cascade' when 'n' then 'set null' when 'd' then 'set default' else '' end, \
+         rn.nspname::text, rc.relname::text, \
+         array_to_json(array(select a.attname::text from unnest(con.confkey) with ordinality u(n, o) join pg_attribute a on a.attrelid = con.confrelid and a.attnum = u.n order by u.o))::text \
+         from pg_constraint con join pg_class rc on rc.oid = con.confrelid join pg_namespace rn on rn.oid = rc.relnamespace \
+         where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
+    );
+    let binds = [s, t];
+    let (cols, idx, fks) = tokio::try_join!(
+        catalog(pool, &cols_sql, &binds),
+        catalog(pool, &idx_sql, &binds),
+        catalog(pool, &fks_sql, &binds),
+    )?;
     let mut info = build_info(
         cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect(),
         idx.iter().map(|r| TableIndex::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),
@@ -249,34 +245,34 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
 /// MySQL and MariaDB (`mariadb`: the server is MariaDB): from information_schema, one row per column of an index or a
 /// key, grouped here
 pub(in crate::db) async fn my_info(pool: &Pool, s: &str, t: &str, mariadb: bool) -> Result<TableInfo, sqlx::Error> {
-    let cols = catalog(
-        pool,
-        "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(IS_NULLABLE as char), cast(COLUMN_DEFAULT as char), \
-         cast(DATA_TYPE as char), cast(EXTRA as char), cast(COLUMN_COMMENT as char), cast(CHARACTER_SET_NAME as char), cast(COLLATION_NAME as char), \
-         cast((select t.ENGINE from information_schema.TABLES t where t.TABLE_SCHEMA = c.TABLE_SCHEMA and t.TABLE_NAME = c.TABLE_NAME) as char) \
-         from information_schema.COLUMNS c where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
-        &[s, t],
-    )
-    .await?;
-    let idx = catalog(
-        pool,
-        "select cast(INDEX_NAME as char), cast(INDEX_TYPE as char), cast(NON_UNIQUE as char), cast(COLUMN_NAME as char) \
-         from information_schema.STATISTICS where TABLE_SCHEMA = ? and TABLE_NAME = ? \
-         order by INDEX_NAME = 'PRIMARY' desc, INDEX_NAME, SEQ_IN_INDEX",
-        &[s, t],
-    )
-    .await?;
-    let fks = catalog(
-        pool,
-        "select cast(k.CONSTRAINT_NAME as char), cast(k.REFERENCED_TABLE_NAME as char), cast(lower(r.DELETE_RULE) as char), \
-         cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char) \
-         from information_schema.KEY_COLUMN_USAGE k join information_schema.REFERENTIAL_CONSTRAINTS r \
-         on r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA and r.CONSTRAINT_NAME = k.CONSTRAINT_NAME and r.TABLE_NAME = k.TABLE_NAME \
-         where k.TABLE_SCHEMA = ? and k.TABLE_NAME = ? and k.REFERENCED_TABLE_NAME is not null \
-         order by k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
-        &[s, t],
-    )
-    .await?;
+    let binds = [s, t];
+    let (cols, idx, fks) = tokio::try_join!(
+        catalog(
+            pool,
+            "select cast(COLUMN_NAME as char), cast(COLUMN_TYPE as char), cast(IS_NULLABLE as char), cast(COLUMN_DEFAULT as char), \
+             cast(DATA_TYPE as char), cast(EXTRA as char), cast(COLUMN_COMMENT as char), cast(CHARACTER_SET_NAME as char), cast(COLLATION_NAME as char), \
+             cast((select t.ENGINE from information_schema.TABLES t where t.TABLE_SCHEMA = c.TABLE_SCHEMA and t.TABLE_NAME = c.TABLE_NAME) as char) \
+             from information_schema.COLUMNS c where TABLE_SCHEMA = ? and TABLE_NAME = ? order by ORDINAL_POSITION",
+            &binds,
+        ),
+        catalog(
+            pool,
+            "select cast(INDEX_NAME as char), cast(INDEX_TYPE as char), cast(NON_UNIQUE as char), cast(COLUMN_NAME as char) \
+             from information_schema.STATISTICS where TABLE_SCHEMA = ? and TABLE_NAME = ? \
+             order by INDEX_NAME = 'PRIMARY' desc, INDEX_NAME, SEQ_IN_INDEX",
+            &binds,
+        ),
+        catalog(
+            pool,
+            "select cast(k.CONSTRAINT_NAME as char), cast(k.REFERENCED_TABLE_NAME as char), cast(lower(r.DELETE_RULE) as char), \
+             cast(k.COLUMN_NAME as char), cast(k.REFERENCED_COLUMN_NAME as char), cast(k.REFERENCED_TABLE_SCHEMA as char) \
+             from information_schema.KEY_COLUMN_USAGE k join information_schema.REFERENTIAL_CONSTRAINTS r \
+             on r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA and r.CONSTRAINT_NAME = k.CONSTRAINT_NAME and r.TABLE_NAME = k.TABLE_NAME \
+             where k.TABLE_SCHEMA = ? and k.TABLE_NAME = ? and k.REFERENCED_TABLE_NAME is not null \
+             order by k.CONSTRAINT_NAME, k.ORDINAL_POSITION",
+            &binds,
+        ),
+    )?;
     let columns = cols
         .iter()
         .map(|r| {

@@ -244,10 +244,9 @@ async fn indexes(s: &Session, ks: &str, table: Option<&str>) -> Result<HashMap<S
 }
 
 /// The keyspace's tables (or one) with their indexes after each, by name
-async fn tables(s: &Session, ks: &str, name: Option<&str>) -> Result<(Vec<String>, HashSet<String>), String> {
+async fn tables(s: &Session, ks: &str, name: Option<&str>, cols: &mut HashMap<String, Vec<CqlCol>>) -> Result<(Vec<String>, HashSet<String>), String> {
     let (w, p) = narrow("table_name", ks, name);
     let rows = query_rows(s, &format!("select table_name, default_time_to_live, comment from system_schema.tables{w}"), &p).await?;
-    let mut cols = columns(s, ks, name).await?;
     let mut idx = indexes(s, ks, name).await?;
     let mut index_views = HashSet::new();
     let mut out: Vec<(String, String)> = rows
@@ -268,7 +267,7 @@ async fn tables(s: &Session, ks: &str, name: Option<&str>) -> Result<(Vec<String
 }
 
 /// The keyspace's materialized views (or one), by name; `skip`: ScyllaDB's views behind secondary indexes
-async fn views(s: &Session, ks: &str, name: Option<&str>, skip: &HashSet<String>) -> Result<Vec<String>, String> {
+async fn views(s: &Session, ks: &str, name: Option<&str>, skip: &HashSet<String>, cols: &mut HashMap<String, Vec<CqlCol>>) -> Result<Vec<String>, String> {
     let (w, p) = narrow("view_name", ks, name);
     let rows = maybe(s, &format!("select view_name, base_table_name, include_all_columns, where_clause, comment from system_schema.views{w}"), &p).await?;
     let mut rows: Vec<_> = rows.into_iter().filter(|r| !skip.contains(&col(r, 0))).collect();
@@ -276,7 +275,6 @@ async fn views(s: &Session, ks: &str, name: Option<&str>, skip: &HashSet<String>
         return Ok(vec![]);
     }
     rows.sort_by_key(|r| col(r, 0));
-    let mut cols = columns(s, ks, name).await?;
     Ok(rows
         .iter()
         .map(|r| {
@@ -404,12 +402,13 @@ async fn keyspace(s: &Session, ks: &str) -> Result<Option<String>, String> {
 /// A keyspace's DDL: Keyspace, Types, Tables (each with its indexes), Materialized views, Functions, Aggregates
 async fn script(s: &Session, conn: &Conn, ks: &str) -> Result<Ddl, String> {
     let Some(made) = keyspace(s, ks).await? else { return Err(format!("There's no keyspace {ks}.")) };
-    let (tabs, index_views) = tables(s, ks, None).await?;
+    let mut cols = columns(s, ks, None).await?;
+    let (tabs, index_views) = tables(s, ks, None, &mut cols).await?;
     let mut out = Script::new(&[format!("{} / {ks}", conn.name)]);
     out.part("Keyspace", &[made]);
     out.part("Types", &types(s, ks).await?);
     out.part("Tables", &tabs);
-    out.part("Materialized views", &views(s, ks, None, &index_views).await?);
+    out.part("Materialized views", &views(s, ks, None, &index_views, &mut cols).await?);
     out.part("Functions", &functions(s, ks, None).await?);
     out.part("Aggregates", &aggregates(s, ks, None).await?);
     Ok(out.finish(SOURCE))
@@ -425,9 +424,10 @@ pub(super) async fn ddl(state: &DbState, conn: &Conn, ks: &str, target: &DdlTarg
     let s = o.any().await?;
     match target {
         DdlTarget::Table { name } | DdlTarget::View { name } => {
-            let (mut found, _) = tables(&s, ks, Some(name)).await?;
+            let mut cols = columns(&s, ks, Some(name)).await?;
+            let (mut found, _) = tables(&s, ks, Some(name), &mut cols).await?;
             if found.is_empty() {
-                found = views(&s, ks, Some(name), &HashSet::new()).await?;
+                found = views(&s, ks, Some(name), &HashSet::new(), &mut cols).await?;
             }
             if found.is_empty() {
                 return Err(format!("There's no table {name} in {ks}."));

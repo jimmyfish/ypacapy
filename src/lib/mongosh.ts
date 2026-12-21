@@ -77,5 +77,34 @@ export function mongoStatementAt(src: string, cursor: number): string {
   return lines.slice(a, b + 1).join("\n").trim();
 }
 
+/**
+ * Every statement's lines, in order, for the editor's play buttons: from its first code line (comment lines right
+ * above it go with it, as in mongoStatementAt, but the play sits on the code) to its last line. The same split
+ * mongoStatementAt makes, in one pass: blank lines end a statement, a line that starts with `db` starts a new one,
+ * and comments that touch no statement are none.
+ */
+export function mongoSpans(src: string): { from: number; to: number }[] {
+  const lines = src.split("\n");
+  const blank = (i: number) => !lines[i].trim();
+  const starts = (i: number) => /^\s*db\b/.test(lines[i]);
+  const note = (i: number) => /^\s*\/\//.test(lines[i]);
+  const out: { from: number; to: number }[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    if (blank(i)) {
+      i++;
+      continue;
+    }
+    let b = i;
+    while (b + 1 < lines.length && !blank(b + 1) && !starts(b + 1)) b++;
+    let from = i;
+    while (from <= b && note(from)) from++;
+    // only comments: they go with the db statement right under them, which is the next span, or with nothing
+    if (from <= b) out.push({ from, to: b });
+    i = b + 1;
+  }
+  return out;
+}
+
 /** db.<name> when the name allows it, db.getCollection("…") otherwise */
 export const mongoColl = (name: string) => (/^[A-Za-z_$][\w$]*$/.test(name) && !["getCollection", "runCommand"].includes(name) ? `db.${name}` : `db.getCollection(${JSON.stringify(name)})`);

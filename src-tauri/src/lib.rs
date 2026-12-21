@@ -223,6 +223,7 @@ pub fn run() {
             db::edits::apply_edits,
             db::edits::guard_ask,
             guard::commands::statement_at,
+            guard::commands::statement_spans,
             db::mongo::mongo_find,
             db::mongo::mongo_stats,
             db::mongo::mongo_count,

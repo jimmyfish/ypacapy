@@ -325,3 +325,93 @@ fn an_ops_engine_reads_as_unreadable() {
     assert!(c.unreadable && c.kinds.is_empty());
     assert_eq!(split("db.orders.find()", Engine::Mongo), ["db.orders.find()"]);
 }
+
+// ---------- statement_spans: every statement's span, for the editor's play buttons ----------
+
+/// The text between UTF-16 units `from` and `to`
+fn in_units(text: &str, from: usize, to: usize) -> String {
+    String::from_utf16(&text.encode_utf16().collect::<Vec<_>>()[from..to]).unwrap()
+}
+
+/// The spans agree with ⌘↵ and the console's history: in order and apart, each first token inside its span, ⌘↵ there
+/// picks exactly that span, and the spans' texts are `split`'s
+pub(super) fn spans_agree(text: &str, e: Engine) {
+    let spans = statement_spans(text, e);
+    let texts: Vec<String> = spans.iter().map(|&(start, end, _)| in_units(text, start, end)).collect();
+    assert_eq!(texts, split(text, e), "{e:?}: {text:?}");
+    let mut last = 0;
+    for &(start, end, first) in &spans {
+        assert!(last <= start && start <= first && first < end && end <= u16(text), "{e:?}: {text:?} {spans:?}");
+        assert_eq!(statement_at(text, first, e), Some((start, end)), "{e:?}: {text:?} at {first}");
+        last = end;
+    }
+}
+
+#[test]
+fn statement_spans_on_postgres() {
+    let pg = Engine::Postgres;
+    // multi-line, a comment on its own line before the last: the span starts at the comment, the play at the select
+    let text = "select 1;\nupdate t\n  set x = 1\n  where id = 2;\n-- the last\nselect * from t";
+    let second = u16("select 1;\n");
+    let third = u16("select 1;\nupdate t\n  set x = 1\n  where id = 2;\n");
+    assert_eq!(
+        statement_spans(text, pg),
+        [(0, u16("select 1"), 0), (second, second + u16("update t\n  set x = 1\n  where id = 2"), second), (third, u16(text), third + u16("-- the last\n"))]
+    );
+    // a block comment before a statement on its line
+    let text = "select 1;\n/* why */ select 2";
+    let second = u16("select 1;\n");
+    assert_eq!(statement_spans(text, pg), [(0, u16("select 1"), 0), (second, u16(text), second + u16("/* why */ "))]);
+}
+
+#[test]
+fn statement_spans_count_utf16_units() {
+    // 🦫 is 4 bytes and 2 UTF-16 units, é 2 bytes and 1 unit: byte offsets would land past each span
+    let text = "select 'Café 🦫';\nselect '🦫🦫' as x;\nselect 3";
+    let second = u16("select 'Café 🦫';\n");
+    let third = u16("select 'Café 🦫';\nselect '🦫🦫' as x;\n");
+    let spans = statement_spans(text, Engine::Postgres);
+    assert_eq!(spans, [(0, u16("select 'Café 🦫'"), 0), (second, second + u16("select '🦫🦫' as x"), second), (third, u16(text), third)]);
+    assert_eq!(spans[2].1, text.encode_utf16().count());
+    assert_ne!(spans[2].1, text.len());
+}
+
+#[test]
+fn statement_spans_two_on_one_line() {
+    let text = "select 1; select 2";
+    assert_eq!(statement_spans(text, Engine::Postgres), [(0, u16("select 1"), 0), (u16("select 1; "), u16(text), u16("select 1; "))]);
+    // a note after the first one's ; goes to the next one's span, but the play still sits on the next one's word
+    let text = "select 1; -- note\nselect 2";
+    let spans = statement_spans(text, Engine::Postgres);
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert_eq!(spans[0], (0, u16("select 1"), 0));
+    assert_eq!((spans[1].1, spans[1].2), (u16(text), u16("select 1; -- note\n")));
+}
+
+#[test]
+fn statement_spans_of_nothing_to_run_are_empty() {
+    for text in ["", "   ", "\n\n\t\n", "-- hi", "-- a\n/* b */\n", ";", " ;\n; "] {
+        for e in SQL_ENGINES {
+            assert!(statement_spans(text, e).is_empty(), "{e:?}: {text:?}: {:?}", statement_spans(text, e));
+        }
+    }
+}
+
+/// ⌘↵ on each span's first token runs that span, and the spans are `split`'s statements, on every SQL engine
+#[test]
+fn statement_spans_agree_with_statement_at_and_split() {
+    let texts = [
+        "select 1",
+        "select 1;\nupdate t\n  set x = 1\n  where id = 2;\n-- the last\nselect * from t",
+        "select 'Café 🦫'; select '🦫🦫' as x;\n\n/* b */ select 2",
+        "select 1; -- note\ndelete from t where id = 1",
+        "  select 1;;\n;  select 2;\n\n",
+        "select 'a;b' as s;\nselect \"x;y\" from t; -- c; d\n\nselect 3",
+        "insert into t (a)\nvalues (1),\n       (2);\n\n\n  delete from t\n  where a = 1",
+    ];
+    for e in SQL_ENGINES {
+        for text in texts {
+            spans_agree(text, e);
+        }
+    }
+}

@@ -81,6 +81,9 @@ export const api = {
   /** the statement at the cursor, as the run splits the text (guard::statement_at): [from, to) in the text's own
    *  (UTF-16) indices; null: there's none there */
   statementAt: (text: string, cursor: number, engine: Engine) => invoke<[number, number] | null>("statement_at", { text, cursor, engine }),
+  /** every statement in the text, split as statementAt splits it (the gutter's plays): [from, to, first], where first
+   *  is where its first token starts, past any comment above it; UTF-16 indices */
+  statementSpans: (text: string, engine: Engine) => invoke<[number, number, number][]>("statement_spans", { text, engine }),
   cancelQuery: (runId: string) => invoke<void>("cancel_query", { runId }),
   /** Explain (T30): the engine's EXPLAIN of one statement, as a run (the guard, Cancel by runId, the timeout, history).
    *  analyze: EXPLAIN ANALYZE, a write's inside a transaction rolled back where the tables can. Rejects with why, in

@@ -1,19 +1,19 @@
 import "./CodeEditor.css";
-import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, forwardRef, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { kindOf, type Kind } from "../lib/cells";
 import { TYPE_ICON as SHARED_TYPE_ICON, type TypeIcon } from "../lib/typeIcons";
 import { completeContext, suggest, type Ctx, type Item, type Source } from "../lib/complete";
 import { sqlMistakes, type Mistake } from "../lib/lint";
 import { INDENT, applyEdit, insertAt, shiftLines, toggleComment, wrapSelection, type Edit } from "../lib/textEdit";
-import { Braces, CircleAlert, CircleDot, Clover, Eye, Folder, KeyRound, Table2, Type, ico, icoC } from "./Icon";
+import { Braces, CircleAlert, CircleDot, Clover, Eye, Folder, KeyRound, LoaderCircle, Play, Table2, Type, ico, icoC } from "./Icon";
 import { isMod } from "../lib/platform";
 import { placePopup } from "../lib/popup";
 import { caps } from "../lib/caps";
 import { myWire } from "../lib/sql";
 
-/** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete stops here too. */
-const HIGHLIGHT_LIMIT = 200 * 1024;
+/** Above this the colouring is skipped: plain text, still line-numbered. Autocomplete and the gutter's plays stop here too. */
+export const HIGHLIGHT_LIMIT = 200 * 1024;
 /** Above this the text isn't checked for mistakes: it runs on every keystroke */
 const LINT_LIMIT = 100 * 1024;
 
@@ -34,9 +34,16 @@ interface Props {
   comment?: string;
   /** after a failed run, where the server stopped (by: the engine's name), underlined; null or left out: none */
   spot?: Spot | null;
+  /** a play beside the number on each statement's first line (the query console); leave out for a plain gutter */
+  plays?: Plays;
 }
 
 export type Spot = { from: number; to: number; message: string; by: string };
+
+/** spans: each statement's lines, 0-based (from: its first code line, where the play sits; to: its last). running:
+ *  the play whose run is out (it turns); disabled: a run is out, every play is off; bandAll: Run all is hovered or
+ *  running, so every statement is banded */
+export type Plays = { spans: { from: number; to: number }[]; running: number | null; disabled: boolean; bandAll: boolean; onPlay: (i: number) => void };
 
 const QUOTES = ["'", '"', "`"];
 
@@ -72,6 +79,22 @@ type Mark = Mistake | ({ kind: "server"; fix: null } & Spot);
 const quoted = (v: string) => `'${v.replace(/'/g, "''")}'`;
 /** how long the tip takes to fade out (CodeEditor.css's ea-out) */
 const TIP_OUT = 150;
+
+function markKey(m: Mark): string {
+  const base = `${m.kind}:${m.from}:${m.to}:${m.fix ?? ""}`;
+  switch (m.kind) {
+    case "keyword":
+      return `${base}:${m.word}`;
+    case "table":
+      return `${base}:${m.word}:${m.schema}`;
+    case "column":
+      return `${base}:${m.word}:${m.table}`;
+    case "enum":
+      return `${base}:${m.value}:${m.type}`;
+    case "server":
+      return `${base}:${m.by}:${m.message}`;
+  }
+}
 
 /** the server's spot over any mistake it overlaps, in text order; each cut at its line's end, and never empty */
 function marksOf(value: string, bad: Mistake[], spot: Spot | null | undefined): Mark[] {
@@ -167,9 +190,23 @@ function TipWhy({ m, engine }: { m: Mark; engine?: Source["engine"] }) {
  * A coloured, line-numbered <pre> under a transparent <textarea> in one grid cell,
  * so caret, selection, typing and undo stay native. The caret's line is marked.
  */
-export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight, comment, spot }, ref) {
+export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEditor({ value, onChange, label, tools, empty, complete, highlight, comment, spot, plays }, ref) {
   const [line, setLine] = useState(0);
   const plain = value.length > HIGHLIGHT_LIMIT;
+
+  // ---- the gutter's plays ----
+  // They sit in a layer over the textarea (which covers the coloured layer, so nothing inside that could be clicked),
+  // one line height apart: lines never wrap here. The lines a play would run get a band under the coloured layer.
+  const gutter = plain ? undefined : plays;
+  const [hot, setHot] = useState<number | null>(null);
+  // a run started under the mouse turns the plays off, and a disabled button may never hear the mouse leave
+  if (hot !== null && (!gutter || gutter.disabled)) setHot(null);
+  const hasGutter = !!gutter;
+  const lineCount = useMemo(() => (hasGutter ? value.split("\n").length : 0), [hasGutter, value]);
+  // the caret's statement: its play in the accent
+  const here = gutter ? gutter.spans.findIndex((s) => s.from <= line && line <= s.to) : -1;
+  const banded = gutter ? (gutter.running ?? hot) : null;
+  const bands = !gutter ? [] : gutter.bandAll ? gutter.spans : banded !== null && gutter.spans[banded] ? [gutter.spans[banded]] : [];
   // keywords, tables, columns and enum values the catalog doesn't have, and the server's spot: underlined, with a tip
   // at the caret or under the mouse
   const mistakes = useMemo(() => (complete && value.length <= LINT_LIMIT ? sqlMistakes(value, complete) : []), [value, complete]);
@@ -222,16 +259,18 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     caretN.current++;
     setCaret({ x: x - gr.left, y: lr.top - gr.top + (lh - h) / 2, h, n: caretN.current });
   };
+  const placeCaretRef = useRef(placeCaret);
+  placeCaretRef.current = placeCaret;
   // a move restarts the blink; the coloured layer is drawn before this runs
   // biome-ignore lint/correctness/useExhaustiveDependencies: placed again only when the text or its coloured layer changes; placeCaret is a fresh closure each render and would rerun it every render
   useLayoutEffect(() => {
     if (document.activeElement === input.current) placeCaret();
   }, [value, html]);
   useEffect(() => {
-    const on = () => document.activeElement === input.current && placeCaret();
+    const on = () => document.activeElement === input.current && placeCaretRef.current();
     document.addEventListener("selectionchange", on);
     return () => document.removeEventListener("selectionchange", on);
-  });
+  }, []);
 
   // ---- autocomplete ----
   const [ac, setAc] = useState<{ ctx: Ctx; sel: number } | null>(null);
@@ -281,18 +320,26 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
   };
 
   // under the start of the word, names lined up with what is typed; above the line when there is no room below
+  const charWidth = useRef<{ key: string; cw: number } | null>(null);
   const place = () => {
     const el = input.current;
     const m = menu.current;
     if (!el || !m || !ac) return;
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
-    const probe = document.createElement("span");
-    probe.textContent = "0".repeat(40);
-    probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-family:${cs.fontFamily};font-size:${cs.fontSize}`;
-    document.body.append(probe);
-    const cw = probe.getBoundingClientRect().width / 40;
-    probe.remove();
+    const fontKey = `${cs.fontFamily}|${cs.fontSize}`;
+    let cw: number;
+    if (charWidth.current?.key === fontKey) {
+      cw = charWidth.current.cw;
+    } else {
+      const probe = document.createElement("span");
+      probe.textContent = "0".repeat(40);
+      probe.style.cssText = `position:absolute;visibility:hidden;white-space:pre;font-family:${cs.fontFamily};font-size:${cs.fontSize}`;
+      document.body.append(probe);
+      cw = probe.getBoundingClientRect().width / 40;
+      probe.remove();
+      charWidth.current = { key: fontKey, cw };
+    }
     const lh = parseFloat(cs.lineHeight);
     const upto = el.value.slice(0, ac.ctx.wordStart);
     const row = upto.split("\n").length - 1;
@@ -304,9 +351,13 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     m.style.left = `${left}px`;
     m.style.top = `${top}px`;
   };
+  const acItemCount = sug?.items.length ?? 0;
+  const acWaitCount = sug?.waiting.length ?? 0;
+  const acNotLoaded = !!sug?.notLoaded;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reposition only when opened, word start moves, or popup content changes height; place is a fresh closure each render
   useLayoutEffect(() => {
     if (shown) place();
-  });
+  }, [shown, ac?.ctx.wordStart, acItemCount, acWaitCount, acNotLoaded]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: sel is the trigger: the highlighted item scrolls into view each time the selection moves
   useEffect(() => {
     if (shown) menu.current?.querySelector(`[aria-selected="true"]`)?.scrollIntoView({ block: "nearest" });
@@ -341,8 +392,11 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
   const hoverOff = useRef(0);
   const tipEl = useRef<HTMLDivElement>(null);
   const target = shown ? undefined : (bad.find((b) => b.from < pos && pos <= b.to) ?? bad.find((b) => b.from === hover));
-  const [tip, setTip] = useState<{ m: Mark; out: boolean } | null>(null);
-  if (target ? !tip || tip.out || JSON.stringify(tip.m) !== JSON.stringify(target) : tip && !tip.out) setTip(target ? { m: target, out: false } : { ...tip!, out: true });
+  const targetKey = target ? markKey(target) : "";
+  const [tip, setTip] = useState<{ m: Mark; key: string; out: boolean } | null>(null);
+  if (target ? !tip || tip.out || tip.key !== targetKey : tip && !tip.out) {
+    setTip(target ? { m: target, key: targetKey, out: false } : { ...tip!, out: true });
+  }
   useEffect(() => {
     if (!tip?.out) return;
     const t = setTimeout(() => setTip(null), TIP_OUT);
@@ -364,9 +418,10 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     el.style.left = `${left}px`;
     el.style.top = `${top}px`;
   };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reposition only when the active tip or its fade-out state changes; placeTip is a fresh closure each render
   useLayoutEffect(() => {
     if (tip) placeTip();
-  });
+  }, [tip?.key, tip?.out]);
   const fix = (m: Mark) => {
     const el = input.current;
     if (el && m.fix !== null) apply(el, insertAt(m.from, m.to, m.kind === "enum" ? quoted(m.fix) : m.fix));
@@ -426,8 +481,20 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
     <div className="editor">
       {tools && <div className="editor-bar">{tools}</div>}
       {empty && !value && <div className="editor-empty">{empty}</div>}
-      <div className="code-edit" onScroll={() => { if (shown) place(); if (tip) placeTip(); }}>
+      <div
+        className={`code-edit${gutter ? " code-edit--plays" : ""}${bands.length ? " code-edit--band" : ""}`}
+        // the number column as wide as the longest number, so a play never touches one
+        style={gutter ? ({ "--rg-digits": String(lineCount).length } as CSSProperties) : undefined}
+        onScroll={() => { if (shown) place(); if (tip) placeTip(); }}
+      >
         <div className="code-edit-grid" ref={grid}>
+          {bands.length > 0 && (
+            <div className="rg-bands" aria-hidden="true">
+              {bands.map((s) => (
+                <div key={s.from} style={{ "--rg-from": s.from, "--rg-n": s.to - s.from + 1 } as CSSProperties} />
+              ))}
+            </div>
+          )}
           {plain ? (
             <pre className="code" aria-hidden="true" ref={pre}>
               {value.split("\n").map((l, i) => (
@@ -479,6 +546,30 @@ export const CodeEditor = forwardRef<HTMLTextAreaElement, Props>(function CodeEd
             onFocus={placeCaret}
             onBlur={() => { setAc(null); setCaret(null); setPos(-1); }}
           />
+          {gutter && (
+            <div className="rg-plays">
+              {gutter.spans.map((s, i) => (
+                <button
+                  key={s.from}
+                  type="button"
+                  className={`rg-play${i === here ? " rg-here" : ""}`}
+                  style={{ "--rg-line": s.from } as CSSProperties}
+                  // ⌘↵ is the keyboard's way; the mouse leaves the focus (and the caret) in the text
+                  tabIndex={-1}
+                  aria-label={`Run statement ${i + 1}`}
+                  title="Run this statement"
+                  aria-busy={gutter.running === i || undefined}
+                  disabled={gutter.disabled}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onMouseEnter={() => setHot(i)}
+                  onMouseLeave={() => setHot((h) => (h === i ? null : h))}
+                  onClick={() => gutter.onPlay(i)}
+                >
+                  {gutter.running === i ? <LoaderCircle {...icoC("rg-spin")} /> : <Play {...icoC("rg-ico")} />}
+                </button>
+              ))}
+            </div>
+          )}
           {caret && <span className="code-caret" key={caret.n} aria-hidden="true" style={{ left: caret.x, top: caret.y, height: caret.h }} />}
         </div>
       </div>

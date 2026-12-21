@@ -43,6 +43,15 @@ export function redisCommandAt(src: string, cursor: number): string {
   return isCmd(row) ? lines[row].trim() : "";
 }
 
+/** Every command's line, in order, for the editor's play buttons: each line that isn't blank or a # comment is one */
+export function redisSpans(src: string): { from: number; to: number }[] {
+  const out: { from: number; to: number }[] = [];
+  src.split("\n").forEach((l, i) => {
+    if (l.trim() && !/^\s*#/.test(l)) out.push({ from: i, to: i });
+  });
+  return out;
+}
+
 /** Redis: an argument as redis-cli reads it, in double quotes when it has spaces or quotes */
 export const redisArg = (k: string) => (/^[^\s"'\\]+$/.test(k) && k ? k : `"${k.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r").replace(/\t/g, "\\t")}"`);
 

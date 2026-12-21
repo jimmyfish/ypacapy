@@ -10,7 +10,7 @@ import { api, errText } from "../lib/api";
 import { pagesOn, readsStrong } from "../lib/runState";
 import type { QueryTab } from "../types";
 import { FoldBtn, QueryResults, type Fold } from "./QueryResults";
-import { CodeEditor, type Completer, type Spot } from "./CodeEditor";
+import { CodeEditor, HIGHLIGHT_LIMIT, type Completer, type Spot } from "./CodeEditor";
 import { serverSpot } from "../lib/lint";
 import { Braces, ChevronDown, CircleCheck, ListTree, LoaderCircle, ScanSearch, WandSparkles, ico, icoC } from "./Icon";
 import { RefreshBtn, RunGroup } from "./RunKit";
@@ -111,6 +111,45 @@ export function QueryContext({ tab }: { tab?: QueryTab }) {
   );
 }
 
+/** which button a run is for: a gutter play (its statement's index), Run all, or none */
+type RunBy = number | "all" | null;
+/** a SQL statement's lines (0-based) and where its first token starts, the offset its play asks statementAt about */
+type SqlSpan = { from: number; to: number; at: number };
+
+/** where line n (0-based) starts in text */
+function lineStart(text: string, n: number): number {
+  let at = 0;
+  for (let i = 0; i < n; i++) {
+    const nl = text.indexOf("\n", at);
+    if (nl < 0) break;
+    at = nl + 1;
+  }
+  return at;
+}
+
+/** Rust's [from, to, first] as lines. Two statements starting on one line: the first gets the play */
+function sqlSpansOf(text: string, raw: [number, number, number][]): SqlSpan[] {
+  const starts = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) starts.push(i + 1);
+  const lineOf = (at: number) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= at) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  };
+  const out: SqlSpan[] = [];
+  for (const [, end, first] of raw) {
+    const from = lineOf(first);
+    if (out.length && out[out.length - 1].from === from) continue;
+    out.push({ from, to: Math.max(from, lineOf(end - 1)), at: first });
+  }
+  return out;
+}
+
 export function QueryPane({ tab }: { tab: QueryTab }) {
   const { conn, session } = useCurrent();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -163,7 +202,18 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   };
   const [ratio, setRatio] = useState(1);
   const st = useStore.getState();
+  const savedVars = useStore((s) => (tab.savedId ? s.saved.find((q) => q.id === tab.savedId)?.vars : undefined));
   const busy = tab.run.status === "running";
+  // who started the run: a play (its index), Run all, or null (⌘↵, or a run from elsewhere). Kept after it lands, so
+  // the result's Run again or a page turns the same button
+  const [by, setBy] = useState<RunBy>(null);
+  // an edit moves the statements: a later Run again or page turn no longer belongs to that play
+  // biome-ignore lint/correctness/useExhaustiveDependencies: reset on the text changing only, not on busy
+  useEffect(() => {
+    if (!busy) setBy(null);
+  }, [tab.sql]);
+  // the mouse is on Run all: every statement is banded
+  const [allHot, setAllHot] = useState(false);
   // Fold: one pane at a time, so folding the second opens the first; the drag ratio stays and comes back with it
   const fold = tab.fold;
   const toggleFold = (which: Fold) => st.updateTab(tab.id, "query", { fold: fold === which ? undefined : which });
@@ -216,7 +266,8 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   };
   // query variables (T33): Run, Run all and Explain ask for their values first (the form under Run). leaving: it fades
   // out. While it's open, the key or button of its own kind submits it
-  const [ask, setAsk] = useState<{ mode: "run" | "explain"; sql: string; leaving?: boolean } | null>(null);
+  // by: which button the run is for (a play's index, or Run all), so that one turns once it starts
+  const [ask, setAsk] = useState<{ mode: "run" | "explain"; sql: string; by?: RunBy; leaving?: boolean } | null>(null);
   const asking = ask && !ask.leaving ? ask.mode : null;
   const varsForm = useRef<HTMLFormElement>(null);
   // after a failed run, the spot the server named, underlined while the text there still reads as it ran (SQL only)
@@ -229,26 +280,30 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
   const varCount = useMemo(() => (fam.complete ? findVars(tab.sql).length : 0), [fam, tab.sql]);
   const closeAsk = () => setAsk((a) => (!a || calm() ? null : { ...a, leaving: true }));
   // true: it has variables, so the form asks for them first
-  const asks = (mode: "run" | "explain", sql: string) => {
+  const asks = (mode: "run" | "explain", sql: string, by: RunBy = null) => {
     if (!fam.complete || !findVars(sql).length) {
       if (ask) closeAsk();
       return false;
     }
-    setAsk({ mode, sql });
+    setAsk({ mode, sql, by });
     return true;
   };
   const runVars = (values: Record<string, VarValue>) => {
     if (!ask || !engine) return;
     const sql = fillVars(ask.sql, findVars(ask.sql), values, engine);
     st.keepVars(tab.id, values);
-    if (ask.mode === "run") void st.run(tab.id, { sql });
-    else void st.explain(tab.id, { stmt: sql, analyze: false });
+    if (ask.mode === "run") {
+      setBy(ask.by ?? null);
+      void st.run(tab.id, { sql });
+    } else void st.explain(tab.id, { stmt: sql, analyze: false });
     closeAsk();
     editor.current?.focus();
   };
   const runAll = () => {
     if (asking === "run") return varsForm.current?.requestSubmit();
-    if (!asks("run", tab.sql)) void st.run(tab.id);
+    if (asks("run", tab.sql, "all")) return;
+    setBy("all");
+    void st.run(tab.id);
   };
   // ⌘↵ (or ⇧⌘E) while the statement at the cursor is still being looked for does nothing: one run per press, and the
   // button that asked shows busy
@@ -286,7 +341,55 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     if (asking === "run") return varsForm.current?.requestSubmit();
     const { id } = tab;
     const s = await statementHere("run");
-    if (s && !asks("run", s)) void st.run(id, { sql: s });
+    if (!s || asks("run", s)) return;
+    setBy(null);
+    void st.run(id, { sql: s });
+  };
+
+  // ---- the gutter's plays: one on each statement's first line runs that statement, as ⌘↵ with the caret in it would
+  // (a selection doesn't change it). The other families split in JS; SQL asks Rust, which splits as the run does
+  // (guard::statement_spans), a moment after the typing stops
+  const plainText = tab.sql.length > HIGHLIGHT_LIMIT;
+  const jsSpans = useMemo(() => (fam.spans && !plainText ? fam.spans(tab.sql) : []), [fam, tab.sql, plainText]);
+  const [sqlSpans, setSqlSpans] = useState<SqlSpan[]>([]);
+  useEffect(() => {
+    if (fam.at || !engine || plainText) return setSqlSpans((p) => (p.length ? [] : p));
+    const text = tab.sql;
+    let stale = false;
+    const t = setTimeout(() => {
+      api
+        .statementSpans(text, engine)
+        .then((r) => !stale && setSqlSpans(sqlSpansOf(text, r)))
+        .catch(() => !stale && setSqlSpans([]));
+    }, 150);
+    return () => {
+      stale = true;
+      clearTimeout(t);
+    };
+  }, [fam, engine, tab.sql, plainText]);
+  const spans = fam.at ? jsSpans : sqlSpans;
+  const play = async (i: number) => {
+    const sp = spans[i];
+    if (!sp || !engine || busy || finding.current) return;
+    // the text as it is now: a play never runs what was there before the last keystroke
+    const { id, sql } = tab;
+    let s = "";
+    if (fam.at) s = fam.at(sql, lineStart(sql, sp.from));
+    else {
+      finding.current = true;
+      try {
+        const r = await api.statementAt(sql, (sp as SqlSpan).at, engine);
+        s = r ? sql.slice(r[0], r[1]) : "";
+      } catch (e) {
+        st.showToast(`Couldn't find the statement: ${errText(e)}`);
+        return;
+      } finally {
+        finding.current = false;
+      }
+    }
+    if (!s.trim() || asks("run", s, i)) return;
+    setBy(i);
+    void st.run(id, { sql: s });
   };
   // the tools bar's "N variables": the form for what Run would run; open, it closes
   const varsBtn = async () => {
@@ -366,6 +469,10 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
     });
 
   const saved = !!tab.savedId && !isDirty(tab);
+  // one run per tab: while one is out (or a plan), every play and Run all are off
+  const runOff = session?.status !== "open" || planBusy || busy;
+  // a run started under the mouse turns Run all off, and a disabled button may never hear the mouse leave
+  if (allHot && runOff) setAllHot(false);
   // a run ypacapy added the row limit to (it pages); Redis never does
   const pagedRun = pagesOn(tab.run.outcome, tab.offset ?? 0, engine);
   if (!session) return null;
@@ -408,9 +515,9 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
               </span>
             </button>
           )}
-          {/* the click does what ⌘↵ does; ⇧⌘↵ runs the whole editor. The values form opens under it */}
+          {/* Run all: the whole editor, as ⇧⌘↵; one statement is its play in the gutter, or ⌘↵. The values form opens under it */}
           <div className="qv-anchor">
-            <RunGroup busy={busy || looking === "run"} disabled={session.status !== "open" || planBusy} onRun={() => void runSel()} kbd={keyLabel("⌘↵")} />
+            <RunGroup all busy={busy && by === "all"} disabled={runOff} onRun={runAll} kbd={keyLabel("⇧⌘↵")} onHover={setAllHot} />
             {ask && engine && (
               <VarsForm
                 sql={ask.sql}
@@ -419,7 +526,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
                 title={tab.title}
                 saved={!!tab.savedId}
                 // a restored tab has none yet: its saved query's
-                initial={tab.varValues ?? (st.saved.find((q) => q.id === tab.savedId)?.vars as Record<string, VarValue> | undefined)}
+                initial={tab.varValues ?? (savedVars as Record<string, VarValue> | undefined)}
                 complete={complete}
                 formRef={varsForm}
                 leaving={ask.leaving}
@@ -450,6 +557,7 @@ export function QueryPane({ tab }: { tab: QueryTab }) {
             highlight={fam.syntax.highlight}
             comment={fam.syntax.comment}
             spot={spot}
+            plays={{ spans, running: busy && typeof by === "number" ? by : null, disabled: runOff, bandAll: (allHot && !runOff) || (busy && by === "all"), onPlay: (i) => void play(i) }}
             empty={
               <>
                 <strong>{hint.title}</strong>

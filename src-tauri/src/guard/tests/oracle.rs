@@ -461,3 +461,40 @@ fn oracle_insert_all_reads_as_insert() {
     assert_eq!(c.names(), ["INSERT"]);
     assert!(!c.unreadable);
 }
+
+// ---------- statement_spans: every piece's span, for the editor's play buttons ----------
+
+#[test]
+fn statement_spans_keep_a_plsql_block_whole() {
+    let first = "select 'Café ☕' as name from dual";
+    let block = "begin\n  update t set a = 1;\n  delete from u;\nend;";
+    let last = "select 2 from dual";
+    let text = format!("{first};\n{block}\n/\n{last}\n/\n");
+    let b = u16(&format!("{first};\n"));
+    let l = u16(&format!("{first};\n{block}\n/\n"));
+    // the block's inner semicolons cut nothing: one span, its end; included
+    assert_eq!(statement_spans(&text, OR), [(0, u16(first), 0), (b, b + u16(block), b), (l, l + u16(last), l)]);
+    shared::spans_agree(&text, OR);
+}
+
+#[test]
+fn statement_spans_cut_at_slash_lines() {
+    let text = "select 1 from dual\n/\nselect 2 from dual\n/";
+    let second = u16("select 1 from dual\n/\n");
+    assert_eq!(statement_spans(text, OR), [(0, u16("select 1 from dual"), 0), (second, second + u16("select 2 from dual"), second)]);
+    // a / inside a string or a block comment cuts nothing
+    for text in ["select 'a\n/\nb' from dual", "select 1 /*\n/\n*/ from dual"] {
+        assert_eq!(statement_spans(text, OR), [(0, u16(text), 0)], "{text:?}");
+    }
+    for text in [
+        "select 1 from dual\n/\n/\n\nselect 2 from dual;",
+        "set serveroutput on\nbegin\n  null;\nend;\n/\nselect * from t;",
+        "create or replace procedure p as\nbegin\n  delete from t;\nend;\n/\n-- then\nexec p",
+    ] {
+        shared::spans_agree(text, OR);
+    }
+    // / lines alone: nothing to run
+    for text in ["", "  \n/\n", "  \n/\n;", "\n/\n/\n"] {
+        assert!(statement_spans(text, OR).is_empty(), "{text:?}: {:?}", statement_spans(text, OR));
+    }
+}

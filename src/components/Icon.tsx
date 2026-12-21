@@ -90,6 +90,8 @@ export const PanelLeftOpen: IconType = (p) => <PhIcon {...p} name="panel-left-op
 export const Pin: IconType = (p) => <PhIcon {...p} name="pin" />;
 export const PinOff: IconType = (p) => <PhIcon {...p} name="pin-off" />;
 export const Play: IconType = (p) => <PhIcon {...p} name="play" />;
+// Run all on the query line: the double play
+export const FastForward: IconType = (p) => <PhIcon {...p} name="fast-forward" />;
 export const PlugZap: IconType = (p) => <PhIcon {...p} name="plug-zap" />;
 export const Pencil: IconType = (p) => <PhIcon {...p} name="pencil" />;
 export const Plus: IconType = (p) => <PhIcon {...p} name="plus" />;

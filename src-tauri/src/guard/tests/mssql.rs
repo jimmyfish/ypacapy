@@ -120,3 +120,32 @@ fn identity_insert_batch_reads_as_insert() {
     assert_eq!(c.names(), ["INSERT"]);
     assert!(!c.unreadable);
 }
+
+// ---------- statement_spans: every statement's span, for the editor's play buttons ----------
+
+#[test]
+fn statement_spans_on_sql_server_leave_go_out() {
+    let text = "select 1\nGO\nupdate t set a = 1 where id = 2;\ngo 2\n  select * from t";
+    let second = u16("select 1\nGO\n");
+    let third = u16("select 1\nGO\nupdate t set a = 1 where id = 2;\ngo 2\n  ");
+    assert_eq!(
+        statement_spans(text, MS),
+        [(0, u16("select 1"), 0), (second, second + u16("update t set a = 1 where id = 2"), second), (third, u16(text), third)]
+    );
+    for (start, end, _) in statement_spans(text, MS) {
+        assert!(!picked(text, start, MS).unwrap().to_lowercase().contains("go"), "{start}..{end}");
+    }
+    shared::spans_agree(text, MS);
+    // a procedure's body is one span, its inner semicolons and all
+    let text = "create procedure p as\n update t set a = 1;\n delete from u;\nGO\nexec p";
+    let spans = statement_spans(text, MS);
+    assert_eq!(spans.len(), 2, "{spans:?}");
+    assert_eq!((spans[0].0, spans[0].2), (0, 0));
+    let exec = u16("create procedure p as\n update t set a = 1;\n delete from u;\nGO\n");
+    assert_eq!(spans[1], (exec, u16(text), exec));
+    shared::spans_agree(text, MS);
+    // GO lines alone: nothing to run
+    for text in ["go\ngo", "GO\n\nGO\n", "go\n-- hi\ngo"] {
+        assert!(statement_spans(text, MS).is_empty(), "{text:?}: {:?}", statement_spans(text, MS));
+    }
+}

@@ -46,7 +46,7 @@ pub use dynamodb::PartiqlUnit;
 pub use mssql::go_batches;
 use ops::{write_kinds, Row, WriteKind};
 pub use oracle::{OraFlavor, OraUnit};
-pub use split::{split, statement_at};
+pub use split::{split, statement_at, statement_spans};
 use tokens::{is_word, Piece};
 
 write_kinds! {
@@ -707,6 +707,13 @@ pub mod commands {
     #[tauri::command]
     pub fn statement_at(text: String, cursor: usize, engine: Engine) -> Option<(usize, usize)> {
         super::statement_at(&text, cursor, engine)
+    }
+
+    /// The play buttons beside the query's lines: every statement as ⌘↵ cuts it, `(start, end, first)` each, where
+    /// `first` is where its first token starts, all in UTF-16 offsets
+    #[tauri::command]
+    pub fn statement_spans(text: String, engine: Engine) -> Vec<(usize, usize, usize)> {
+        super::statement_spans(&text, engine)
     }
 }
 

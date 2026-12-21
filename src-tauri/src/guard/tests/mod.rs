@@ -5,6 +5,9 @@
 use std::collections::BTreeSet;
 
 use super::*;
+// the editor's play buttons: every statement's span (also reachable by the glob when guard re-exports it)
+#[allow(unused_imports)]
+use super::split::statement_spans;
 
 mod call_do;
 mod cases;

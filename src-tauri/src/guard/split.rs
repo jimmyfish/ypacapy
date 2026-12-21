@@ -80,3 +80,26 @@ pub fn statement_at(text: &str, cursor: usize, engine: Engine) -> Option<(usize,
     let units = |byte: usize| text[..byte].encode_utf16().count();
     Some((units(cuts[i].text.start), units(cuts[i].text.end)))
 }
+
+/// Every statement of the text, in order, as `split` cuts the run: where it starts and ends (what `statement_at`
+/// gives for it) and where its first token starts, for the play button beside its line. All three count UTF-16 code
+/// units (the editor's string indices), not bytes, found in one walk over the text: a long script would pay for a
+/// count from the start at every offset. Empty when the text holds no statement.
+pub fn statement_spans(text: &str, engine: Engine) -> Vec<(usize, usize, usize)> {
+    let cuts = cuts(text, engine);
+    let mut bytes: Vec<usize> = cuts.iter().flat_map(|c| [c.text.start, c.text.end, c.first]).collect();
+    bytes.sort_unstable();
+    bytes.dedup();
+    // each byte offset in units, in order: the units up to the last one plus the text between them
+    let (mut from, mut n) = (0, 0);
+    let units: Vec<usize> = bytes
+        .iter()
+        .map(|&b| {
+            n += text[from..b].chars().map(char::len_utf16).sum::<usize>();
+            from = b;
+            n
+        })
+        .collect();
+    let at = |byte: usize| bytes.binary_search(&byte).map_or(0, |i| units[i]);
+    cuts.iter().map(|c| (at(c.text.start), at(c.text.end), at(c.first))).collect()
+}

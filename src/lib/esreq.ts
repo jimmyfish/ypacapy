@@ -83,6 +83,18 @@ export function esRequestAt(src: string, cursor: number): string {
   return r ? lines.slice(r[0], r[1] + 1).join("\n") : "";
 }
 
+/** Every request's lines, in order, for the editor's play buttons: from its method line to its last body line, as
+ *  esRequestAt cuts it. Each range stops at the next method line, so the text is read once */
+export function esSpans(src: string): { from: number; to: number }[] {
+  const lines = src.split("\n");
+  const out: { from: number; to: number }[] = [];
+  lines.forEach((l, i) => {
+    const r = isMethod(l) ? requestRange(lines, i) : null;
+    if (r) out.push({ from: r[0], to: r[1] });
+  });
+  return out;
+}
+
 /** Format: each request's body as JSON with two spaces (one object per line for _bulk and _msearch). Throws on a body
  *  that isn't JSON, so nothing is half-formatted. */
 export function formatEs(src: string): string {

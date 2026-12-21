@@ -38,3 +38,22 @@ fn statement_at_keeps_a_cassandra_batch_whole() {
     }
     assert_eq!(picked(&text, u16(&text), CS).as_deref(), Some("select * from orders"));
 }
+
+// ---------- statement_spans: every statement's span, for the editor's play buttons ----------
+
+#[test]
+fn statement_spans_keep_a_cassandra_batch_whole() {
+    let batch = "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch";
+    let text = format!("{batch};\nselect * from orders");
+    let second = u16(&format!("{batch};\n"));
+    assert_eq!(statement_spans(&text, CS), [(0, u16(batch), 0), (second, u16(&text), second)]);
+    shared::spans_agree(&text, CS);
+    // a comment above the batch is in its span; the play sits on BEGIN
+    let text = format!("-- sync\n{batch};");
+    assert_eq!(statement_spans(&text, CS), [(0, u16(&format!("-- sync\n{batch}")), u16("-- sync\n"))]);
+    shared::spans_agree(&text, CS);
+    // two batches back to back, a select between
+    let text = format!("{batch};\nselect * from orders;\n{batch};");
+    assert_eq!(statement_spans(&text, CS).len(), 3);
+    shared::spans_agree(&text, CS);
+}

@@ -8,7 +8,7 @@ import { useCopied } from "../lib/copyText";
 import { lostRun, type Engine, type RunOutcome, type RunState } from "../types";
 import { useDismiss } from "../lib/usePopover";
 import { MenuList, type MenuAction } from "./MenuList";
-import { Check, ChevronDown, Copy, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
+import { Check, ChevronDown, Copy, FastForward, LoaderCircle, Play, RefreshCw, ico, icoC } from "./Icon";
 import { LinkNote } from "./ConnStatus";
 import { driverCrashed } from "../lib/driverApi";
 
@@ -27,13 +27,25 @@ export function RefreshBtn({ title, disabled, onClick }: { title: string; disabl
   );
 }
 
-export function RunGroup({ busy, disabled, onRun, kbd, items }: { busy: boolean; disabled?: boolean; onRun: () => void; kbd: string; items?: MenuAction[] }) {
+/** all: the query line's Run all face (the double play); onHover: the mouse is on it (the editor bands what it runs) */
+export function RunGroup({ busy, disabled, onRun, kbd, items, all, onHover }: { busy: boolean; disabled?: boolean; onRun: () => void; kbd: string; items?: MenuAction[]; all?: boolean; onHover?: (on: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useDismiss(open, () => setOpen(false));
+  const name = all ? "Run all" : "Run";
   const run = (
-    <button type="button" className="btn btn--primary btn--run" aria-label="Run" aria-busy={busy || undefined} disabled={disabled || busy} title={`Run  ${kbd}`} onClick={onRun}>
-      {busy ? <LoaderCircle {...icoC("run-spin")} /> : <Play {...icoC("run-ico")} />}
-      <span className="btn-label">Run</span>
+    <button
+      type="button"
+      className="btn btn--primary btn--run"
+      aria-label={name}
+      aria-busy={busy || undefined}
+      disabled={disabled || busy}
+      title={`${name}  ${kbd}`}
+      onClick={onRun}
+      onMouseEnter={onHover && (() => onHover(true))}
+      onMouseLeave={onHover && (() => onHover(false))}
+    >
+      {busy ? <LoaderCircle {...icoC("run-spin")} /> : all ? <FastForward {...icoC("run-ico")} /> : <Play {...icoC("run-ico")} />}
+      <span className="btn-label">{name}</span>
       <span className="run-kbd" aria-hidden="true">
         {kbd}
       </span>

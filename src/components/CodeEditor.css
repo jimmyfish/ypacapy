@@ -298,3 +298,110 @@
   width: 14px;
   height: 14px;
 }
+/* ---- run from the gutter: a play beside the number on each statement's first line (the query console only) ----
+   The gutter gets a play column of its own, then the number, as wide as the file's longest number (two digits at
+   least; CodeEditor sets --rg-digits from the line count), so a play never touches a number. The shared .code rules
+   in styles.css keep their 52px gutter for every editor without plays (KeyPane's). */
+.code-edit--plays {
+  --rg-play: 24px;
+  --rg-num: calc(max(2, var(--rg-digits, 2)) * 1ch);
+  --rg-gutter: calc(var(--rg-play) + var(--rg-num) + var(--space-sm));
+  /* the whole-pixel line height both layers use (above): plays and bands are placed on it */
+  --rg-lh: round(calc(var(--text-code) * 1.65), 1px);
+}
+.code-edit--plays .code .l {
+  padding-left: var(--rg-gutter);
+  text-indent: calc(-1 * var(--rg-gutter));
+}
+.code-edit--plays .code .l::before {
+  box-sizing: content-box;
+  width: var(--rg-num);
+  padding-left: var(--rg-play);
+}
+.code-edit--plays .code-input {
+  padding-left: var(--rg-gutter);
+}
+/* its own stacking context, so the bands can sit under the coloured layer without going behind the editor */
+.code-edit--plays .code-edit-grid {
+  isolation: isolate;
+}
+/* what a play would run (or runs now): its lines on a soft band. The caret line's tint would cover part of it, so
+   it goes while a band is up */
+.rg-bands {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.rg-bands > div {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--space-xs) + var(--rg-from) * var(--rg-lh));
+  height: calc(var(--rg-n) * var(--rg-lh));
+  background: var(--color-accent-soft);
+}
+.code-edit--band .code .l.cur {
+  background: transparent;
+}
+/* the plays: over the textarea, quiet at rest, the caret's statement in the accent */
+.rg-plays {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+}
+.rg-play {
+  position: absolute;
+  left: 2px;
+  top: calc(var(--space-xs) + var(--rg-line) * var(--rg-lh) + (var(--rg-lh) - 18px) / 2);
+  display: inline-grid;
+  place-items: center;
+  width: 15px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--color-gutter);
+  opacity: 0.55;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background-color var(--dur-micro) var(--ease-out), opacity var(--dur-micro) var(--ease-out);
+}
+.rg-play .ico {
+  width: 11px;
+  height: 11px;
+}
+.rg-play.rg-here {
+  color: var(--color-accent);
+  opacity: 1;
+}
+.rg-play:hover:not(:disabled) {
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  opacity: 1;
+}
+.rg-play:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 0;
+  opacity: 1;
+}
+.rg-play:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+/* the play whose run is out turns, in the accent */
+.rg-play[aria-busy] {
+  color: var(--color-accent);
+  opacity: 1;
+  cursor: progress;
+}
+.rg-play .rg-spin {
+  animation: upd-spin 0.8s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rg-play .rg-spin {
+    animation-duration: 2.4s;
+  }
+}

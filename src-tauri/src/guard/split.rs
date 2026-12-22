@@ -23,6 +23,7 @@ pub(super) fn plain(sql: &str, g: &EngineGuard) -> Cuts {
 /// PL/SQL blocks whole); a SQL Server script at its GO lines first; every other engine's run at its top-level
 /// semicolons. Every engine says "no statement" the same way: text that doesn't tokenize is one statement, the whole
 /// of it trimmed; text of only whitespace and comments (`-- hi`, `go\ngo`) holds none.
+#[cfg(test)]
 pub fn split(sql: &str, engine: Engine) -> Vec<String> {
     cuts(sql, engine).into_iter().map(|c| sql[c.text].to_string()).collect()
 }

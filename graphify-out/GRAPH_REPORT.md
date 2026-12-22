@@ -1,7 +1,7 @@
 # Graph Report - ypacapy  (2026-12-21)
 
 ## Corpus Check
-- 805 files · ~2,154,540 words
+- 805 files · ~2,154,544 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 91 file(s) not represented in the graph (top: .css 83, (none) 3, .toml 3)
 
@@ -11,7 +11,7 @@
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `75693d3d`
+- Built from commit: `3bc590bb`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -400,26 +400,26 @@
   vendor/tiberius/YPACAPY-PATCH.md → src/components/Icon.tsx
 
 ## Import Cycles
+- 1-file cycle: `src-tauri/src/guard/ops.rs -> src-tauri/src/guard/ops.rs`
+- 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
+- 1-file cycle: `vendor/tiberius/src/error.rs -> vendor/tiberius/src/error.rs`
 - 1-file cycle: `vendor/tiberius/src/lib.rs -> vendor/tiberius/src/lib.rs`
+- 1-file cycle: `vendor/tiberius/src/tds/codec/token/token_env_change.rs -> vendor/tiberius/src/tds/codec/token/token_env_change.rs`
+- 1-file cycle: `vendor/tiberius/src/tds/numeric.rs -> vendor/tiberius/src/tds/numeric.rs`
 - 1-file cycle: `vendor/tiberius/src/tds/stream/token.rs -> vendor/tiberius/src/tds/stream/token.rs`
 - 1-file cycle: `vendor/tiberius/src/client/connection.rs -> vendor/tiberius/src/client/connection.rs`
 - 1-file cycle: `vendor/tiberius/src/sql_read_bytes.rs -> vendor/tiberius/src/sql_read_bytes.rs`
-- 1-file cycle: `vendor/tiberius/src/command.rs -> vendor/tiberius/src/command.rs`
 - 1-file cycle: `vendor/tiberius/src/client.rs -> vendor/tiberius/src/client.rs`
 - 1-file cycle: `src-tauri/src/auth.rs -> src-tauri/src/auth.rs`
-- 1-file cycle: `src-tauri/src/guard/ops.rs -> src-tauri/src/guard/ops.rs`
-- 1-file cycle: `vendor/tiberius/src/error.rs -> vendor/tiberius/src/error.rs`
-- 1-file cycle: `vendor/tiberius/src/tds/codec/token/token_env_change.rs -> vendor/tiberius/src/tds/codec/token/token_env_change.rs`
-- 1-file cycle: `vendor/tiberius/src/tds/numeric.rs -> vendor/tiberius/src/tds/numeric.rs`
+- 1-file cycle: `vendor/tiberius/src/command.rs -> vendor/tiberius/src/command.rs`
 - 1-file cycle: `vendor/tiberius/src/to_sql.rs -> vendor/tiberius/src/to_sql.rs`
-- 1-file cycle: `src-tauri/src/keychain.rs -> src-tauri/src/keychain.rs`
 - 1-file cycle: `vendor/tiberius/src/client/auth.rs -> vendor/tiberius/src/client/auth.rs`
 - 1-file cycle: `src-tauri/src/paths.rs -> src-tauri/src/paths.rs`
 - 2-file cycle: `vendor/oracledb/src/pool/contents.rs -> vendor/oracledb/src/pool/manager.rs -> vendor/oracledb/src/pool/contents.rs`
+- 2-file cycle: `src/lib/connUrl.ts -> src/lib/engine/mssql.ts -> src/lib/connUrl.ts`
+- 2-file cycle: `src/lib/connSpec.ts -> src/lib/connUrl.ts -> src/lib/connSpec.ts`
+- 2-file cycle: `src/lib/edit.ts -> src/lib/editKey.ts -> src/lib/edit.ts`
 - 2-file cycle: `src-tauri/src/guard.rs -> src-tauri/src/guard/dynamodb.rs -> src-tauri/src/guard.rs`
-- 2-file cycle: `src-tauri/src/guard/ast.rs -> src-tauri/src/guard/read.rs -> src-tauri/src/guard/ast.rs`
-- 2-file cycle: `src-tauri/src/guard.rs -> src-tauri/src/guard/ask.rs -> src-tauri/src/guard.rs`
-- 2-file cycle: `src-tauri/src/guard.rs -> src-tauri/src/guard/oracle.rs -> src-tauri/src/guard.rs`
 
 ## Hyperedges (group relationships)
 - **Engines added in 0.1.5 (Unreleased)** — changelog_duckdb_engine, changelog_mariadb_engine, changelog_cassandra_engine, changelog_clickhouse_engine, changelog_cockroachdb_engine, changelog_qdrant_engine, changelog_sql_server_engine, changelog_elasticsearch_opensearch_engine [EXTRACTED 1.00]
@@ -1625,7 +1625,7 @@ Cohesion: 0.20
 Nodes (3): ErrorInner, UnknownTtcMessageType, ResponseLocation
 
 ## Knowledge Gaps
-- **595 isolated node(s):** `Cell<T>`, `Lead<T>`, `TokenAltMetaData<'static>`, `TokenAltRow<'static>`, `SecurityToken` (+590 more)
+- **595 isolated node(s):** `Rows`, `Unbounded`, `Only`, `OnlyRows`, `No` (+590 more)
   These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4352 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
 - **144 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
@@ -1633,16 +1633,16 @@ Nodes (3): ErrorInner, UnknownTtcMessageType, ResponseLocation
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Error` connect `Error` to `Parser`, `Vector`, `WriteBuffer`, `token_tab_name.rs`, `CachedStatement`, `data_types.rs`, `token_error.rs`, `sql_variant.rs`, `rustls_tls_stream.rs`, `explain_tests.rs`, `token_col_metadata.rs`, `DbValue`, `header.rs`, `ColumnData`, `tiberius/src/lib.rs`, `certs.rs`, `numeric.rs`, `keychain.rs`, `token_session_state.rs`, `token_env_change.rs`, `column_data.rs`, `Metadata`, `stream/token.rs`, `Client`, `jdbc.rs`, `Connection`, `pre_login.rs`, `Collation`, `Error`, `DbType`, `stream/query.rs`, `AuthMessage`, `json.rs`, `duration`, `token_login_ack.rs`, `money.rs`, `decode.rs`, `transport.rs`, `io`, `bind.rs`, `tiberius/src/row.rs`, `tnsnames_file_parser.rs`, `Lob`, `token_fed_auth_info.rs`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
+  _High betweenness centrality (0.089) - this node is a cross-community bridge._
 - **Are the 157 inferred relationships involving `DbState` (e.g. with `.ddl()` and `.open_info()`) actually correct?**
   _`DbState` has 157 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `Cell<T>`, `Lead<T>`, `TokenAltMetaData<'static>` to the rest of the system?**
+- **What connects `Rows`, `Unbounded`, `Only` to the rest of the system?**
   _595 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `wire.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.06901960784313725 - nodes in this community are weakly interconnected._
-- **Why does `Config` connect `Config` to `duckdb/src/lib.rs`, `db/oracle.rs`, `connection.rs`, `src/client.rs`, `ConfigString`, `mssql/ddl.rs`, `src/query.rs`, `rustls_tls_stream.rs`, `db/mssql.rs`, `Client`, `AuthMethod`, `tiberius/src/lib.rs`, `config.rs`, `Shared`, `certs.rs`?**
-  _High betweenness centrality (0.022) - this node is a cross-community bridge._
+- **Why does `DbState` connect `db/duckdb.rs` to `pools.rs`, `cassandra/catalog.rs`, `kept.rs`, `db/dynamodb.rs`, `explain_tests.rs`, `compare.rs`, `db/tests.rs`, `db.rs`, `pools/ddl.rs`, `points.rs`, `pools/catalog.rs`, `Classified`, `duckdb/ddl.rs`, `oracle/ddl.rs`, `db/mssql.rs`, `Oracle`, `super`, `oracle/schema.rs`, `redis.rs`, `col`, `rest.rs`, `erd.rs`, `db/clickhouse.rs`, `mongo.rs`, `mssql/ddl.rs`, `E`, `Conn`, `mongo/run.rs`, `PageErr`, `ask.rs`, `oracle/tests.rs`?**
+  _High betweenness centrality (0.014) - this node is a cross-community bridge._
 - **Should `alter.ts` be split into smaller, more focused modules?**
   _Cohesion score 0.03268803554427166 - nodes in this community are weakly interconnected._
-- **Why does `ColumnData` connect `ColumnData` to `type_info_tvp.rs`, `tiberius/src/row.rs`, `sql_variant.rs`, `token_col_metadata.rs`, `ColumnData`, `chrono.rs`, `tiberius/src/lib.rs`, `rpc_request.rs`, `numeric.rs`, `src/client.rs`, `src/query.rs`, `column_data.rs`, `db/mssql.rs`, `Collation`, `stream/query.rs`, `XmlData`, `bulk_load.rs`, `time/time.rs`, `tds/time.rs`, `money.rs`, `tiberius/src/row.rs`, `Row`?**
-  _High betweenness centrality (0.017) - this node is a cross-community bridge._
+- **Why does `OracleTimestamp` connect `OracleTimestamp` to `DbType`, `oracle/values.rs`, `WriteBuffer`, `json.rs`, `bind.rs`, `DbValue`?**
+  _High betweenness centrality (0.013) - this node is a cross-community bridge._

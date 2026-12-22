@@ -46,7 +46,9 @@ pub use dynamodb::PartiqlUnit;
 pub use mssql::go_batches;
 use ops::{write_kinds, Row, WriteKind};
 pub use oracle::{OraFlavor, OraUnit};
-pub use split::{split, statement_at, statement_spans};
+#[cfg(test)]
+pub use split::split;
+pub use split::{statement_at, statement_spans};
 use tokens::{is_word, Piece};
 
 write_kinds! {

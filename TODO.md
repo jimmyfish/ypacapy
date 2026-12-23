@@ -1,0 +1,60 @@
+- [ ] **T01** Engine: IBM Db2 (legacy banking, mainframe). Only ODBC/CLI drivers, so hard.
+- [ ] **T02** Engine: Snowflake (cloud warehouse). REST plus key-pair/OAuth auth.
+- [ ] **T03** Engine: BigQuery (Google warehouse). REST and GCP auth; per-query cost fits the no-heavy-query rule.
+- [ ] **T04** Engine: Neo4j (graph). `neo4rs` (Bolt); needs a graph view, not a grid.
+- [ ] **T05** Engine: Kafka (topic browsing, not a DB). `rdkafka` is a C library; different UI.
+- [ ] **T06** Engine: InfluxDB (time series). HTTP API.
+- [ ] **T07** Preset, Postgres protocol: YugabyteDB (catalog differs partly).
+- [ ] **T08** Preset, Postgres protocol: TimescaleDB (catalog differs partly).
+- [ ] **T09** Preset, Postgres protocol: Neon (catalog differs partly).
+- [ ] **T10** Preset, Postgres protocol: AlloyDB (catalog differs partly).
+- [ ] **T11** Preset, Postgres protocol: Redshift (catalog differs partly).
+- [ ] **T12** Preset, MySQL protocol: TiDB.
+- [ ] **T13** Preset, MySQL protocol: PlanetScale/Vitess.
+- [ ] **T14** Preset, MySQL protocol: Aurora MySQL.
+- [ ] **T15** Preset, Redis protocol: Valkey.
+- [ ] **T16** Preset, Redis protocol: Dragonfly.
+- [ ] **T17** Preset, Redis protocol: KeyDB.
+- [ ] **T18** Preset, Mongo protocol: AWS DocumentDB.
+- [ ] **T19** Preset, Mongo protocol: Cosmos DB Mongo API.
+- [ ] **T20** Preset, TDS: Azure SQL (probably works already through tiberius).
+- [ ] **T21** Vector DB: Weaviate (REST/gRPC, fits the `qd_req.rs` pattern).
+- [ ] **T22** Vector DB: Milvus (REST/gRPC, fits the `qd_req.rs` pattern).
+- [ ] **T23** Vector DB: Pinecone (REST/gRPC, fits the `qd_req.rs` pattern).
+- [ ] **T24** Vector DB: Chroma (REST/gRPC, fits the `qd_req.rs` pattern).
+- [x] **T25** Should make console divider behavior like query divider behavior
+- [x] **T29** SSH tunnel / bastion for every TCP engine. `russh` (pure Rust) or system `ssh -L`; key or password in the keychain; one SSH tab in the connection dialog.
+- [ ] **T30** EXPLAIN plan view: plan tree with cost, estimated rows, slowest node. Plain `EXPLAIN` only plans (fits the no-heavy-query rule); `EXPLAIN ANALYZE` still goes through the write guard.
+  - [x] Preview: `.hallmark/preview/explain.html`. Explain button beside Run (⇧⌘E), Plan tab beside Results and Messages.
+  - [x] First build (owner, 2026-12-13): Postgres, Supabase and CockroachDB on the PG driver (`EXPLAIN (FORMAT JSON)`), MySQL and MariaDB (`EXPLAIN FORMAT=TREE`; MariaDB has no TREE, use `FORMAT=JSON`), SQLite (`EXPLAIN QUERY PLAN`, no costs), DuckDB (`EXPLAIN (FORMAT JSON)`).
+  - [x] CockroachDB has no `FORMAT JSON`: read `EXPLAIN (VERBOSE)` rows, which give estimated row counts but no costs.
+  - [x] MySQL `FORMAT=TREE` gives the inner side of a nested loop its cost per loop: show it times the loops, and say so under the tree.
+  - [x] Run with ANALYZE: Postgres family, MySQL 8.0.18+, MariaDB (`ANALYZE FORMAT=JSON`), DuckDB. None for SQLite.
+  - [x] ANALYZE of a write (owner, 2026-12-13): run as `BEGIN; EXPLAIN ANALYZE …; ROLLBACK`, so it's timed for real and no row changes. The guard still asks, amber (not the shredder): sequences still move on, triggers still fire, the rows stay locked while it runs. No "do it for real" option: Run does that.
+  - [x] Transactional engines only roll back: Postgres, Supabase, CockroachDB, DuckDB, MySQL/MariaDB on InnoDB. A MySQL/MariaDB table on MyISAM (or another non-transactional engine, read from `information_schema.TABLES.ENGINE`) can't roll back: that ask stays red with the shredder line.
+  - [ ] Live test in the app on each first-build engine: plan tree folding, arrow-key focus, narrow layout, each engine's real plan output, the amber rollback ask.
+  - Later, each its own task. MongoDB keeps its `.explain()`.
+    - [ ] SQL Server: `SET SHOWPLAN_XML ON` for the session, XML plan.
+    - [ ] Oracle: `EXPLAIN PLAN FOR` into `PLAN_TABLE`, read through `DBMS_XPLAN`.
+    - [ ] ClickHouse: `EXPLAIN PLAN` / `EXPLAIN ESTIMATE`, no costs.
+- [x] **T31** Follow a foreign key from the grid: click an FK cell, open the referenced row (`WHERE pk = value LIMIT 1`). FK data already read for Columns tab and ERD.
+  - [x] Preview `.hallmark/preview/fk.html`, built 2026-12-14: arrow in FK cells, peek of the row (one `select … limit 1`), follow on inside the peek, Open in a tab. Approved 2026-12-14.
+  - [x] Built 2026-12-14 to the approved preview. ⌥↓ follows, ⌥↑ goes back (⌘↓ already jumps to the last row). TableKey carries `from` and a `target` (schema, table, columns) on every SQL engine; SQLite's `references parent` with no columns resolves to the parent's key. Tests in tests/fk.test.ts and src-tauri/src/db/fk_tests.rs.
+  - [x] Owner's manual review in the app, 2026-12-14 (peek shadow made stronger after it).
+- [x] **T32** Import CSV into a table: column mapping, one transaction, write guard asks first.
+  - [x] Preview `.hallmark/preview/csv.html`, built 2026-12-14: Import beside Export (and drop a .csv on the table), columns matched by name, the whole file checked before Import turns on, guard ask, batched inserts in one transaction, Stop rolls back. Approved 2026-12-14: setval after the commit (Postgres family), no skip-conflict option.
+  - [x] Built 2026-12-14 to the approved preview: src/lib/csv.ts, src/lib/importPlan.ts, CsvImport dialog; apply_edits gains runId (Stop), counts, afterCommit (setval) and edit-progress; TableColumn.identity (SQL Server identity_insert, PG identity); TableInfo.noRollback (MyISAM). Tests in tests/csv.test.ts, tests/importPlan.test.ts, db/edits_tests.rs.
+  - [x] Live test in the app (Postgres, MySQL incl. a MyISAM table, SQLite; drop a file; Stop mid-run; a failing batch), then commit.
+- [x] **T33** Query variables (`:id`, `${x}`): a small form asks for values before the run; useful for saved queries.
+  - [x] Built 2026-12-13 to the approved preview (vars.html): values form under Run, Run / Run all / Explain ask, enum pick box, casts kept, values kept with the tab and the saved query, history keeps the SQL as it ran. Unit tests in tests/vars.test.ts.
+  - [x] Live test in the app (Postgres, MySQL, SQLite), committed eaf26f7 2026-12-14.
+- [x] **T34** Schema compare between two connections (e.g. staging vs prod): missing tables/columns, generated `ALTER`s. Builds on DDL (T28).
+  - [x] Preview compare.html approved 2026-12-14: From/To same engine only (Postgres and Supabase count as one), ticks per change, drops unticked, comments compared, script only (Copy, Save as .sql…, Open in a console), every engine with Show DDL.
+  - [x] Built 2026-12-14: `schema_snapshot` (src-tauri/src/db/compare.rs, generic over the drivers), src/lib/compare.ts (diff + script, column ALTERs via alter.ts), store/compare.ts, ComparePane. Tests in tests/compare.test.ts and db/compare_tests.rs.
+  - [x] Live test in the app (Postgres staging vs prod, MySQL), then commit.
+- [x] **T35** Enum values in the SQL editor's autocomplete: after `col =`, `<>`, `!=` or `in (` on an enum column, list its labels and insert them quoted (`'refunded'`). The column is found through the statement's aliases, as `complete.ts` does for columns. Labels: Postgres from `pg_enum` (one catalog lookup per type, kept with the connection), MySQL/MariaDB from the column type `enum('a','b')` (no lookup). A quoted value the enum doesn't have gets a red underline and a "Did you mean" fix. Shares T33's "which column is `:var` compared to" code. Preview first.
+  - [x] Built 2026-12-13 to the approved preview (enumac.html): values in the list, red underline + clover "Use …" fix. MySQL/MariaDB match labels ignoring case and say "It won't match any row". Unit tests in tests/complete.enum.test.ts.
+  - [x] Live test in the app (Postgres enum, MySQL enum), committed eaf26f7 2026-12-14.
+- [x] **T36** Mark SQL mistakes in the editor before Run: a misspelt keyword (`SLECT * FROM orders`) and a table or column the loaded schema doesn't have (`FROM oders`: "oders isn't a table in public. Did you mean orders?"). Red underline with the reason under it, from the catalog already loaded (no query of its own; a schema not loaded yet isn't judged). After a run fails, underline the spot the server's error names. Preview first.
+  - [x] Preview lint.html, built 2026-12-13 (owner: "do it all"): keyword typos, unknown table/column (loaded schema only), T35 enum marks, Postgres/MySQL error spot after a failed run. Unit tests in tests/lint.test.ts.
+  - [x] Live test in the app (Postgres, MySQL), committed eaf26f7 2026-12-14.

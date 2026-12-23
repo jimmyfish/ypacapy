@@ -1,6 +1,7 @@
 // Tests for what a run or write started on being what it goes on with, whatever the window switched to meanwhile: a
 // run's, a table page's and an Info's database (src/store.ts run, src/store/families.ts), a Redis folder delete's
-// connection, and its Stop when the connection closes or reconnects (src/store/redis.ts, conns.ts).
+// connection, and its Stop when the connection closes or reconnects (src/store/redis.ts, conns.ts); and a
+// table's DDL still being read when the tree refreshes (src/store.ts refreshTree, src/store/ddl.ts).
 // Outside src/ on purpose so tsc (include: ["src"]) doesn't see bun:test. Run: bun test tests/
 
 import { beforeEach, describe, expect, mock, test } from "bun:test";
@@ -128,5 +129,42 @@ describe("a Redis folder delete stays on its connection", () => {
     // nothing kept for c1 (its workspace counts as read once it opens) waits for the next test
     await st().closeConn("c1", true);
     await settle();
+  });
+});
+
+describe("refreshTree and a table tab's DDL", () => {
+  const ddlTab = (more = {}) => ({ tabs: [{ id: "t1", kind: "table", schema: "public", table: "orders", where: "", offset: 0, view: "ddl", run: { status: "idle" }, ...more }], activeTabId: "t1" });
+
+  test("a read still out is read again, and its first answer dropped", async () => {
+    seed("postgres", ddlTab());
+    const answer: ((ddl: unknown) => void)[] = [];
+    answers.object_ddl = () => new Promise((r) => answer.push(r));
+    void st().loadTableDdl("t1");
+    await settle();
+    st().refreshTree("c1");
+    await settle();
+    expect(callsOf("object_ddl")).toHaveLength(2);
+    answer[0]({ text: "old" });
+    await settle();
+    expect(tab()).not.toHaveProperty("ddl.text", "old");
+    answer[1]({ text: "new" });
+    await settle();
+    expect(tab()).toMatchObject({ ddl: { text: "new" } });
+  });
+
+  test("one already read is dropped, and left to its view to read again", async () => {
+    seed("postgres", ddlTab({ ddl: { text: "old" } }));
+    st().refreshTree("c1");
+    await settle();
+    expect(callsOf("object_ddl")).toHaveLength(0);
+    expect((tab() as { ddl?: unknown }).ddl).toBeUndefined();
+  });
+
+  test("compareToConsole: MySQL's console goes to the database compared, which SHOW CREATE TABLE doesn't name", async () => {
+    seed("mysql", { schema: "shop", tabs: [{ id: "cmp", kind: "compare", to: { connId: "c1", database: "shop", schema: "shop_prod" }, from: null, run: { status: "idle" } }], activeTabId: "cmp" });
+    answers.open_connection = () => ({ database: "shop_prod", databases: ["shop", "shop_prod"], schemas: ["shop", "shop_prod"], defaultSchema: "shop_prod" });
+    await st().compareToConsole("cmp", "CREATE TABLE `carts` (`id` int);");
+    expect(st().sessions.c1.database).toBe("shop_prod");
+    expect(st().sessions.c1.tabs.at(-1)).toMatchObject({ kind: "query", sql: "CREATE TABLE `carts` (`id` int);" });
   });
 });

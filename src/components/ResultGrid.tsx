@@ -283,7 +283,8 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   const renderAny = (f: DocFormat, idx: number[]) => renderFormat(f, set, idx);
 
   const putEdits = (e: Edits) => {
-    if (!edit) return;
+    // a save on its way ends by clearing every edit: one made meanwhile would go with them, unsaved
+    if (!edit || saving) return;
     useStore.getState().setEdits(edit.tabId, edit.setIdx, e);
     // every change dropped one by one: nothing is left to fail
     if (!editCount(e)) setSaveErr(null);
@@ -292,6 +293,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
   /** why a cell cannot be edited, or null */
   const lockedWhy = (r: number, c: number): string | null => {
     if (!edit) return "These rows cannot be edited.";
+    if (saving) return "Still saving; edit again in a moment.";
     if (edit.target === null) return "Still reading the table's columns; try again in a moment.";
     if (typeof edit.target === "string") return edit.target;
     if (edit.target.cols[c] === null) return way.save ? `${set.columns[c].name} can't be changed here.` : `${set.columns[c].name} is not a plain column of the table, so it cannot be edited.`;
@@ -317,7 +319,7 @@ export function ResultGrid({ set, keys, label, exportName, lead, pager, act, tra
     setEditing({ r: set.rows.length + (e.added?.length ?? 0) - 1, c, draft: "", orig: null });
   };
   const flipDelete = (r: number) => {
-    if (!target) {
+    if (!target || saving) {
       showToast(lockedWhy(r, 0) ?? "These rows cannot be edited.");
       return;
     }

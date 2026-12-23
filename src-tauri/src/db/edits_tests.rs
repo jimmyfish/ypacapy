@@ -115,3 +115,48 @@ fn an_import_keeps_its_head_and_counts_in_history_not_its_values() {
     assert!(e.ends_with("select setval(s, m) from x;"));
     assert!(!e.contains("'2'"));
 }
+
+// ---------- committed ----------
+
+/// A server on which the statement `.1` never answers: Stop (`.0`) comes while it's out. Every other one changes a row.
+fn stopped_on<'a>(c: &'a mut (CancellationToken, &'static str), sql: &'a str) -> BoxFuture<'a, Result<u64, String>> {
+    Box::pin(async move {
+        if sql == c.1 {
+            c.0.cancel();
+            std::future::pending::<()>().await;
+        }
+        Ok(1)
+    })
+}
+
+/// `EditRequest::committed` after a save of two rows that Stop ended while `sql` was out
+async fn committed_when_stopped_on(sql: &'static str) -> Option<u64> {
+    let req = EditRequest { statements: vec!["update 1".into(), "update 2".into()], after_commit: Some("setval".into()), ..Default::default() };
+    let mut c = (req.token.clone(), sql);
+    let work = transaction(&mut c, &TX, &req, stopped_on, |e: &String| e.clone());
+    let _ = timed(0, &req.token, work, || {}).await;
+    req.committed.get().copied()
+}
+
+#[tokio::test]
+async fn a_stop_after_the_commit_leaves_the_rows_it_kept() {
+    assert_eq!(committed_when_stopped_on("setval").await, Some(2));
+}
+
+#[tokio::test]
+async fn a_stop_before_the_commit_answers_leaves_none() {
+    assert_eq!(committed_when_stopped_on("update 2").await, None);
+    assert_eq!(committed_when_stopped_on("commit").await, None);
+}
+
+#[test]
+fn a_stop_after_the_commit_is_done_with_the_stop_told() {
+    for why in [Why::Cancel, Why::Timeout] {
+        let a = stands::<String>(Applied::Stopped(Stop::new(why)), Some(1001));
+        assert!(matches!(a, Applied::Done(1001, Some(_))));
+        assert!(matches!(stands::<String>(Applied::Stopped(Stop::new(why)), None), Applied::Stopped(_)));
+    }
+    // everything else stays what it was
+    assert!(matches!(stands::<String>(Applied::Done(3, None), Some(3)), Applied::Done(3, None)));
+    assert!(is_miss(&Some(stands(Applied::Miss { index: 1, n: 0 }, None)), 1, 0));
+}

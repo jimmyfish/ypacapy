@@ -194,13 +194,17 @@ function ImportList({ path, file, read, titleId, onClose }: { path: string; file
   const review = (i: number) => {
     const from = keptRef.current;
     const r = rows[i];
+    const password = secrets.get(r.conn.id)?.password ?? undefined;
+    // reviewed before the file was unlocked: a password it didn't change is the file's, now that it's known
+    const k = from[i];
+    const kept = k && !k.changed.includes("Password") ? { ...k, password: password ?? "" } : k;
     const { id: _id, ...rest } = r.conn;
     const cand: ImportCandidate = {
       name: r.conn.name,
       engine: r.conn.engine,
       why: "",
       conn: rest,
-      password: secrets.get(r.conn.id)?.password ?? undefined,
+      password,
       prefix: "",
       keys: [],
       missing: [],
@@ -215,7 +219,7 @@ function ImportList({ path, file, read, titleId, onClose }: { path: string; file
         n: i + 1,
         of: rows.length,
         color: r.conn.color,
-        kept: from[i],
+        kept,
         nextName: rows[i + 1] ? nameOf(i + 1, from) : undefined,
         leave: (k, next) => {
           keep(i, k ?? undefined);
@@ -245,6 +249,7 @@ function ImportList({ path, file, read, titleId, onClose }: { path: string; file
           // only what Review changed: an untouched password comes from the file
           password: k.changed.includes("Password") ? (k.secret ?? "") : undefined,
           sshSecret: k.sshSecret || undefined,
+          sessionToken: k.sessionToken || undefined,
         },
       ];
     });

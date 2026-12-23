@@ -317,7 +317,7 @@ export interface CompareTab {
   result?: CompareResult;
   /** the CmpChange ids ticked for the script */
   ticked?: string[];
-  /** the object shown in the detail */
+  /** the object shown in the detail, as "kind:name" (a view and a function can share a name) */
   picked?: string;
   /** "conn / db / schema" of each side as the last compare read them, for the script's head */
   names?: { from: string; to: string };

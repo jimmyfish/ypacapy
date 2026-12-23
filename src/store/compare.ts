@@ -96,9 +96,10 @@ export const compareActions = ({ get, set, patchSession, tabOf, patchTab, markLo
             const names = { from: sideName(connName(from.connId), from), to: sideName(connName(to.connId), to) };
             const engine = engineOf(to.connId) ?? engineOf(from.connId);
             if (!engine) throw new Error("The connection is gone.");
-            // the script changes To, so it names To's schema
-            const result = compareSnapshots(engine, to.schema, f.value, t.value, names);
-            return { result, names, ticked: [...defaultTicks(result)], picked: result.objects[0]?.name };
+            // the script changes To, so it names To's schema, in From's DDL too
+            const result = compareSnapshots(engine, to.schema, f.value, t.value, names, from.schema);
+            const first = result.objects[0];
+            return { result, names, ticked: [...defaultTicks(result)], picked: first && `${first.kind}:${first.name}` };
           },
           apply: (patch) => patch,
         },
@@ -111,27 +112,30 @@ export const compareActions = ({ get, set, patchSession, tabOf, patchTab, markLo
       patchTab(tabId, "compare", { ticked: [...setTick(tab.result, new Set(tab.ticked ?? []), id, on)] });
     },
 
-    setCompareObjTick(tabId, obj, on) {
+    setCompareObjTick(tabId, ids, on) {
       const tab = tabOf(tabId, "compare");
       if (!tab?.result) return;
-      patchTab(tabId, "compare", { ticked: [...setObjTick(tab.result, new Set(tab.ticked ?? []), obj, on)] });
+      patchTab(tabId, "compare", { ticked: [...setObjTick(tab.result, new Set(tab.ticked ?? []), ids, on)] });
     },
 
-    pickCompare(tabId, name) {
-      if (tabOf(tabId, "compare")) patchTab(tabId, "compare", { picked: name });
+    pickCompare(tabId, key) {
+      if (tabOf(tabId, "compare")) patchTab(tabId, "compare", { picked: key });
     },
 
     async compareToConsole(tabId, text) {
       const tab = tabOf(tabId, "compare");
       if (!tab) return;
-      const { connId, database } = tab.to;
+      const { connId, schema } = tab.to;
+      // where a database is the schema (MySQL-likes), the schema compared is the one
+      const database = dbIsSchema(engineOf(connId)) ? schema : tab.to.database;
       // To's session comes forward, opened first when it isn't; one already open just comes forward
       await get().openConn(connId);
       const s = get().sessions[connId];
       if (!s) return;
       set({ view: "conn", currentId: connId });
-      // the script is for To's database: a session on another one switches to it (MySQL-likes name it as the schema)
-      if (s.status === "open" && database && s.database !== database && !dbIsSchema(engineOf(connId))) await get().setDatabase(database);
+      // the script is for To's database: a session on another one switches to it. MySQL's too: SHOW CREATE names no
+      // database, so a new table would go to the session's
+      if (s.status === "open" && database && s.database !== database) await get().setDatabase(database);
       // a new query tab with the script in it; nothing runs
       get().newQueryTab(text);
     },

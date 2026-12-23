@@ -14,6 +14,7 @@
 import type { Engine, SchemaSnapshot, TableColumn, TableInfo } from "../types";
 import { alterDialect, draftsOf, newDraft, problems, type ColDraft, type ColField } from "./alter";
 import { caps } from "./caps";
+import { sqlName } from "./complete";
 import { myWire, pgWire, qualified, quoteIdent } from "./sql";
 
 export type CmpSide = "from" | "changed" | "to";
@@ -455,9 +456,71 @@ function compareEnums(cx: Ctx, from: SnapEnum[], to: SnapEnum[], objects: CmpObj
 
 // ---------- the compare ----------
 
+/**
+ * From's snapshot with its schema's name written as To's. The script changes To, so From's text has to name To's
+ * schema, and the same object in two schemas has to read the same. A scan over tokens, not a parser: comments and
+ * strings stay as they are (but for a sequence's name in nextval('…') or '…'::regclass), and only the first part of
+ * a dotted name is a schema.
+ */
+function respell(engine: Engine, from: SchemaSnapshot, fromSchema: string, to: SchemaSnapshot, schema: string): SchemaSnapshot {
+  const quote = caps(engine).sql?.quote;
+  // [ … ] is a name on SQL Server only: elsewhere it's an array, with names of its own inside
+  const id = String.raw`(?:"(?:[^"]|"")*"|${"`(?:[^`]|``)*`"}${quote === "bracket" ? String.raw`|\[(?:[^\]]|\]\])*\]` : ""}|[\p{L}\p{N}_@#](?:[\p{L}\p{N}_@#]|\$(?!\$))*)`;
+  // a backslash escapes a quote in MySQL's and ClickHouse's strings, and in PostgreSQL's E'…'
+  const str = String.raw`${quote === "backtick" ? "" : "E"}'(?:[^'\\]|\\[\s\S]|'')*'|'(?:[^']|'')*'`;
+  // comment | string, in nextval( or cast to regclass | $tag$ | 1..n | a later part of a dotted name | a name, and the one after its dot
+  const token = new RegExp(String.raw`--[^\n]*|/\*[\s\S]*?\*/|(nextval\s*\(\s*)?(${str})(\s*::\s*regclass\b)?|\$\w*\$|\.\.|\.\s*${id}|(${id})(?:(?=\s*\.\s*(${id}))|)`, "giu");
+  const isQuoted = (s: string) => /^["`[]/.test(s);
+  const unquoted = (s: string) => (isQuoted(s) ? s.slice(1, -1).replace(/(["`\]])\1/g, "$1") : s);
+
+  // with a table named like the schema, orders.id may be its column: only a name From has makes orders a schema then
+  const relations = [...from.tables, ...from.views].map((o) => o.name.toLowerCase());
+  const known = relations.includes(fromSchema.toLowerCase()) ? new Set([...relations, ...from.routines.map((o) => o.name.toLowerCase()), ...from.enums.map((e) => bareEnum(e.name).toLowerCase())]) : null;
+
+  // MySQL, SQL Server and Oracle quote every name in their DDL; the others only one that needs it (DuckDB: one with capitals too)
+  const alwaysQuotes = myWire(engine) || engine === "mssql" || engine === "oracle";
+  const plain = engine === "duckdb" && /[A-Z]/.test(schema) ? quoteIdent(engine, schema) : sqlName(engine, schema);
+  const written = (was: string) => {
+    if (!alwaysQuotes || !isQuoted(was)) return plain;
+    const close = was[was.length - 1];
+    return `${was[0]}${schema.split(close).join(close + close)}${close}`;
+  };
+  const text = (sql: string, isName = false): string =>
+    sql.replace(token, (all: string, nextval = "", s = "", cast = "", name = "", after = "") => {
+      if (s) return (nextval || cast) && s[0] === "'" ? `${nextval}${lit(text(s.slice(1, -1).replace(/''/g, "'"), true))}${cast}` : all;
+      if (!after || (isQuoted(name) ? unquoted(name) !== fromSchema : name.toLowerCase() !== fromSchema.toLowerCase())) return all;
+      return known && !isName && !known.has(unquoted(after).toLowerCase()) ? all : written(name);
+    });
+
+  // PostgreSQL leaves public, on everyone's search_path, out of a column's type and default (order_status, not
+  // public.order_status): a pair that differs in that alone is the same, so From's takes To's spelling
+  const publicLeftOut = pgWire(engine) && (schema === "public" || fromSchema === "public");
+  const short = (s: string) => s.split(`${plain}.`).join("");
+  const like = (sql: string, tos: string | null | undefined) => {
+    const out = text(sql);
+    return publicLeftOut && tos && short(out) === short(tos) ? tos : out;
+  };
+  const tt = byName(to.tables);
+  const ddls = (xs: SnapObject[]) => xs.map((o) => ({ ...o, ddl: text(o.ddl) }));
+  return {
+    ...from,
+    tables: from.tables.map((t) => {
+      const tos = tt.get(t.name)?.info;
+      const tc = byName(tos?.columns ?? []), tx = byName(tos?.indexes ?? []);
+      const columns = t.info.columns.map((c) => ({ ...c, type: like(c.type, tc.get(c.name)?.type), default: c.default && like(c.default, tc.get(c.name)?.default) }));
+      const indexes = t.info.indexes.map((i) => ({ ...i, columns: like(i.columns, tx.get(i.name)?.columns) }));
+      return { ...t, ddl: text(t.ddl), info: { ...t.info, columns, indexes } };
+    }),
+    views: ddls(from.views),
+    routines: ddls(from.routines),
+  };
+}
+
 const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
-export function compareSnapshots(engine: Engine, schema: string, from: SchemaSnapshot, to: SchemaSnapshot, names: { from: string; to: string }): CompareResult {
+/** `schema` is To's, the one the script changes; fromSchema is From's, when it has another name */
+export function compareSnapshots(engine: Engine, schema: string, source: SchemaSnapshot, to: SchemaSnapshot, names: { from: string; to: string }, fromSchema = schema): CompareResult {
+  const from = fromSchema === schema ? source : respell(engine, source, fromSchema, to, schema);
   const ft = byName(from.tables), tt = byName(to.tables);
   const cx: Ctx = { engine, schema, names, changes: [], newTables: new Set(from.tables.filter((t) => !tt.has(t.name)).map((t) => t.name)), fromTables: new Set(ft.keys()) };
   const objects: CmpObject[] = [];
@@ -513,14 +576,15 @@ export function setTick(r: CompareResult, ticked: ReadonlySet<string>, id: strin
   return out;
 }
 
-const ofObj = (r: CompareResult, obj: string) => r.changes.filter((c) => c.obj === obj && c.sql.length);
+/** an object's changes that can be ticked, by its ids (CmpObject.changes): a view and a function can share a name */
+const ofObj = (r: CompareResult, ids: string[]) => r.changes.filter((c) => ids.includes(c.id) && c.sql.length);
 
-export function setObjTick(r: CompareResult, ticked: ReadonlySet<string>, obj: string, on: boolean): Set<string> {
-  return ofObj(r, obj).reduce((t, c) => setTick(r, t, c.id, on), new Set(ticked));
+export function setObjTick(r: CompareResult, ticked: ReadonlySet<string>, ids: string[], on: boolean): Set<string> {
+  return ofObj(r, ids).reduce((t, c) => setTick(r, t, c.id, on), new Set(ticked));
 }
 
-export function objTick(r: CompareResult, ticked: ReadonlySet<string>, obj: string): "all" | "some" | "none" {
-  const mine = ofObj(r, obj), on = mine.filter((c) => ticked.has(c.id)).length;
+export function objTick(r: CompareResult, ticked: ReadonlySet<string>, ids: string[]): "all" | "some" | "none" {
+  const mine = ofObj(r, ids), on = mine.filter((c) => ticked.has(c.id)).length;
   return !on ? "none" : on === mine.length ? "all" : "some";
 }
 

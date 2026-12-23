@@ -5,7 +5,8 @@
 //!
 //! The write guard asks first, as for DEL; nothing is sent before it lets the run through. Stop ends it between
 //! batches (or during a SCAN); an UNLINK already sent is waited for, so what it deleted is counted. The first error
-//! ends it, in Redis's own words.
+//! ends it, in Redis's own words. A run the guard let through gets one History row, with the keys gone even when Stop or
+//! an error ended it.
 
 use std::collections::HashSet;
 
@@ -15,6 +16,7 @@ use super::cli::{Cmd, RedisGuard};
 use super::*;
 use crate::db::kinds::{self, Class, OpGuard};
 use crate::guard::Ask;
+use crate::store::HistoryEntry;
 
 #[derive(Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS), ts(export))]
@@ -89,16 +91,44 @@ enum Failed {
     Wait(u64),
 }
 
+/// The run as the guard's ask and History write it: UNLINK <prefix>*
+fn line(prefix: &str) -> String {
+    format!("UNLINK {}", arg_text(format!("{prefix}*").as_bytes()))
+}
+
 /// The guard on UNLINK <prefix>*, read the way the console reads that line: Some(the ask) when it wants an approval
 /// first. The request's approval is spent here.
 async fn ask(req: &mut PrefixDelete, conn: &Conn, cx: Ctx<'_>) -> Result<Option<Ask>, String> {
     let pattern = format!("{}*", req.prefix).into_bytes();
-    let text = format!("UNLINK {}", arg_text(&pattern));
-    let cmd = Cmd { args: vec![b"UNLINK".to_vec(), pattern], line: 0, text };
+    let cmd = Cmd { args: vec![b"UNLINK".to_vec(), pattern], line: 0, text: line(&req.prefix) };
     let class = [<RedisGuard as OpGuard>::classify(&cmd)];
     let ops = kinds::ops_by::<RedisGuard>([(&cmd, &class[0])]);
     let targets = kinds::targets_by::<RedisGuard>([(&cmd, &class[0])]);
     guard::check_ops(ops, &targets, class[0] == Class::Unknown, conn, req.approval.take(), cx.guard).await
+}
+
+/// A run's History row; None for an ask, which ran nothing. Not history::remember's: that one keeps no count for a run
+/// that was stopped or failed, and here the keys already deleted are gone.
+fn history_entry(conn: &Conn, database: String, sql: String, started_at: i64, ms: u64, out: &PrefixOutcome) -> Option<HistoryEntry> {
+    let PrefixOutcome::Done { gone, stopped, error, .. } = out else { return None };
+    let status = match (error, stopped) {
+        (Some(_), _) => "error",
+        (None, true) => "cancelled",
+        (None, false) => "ok",
+    };
+    Some(HistoryEntry {
+        id: 0,
+        conn_id: conn.id.clone(),
+        conn_name: conn.name.clone(),
+        engine: conn.engine,
+        database,
+        sql,
+        started_at,
+        ms: ms as i64,
+        rows: Some(*gone as i64),
+        status: status.into(),
+        error: error.clone(),
+    })
 }
 
 /// The guard, then the sweep on the browse connection, Stop reaching it under the request's run_id
@@ -112,17 +142,26 @@ pub(super) async fn delete(mut req: PrefixDelete, app: &AppHandle, cx: Ctx<'_>) 
         return Ok(PrefixOutcome::Ask(a));
     }
     let (token, running) = cx.db.track(&req.run_id);
-    let out = match cx.db.open::<ROpen>(&conn, "").await {
-        Ok(open) => sweep(&open, &conn, &req, app, cx, &token).await,
+    let started_at = conns::now_ms();
+    let t = Instant::now();
+    let (out, database) = match cx.db.open::<ROpen>(&conn, "").await {
+        Ok(open) => (sweep(&open, &conn, &req, app, cx, &token).await, open.db.to_string()),
         // nothing was sent; dropped only when nothing answered, as a run's open is
         Err(e) => {
             if e.lost {
                 cx.db.lose(&conn);
             }
-            PrefixOutcome::Done { gone: 0, total: -1, deleted: vec![], stopped: false, error: Some(e.message) }
+            let out = PrefixOutcome::Done { gone: 0, total: -1, deleted: vec![], stopped: false, error: Some(e.message) };
+            (out, conn.database.clone().unwrap_or_default())
         }
     };
     drop(running);
+    if conn.keeps_history(cx.settings) {
+        if let Some(row) = history_entry(&conn, database, line(&req.prefix), started_at, t.elapsed().as_millis() as u64, &out) {
+            // a row that can't be written doesn't undo the delete
+            let _ = cx.store.add_history(row).await;
+        }
+    }
     Ok(out)
 }
 

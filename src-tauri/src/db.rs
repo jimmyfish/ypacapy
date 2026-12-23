@@ -132,8 +132,9 @@ struct LostState {
     epochs: HashMap<String, u64>,
     /// in-flight heartbeat reopens by connection id, cancelled immediately by `drop_conn` or `open_connection`
     reopening: HashMap<String, CancellationToken>,
-    /// connections whose last lifecycle event was `drop_conn` (cleared by `open_connection` and `lose`), so a
-    /// stale heartbeat `reopen` that finished right as `drop_conn` ran cleans up without killing a newer open
+    /// connections whose last lifecycle event was `drop_conn` (cleared by `open_connection`), so a stale
+    /// heartbeat `reopen` that finished right as `drop_conn` ran cleans up without killing a newer open, and a run
+    /// that ends lost after the close doesn't have the heartbeat open it again
     closed: HashSet<String>,
 }
 
@@ -290,12 +291,14 @@ impl DbState {
         kept::open::<K>(self, conn, database).await
     }
 
-    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again.
+    /// A run lost the connection: drop what was open and leave it to the heartbeat to open again, unless the person
+    /// closed the connection while the run was still going.
     pub(super) fn lose(&self, conn: &Conn) {
         self.close_all(&conn.id);
         let mut lost = self.lost.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        lost.closed.remove(&conn.id);
-        lost.conns.insert(conn.id.clone(), conn.clone());
+        if !lost.closed.contains(&conn.id) {
+            lost.conns.insert(conn.id.clone(), conn.clone());
+        }
     }
     /// Open the connection again after a drop: its own database, client or console
     async fn reopen(&self, conn: &Conn) -> Result<(), String> {

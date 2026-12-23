@@ -6,10 +6,8 @@ import type { Ctx, State } from "./types";
 
 const tableDdlReqs = new Map<string, string>();
 
-/** Drops any in-flight table DDL reads for `tabIds` (tab closed, or tree refreshed). */
-export const forgetTableDdl = (tabIds: string[]) => {
-  for (const id of tabIds) tableDdlReqs.delete(id);
-};
+/** Drops any in-flight table DDL reads for `tabIds` (tab closed, or tree refreshed); the tabs that had one. */
+export const forgetTableDdl = (tabIds: string[]): string[] => tabIds.filter((id) => tableDdlReqs.delete(id));
 
 /** DDL from the catalog (T28): a schema's DDL tab (or the whole database's), and a table tab's DDL view. Read on
  *  demand only: when the tab opens, Read again, the Whole database switch, the DDL view showing with none. */

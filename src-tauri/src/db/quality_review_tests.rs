@@ -1,6 +1,6 @@
 //! Unit tests for the Hazardous Quality Review fixes: Redis guard finality on two-word server/script labels,
 //! ClickHouse error-formatting helpers, DynamoDB session token lookup & SSH tunnel eligibility, and SQL guard
-//! statement classification/splitting.
+//! statement classification/splitting, and which connections a lost run leaves to the heartbeat.
 //!
 //! Note: `crate::db::clickhouse::take_line` is private to `db::clickhouse` (unit-tested in `db/clickhouse/tests.rs`),
 //! and `crate::db::mongo::exec` is private to `db::mongo`, so only `pub` / `pub(crate)` / `pub(in crate::db)` symbols
@@ -10,6 +10,7 @@ use super::clickhouse;
 use super::kinds::{ops_of, Class, OpGuard, WriteKind};
 use super::redis::cli::{is_final, parse, RedisGuard, RedisKind};
 use super::tests::conn;
+use super::DbState;
 use crate::conns::{session_token_for, Conn, Engine, SecurityLevel, SshAuth, SshTunnel};
 use crate::guard::{self, check_ops, GuardState};
 
@@ -162,4 +163,21 @@ fn guard_classify_parts_and_row_texts_track_writes_and_queries() {
 
     let ddl = guard::classify("CREATE TABLE items (id int)", Engine::Postgres);
     assert!(ddl.ddl());
+}
+
+// ---------- DbState: a run that loses a connection already closed ----------
+
+#[tokio::test]
+async fn lose_leaves_a_closed_connection_closed() {
+    let db = DbState::default();
+    let c = Conn { id: "c1".into(), ..conn(Engine::Postgres) };
+    let lost = || db.lost.lock().unwrap().conns.contains_key("c1");
+
+    db.drop_conn("c1");
+    db.lose(&c);
+    assert!(!lost(), "the heartbeat must not open a closed connection again");
+
+    db.begin_open("c1");
+    db.lose(&c);
+    assert!(lost(), "one opened since is the heartbeat's to open again");
 }

@@ -33,6 +33,10 @@ pub struct EditRequest {
     /// what Stop cancels: the run id's token once save() tracks it, else one nobody holds
     #[serde(skip)]
     pub(in crate::db) token: CancellationToken,
+    /// set by `transaction` once the commit succeeded, to the number Applied::Done carries: a stop after that ends
+    /// only after_commit, and the save stands (`stands`)
+    #[serde(skip)]
+    pub(in crate::db) committed: std::sync::OnceLock<u64>,
 }
 
 /// edit-progress: how many of an import's statements are done, 1-based
@@ -93,12 +97,14 @@ pub(in crate::db) async fn transaction<C, E>(
         }
     }
     console::sent(words.commit).run(exec(c, words.commit), console::ok, &err_text).await?;
-    // committed: a failure from here on is only told
+    // committed: a failure from here on is only told, and so is a stop
+    let n = if req.ddl { req.statements.len() as u64 } else { changed };
+    let _ = req.committed.set(n);
     let after_error = match &req.after_commit {
         Some(s) => console::sent(s.as_str()).run(exec(c, s), console::ok, &err_text).await.err().map(|e| err_text(&e)),
         None => None,
     };
-    Ok((Applied::Done(if req.ddl { req.statements.len() as u64 } else { changed }, after_error), true))
+    Ok((Applied::Done(n, after_error), true))
 }
 
 /// A save's work against Stop (`token`) and the statement timeout (0: none). When either ends it, `stop` runs (race
@@ -198,6 +204,19 @@ pub(in crate::db) fn missed<E>(index: usize, want: Option<u64>, n: u64) -> Optio
     }
 }
 
+/// What a save did, given what its transaction `committed` (EditRequest.committed): Stop or the timeout after the
+/// commit only stopped after_commit, so the rows are saved and the stop is after_commit's error. Told as a cancelled
+/// save, it would read as rolled back, and importing again would insert every row twice.
+fn stands<E>(applied: Applied<E>, committed: Option<u64>) -> Applied<E> {
+    match (applied, committed) {
+        (Applied::Stopped(stop), Some(n)) => {
+            let why = if stop.timed_out() { "the statement timeout stopped it" } else { "Stopped before it finished" };
+            Applied::Done(n, Some(why.into()))
+        }
+        (applied, _) => applied,
+    }
+}
+
 /// The text the write guard reads for a save. A grid save: all of it. An import (`counts` given) sends thousands of
 /// rows in statements of one shape, up to a megabyte: the first is read, and any statement that opens with another
 /// word than the first does, and after_commit, so every kind still gets asked about without reading every row.
@@ -261,7 +280,7 @@ pub(in crate::db) async fn save<K: Kept, E>(
     let database = req.database.clone().unwrap_or_default();
     let timeout_s = conn.timeout_s(cx.settings);
     let res = match cx.db.open::<K>(conn, &database).await {
-        Ok(open) => apply(&open, &req, timeout_s).await.map(|a| (a, open.server().to_string())),
+        Ok(open) => apply(&open, &req, timeout_s).await.map(|a| (stands(a, req.committed.get().copied()), open.server().to_string())),
         Err(e) => Err(Failed::Connect(e)),
     };
     let ms = t.elapsed().as_millis() as u64;

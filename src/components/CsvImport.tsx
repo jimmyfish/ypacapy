@@ -502,11 +502,13 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
       </div>
       <p className="csv-run-note">
         <Layers {...ico} />
-        <span>In one transaction{plan?.counts[0] ? `, ${fmt(plan.counts[0])} rows a statement` : ""}. Stop rolls it back: nothing's kept.</span>
+        <span>{noRollback ? "One statement after another" : "In one transaction"}{plan?.counts[0] ? `, ${fmt(plan.counts[0])} rows a statement` : ""}. {noRollback ? `${table} can't roll back, so rows sent before a Stop stay.` : "Stop rolls it back: nothing's kept."}</span>
       </p>
     </div>
   );
 
+  /** the stopped and failed screens on a table with no rollback: what was sent is there, and importing again would add it twice */
+  const stays = `${table} can't roll back, so rows sent before it stopped are still in it. Check the table before you import again.`;
   const endView = (() => {
     if (view.v === "failed") {
       const b = batchOf(view.statement);
@@ -517,10 +519,10 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
             size="sm"
             tone="error"
             icon={CircleX}
-            title={b ? (b.a === b.b ? `Row ${fmt(b.a)} failed, so nothing was imported` : `Rows ${fmt(b.a)} – ${fmt(b.b)} failed, so nothing was imported`) : "The import failed, so nothing was imported"}
+            title={`${b ? (b.a === b.b ? `Row ${fmt(b.a)}` : `Rows ${fmt(b.a)} – ${fmt(b.b)}`) : "The import"} failed${noRollback ? "" : ", so nothing was imported"}`}
             line={
               <>
-                Rolled back. {table} is as it was before the import.
+                {noRollback ? stays : `Rolled back. ${table} is as it was before the import.`}
                 {b && b.la !== undefined ? ` A row on ${b.la === b.lb ? `line ${fmt(b.la)}` : `lines ${fmt(b.la)} – ${fmt(b.lb)}`} of the file didn't go in.` : ""}
               </>
             }
@@ -537,7 +539,7 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
             tone="match"
             icon={CircleStop}
             title={`${view.timeout ? "The statement timeout stopped it" : "Stopped"} at row ${fmt(progress.sent)} of ${fmt(total)}`}
-            line="Rolled back. Nothing was imported."
+            line={noRollback ? stays : "Rolled back. Nothing was imported."}
           />
         </div>
       );

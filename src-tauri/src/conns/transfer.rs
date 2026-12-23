@@ -344,6 +344,10 @@ pub struct ImportPick {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(test, ts(optional))]
     pub ssh_secret: Option<String>,
+    /// DynamoDB's session token typed in its Review; empty = none
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub session_token: Option<String>,
 }
 
 /// An import done: how many came in, and the names they got
@@ -518,7 +522,8 @@ pub async fn import_connections(path: String, picks: Vec<ImportPick>, passphrase
             None => file,
         };
         let [password, session, ssh] = keychain::secret_accounts(&c.id);
-        let theirs = [(password, typed(pick.password, file.password)), (session, file.session), (ssh, typed(pick.ssh_secret, file.ssh))];
+        let theirs =
+            [(password, typed(pick.password, file.password)), (session, typed(pick.session_token, file.session)), (ssh, typed(pick.ssh_secret, file.ssh))];
         items.extend(theirs.into_iter().filter_map(|(account, s)| Some((account, s?))));
         added.push(c);
     }

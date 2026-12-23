@@ -1,5 +1,5 @@
-//! Delete all keys under a prefix: the MATCH pattern it scans with, when it falls back from UNLINK to DEL, and (ignored,
-//! against a server) the sweep through the command's own `unlink`.
+//! Delete all keys under a prefix: the MATCH pattern it scans with, when it falls back from UNLINK to DEL, its
+//! History row, and (ignored, against a server) the sweep through the command's own `unlink`.
 
 use super::*;
 
@@ -60,6 +60,22 @@ fn other_errors_dont_fall_back() {
     assert!(!unknown_unlink("ERR unknown command 'SCAN'"));
     assert!(!unknown_unlink("ERR unknown command `del`, with args beginning with: `k`, "));
     assert!(!unknown_unlink(""));
+}
+
+// ---------- history_entry ----------
+
+#[test]
+fn history_keeps_the_keys_gone_even_when_stopped_or_failed() {
+    let conn = crate::db::tests::conn(Engine::Redis);
+    let row = |stopped, error: Option<&str>| {
+        let out = PrefixOutcome::Done { gone: 40, total: 2, deleted: vec![], stopped, error: error.map(Into::into) };
+        let e = history_entry(&conn, "0".into(), line("cart:"), 1, 5, &out).unwrap();
+        assert_eq!((e.sql.as_str(), e.database.as_str(), e.rows), ("UNLINK cart:*", "0", Some(40)));
+        (e.status, e.error)
+    };
+    assert_eq!(row(false, None), ("ok".into(), None));
+    assert_eq!(row(true, None), ("cancelled".into(), None));
+    assert_eq!(row(false, Some("NOPERM")), ("error".into(), Some("NOPERM".into())));
 }
 
 // ---------- against a server ----------

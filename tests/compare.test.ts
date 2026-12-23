@@ -327,6 +327,85 @@ describe("postgres: changes", () => {
   });
 });
 
+// ---------- From's schema named differently from To's ----------
+
+describe("From's schema respelled as To's", () => {
+  const NAMES = { from: "shop", to: "shop" };
+  const cmp = (from: Partial<Snap>, to: Partial<Snap> = {}, toSchema = "public", fromSchema = "staging") => compareSnapshots("postgres", toSchema, snap(from), snap(to), NAMES, fromSchema);
+  const sqlOf = (r: CompareResult, id: string) => byId(r, id).sql.join("\n");
+
+  const items = (schema: string, comment = "Items") =>
+    table(
+      "items",
+      [col("id", "bigint", false, `nextval('${schema}.items_id_seq'::regclass)`, true), col("order_id", "bigint")],
+      `create table ${schema}.items (\n  id bigint not null default nextval('${schema}.items_id_seq'::regclass),\n  order_id bigint references ${schema}.orders (id),\n  primary key (id)\n);\ncomment on table ${schema}.items is '${comment}';`,
+      { foreignKeys: [fk("items_order_id_fkey", ["order_id"], schema, "orders", ["id"])] },
+    );
+  const open = (schema: string) => ({ name: "open_items", ddl: `create view ${schema}.open_items as\n select i.id\n from ${schema}.items i;` });
+  const count = (schema: string) => ({ name: "item_count", ddl: `create function ${schema}.item_count() returns bigint language sql as $$\n select count(*) from ${schema}.items\n$$;` });
+
+  test("a new table: its name, its key's target and its sequence", () => {
+    const sql = sqlOf(cmp({ tables: [items("staging")] }), "items:table");
+    expect(sql).toContain("create table public.items (");
+    expect(sql).toContain("references public.orders (id)");
+    expect(sql).toContain("nextval('public.items_id_seq'::regclass)");
+    expect(sql).toContain("comment on table public.items is 'Items';");
+    expect(sql).not.toContain("staging");
+  });
+
+  test("a new view; x.staging.y is a column, not the schema", () => {
+    const ddl = "create view staging.v as\n select x.staging.y\n from staging.items x;";
+    expect(sqlOf(cmp({ views: [{ name: "v", ddl }] }), "v:view")).toBe("create view public.v as\n select x.staging.y\n from public.items x;");
+  });
+
+  test("a new function: its $$ body too, but not a plain string or a comment", () => {
+    const ddl = (schema: string) => `create function ${schema}.f() returns text language sql as $$\n -- staging.x\n select 'staging.note' from ${schema}.items\n$$;`;
+    expect(sqlOf(cmp({ routines: [{ name: "f", ddl: ddl("staging") }] }), "f:routine")).toBe(ddl("public"));
+  });
+
+  test("only the schema differs: all in same, no change", () => {
+    const side = (schema: string) => ({ tables: [items(schema)], views: [open(schema)], routines: [count(schema)] });
+    const r = cmp(side("staging"), side("public"));
+    expect(r.changes).toEqual([]);
+    expect(r.objects).toEqual([]);
+    expect(r.same.map((s) => s.name)).toEqual(["item_count", "items", "open_items"]);
+  });
+
+  test("a comment that differs is set on To's table, nothing cleared", () => {
+    const r = cmp({ tables: [items("staging", "Order lines")] }, { tables: [items("public")] });
+    expect(r.changes.map((c) => c.id)).toEqual(["items:cmt"]);
+    expect(byId(r, "items:cmt").sql).toEqual(["comment on table public.items is 'Order lines';"]);
+  });
+
+  test("a schema with the name of one of its tables: the table's columns stay", () => {
+    const ddl = "create view orders.order_ids as\n select orders.id\n from orders.orders;";
+    const orders = (schema: string) => table("orders", [col("id", "bigint")], `create table ${schema}.orders (\n  id bigint\n);`);
+    const r = cmp({ tables: [orders("orders")], views: [{ name: "order_ids", ddl }] }, { tables: [orders("public")] }, "public", "orders");
+    expect(sqlOf(r, "order_ids:view")).toBe("create view public.order_ids as\n select orders.id\n from public.orders;");
+  });
+
+  test("a To schema that needs quotes gets them", () => {
+    const sql = sqlOf(cmp({ tables: [items("staging")] }, {}, "My Schema"), "items:table");
+    expect(sql).toContain('create table "My Schema".items (');
+    expect(sql).toContain('references "My Schema".orders (id)');
+    expect(sql).toContain(`nextval('"My Schema".items_id_seq'::regclass)`);
+  });
+
+  test("MySQL: a view's database, in backticks", () => {
+    const ddl = (db: string) => `CREATE VIEW \`${db}\`.\`v\` AS select \`${db}\`.\`orders\`.\`id\` AS \`id\` from \`${db}\`.\`orders\`;`;
+    const r = compareSnapshots("mysql", "shop", snap({ views: [{ name: "v", ddl: ddl("shop_staging") }] }), snap({}), NAMES, "shop_staging");
+    expect(sqlOf(r, "v:view")).toBe(ddl("shop"));
+  });
+
+  test("the same schema on both sides: the DDL as it was read", () => {
+    const from = { tables: [items("public")], views: [open("public")], routines: [count("public")] };
+    const r = cmp(from, {}, "public", "public");
+    expect(sqlOf(r, "items:table")).toBe(from.tables[0].ddl);
+    expect(sqlOf(r, "open_items:view")).toBe(from.views[0].ddl);
+    expect(sqlOf(r, "item_count:routine")).toBe(from.routines[0].ddl);
+  });
+});
+
 // ---------- ticks ----------
 
 describe("ticks", () => {
@@ -362,20 +441,32 @@ describe("ticks", () => {
 
   test("objTick: some by default on an object with a drop, all and none after setObjTick", () => {
     const r = pg();
+    const ids = objOf(r, "orders")!.changes;
     const t = defaultTicks(r);
-    expect(objTick(r, t, "orders")).toBe("some");
-    const all = setObjTick(r, t, "orders", true);
-    expect(objTick(r, all, "orders")).toBe("all");
+    expect(objTick(r, t, ids)).toBe("some");
+    const all = setObjTick(r, t, ids, true);
+    expect(objTick(r, all, ids)).toBe("all");
     expect(all.has("orders:col:legacy_flag")).toBe(true);
-    const none = setObjTick(r, all, "orders", false);
-    expect(objTick(r, none, "orders")).toBe("none");
+    const none = setObjTick(r, all, ids, false);
+    expect(objTick(r, none, ids)).toBe("none");
     // other objects keep their ticks
     expect(none.has("gift_cards:table")).toBe(true);
   });
 
   test("objTick: an object whose changes are all ticked is all", () => {
     const r = pg();
-    expect(objTick(r, defaultTicks(r), "gift_cards")).toBe("all");
+    expect(objTick(r, defaultTicks(r), objOf(r, "gift_cards")!.changes)).toBe("all");
+  });
+
+  test("ticking a changed view doesn't tick the drop of a function with its name", () => {
+    const view = (n: number) => ({ name: "stats", ddl: `create view public.stats as\n select ${n} as n;` });
+    const fn = { name: "stats", ddl: "create function public.stats() returns int language sql as $$ select 1 $$;" };
+    const r = compareSnapshots("postgres", "public", snap({ views: [view(1)] }), snap({ views: [view(2)], routines: [fn] }), PG_NAMES);
+    const ids = (kind: string) => r.objects.find((o) => o.kind === kind)!.changes;
+    const t = setObjTick(r, new Set(), ids("view"), true);
+    expect([...t]).toEqual(ids("view"));
+    expect(objTick(r, t, ids("view"))).toBe("all");
+    expect(objTick(r, t, ids("routine"))).toBe("none");
   });
 
   test("statementCount counts the statements of the ticked changes", () => {

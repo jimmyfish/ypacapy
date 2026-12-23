@@ -329,10 +329,10 @@ export interface State {
   runCompare(tabId: string): Promise<void>;
   /** one change ticked or not (ticking one ticks what it needs; unticking unticks what needs it) */
   setCompareTick(tabId: string, id: string, on: boolean): void;
-  /** every change of an object ticked or not */
-  setCompareObjTick(tabId: string, obj: string, on: boolean): void;
-  /** the object shown in the detail */
-  pickCompare(tabId: string, name: string): void;
+  /** every change of an object (its CmpObject.changes) ticked or not */
+  setCompareObjTick(tabId: string, ids: string[], on: boolean): void;
+  /** the object shown in the detail, as "kind:name" (a view and a function can share a name) */
+  pickCompare(tabId: string, key: string): void;
   /** Open in a console: a new query tab with `text` on To's session (opened if it isn't, switched to To's database);
    *  nothing runs */
   compareToConsole(tabId: string, text: string): Promise<void>;

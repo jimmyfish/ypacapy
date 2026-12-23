@@ -20,4 +20,8 @@ password?: string,
 /**
  * the SSH key passphrase or SSH password typed in its Review; empty = none
  */
-sshSecret?: string, };
+sshSecret?: string, 
+/**
+ * DynamoDB's session token typed in its Review; empty = none
+ */
+sessionToken?: string, };

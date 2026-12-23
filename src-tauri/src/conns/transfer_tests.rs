@@ -317,3 +317,12 @@ fn same_target_engine_specific_fields() {
     let dupes: Vec<_> = rows.iter().map(|r| r.dupe_of.as_deref()).collect();
     assert_eq!(dupes, [Some("dyn_a"), None, None, None, None, None, None, None]);
 }
+
+/// What a Review typed: its session token comes in as sessionToken, empty (none) told apart from left out (the file's)
+#[test]
+fn import_pick_takes_a_session_token() {
+    let pick = |json: &str| serde_json::from_str::<ImportPick>(json).unwrap().session_token;
+    assert_eq!(pick(r#"{"id":"events_dyn","sessionToken":"tok"}"#).as_deref(), Some("tok"));
+    assert_eq!(pick(r#"{"id":"events_dyn","sessionToken":""}"#).as_deref(), Some(""));
+    assert_eq!(pick(r#"{"id":"events_dyn"}"#), None);
+}

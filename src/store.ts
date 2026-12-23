@@ -432,9 +432,11 @@ export const useStore = create<State>()((set, get) => {
       if (!id) return;
       const s = get().sessions[id];
       if (!s) return;
-      forgetTableDdl(s.tabs.filter((t) => t.kind === "table").map((t) => t.id));
+      const reading = forgetTableDdl(s.tabs.filter((t) => t.kind === "table").map((t) => t.id));
       // a table's DDL read before may be stale too: dropped, so its DDL view reads it again when it shows
       patchSession(id, (x) => ({ columns: {}, tabs: x.tabs.map((t) => (t.kind === "table" && (t.ddl || t.ddlError) ? { ...t, ddl: undefined, ddlError: undefined } : t)) }));
+      // one still being read is read again: its view asked once and is waiting
+      for (const t of reading) void get().loadTableDdl(t);
       loadTree(id, "refresh", Object.keys(s.tree));
     },
 

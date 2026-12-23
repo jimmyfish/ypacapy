@@ -341,13 +341,13 @@ const KIND: Record<CmpKind, [IconType, string]> = {
 function Compared({ tab, r, engine, from, fromName, toName }: { tab: CompareTab; r: CompareResult; engine: Engine; from: CompareSide; fromName: string; toName: string }) {
   const ticked = useMemo(() => new Set(tab.ticked ?? []), [tab.ticked]);
   const byId = useMemo(() => new Map(r.changes.map((c) => [c.id, c])), [r.changes]);
-  const picked = r.objects.find((o) => o.name === tab.picked) ?? r.objects[0];
+  const picked = r.objects.find((o) => `${o.kind}:${o.name}` === tab.picked) ?? r.objects[0];
   const [sameOpen, setSameOpen] = useState(false);
   const detail = useRef<HTMLDivElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: picked?.name is the trigger: the detail scrolls back to the top when another object is picked
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tab.picked is the trigger: the detail scrolls back to the top when another object is picked
   useEffect(() => {
     if (detail.current) detail.current.scrollTop = 0;
-  }, [picked?.name]);
+  }, [tab.picked]);
 
   const n = (side: CmpObject["side"]) => r.objects.filter((o) => o.side === side).length;
   const groups: [CmpObject["side"], string][] = [
@@ -429,12 +429,12 @@ function TriBox({ checked, mixed, ...rest }: { checked: boolean; mixed: boolean 
 function ListItem({ o, ctx, current }: { o: CmpObject; ctx: Ctx; current: boolean }) {
   const st = useStore.getState();
   const [Ico, kname] = KIND[o.kind];
-  const t = objTick(ctx.r, ctx.ticked, o.name);
+  const t = objTick(ctx.r, ctx.ticked, o.changes);
   const can = o.changes.some((id) => (ctx.byId.get(id)?.sql.length ?? 0) > 0);
   return (
     <div className="cmp-item" aria-current={current || undefined}>
-      <TriBox checked={t === "all"} mixed={t === "some"} disabled={!can} aria-label={`Put ${o.name} in the script`} onChange={(e) => st.setCompareObjTick(ctx.tab.id, o.name, e.target.checked)} />
-      <button type="button" className="cmp-item-main" onClick={() => st.pickCompare(ctx.tab.id, o.name)}>
+      <TriBox checked={t === "all"} mixed={t === "some"} disabled={!can} aria-label={`Put ${o.name} in the script`} onChange={(e) => st.setCompareObjTick(ctx.tab.id, o.changes, e.target.checked)} />
+      <button type="button" className="cmp-item-main" onClick={() => st.pickCompare(ctx.tab.id, `${o.kind}:${o.name}`)}>
         <Ico {...icoC("cmp-k")} />
         <span className="cmp-item-name">{o.name}</span>
         <span className="cmp-item-sum">{o.summary}</span>

@@ -274,11 +274,7 @@ pub(in crate::db) async fn postgres(pool: &Pool, s: &str, picked: Option<&[Strin
          and c.oid in (select con.conrelid {PG_KEY_FROM} where {key_where}) \
          order by 1, 2, 3, u.o"
     );
-    let (keys, cols, uniques) = tokio::try_join!(
-        catalog(pool, &keys_sql, &binds),
-        catalog(pool, &cols_sql, &binds),
-        catalog(pool, &uniques_sql, &binds),
-    )?;
+    let (keys, cols, uniques) = tokio::try_join!(catalog(pool, &keys_sql, &binds), catalog(pool, &cols_sql, &binds), catalog(pool, &uniques_sql, &binds),)?;
     Ok(assemble(&cols, &keys, &uniques))
 }
 
@@ -307,11 +303,8 @@ pub(in crate::db) async fn mysql(pool: &Pool, s: &str, picked: Option<&[String]>
          order by TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX",
         among(Marks::Question, "TABLE_NAME", picked, 0)
     );
-    let (mut cols, mut keys, uniques) = tokio::try_join!(
-        catalog(pool, &cols_sql, &cols_binds),
-        catalog(pool, &keys_sql, &binds),
-        catalog(pool, &uniques_sql, &binds),
-    )?;
+    let (mut cols, mut keys, uniques) =
+        tokio::try_join!(catalog(pool, &cols_sql, &cols_binds), catalog(pool, &keys_sql, &binds), catalog(pool, &uniques_sql, &binds),)?;
     // key rows: (name, schema, table, ref schema, ref table, …)
     if !cross {
         keys.retain(|r| col(r, 3) == s);
@@ -352,11 +345,7 @@ pub(in crate::db) async fn sqlite(pool: &Pool, s: &str, picked: Option<&[String]
          from {master} m join pragma_index_list(m.name, ?1) l join pragma_index_info(l.name, ?1) i \
          where {picked_only} and l.\"unique\" and l.origin <> 'pk' and i.name is not null order by m.name, l.name, i.seqno"
     );
-    let (cols, rows, uniques) = tokio::try_join!(
-        catalog(pool, &cols_sql, &binds),
-        catalog(pool, &rows_sql, &binds),
-        catalog(pool, &uniques_sql, &binds),
-    )?;
+    let (cols, rows, uniques) = tokio::try_join!(catalog(pool, &cols_sql, &binds), catalog(pool, &rows_sql, &binds), catalog(pool, &uniques_sql, &binds),)?;
     let mut d = assemble(&cols, &rows, &uniques);
     for k in &mut d.keys {
         // SQLite matches the referenced table's name without regard to case; an unpicked target stays as written

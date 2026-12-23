@@ -94,7 +94,7 @@ export function SchemaSide() {
     { label: "Open rows", icon: <Table2 {...ico} />, run: () => st.openTable(schema, name) },
     { label: "New query on this table", icon: <SquareCode {...ico} />, run: () => st.newQueryTab(`select *\nfrom ${qualified(engine, schema, name)}\n`) },
     // Import a CSV (T32): into a table proper, never a view, on an engine with grid edits
-    ...(kind === "table" && csvImportable(conn) && session.status === "open" ? [{ label: "Import CSV…", icon: <FolderInput {...ico} />, run: () => void startCsvImport(id, schema, name) }] : []),
+    ...(kind === "table" && csvImportable(conn) && session.status === "open" ? [{ label: "Import CSV…", icon: <FolderInput {...ico} />, run: () => void startCsvImport(id, session.database, schema, name) }] : []),
     // views declare no keys and are never drawn
     ...(can.diagram && isTable(kind) ? [{ label: "Show diagram", icon: <Network {...ico} />, run: () => st.openDiagram(schema, name) }] : []),
     // DDL from the catalog (T28): a table's opens its tab on the DDL view; a view has no tab of its own, so its

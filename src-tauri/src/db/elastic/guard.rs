@@ -24,7 +24,7 @@ write_kinds! {
     }
 }
 
-/// POST endpoints that only read
+/// POST endpoints that only read. With another method they can write: `PUT _plugins/_query/settings` changes a setting.
 const READ_POST: &[&str] = &[
     "_search",
     "_msearch",
@@ -69,11 +69,22 @@ fn kind(r: &Req) -> Class<EsKind> {
     if first == "_snapshot" || first == "_slm" || (first == "_plugins" && segs.get(1) == Some(&"_sm")) {
         return w(EsKind::Snapshot);
     }
-    // reads sent with POST, and clearing a scroll or a point in time
-    if READ_POST.iter().any(|e| has(e) || segs.windows(2).any(|p| format!("{}/{}", p[0], p[1]) == *e)) {
+    // reads sent with POST; a POST to _plugins/_query/_datasources creates a data source
+    if m == "POST" && !has("_datasources") && READ_POST.iter().any(|e| has(e) || segs.windows(2).any(|p| format!("{}/{}", p[0], p[1]) == *e)) {
         return Class::Read;
     }
-    if m == "DELETE" && (segs.as_slice() == ["_search", "scroll"] || segs.as_slice() == ["_pit"]) {
+    // clearing a scroll, a point in time or a stored async search's result
+    if m == "DELETE"
+        && matches!(
+            segs.as_slice(),
+            ["_search", "scroll" | "point_in_time", ..]
+                | ["_pit"]
+                | ["_async_search", _]
+                | ["_eql", "search", _]
+                | ["_query", "async", _]
+                | ["_sql", "async", "delete", _]
+        )
+    {
         return Class::Read;
     }
     if has("_bulk") {
@@ -219,6 +230,16 @@ mod tests {
         assert_eq!(k("PUT _plugins/_security/api/internalusers/u"), Class::Write(EsKind::Security));
         assert_eq!(k("PUT _snapshot/repo/snap"), Class::Write(EsKind::Snapshot));
         assert_eq!(k("POST _transform/orders_daily/_reset"), Class::Write(EsKind::Other));
+        // under _plugins/_query, OpenSearch's settings and data sources are writes, not queries
+        for s in ["PUT _plugins/_query/settings", "DELETE _plugins/_query/_datasources/x", "POST _plugins/_query/_datasources"] {
+            assert!(matches!(k(s), Class::Write(_)), "{s}");
+        }
+        assert_eq!(k("POST _query"), Class::Read);
+        // clearing what a read left on the server
+        for s in ["_async_search/abc", "_search/scroll/abc", "_search/point_in_time", "_eql/search/abc", "_query/async/abc", "_sql/async/delete/abc"] {
+            assert_eq!(k(&format!("DELETE {s}")), Class::Read, "{s}");
+        }
+        assert!(matches!(k("DELETE _search/pipeline/mine"), Class::Write(_)));
     }
 
     #[test]

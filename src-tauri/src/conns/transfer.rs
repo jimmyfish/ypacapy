@@ -511,13 +511,7 @@ pub async fn import_connections(path: String, picks: Vec<ImportPick>, passphrase
             let all: Vec<Conn> = home.iter().chain(&added).cloned().collect();
             c.name = copy_name(&c.name, &all);
         }
-        let c = Conn {
-            id: new_id(),
-            created_at: Some(now_ms()),
-            last_opened: None,
-            group: clean_group(c.group.take()),
-            ..c
-        };
+        let c = Conn { id: new_id(), created_at: Some(now_ms()), last_opened: None, group: clean_group(c.group.take()), ..c };
         let file = secrets.get(&pick.id).cloned().unwrap_or_default();
         let typed = |t: Option<String>, file: Option<Vec<u8>>| match t {
             Some(t) => Some(t.into_bytes()).filter(|t| !t.is_empty()),

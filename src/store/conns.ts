@@ -114,6 +114,8 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
    *  workspace is read again, so nothing may wait under them), and its place in the tabs bar */
   const close = async (id: string) => {
     bumpOpen(id);
+    // a folder delete (Redis) sends batch after batch until it's stopped: closing the connection stops it
+    get().stopDeletePrefix(id);
     await flushWorkspace(id, get().sessions[id], get().showToast);
     restored.delete(id);
     await api.closeConnection(id).catch(() => {});
@@ -266,6 +268,8 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     closeConn: (id, force) => get().closeConns([id], force),
 
     async reconnect(id) {
+      // a folder delete (Redis) still running ends here: the reopened session has no Stop for it
+      get().stopDeletePrefix(id);
       await api.closeConnection(id).catch(() => {});
       await get().openConn(id, { force: true });
     },

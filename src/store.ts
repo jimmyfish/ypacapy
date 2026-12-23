@@ -546,6 +546,7 @@ export const useStore = create<State>()((set, get) => {
         outcome: out,
         prev,
         sql,
+        on: s,
         offset,
         // a new run starts on the first page, its rows per page and kept columns over; a page goes on from the last
         first: !opts.page,

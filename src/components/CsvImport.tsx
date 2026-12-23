@@ -31,10 +31,10 @@ const isCsvPath = (p: string) => EXTS.includes(p.split(".").pop()?.toLowerCase()
 const baseName = (p: string) => p.split(/[\\/]/).pop() ?? p;
 
 /** Import CSV…: the Mac's file picker (a dropped file skips it), then the dialog over whatever is open */
-export async function startCsvImport(connId: string, schema: string, table: string, path?: string) {
+export async function startCsvImport(connId: string, database: string, schema: string, table: string, path?: string) {
   const f = path ?? (await openDialog({ multiple: false, directory: false, title: `Import into ${table}`, filters: [{ name: "CSV", extensions: EXTS }] }).catch(() => null));
   if (typeof f !== "string") return;
-  useStore.getState().openModal({ kind: "csvImport", connId, schema, table, path: f });
+  useStore.getState().openModal({ kind: "csvImport", connId, database, schema, table, path: f });
 }
 
 /**
@@ -111,10 +111,11 @@ type Loaded = { name: string; bytes: number; text: string; sniffed: Delim };
 type View = { v: "map" } | { v: "run" } | { v: "failed"; out: Extract<RunOutcome, { kind: "error" }>; statement?: number } | { v: "stopped"; timeout: boolean };
 
 export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport" }>; onClose: () => void }) {
-  const { connId, schema, table } = m;
+  const { connId, database, schema, table } = m;
   const conn = useStore((s) => s.conns.find((c) => c.id === connId));
   const session = useStore((s) => s.sessions[connId]);
-  const tab = session?.tabs.find((t) => t.kind === "table" && t.schema === schema && t.table === table);
+  // a tab whose columns were read on another database (the session switched since) isn't this table's
+  const tab = session?.tabs.find((t) => t.kind === "table" && t.schema === schema && t.table === table && (t.infoDatabase ?? database) === database);
   const tabInfo = tab?.kind === "table" ? tab.info : undefined;
   const engine = conn?.engine ?? "postgres";
 
@@ -177,14 +178,14 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
     }
     if (!session) return;
     let gone = false;
-    api.tableInfo(connId, session.database, schema, table).then(
+    api.tableInfo(connId, database, schema, table).then(
       (i) => !gone && setOwnInfo(i),
       (e) => !gone && setInfoErr(errText(e)),
     );
     return () => {
       gone = true;
     };
-  }, [connId, schema, table, !!tab]);
+  }, [connId, database, schema, table, !!tab]);
   const cols: TableColumn[] | null = (tabInfo ?? ownInfo)?.columns ?? null;
   /** MySQL/MariaDB on MyISAM and the like: no rollback, so the ask gets the shredder line */
   const noRollback = (tabInfo ?? ownInfo)?.noRollback === true;
@@ -230,7 +231,7 @@ export function CsvImport({ m, onClose }: { m: Extract<Modal, { kind: "csvImport
     setView({ v: "run" });
     const off = await listen<{ runId: string; done: number }>("edit-progress", ({ payload }) => payload.runId === id && setDone(payload.done)).catch(() => undefined);
     // Strict and locked, or a wrong passphrase: the ask again, with the reason
-    const out = await useStore.getState().applyEdits(connId, { database: session.database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit ?? undefined, runId: id, approval, table });
+    const out = await useStore.getState().applyEdits(connId, { database, statements: plan.statements, counts: plan.counts, afterCommit: plan.afterCommit ?? undefined, runId: id, approval, table });
     off?.();
     if (out.kind === "ask") {
       setView({ v: "map" });

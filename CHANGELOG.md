@@ -17,6 +17,12 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ### Fixed
 
+- **Edits go to the database the rows came from.** After switching a connection to another database, saving rows, column changes or a CSV import from a tab opened before the switch went to the new database when it had a table of the same name. They now go where the tab was read.
+- **The write guard asks where it missed a write.** MySQL and MariaDB's `EXECUTE` (`EXECUTE IMMEDIATE` too) and `BEGIN NOT ATOMIC`, MariaDB's `ANALYZE` of a `REPLACE`, ClickHouse's `ALTER TABLE … DELETE IN PARTITION`, a Cassandra statement under a `//` comment, and `PUT` and `DELETE` on OpenSearch's `_plugins/_query` ran without asking.
+- **SQL Server runs the whole script and never leaves a transaction open.** A result that reached the row limit skipped the statements after it, a `commit` included. A run that ends with a transaction open is now rolled back and says so, as on PostgreSQL and MySQL: before, the next grid save could join it and say saved without committing. Begin and commit have to be in the same run.
+- **Reconnect and Install driver run the same statement again,** not the whole editor.
+- **Redis: Delete all keys stays on its connection.** Approving the guard's ask after switching to another connection deleted that one's keys, and closing or reconnecting while it ran left it running with no Stop.
+- **Cassandra: a `use` under a comment stays in its own run** instead of moving every tab to that keyspace.
 - **Import spots duplicates by each engine's own target.** It used to compare only host, port, database and user, so two DynamoDB connections with different endpoints, regions or profiles, two Elastic Cloud deployments, two Oracle TNS descriptors or two SQL Server named instances counted as the same connection and came in unticked.
 - **A closed connection stays closed.** Closing a tab or pressing Reconnect while a slow connect, a heartbeat reopen or an SSH handshake was still going could bring the old connection back and leave its pool or tunnel open. Now the late open is dropped and closed, and a cancelled SSH handshake says the connection was closed while opening the tunnel.
 - **Late answers don't overwrite newer ones.** Switching database quickly, refreshing a schema twice, or pressing Read again on a table's DDL or Sizes no longer lets an older answer land over the newer one.

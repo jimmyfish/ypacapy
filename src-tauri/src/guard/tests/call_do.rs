@@ -43,6 +43,30 @@ fn call_asks_as_exec_on_the_postgres_and_mysql_families() {
     }
 }
 
+/// MySQL's and MariaDB's EXECUTE runs text the guard can't see; MariaDB also runs it in one go (EXECUTE IMMEDIATE) and
+/// runs a block without a procedure (BEGIN NOT ATOMIC)
+#[test]
+fn prepared_text_and_blocks_ask_as_exec_on_mysql_and_mariadb() {
+    for (name, e) in MY_FAMILY {
+        let sql = "prepare s from 'delete from orders'; execute s";
+        assert_eq!(kinds(sql, e), ["EXEC"], "{e:?}");
+        for c in levels(name) {
+            assert_eq!(asks(sql, &c), ["EXEC"], "{e:?} at {:?} {:?}", c.level, c.protect);
+        }
+        // PREPARE alone runs nothing, and BEGIN alone opens a transaction
+        for sql in ["prepare s from 'select 1'", "begin"] {
+            assert!(kinds(sql, e).is_empty(), "{sql} on {e:?}: {:?}", kinds(sql, e));
+        }
+    }
+    let maria = Engine::Mariadb;
+    assert_eq!(kinds("execute immediate 'delete from orders'", maria), ["EXEC"]);
+    let block = classify("begin not atomic delete from orders; end", maria);
+    assert!(block.names().contains(&"EXEC"), "{:?}", block.names());
+    // the block's own ; cuts it: the END left over writes nothing and is readable
+    assert_eq!(block.stmts.len(), 2);
+    assert!(block.stmts[1].kinds.is_empty() && !block.unreadable, "{block:?}");
+}
+
 #[test]
 fn do_blocks_ask_on_the_postgres_family() {
     let blocks = ["do $$ begin delete from orders; end $$", "DO LANGUAGE plpgsql $$ begin update orders set status = 'x'; end $$"];

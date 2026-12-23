@@ -29,9 +29,9 @@ fn redis_guard_labels_and_finality() {
     assert_eq!(config_set, "CONFIG SET");
     assert_eq!(client_pause, "CLIENT PAUSE");
     assert_eq!(client_unpause, "CLIENT UNPAUSE");
-    assert!(!is_final(&[config_set.clone()]));
-    assert!(!is_final(&[client_pause.clone()]));
-    assert!(!is_final(&[client_unpause.clone()]));
+    assert!(!is_final(std::slice::from_ref(&config_set)));
+    assert!(!is_final(std::slice::from_ref(&client_pause)));
+    assert!(!is_final(std::slice::from_ref(&client_unpause)));
     assert!(!is_final(&[config_set.clone(), client_pause.clone(), client_unpause]));
 
     // SCRIPT LOAD is classified as a Read (never asked)
@@ -45,7 +45,7 @@ fn redis_guard_labels_and_finality() {
     assert_eq!(script_flush, "SCRIPT FLUSH");
     assert_eq!(del, "DEL");
     assert_eq!(flushdb, "FLUSHDB");
-    assert!(is_final(&[script_flush.clone()]));
+    assert!(is_final(std::slice::from_ref(&script_flush)));
     assert!(is_final(&[del]));
     assert!(is_final(&[flushdb]));
     assert!(is_final(&[config_set, script_flush]));

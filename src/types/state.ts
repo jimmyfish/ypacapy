@@ -61,9 +61,9 @@ export type LoadStatus = ({ state: "loading" | "loaded" } & Absent<"error">) | {
  * without asking the status first; an answer for an older runId is dropped.
  */
 export type RunState =
-  | ({ status: "idle" } & Absent<"runId" | "startedAt" | "text" | "outcome" | "sql">)
-  | ({ status: "running"; runId: string; startedAt: number; text?: string } & Absent<"outcome" | "sql">)
-  | ({ status: "done"; runId: string; outcome: RunOutcome; sql?: string } & Absent<"startedAt" | "text">);
+  | ({ status: "idle" } & Absent<"runId" | "startedAt" | "text" | "outcome" | "sql" | "database" | "schema">)
+  | ({ status: "running"; runId: string; startedAt: number; text?: string } & Absent<"outcome" | "sql" | "database" | "schema">)
+  | ({ status: "done"; runId: string; outcome: RunOutcome; sql?: string; database?: string; schema?: string } & Absent<"startedAt" | "text">);
 
 /** What a read that failed says (a key's page, a diagram's catalog read); undefined: it didn't fail */
 export const runError = (r: RunState): string | undefined => (r.outcome?.kind === "error" ? r.outcome.message : undefined);
@@ -147,6 +147,8 @@ export interface TableTab {
   seenRows?: Record<number, number>;
   info?: TableInfo;
   infoError?: string;
+  /** the database `info` was read on: the column editor's changes go there, whatever the session switched to since */
+  infoDatabase?: string;
   /** the table's sizes on disk, read with its Info where the engine reads a table's (caps sizes "tables") */
   size?: Sizes;
   sizeError?: string;

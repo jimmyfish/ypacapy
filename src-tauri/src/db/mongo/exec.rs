@@ -255,7 +255,8 @@ pub(super) enum Plan {
     CreateIndex {
         coll: String,
         keys: Document,
-        opts: Option<IndexOptions>,
+        /// boxed: the driver's options are by far the biggest thing a plan can hold
+        opts: Option<Box<IndexOptions>>,
         max_time: Duration,
     },
     DropIndexByName {
@@ -491,16 +492,14 @@ fn plan_ddl(a: &Args<'_>, coll: String, d: Ddl, max_time: Duration) -> Result<Pl
                 Some(o) => Some(mongodb::bson::from_document(o).map_err(|e| format!("createIndex() options: {e}"))?),
                 None => None,
             };
-            Plan::CreateIndex { coll, keys, opts, max_time }
+            Plan::CreateIndex { coll, keys, opts: opts.map(Box::new), max_time }
         }
         Ddl::DropIndex => match a.args.first() {
             Some(Bson::String(s)) => Plan::DropIndexByName { coll, name: s.clone() },
             Some(Bson::Document(keys)) => Plan::DropIndexByKeys { coll, keys: keys.clone() },
             _ => return Err("dropIndex() takes the index name in quotes, or its keys".into()),
         },
-        Ddl::RenameCollection => {
-            Plan::RenameColl { coll, to: a.string(0, "the new name")?, drop_target: matches!(a.args.get(1), Some(Bson::Boolean(true))) }
-        }
+        Ddl::RenameCollection => Plan::RenameColl { coll, to: a.string(0, "the new name")?, drop_target: matches!(a.args.get(1), Some(Bson::Boolean(true))) },
     })
 }
 
@@ -671,7 +670,13 @@ pub(super) async fn exec(db: &Database, client: &Client, plan: Plan) -> Result<O
             }
             let got = f.await?;
             let n = got.is_some() as u64;
-            Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("Deleted {} in {coll}", plural_docs(n))], affected: Some(n), limit: None, ddl: false }
+            Out {
+                docs: Some((got.into_iter().collect(), false)),
+                messages: vec![format!("Deleted {} in {coll}", plural_docs(n))],
+                affected: Some(n),
+                limit: None,
+                ddl: false,
+            }
         }
         Plan::FindOneAndReplace { coll, filter, repl, upsert, ret, sort, projection, max_time } => {
             let c = db.collection::<Document>(&coll);
@@ -684,7 +689,13 @@ pub(super) async fn exec(db: &Database, client: &Client, plan: Plan) -> Result<O
             }
             let got = f.await?;
             let n = got.is_some() as u64;
-            Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("Replaced {} in {coll}", plural_docs(n))], affected: Some(n), limit: None, ddl: false }
+            Out {
+                docs: Some((got.into_iter().collect(), false)),
+                messages: vec![format!("Replaced {} in {coll}", plural_docs(n))],
+                affected: Some(n),
+                limit: None,
+                ddl: false,
+            }
         }
         Plan::FindOneAndUpdate { coll, filter, mods, upsert, ret, sort, projection, max_time } => {
             let c = db.collection::<Document>(&coll);
@@ -697,14 +708,21 @@ pub(super) async fn exec(db: &Database, client: &Client, plan: Plan) -> Result<O
             }
             let got = f.await?;
             let n = got.is_some() as u64;
-            Out { docs: Some((got.into_iter().collect(), false)), messages: vec![format!("Updated {} in {coll}", plural_docs(n))], affected: Some(n), limit: None, ddl: false }
+            Out {
+                docs: Some((got.into_iter().collect(), false)),
+                messages: vec![format!("Updated {} in {coll}", plural_docs(n))],
+                affected: Some(n),
+                limit: None,
+                ddl: false,
+            }
         }
         Plan::DropColl { coll } => {
             db.collection::<Document>(&coll).drop().await?;
             Out::ddl(format!("Dropped the collection {coll}"), doc! { "ok": 1 })
         }
         Plan::CreateIndex { coll, keys, opts, max_time } => {
-            let r = db.collection::<Document>(&coll).create_index(IndexModel::builder().keys(keys).options(opts).build()).max_time(max_time).await?;
+            let r =
+                db.collection::<Document>(&coll).create_index(IndexModel::builder().keys(keys).options(opts.map(|o| *o)).build()).max_time(max_time).await?;
             Out::ddl(format!("Created the index {} on {coll}", r.index_name), doc! { "ok": 1, "name": r.index_name })
         }
         Plan::DropIndexByName { coll, name } => {

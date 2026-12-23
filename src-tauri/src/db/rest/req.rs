@@ -104,7 +104,7 @@ pub fn parse_with(src: &str, ex: &Examples) -> Result<Vec<Req>, TextErr> {
     let mut body: Vec<&str> = vec![];
     let finish = |out: &mut Vec<Req>, body: &mut Vec<&str>| -> Result<(), TextErr> {
         let Some(r) = out.last_mut() else { return Ok(()) };
-        let text = body.drain(..).collect::<Vec<_>>().join("\n");
+        let text = std::mem::take(body).join("\n");
         if text.trim().is_empty() {
             return Ok(());
         }

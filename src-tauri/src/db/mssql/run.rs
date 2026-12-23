@@ -1,7 +1,7 @@
 //! SQL Server's console runs: GO batches in turn, the row limit as top or offset … fetch, PRINT lines and row
 //! counts in Messages, and TDS attention on Cancel and the statement timeout.
 
-use super::schema::{refine, row_cells, type_name};
+use super::schema::{query_rows, refine, row_cells, type_name};
 use super::*;
 use crate::db::sql_run::{self, Failed, Fault, NoNextPage, OffsetLimit, Page, Ran, RunErr};
 use tiberius::error::TokenError;
@@ -16,7 +16,7 @@ pub(super) fn affected_line(n: u64) -> String {
 pub(super) struct Batches {
     /// the batch running (index into the run's batches)
     pub(super) batch: usize,
-    /// rows were left unread when a result set reached the cap
+    /// rows were left unread on the wire: a result set reached the cap and the run stopped there
     pub(super) cut: bool,
 }
 
@@ -47,8 +47,11 @@ fn columns_of(cols: &[tiberius::Column]) -> Vec<ColMeta> {
     cols.iter().map(|c| ColMeta::new(c.name(), type_name(c.column_type()))).collect()
 }
 
-/// The batches in turn, each GO count times. Stops at the first error, or when a result set reaches `cap`.
-pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize, g: &mut Gathered) -> Result<(), TError> {
+/// The batches in turn, each GO count times. Stops at the first error.
+/// `cap`: the rows a set keeps. `stop_at_cap` (one_read): the run is one statement that only reads, so a set past `cap`
+/// ends it there; any other run reads every set to its end, keeping `cap` rows of each, so the statements and batches
+/// after it (a commit) run as written.
+pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize, stop_at_cap: bool, g: &mut Gathered) -> Result<(), TError> {
     for (i, b) in batches.iter().enumerate() {
         g.own.batch = i;
         if batches.len() > 1 {
@@ -71,6 +74,10 @@ pub(super) async fn run_batches(c: &mut MsClient, batches: &[Batch], cap: usize,
                         let set = cur.get_or_insert_with(|| ResultSet { columns: columns_of(r.columns()), ..Default::default() });
                         if set.rows.len() >= cap {
                             set.truncated = true;
+                            if !stop_at_cap {
+                                // the rest of this set is read and dropped: what comes after it has to run
+                                continue;
+                            }
                             g.own.cut = true;
                             drop(stream);
                             if let Some(set) = cur.take() {
@@ -198,7 +205,10 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
     let Page { limit, no_paging, notes, limit_says, .. } = page;
     let sent: String = batches.iter().map(|b| b.text.as_str()).collect::<Vec<_>>().join("\ngo\n");
     let database = run.database.clone();
-    let run_on = async |o: &SOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, &batches, limit.unwrap_or(HARD_CAP), token, r.timeout_s, g).await;
+    // a batch sent more than once (GO 3) has its other turns still to run after a set past the cap
+    let stop_at_cap = one_read(&run.c) && batches.iter().all(|b| b.repeat <= 1);
+    let run_on =
+        async |o: &SOpen, r: &SqlRun<'_>, token, g: &mut Gathered| run_on(o, &batches, limit.unwrap_or(HARD_CAP), stop_at_cap, token, r.timeout_s, g).await;
     let then = |ran: &Ran<Failed<TError>>, g: &mut Gathered| {
         if batches.len() > 1 && ran.is_ok() {
             g.notes.push(Note::new(NoteKind::Note, format!("Split at go into {} batches.", batches.len())));
@@ -212,17 +222,25 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
 /// Runs the batches on one leased client. Ok(None): done; Ok(Some(stop)): Cancel or the timeout stopped it, `closed`
 /// when SQL Server didn't acknowledge the attention and the connection was dropped. A client that can't be opened is
 /// a failed connect, every client busy the run's error (SOpen::lease): the run never sent a batch.
-async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: CancellationToken, timeout_s: u64, g: &mut Gathered) -> Ran<Failed<TError>> {
+/// A run that leaves a transaction open (begin tran with no commit) has its client closed, which rolls it back, and a
+/// note says so when the run went through: the next lease gets that client, and a grid save's own transaction would nest
+/// in the one left open, its commit committing nothing.
+pub(super) async fn run_on(
+    open: &SOpen,
+    batches: &[Batch],
+    cap: usize,
+    stop_at_cap: bool,
+    token: CancellationToken,
+    timeout_s: u64,
+    g: &mut Gathered,
+) -> Ran<Failed<TError>> {
     // Cancel while it waits for a client: nothing ran
     let mut lease = tokio::select! {
         l = open.lease() => l?,
         _ = token.cancelled() => return Ok(Some(Stop::new(Why::Cancel))),
     };
-    let outcome = race(run_batches(&mut lease, batches, cap, g), &token, timeout_s).await;
-    if batches.iter().any(|b| b.uses_database) {
-        lease.spoil();
-    }
-    match outcome {
+    let outcome = race(run_batches(&mut lease, batches, cap, stop_at_cap, g), &token, timeout_s).await;
+    let ran = match outcome {
         Ok(Ok(())) => {
             // rows left unread: attention stops the rest, so the client can run again
             if g.own.cut && !attention(&mut lease).await {
@@ -253,7 +271,32 @@ async fn run_on(open: &SOpen, batches: &[Batch], cap: usize, token: Cancellation
             }
             Ok(Some(if stopped { stop } else { stop.closing() }))
         }
+    };
+    // a USE closes the client whatever the check finds: only a run that went through has a note to give
+    let done = matches!(ran, Ok(None));
+    let switched = batches.iter().any(|b| b.uses_database);
+    if lease.kept() && (done || !switched) {
+        // a check that fails or hangs closes the client too, without the note: nobody knows what it holds
+        let open = left_open(&mut lease).await;
+        if open != Some(false) {
+            lease.spoil();
+        }
+        if done && open == Some(true) {
+            g.notes.push(Note::new(NoteKind::Note, LEFT_OPEN));
+        }
     }
+    if switched {
+        lease.spoil();
+    }
+    ran
+}
+
+/// Whether the client's session has a transaction open; None when it didn't say in time. ypacapy's own check: it goes
+/// straight to the client, so neither the run's results and Messages nor the console history show it.
+async fn left_open(lease: &mut Lease) -> Option<bool> {
+    let rows = tokio::time::timeout(BEAT_WAIT, query_rows(lease, "select @@trancount", &[])).await.ok()?.ok()?;
+    let n: u32 = rows.first()?.first()?.as_deref()?.parse().ok()?;
+    Some(n > 0)
 }
 
 /// TDS attention: SQL Server stops the request and acknowledges. false when it didn't in time (the caller

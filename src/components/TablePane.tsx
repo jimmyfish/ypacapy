@@ -31,6 +31,8 @@ const upFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** A table: its rows under a where filter (select … limit; a column head adds order by), its columns (edited in ColumnEditor), its indexes and keys, its size and its DDL. */
 export function TablePane({ tab }: { tab: TableTab }) {
   const { conn, session, st, rowLimit, limit, busy, o, last: set } = useTablePage(tab);
+  // the database the rows came from: their edits (and a CSV import here) go there, whatever the session switched to since
+  const database = tab.run.database ?? session?.database ?? "";
   // the grid's toolbar (paging | actions) sits on the Rows line
   const { slot, at } = useToolbarSlot();
   const est = session?.tree[tab.schema]?.data?.tables.find((t) => t.name === tab.table)?.estimate;
@@ -83,17 +85,17 @@ export function TablePane({ tab }: { tab: TableTab }) {
   const importable = csvImportable(conn) && (!tableKind || tableKind === "table");
   const dropArea = useRef<HTMLDivElement>(null);
   const front = useStore((s) => s.currentId === conn?.id && session?.activeTabId === tab.id);
-  const dropping = useCsvDrop(importable && front && tab.view === "rows" && session?.status === "open", dropArea, (p) => void startCsvImport(conn!.id, tab.schema, tab.table, p));
+  const dropping = useCsvDrop(importable && front && tab.view === "rows" && session?.status === "open", dropArea, (p) => void startCsvImport(conn!.id, database, tab.schema, tab.table, p));
 
   if (!conn || !session) return null;
   const can = caps(conn.engine);
   const importBtn = importable && (
-    <button type="button" className="icon-btn csv-open" title="Import CSV…" aria-label={`Import CSV into ${tab.table}`} disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, tab.schema, tab.table)}>
+    <button type="button" className="icon-btn csv-open" title="Import CSV…" aria-label={`Import CSV into ${tab.table}`} disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, database, tab.schema, tab.table)}>
       <FolderInput {...ico} />
     </button>
   );
   const drop = dropping && <CsvDrop table={tab.table} file={dropping} />;
-  const path = [conn.name, session.database, dbIsSchema(conn.engine) ? "" : tab.schema].filter(Boolean).join(" / ");
+  const path = [conn.name, database, dbIsSchema(conn.engine) ? "" : tab.schema].filter(Boolean).join(" / ");
   // what a row is called (DynamoDB's are items): "Rows", "rows"
   const row = editWay(conn.engine).row;
   const Rows = `${upFirst(row)}s`;
@@ -122,7 +124,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
     target,
     connId: conn.id,
     connName: conn.name,
-    database: session.database,
+    database,
     tabId: tab.id,
     setIdx: 0,
     onSaved: (rs) => o?.kind === "done" && st.replaceSet(tab.id, o.sets.length - 1, rs),
@@ -238,7 +240,7 @@ export function TablePane({ tab }: { tab: TableTab }) {
                 }
                 actions={
                   importBtn && (
-                    <button type="button" className="btn" disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, tab.schema, tab.table)}>
+                    <button type="button" className="btn" disabled={session.status !== "open"} onClick={() => void startCsvImport(conn.id, database, tab.schema, tab.table)}>
                       <FolderInput {...ico} />
                       Import CSV…
                     </button>

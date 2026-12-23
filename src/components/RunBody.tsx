@@ -33,7 +33,6 @@ export function RunBody({
   o,
   reading,
   reread,
-  reconnected = reread,
   again = "Read again",
   againHint,
   cancelledLine,
@@ -48,10 +47,8 @@ export function RunBody({
   o: RunOutcome | undefined;
   /** what's being read: Reading's title ("Reading orders") and what goes under it */
   reading: { title: string; children: ReactNode };
-  /** reads (or runs) it again: the stopped screen's button, and after Reconnect */
+  /** reads (or runs) it again, the same text: the stopped screen's button, and after Reconnect or a driver's install */
   reread: () => void;
-  /** after Reconnect, when that isn't reread (a query tab runs its whole editor again) */
-  reconnected?: () => void;
   /** the stopped screen's button and what follows it (its shortcut), and its line: by default, the engine's own
    *  (stoppedLine); null: none */
   again?: string;
@@ -68,8 +65,8 @@ export function RunBody({
   if (o?.kind === "error") {
     // DuckDB without its driver: Install, then the run again once it's in
     const need = driverNeed(conn.engine, o.says) ?? driverNeed(conn.engine, o.message);
-    if (need) return <DriverInstall need={need} onInstalled={reconnected} />;
-    const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void useStore.getState().reconnect(conn.id).then(reconnected)} onFix={onFix} onRetry={onRetry} actions={actions} />;
+    if (need) return <DriverInstall need={need} onInstalled={reread} />;
+    const shown = (actions?: ReactNode) => <ErrorState o={o} onReconnect={() => void useStore.getState().reconnect(conn.id).then(reread)} onFix={onFix} onRetry={onRetry} actions={actions} />;
     return error ? error(o, shown) : shown();
   }
   if (o?.kind === "cancelled")

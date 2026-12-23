@@ -38,6 +38,10 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (MY, "analyze format=json select * from t", &[]),
     (MY, "analyze table t", &[]),
     (MY, "analyze no_write_to_binlog table t", &[]),
+    (MY, "analyze format=json replace into t values (1)", &["REPLACE"]),
+    (MY, "analyze replace into t values (1)", &["REPLACE"]),
+    // replace() is a function in a read
+    (MY, "analyze format=json select replace(a, 'x', 'y') from t", &[]),
     (PG, "with d as (delete from t returning *) select * from d", &["DELETE"]),
     (PG, "select * into t2 from t", &["CREATE"]),
     // the kinds come in What to protect's order, whatever order the statements came in
@@ -117,6 +121,7 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (CH, "system stop merges events", &["SYSTEM"]),
     (CH, "SYSTEM DROP MARK CACHE", &["SYSTEM"]),
     (CH, "alter table events delete where user_id = 1", &["DELETE", "ALTER"]),
+    (CH, "alter table t delete in partition '2026-01' where id = 1", &["DELETE", "ALTER"]),
     (CH, "alter table events on cluster c update path = '/' where id = 3", &["UPDATE", "ALTER"]),
     (CH, "alter table events add column x UInt8", &["ALTER"]),
     (CH, "delete from events where id = 1", &["DELETE"]),
@@ -138,6 +143,8 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (DK, "force install spatial from core_nightly", &["INSTALL"]),
     (DK, "load httpfs", &["LOAD"]),
     (DK, "install httpfs;\nload httpfs;", &["INSTALL", "LOAD"]),
+    // // divides whole numbers here: no comment, as it is on Cassandra
+    (DK, "select 7 // 2; delete from t where id = 1", &["DELETE"]),
     // plain SQL reads as on PostgreSQL
     (DK, "update t set s = 'y' where id = 2", &["UPDATE"]),
     (DK, "create macro twice(x) as x * 2", &["CREATE"]),
@@ -153,6 +160,10 @@ const KINDS: &[(Engine, &str, &[&str])] = &[
     (CS, "select * from orders where id = 1 allow filtering", &[]),
     (CS, "use shop", &[]),
     (CS, "describe tables", &[]),
+    // CQL's // comment, a quote in it too
+    (CS, "// remove old carts\ntruncate cart_items", &["TRUNCATE"]),
+    (CS, "// don't\ndelete from t where id = 1", &["DELETE"]),
+    (CS, "select * from t where url = 'http://x'", &[]),
     // a batch is read inside
     (CS, "begin batch\n  delete from orders where id = 1;\n  update customers set n = n - 1 where id = 2;\napply batch;", &["UPDATE", "DELETE"]),
     (CS, "begin unlogged batch using timestamp 1700000000 insert into a (k) values (1); insert into b (k) values (2); apply batch", &["INSERT"]),

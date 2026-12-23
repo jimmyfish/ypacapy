@@ -154,6 +154,9 @@ export interface Landing<K extends LandKind> {
   prev: RunState;
   /** the text the done run keeps (the select, MongoDB's find(…) without db.collection) */
   sql: string;
+  /** the session's database and schema the run was sent with: the done run keeps them, so its rows' edits go back there
+   *  after the session switched to another */
+  on: Pick<Session, "database" | "schema">;
   /** where the page starts; first: the rows per page are counted over from here */
   offset: number;
   first: boolean;
@@ -187,7 +190,7 @@ export function landRun<K extends LandKind>({ get, set }: Pick<Ctx, "get" | "set
   }
   const last = o.kind === "done" ? o.sets[o.sets.length - 1] : undefined;
   const cols = last ? l.columns(last) : [];
-  const run: RunState = { status: "done", runId: l.runId, outcome: o, sql: l.sql };
+  const run: RunState = { status: "done", runId: l.runId, outcome: o, sql: l.sql, database: l.on.database, schema: l.on.schema };
   set((st) => {
     const { [l.tabId]: _gone, ...edits } = st.edits;
     // paged by state: this page's rows beside the pages before it (a first page starts them over)

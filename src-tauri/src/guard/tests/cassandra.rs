@@ -39,6 +39,26 @@ fn statement_at_keeps_a_cassandra_batch_whole() {
     assert_eq!(picked(&text, u16(&text), CS).as_deref(), Some("select * from orders"));
 }
 
+#[test]
+fn a_slash_comment_is_a_comment() {
+    // above a batch: still one statement, read inside
+    let sql = "// note\nbegin batch insert into t (id) values (1); delete from t where id = 2; apply batch;";
+    let c = classify(sql, CS);
+    assert_eq!((c.cuts.len(), c.count), (1, 1));
+    assert_eq!(c.names(), ["INSERT", "DELETE"]);
+    assert_eq!(c.cut_texts(sql), [sql.trim_end_matches(';')]);
+    // in a string it's text
+    let c = classify("select * from t where url = 'http://x'", CS);
+    assert!(!c.unreadable && c.last_is_query && c.limitable);
+    // characters of more than one byte in it move nothing after it
+    let sql = "select 1;\n// é, don't; stop\nselect * from orders where id = 2; select 3";
+    let c = classify(sql, CS);
+    assert_eq!(c.cut_texts(sql), ["select 1", "// é, don't; stop\nselect * from orders where id = 2", "select 3"]);
+    assert_eq!(&sql[c.cuts[1].first..c.cuts[1].text.end], "select * from orders where id = 2");
+    // no comment on the others: the quote opens a string that never ends
+    assert!(classify("// don't\ndelete from t where id = 1", Engine::Postgres).unreadable);
+}
+
 // ---------- statement_spans: every statement's span, for the editor's play buttons ----------
 
 #[test]

@@ -216,11 +216,7 @@ pub(in crate::db) async fn pg_info(pool: &Pool, s: &str, t: &str) -> Result<Tabl
          where con.contype = 'f' and con.conrelid = {REL} order by con.conname"
     );
     let binds = [s, t];
-    let (cols, idx, fks) = tokio::try_join!(
-        catalog(pool, &cols_sql, &binds),
-        catalog(pool, &idx_sql, &binds),
-        catalog(pool, &fks_sql, &binds),
-    )?;
+    let (cols, idx, fks) = tokio::try_join!(catalog(pool, &cols_sql, &binds), catalog(pool, &idx_sql, &binds), catalog(pool, &fks_sql, &binds),)?;
     let mut info = build_info(
         cols.iter().map(|r| (col(r, 0), col(r, 1), truthy(&col(r, 2)), r.get(3).cloned().flatten(), None)).collect(),
         idx.iter().map(|r| TableIndex::new(col(r, 0), names_of(&col(r, 1)), col(r, 2), truthy(&col(r, 3)), truthy(&col(r, 4)))).collect(),

@@ -218,6 +218,7 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
         outcome,
         prev,
         sql: page.sql ?? page.text,
+        on: s,
         offset: page.offset,
         // the first page starts the rows per page over
         first: !page.offset,
@@ -253,7 +254,7 @@ export const tableActions = (ctx: Ctx): Pick<State, "readTable" | "loadTableInfo
         try {
           const got = await info.read(connId, s, tab);
           if (got.session) patchSession(connId, got.session);
-          landOnTab(tabId, got.tab);
+          landOnTab(tabId, (t) => ({ ...got.tab(t), infoDatabase: s.database }));
         } catch (e) {
           markLost(connId, e);
           landOnTab(tabId, info.failed(errText(e)));

@@ -84,11 +84,7 @@ impl LocalStore {
         }
         let p = self.pool().await?;
         let json = serde_json::to_string(ids).map_err(|e| e.to_string())?;
-        sqlx::query("delete from history where conn_id not in (select value from json_each(?))")
-            .bind(json)
-            .execute(p)
-            .await
-            .map_err(|e| e.to_string())?;
+        sqlx::query("delete from history where conn_id not in (select value from json_each(?))").bind(json).execute(p).await.map_err(|e| e.to_string())?;
         Ok(())
     }
 

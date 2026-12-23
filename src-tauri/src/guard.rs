@@ -674,9 +674,11 @@ const CRDB_LEAD: &[Lead] = &[
 /// it always asks (Vocab::asks). The dialect parses CALL but not DO; the rule reads both, parsed or not.
 const PG_LEAD: &[Lead] = &[lead(&["CALL|DO"], &[Kind::Exec], Rows::No)];
 
-/// MySQL's (and MariaDB's) CALL runs a procedure: EXEC, as PostgreSQL's. MySQL's DO only evaluates expressions, as a
-/// SELECT that returns nothing: it asks nothing, as SELECT doesn't.
-const MYSQL_LEAD: &[Lead] = &[lead(&["CALL"], &[Kind::Exec], Rows::No)];
+/// MySQL's (and MariaDB's) CALL runs a procedure: EXEC, as PostgreSQL's. EXECUTE runs a prepared statement, or with
+/// MariaDB's IMMEDIATE a string, and MariaDB's BEGIN NOT ATOMIC a block: ypacapy can't see all of what they run, so they
+/// are EXEC too. PREPARE alone runs nothing and a plain BEGIN only opens a transaction: neither asks. MySQL's DO only
+/// evaluates expressions, as a SELECT that returns nothing: it asks nothing, as SELECT doesn't.
+const MYSQL_LEAD: &[Lead] = &[lead(&["CALL|EXECUTE"], &[Kind::Exec], Rows::No), lead(&["BEGIN", "NOT", "ATOMIC"], &[Kind::Exec], Rows::No)];
 
 // ---------- classifying ----------
 

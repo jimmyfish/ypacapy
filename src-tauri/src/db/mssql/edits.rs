@@ -5,8 +5,11 @@ use super::*;
 use crate::db::edits::{save, timed, transaction, TxWords};
 use crate::db::sql_run::Failed;
 
-/// xact_abort on, so an error rolls everything back; the rollback only when a transaction is still open
-const TX: TxWords = TxWords { begin: "set xact_abort on; begin tran", commit: "commit", rollback: "if @@trancount > 0 rollback" };
+/// xact_abort on, so an error rolls everything back; the rollback only when a transaction is still open.
+/// implicit_transactions off, since a run may have left it on: begin tran would then open two levels, and the commit
+/// close only one
+const TX: TxWords =
+    TxWords { begin: "set implicit_transactions off; set xact_abort on; begin tran", commit: "commit", rollback: "if @@trancount > 0 rollback" };
 
 /// The grid's changes in one transaction (xact_abort on): each statement must change exactly one row, or
 /// everything rolls back. DDL from the column editor only has to run. The count is the statement's own DONE,

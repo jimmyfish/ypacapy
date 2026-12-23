@@ -44,7 +44,8 @@ pub struct SOpen {
     /// the SSH tunnel every client dials through (T29), held as long as the pool can open clients
     tunnel: Option<Arc<Tunnel>>,
     wait: Duration,
-    /// last used last: a run picks up the client the previous run left (its session, its open transaction)
+    /// last used last: a run picks up the client the previous run left, with its session (temp tables, SET options). A
+    /// transaction never carries over: a run that leaves one open has its client closed (run.rs's run_on).
     idle: Idle<MsClient>,
     /// "SQL Server 2022 (16.0.4135.4)"
     pub server: String,

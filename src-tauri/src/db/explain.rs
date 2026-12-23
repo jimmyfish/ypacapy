@@ -3,9 +3,8 @@
 //! inside a transaction rolled back after, where the engine can roll it back. Either way it is a run like ⌘↵'s: the
 //! driver's own run, so the guard, Cancel, the statement timeout and History work as they do there.
 //!
-//! What the guard reads is the text sent. sqlparser reads `EXPLAIN (ANALYZE, …)` as a plan only and can't parse
-//! MariaDB's `ANALYZE FORMAT=JSON`, so where that reading misses the statement's writes, Explain asks about the
-//! statement itself first (`explain_in`): one ask either way, never two.
+//! What the guard reads is the text sent. sqlparser can't parse MariaDB's `ANALYZE FORMAT=JSON` or every EXPLAIN
+//! ANALYZE, so there the guard finds the statement's writes by its words (guard/read.rs `runs_under`).
 
 use std::ops::ControlFlow;
 

@@ -119,7 +119,7 @@ async fn runs_against_a_server() {
     let batches = guard::go_batches(script);
     assert_eq!(batches.len(), 2);
     let mut g = Gathered::new(vec![]);
-    run_batches(&mut cl, &batches, 100, &mut g).await.unwrap();
+    run_batches(&mut cl, &batches, 100, false, &mut g).await.unwrap();
     assert_eq!(g.col.sets.len(), 3);
     assert_eq!(g.col.sets[0].rows.len(), 2);
     assert_eq!(g.col.sets[1].rows[0][0].as_deref(), Some("2026-11-01 10:20:30.500"));
@@ -128,14 +128,14 @@ async fn runs_against_a_server() {
     // the cap cuts a set short, and attention stops the rest
     let mut g = Gathered::new(vec![]);
     let many = guard::go_batches("select top (5000) a.object_id from sys.all_objects a cross join sys.all_objects b");
-    run_batches(&mut cl, &many, 10, &mut g).await.unwrap();
+    run_batches(&mut cl, &many, 10, true, &mut g).await.unwrap();
     assert!(g.own.cut && g.col.sets[0].truncated && g.col.sets[0].rows.len() == 10);
     tokio::time::timeout(ATTENTION_WAIT, cl.cancel_query()).await.unwrap().unwrap();
     assert!(ping(&mut cl, Duration::from_secs(5)).await, "the client runs again after attention");
     // an error says where, in SQL Server's words
     let mut g = Gathered::new(vec![]);
     let bad = guard::go_batches("select 1\ngo\n\nselect * from dbo.no_such_table");
-    let e = run_batches(&mut cl, &bad, 10, &mut g).await.unwrap_err();
+    let e = run_batches(&mut cl, &bad, 10, false, &mut g).await.unwrap_err();
     let RunOutcome::Error(RunError { says, hint, .. }) = run_error(&e, &c, 1, &g.notes, bad.get(g.own.batch).map(|b| (g.own.batch, b)), bad.len()) else {
         panic!()
     };
@@ -152,7 +152,7 @@ async fn attention_stops_a_running_batch() {
     let mut g = Gathered::new(vec![]);
     let t = Instant::now();
     {
-        let fut = run_batches(&mut cl, &slow, 10, &mut g);
+        let fut = run_batches(&mut cl, &slow, 10, false, &mut g);
         tokio::pin!(fut);
         tokio::select! {
             _ = &mut fut => panic!("the batch should still be running"),
@@ -162,6 +162,52 @@ async fn attention_stops_a_running_batch() {
     assert!(tokio::time::timeout(ATTENTION_WAIT, cl.cancel_query()).await.unwrap().is_ok());
     assert!(t.elapsed() < Duration::from_secs(5), "stopped well before the 20 s wait");
     assert!(ping(&mut cl, Duration::from_secs(5)).await);
+}
+
+/// A set past the cap, in a run with more to do: it keeps `cap` rows, and the batch after it still runs
+#[tokio::test]
+#[ignore]
+async fn a_set_past_the_cap_doesnt_stop_the_batches_after_it() {
+    let c = conn();
+    let mut cl = dial(&config(&c, "", pw()), false, None, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let script = guard::go_batches("select top (5000) a.object_id from sys.all_objects a cross join sys.all_objects b\nprint 'same batch'\ngo\nselect 7 as n");
+    let mut g = Gathered::new(vec![]);
+    run_batches(&mut cl, &script, 10, false, &mut g).await.unwrap();
+    assert!(!g.own.cut, "nothing was left unread");
+    assert_eq!(g.col.sets.len(), 2);
+    assert!(g.col.sets[0].truncated && g.col.sets[0].rows.len() == 10);
+    assert!(!g.col.sets[1].truncated && g.col.sets[1].rows[0][0].as_deref() == Some("7"));
+    assert!(g.notes.iter().any(|n| n.kind == NoteKind::Print && n.text == "same batch"));
+}
+
+/// A run that leaves a transaction open: rolled back with its client, and a note says so when the run went through. The
+/// next lease has none open.
+#[tokio::test]
+#[ignore]
+async fn a_transaction_left_open_isnt_passed_on() {
+    let c = conn();
+    let cfg = config(&c, "", pw());
+    let first = dial(&cfg, false, None, Duration::from_secs(5)).await.expect("a SQL Server at YPACAPY_TEST_MSSQL");
+    let open = SOpen::new(cfg, false, None, Duration::from_secs(5), first, "SQL Server".into());
+    let big = "select top (5000) a.object_id from sys.all_objects a cross join sys.all_objects b";
+    // the text, whether a set past the cap ends the run, whether the run goes through, whether it gets the note
+    let runs = [
+        ("begin tran\nselect 1".to_string(), false, true, true),
+        ("set implicit_transactions on\ncreate table #left (a int)".into(), false, true, true),
+        ("use master\nbegin tran".into(), false, true, true),
+        (format!("begin tran\n{big}"), true, true, true),
+        ("begin tran\nselect * from dbo.no_such_table".into(), false, false, false),
+        ("begin tran\nselect 1\ncommit".into(), false, true, false),
+        (big.into(), true, true, false),
+    ];
+    for (sql, stop_at_cap, goes_through, noted) in runs {
+        let mut g = Gathered::new(vec![]);
+        let ran = run_on(&open, &guard::go_batches(&sql), 10, stop_at_cap, CancellationToken::new(), 30, &mut g).await;
+        assert_eq!(matches!(ran, Ok(None)), goes_through, "{sql}");
+        assert_eq!(g.notes.iter().any(|n| n.text == LEFT_OPEN), noted, "{sql}");
+        let mut next = open.lease().await.unwrap_or_else(|_| panic!("a client after: {sql}"));
+        assert_eq!(query_rows(&mut next, "select @@trancount", &[]).await.unwrap()[0][0].as_deref(), Some("0"), "{sql}");
+    }
 }
 
 /// dev/seed/mssql.sql through the console's own GO split: YPACAPY_TEST_MSSQL_SEED=1 to (re)build the database capy
@@ -176,7 +222,7 @@ async fn seed_script_runs() {
     let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/../dev/seed/mssql.sql")).unwrap();
     let batches = guard::go_batches(&text);
     let mut g = Gathered::new(vec![]);
-    if let Err(e) = run_batches(&mut cl, &batches, HARD_CAP, &mut g).await {
+    if let Err(e) = run_batches(&mut cl, &batches, HARD_CAP, false, &mut g).await {
         let b = &batches[g.own.batch];
         panic!("batch {} (line {}): {}\n{}", g.own.batch + 1, b.line, ms_err(&e), b.text);
     }

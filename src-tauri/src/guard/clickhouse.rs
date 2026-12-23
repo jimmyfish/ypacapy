@@ -26,10 +26,10 @@ pub(super) const LEAD: &[Lead] = &[
     lead(&["DESCRIBE|DESC|EXISTS|CHECK"], &[], Rows::Yes),
 ];
 
-/// ALTER TABLE t [ON CLUSTER c] DELETE WHERE … / UPDATE x = … WHERE …: a mutation
+/// ALTER TABLE t [ON CLUSTER c] DELETE [IN PARTITION p] WHERE … / UPDATE x = … [IN PARTITION p] WHERE …: a mutation
 fn mutation(s: &[Token], st: &mut Stmt) {
     let words: Vec<&Token> = top_level(s).map(|i| &s[i]).filter(|t| matches!(t, Token::Word(_))).collect();
-    if words.windows(2).any(|w| is_word(Some(w[0]), "DELETE") && is_word(Some(w[1]), "WHERE")) {
+    if words.windows(2).any(|w| is_word(Some(w[0]), "DELETE") && is_word(Some(w[1]), "WHERE|IN")) {
         st.kinds.insert(Kind::Delete);
     }
     if words.iter().any(|w| is_word(Some(w), "UPDATE")) {

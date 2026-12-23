@@ -122,8 +122,9 @@ export type Modal =
   | { kind: "quickopen"; actions?: boolean }
   /** Show DDL on a view or a routine (T28): its statement in a code dialog, read when it opens (DdlDialog.tsx) */
   | { kind: "ddl"; connId: string; database: string; schema: string; name: string; what: "view" | "routine" }
-  /** Import a CSV (T32) into a table that's there, from the file at path (CsvImport.tsx); its state stays in the dialog */
-  | { kind: "csvImport"; connId: string; schema: string; table: string; path: string }
+  /** Import a CSV (T32) into a table that's there, from the file at path (CsvImport.tsx); its state stays in the
+   *  dialog. database: the tree's, or the one a table tab's rows came from */
+  | { kind: "csvImport"; connId: string; database: string; schema: string; table: string; path: string }
   /** Export connections (ExportConns.tsx): ids, only these ticked (a group's or a card's menu), with title as the
    *  heading ("Export Production"); none: all ticked, "Export connections" */
   | { kind: "exportConns"; ids?: string[]; title?: string }
@@ -258,12 +259,14 @@ export interface State {
   openKey(key: string): void;
   /**
    * Redis, a folder's Delete all keys (asked first): every key in the db starting with prefix, read or not, behind
-   * the write guard, on the current connection. keys.deleting follows it; after, the keys that went leave the keys
+   * the write guard, on connId (the current connection unless given; the ask's approval names it, since another tab
+   * may be in front by then). keys.deleting follows it; after, the keys that went leave the keys
    * read (no rescan). Done: a toast; stopped or failed: keys.deleted, the sidebar's foot. One at a time per connection.
    */
-  deletePrefix(prefix: string, approval?: Approval): Promise<void>;
-  /** Stop on the current connection's running Delete all keys; it ends after the batch in flight */
-  stopDeletePrefix(): void;
+  deletePrefix(prefix: string, approval?: Approval, connId?: string | null): Promise<void>;
+  /** Stop on a connection's (the current one's unless given) running Delete all keys; it ends after the batch in
+   *  flight. Closing and Reconnect stop it too */
+  stopDeletePrefix(connId?: string | null): void;
   /** Elasticsearch: Show hidden, for hidden and system indices */
   setEsHidden(on: boolean): void;
   /** api.applyEdits (a grid's edits, a table's ALTERs, a CSV import): a thrown call is an error outcome, and a lost

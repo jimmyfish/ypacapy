@@ -78,6 +78,17 @@ fn use_and_allow_filtering() {
     assert_eq!(use_of(r#"use "MyShop""#).as_deref(), Some("MyShop"));
     assert_eq!(use_of("select * from used"), None);
     assert_eq!(use_of("use"), None);
+    // a comment after the name isn't part of it
+    assert_eq!(use_of("use ks /* x */").as_deref(), Some("ks"));
+    assert_eq!(use_of("use ks -- x").as_deref(), Some("ks"));
+    assert_eq!(use_of(r#"use "My Ks" // x"#).as_deref(), Some("My Ks"));
+    assert_eq!(use_of("use ks extra"), None);
+    // the run hands it the statement from its first word on, past the comments above it
+    let sql = "-- switch\nuse other; select 1";
+    let c = crate::guard::classify(sql, Engine::Cassandra);
+    let first = &sql[c.cuts[0].first..c.cuts[0].text.end];
+    assert_eq!(first, "use other");
+    assert_eq!(use_of(first).as_deref(), Some("other"));
     assert_eq!(with_allow_filtering("select * from orders where status = 'unpaid';\n"), "select * from orders where status = 'unpaid' allow filtering;");
     assert_eq!(
         with_allow_filtering("select * from orders where status = 'unpaid' limit 5"),

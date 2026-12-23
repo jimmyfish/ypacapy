@@ -79,9 +79,8 @@ export function ColumnEditor({ tab, conn }: { tab: TableTab; conn: Conn }) {
       });
     const apply = async (approval: Approval) => {
       setApplying(true);
-      const session = useStore.getState().sessions[conn.id];
       // Strict and locked (or a wrong passphrase): the ask opens again, with the reason
-      const out = await useStore.getState().applyEdits(conn.id, { database: session?.database, statements, approval, ddl: true, table: tab.table });
+      const out = await useStore.getState().applyEdits(conn.id, { database: tab.infoDatabase, statements, approval, ddl: true, table: tab.table });
       setApplying(false);
       if (out.kind === "ask") return open(out);
       const now = useStore.getState();

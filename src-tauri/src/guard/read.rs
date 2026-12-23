@@ -173,10 +173,14 @@ fn apply(r: &Lead, s: &[Token], g: &EngineGuard, st: &mut Stmt) {
 }
 
 /// The kinds of the statement an unparsed EXPLAIN ANALYZE (MariaDB's ANALYZE) runs: its INSERT, DELETE and UPDATE,
-/// and the engine's own writes (CockroachDB's UPSERT) wherever their words start
+/// the engine's own writes (CockroachDB's UPSERT) wherever their words start, and a REPLACE. A REPLACE before a ( is no
+/// write: it's the REPLACE() function, or DuckDB's * REPLACE (…).
 fn runs_under(s: &[Token], g: &EngineGuard, st: &mut Stmt) {
     scan(s, Scan::Writes, st);
     for i in (1..s.len()).filter(|&i| matches!(s[i], Token::Word(_))) {
+        if matches!(&s[i], Token::Word(w) if w.keyword == Keyword::REPLACE) && s.get(i + 1) != Some(&Token::LParen) {
+            st.kinds.insert(Kind::Replace);
+        }
         if let Some(r) = lead_of(g.lead, &s[i..]) {
             st.kinds.extend(r.kinds);
             if let Some(then) = r.then {

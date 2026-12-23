@@ -57,8 +57,7 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     }
   },
 
-  async deletePrefix(prefix, approval) {
-    const connId = get().currentId;
+  async deletePrefix(prefix, approval, connId = get().currentId) {
     const s = connId ? get().sessions[connId] : undefined;
     const conn = get().conns.find((c) => c.id === connId);
     if (!connId || !s?.keys || !conn || s.keys.deleting) return;
@@ -86,7 +85,7 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     }
     if (out.kind === "ask") {
       setKeys((k) => (ours(k) ? { deleting: undefined } : {}));
-      askGuard(get, out, conn.name, (a) => void get().deletePrefix(prefix, a), {
+      askGuard(get, out, conn.name, (a) => void get().deletePrefix(prefix, a, connId), {
         write: { help: `It deletes every key under ${prefix} on ${conn.name}.`, label: "Delete all keys", cmd: `UNLINK ${prefix}*` },
       });
       return;
@@ -112,8 +111,7 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     if (get().side === "history") void get().loadHistory();
   },
 
-  stopDeletePrefix() {
-    const id = get().currentId;
+  stopDeletePrefix(id = get().currentId) {
     const run = id ? get().sessions[id]?.keys?.deleting : undefined;
     if (run) void api.cancelQuery(run.runId);
   },

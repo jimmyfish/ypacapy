@@ -71,6 +71,8 @@ function ReadProgress({ runId }: { runId?: string }) {
  */
 function useEditTarget(tab: QueryTab, shown: ResultSet | undefined): EditTarget | string | null {
   const { conn, session } = useCurrent();
+  // where the run was sent, not where the session is now: an unqualified table is the one the rows came from
+  const on = { database: tab.run.database ?? session?.database ?? "", schema: tab.run.schema ?? session?.schema ?? "" };
   const src = (() => {
     if (!conn || !session || !shown) return "";
     if (!tab.run.sql) return "Run the query again to edit its rows.";
@@ -78,7 +80,7 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined): EditTarget 
     if (!shown.statement) return "Could not tell which statement gave these rows.";
     const s = sourceOf(shown.statement, conn.engine);
     if (typeof s === "string") return s;
-    const schema = s.schema ?? homeSchema(conn.engine, session);
+    const schema = s.schema ?? homeSchema(conn.engine, { ...session, ...on });
     return { ...s, schema };
   })();
   const lookup = typeof src === "object" ? `${tab.run.runId}|${src.schema}|${src.table}` : "";
@@ -87,7 +89,7 @@ function useEditTarget(tab: QueryTab, shown: ResultSet | undefined): EditTarget 
   useEffect(() => {
     if (!lookup || typeof src !== "object" || !conn || !session) return;
     let live = true;
-    api.tableInfo(conn.id, session.database, src.schema, src.table).then(
+    api.tableInfo(conn.id, on.database, src.schema, src.table).then(
       (info) => live && setCols({ lookup, cols: info.columns }),
       (e) => live && setCols({ lookup, err: errText(e) }),
     );
@@ -321,7 +323,7 @@ export function QueryResults({ tab, onFold, onExplain }: { tab: QueryTab; onFold
     ) : undefined;
   const target = useEditTarget(tab, words.editable ? shown : undefined);
   // grid editing on one table's rows only, not on documents, replies or responses
-  const edit: GridEdit | undefined = conn && session && shown && words.editable ? { target, connId: conn.id, connName: conn.name, database: session.database, tabId: tab.id, setIdx: shownIdx, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
+  const edit: GridEdit | undefined = conn && session && shown && words.editable ? { target, connId: conn.id, connName: conn.name, database: tab.run.database ?? session.database, tabId: tab.id, setIdx: shownIdx, onSaved: (rs) => st.replaceSet(tab.id, shownIdx, rs) } : undefined;
   const views = words.views;
   // the JSON | Table | Response (or Raw) picker; nothing on SQL. A reply with no documents has no JSON view
   const asSeg = views && <ShowAs as={as} onAs={setAs} label={views.label} lead={views.lead} views={views.items.filter((x) => x.as !== "json" || !rest || restDocs)} />;
@@ -411,7 +413,6 @@ export function QueryResults({ tab, onFold, onExplain }: { tab: QueryTab; onFold
           ),
         }}
         reread={again}
-        reconnected={() => void st.run(tab.id)}
         again={words.again}
         againHint={
           <span className="es-hint">

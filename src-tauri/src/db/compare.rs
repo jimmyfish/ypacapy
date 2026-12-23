@@ -155,11 +155,8 @@ async fn read(state: &DbState, conn: &Conn, database: &str, schema: &str, job: J
     let read_ddl = |target: DdlTarget| async move { d.ddl(state, conn, database, schema, &target).await.map(|x| ddl_body(&x.text)) };
     Ok(match job {
         Job::Table(name, kind) => {
-            let (info, ddl) = tokio::try_join!(
-                d.table_info(state, conn, database, schema, &name),
-                read_ddl(DdlTarget::Table { name: name.clone() }),
-            )
-            .map_err(|e| failed(&name, e))?;
+            let (info, ddl) = tokio::try_join!(d.table_info(state, conn, database, schema, &name), read_ddl(DdlTarget::Table { name: name.clone() }),)
+                .map_err(|e| failed(&name, e))?;
             Got::Table(SnapTable { name, kind, info, ddl })
         }
         Job::View(name, kind) => {

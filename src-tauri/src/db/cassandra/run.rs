@@ -14,18 +14,34 @@ use super::errors::CDb;
 use super::values::rows_of;
 use super::*;
 
-/// `USE ks` (or `use "Ks"`): the keyspace as Cassandra names it
+/// `USE ks` (or `use "Ks"`), maybe with a comment after it: the keyspace as Cassandra names it. `sql` starts at the
+/// statement's first word (Cut::first), past any comment before it.
 pub(super) fn use_of(sql: &str) -> Option<String> {
     let t = sql.trim().trim_end_matches(';').trim();
     let (head, rest) = t.split_at(t.find(char::is_whitespace)?);
     if !head.eq_ignore_ascii_case("use") {
         return None;
     }
-    let ks = rest.trim();
-    if let Some(q) = ks.strip_prefix('"').and_then(|k| k.strip_suffix('"')) {
-        return Some(q.replace("\"\"", "\""));
-    }
-    (!ks.is_empty() && ks.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')).then(|| ks.to_ascii_lowercase())
+    let ks = rest.trim_start();
+    let (name, after) = match ks.strip_prefix('"') {
+        Some(q) => {
+            // the closing quote is the first one that isn't half of a doubled pair
+            let mut end = q.find('"')?;
+            while q[end + 1..].starts_with('"') {
+                end += 2 + q[end + 2..].find('"')?;
+            }
+            (q[..end].replace("\"\"", "\""), &q[end + 1..])
+        }
+        None => {
+            let end = ks.find(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).unwrap_or(ks.len());
+            if end == 0 {
+                return None;
+            }
+            (ks[..end].to_ascii_lowercase(), &ks[end..])
+        }
+    };
+    let after = after.trim_start();
+    (after.is_empty() || ["--", "//", "/*"].iter().any(|c| after.starts_with(c))).then_some(name)
 }
 
 /// The statement with ALLOW FILTERING added at its end, where CQL wants it
@@ -110,8 +126,10 @@ pub(super) async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunO
 /// run's offset; the rest read up to HARD_CAP rows.
 async fn run_on(o: &COpen, run: &SqlRun<'_>, paged: bool, token: CancellationToken, g: &mut Gathered) -> Ran<Failed<CErr>> {
     let mut ks = run.database.clone();
-    for sql in run.c.cut_texts(&run.text) {
-        if let Some(to) = use_of(sql) {
+    for cut in run.c.cuts.iter().filter(|c| !c.text.is_empty()) {
+        let sql = &run.text[cut.text.clone()];
+        // read past a comment before it: a USE that was sent would switch the kept session's keyspace for every tab
+        if let Some(to) = use_of(&run.text[cut.first..cut.text.end]) {
             match race(o.session(&to), &token, run.timeout_s).await {
                 Ok(r) => r?,
                 Err(stop) => return Ok(Some(stop)),

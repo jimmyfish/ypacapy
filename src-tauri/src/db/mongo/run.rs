@@ -19,7 +19,7 @@ pub async fn run(req: RunRequest, conn: Conn, cx: Ctx<'_>) -> Result<RunOutcome,
 struct MongoSteps;
 
 /// What the call runs on: its database and the run's limits, the text as typed (its console history entry), and
-/// whether no server answered it (the lost box says so)
+/// whether no server answered it and whether it writes (the lost box says so)
 struct Session {
     db: Database,
     row_limit: usize,
@@ -27,6 +27,7 @@ struct Session {
     max_time: Duration,
     text: String,
     no_server: bool,
+    write: bool,
 }
 
 /// Why a call didn't run: an argument Capy can't pass, or the server's error
@@ -70,6 +71,7 @@ impl Steps for MongoSteps {
             max_time: max_time(begun.timeout_s()),
             text: req.sql.trim().to_string(),
             no_server: false,
+            write: false,
         })
     }
     /// Console history: the text as typed, one entry. A call Capy refuses is refused synchronously by `plan()` before
@@ -82,6 +84,7 @@ impl Steps for MongoSteps {
                 Fault::Stopped(Why::Timeout)
             } else if lost(&e) {
                 s.no_server = no_server(&e);
+                s.write = write;
                 Fault::Lost(said(&e))
             } else {
                 Fault::Server(Refusal::Mongo(e))
@@ -89,7 +92,7 @@ impl Steps for MongoSteps {
         })
     }
     fn lost(session: Option<&Session>, conn: &Conn, message: String, _ran: Option<String>) -> RunError {
-        lost_box(conn, message, session.is_some_and(|s| s.no_server))
+        lost_box(conn, message, session.is_some_and(|s| s.no_server), session.is_some_and(|s| s.write))
     }
     async fn refused(_open: &MOpen, _sql: &str, _cmd: &Command, refusal: Refusal, _ran: Option<String>) -> Ended {
         match refusal {
@@ -139,9 +142,10 @@ fn no_server(e: &MError) -> bool {
 }
 
 /// A call that lost the connection (the driver's words): "No server answered for …" when no server was found for it,
-/// else "Lost the connection to …"
-fn lost_box(conn: &Conn, message: String, no_server: bool) -> RunError {
-    let gone = RunError::connection_lost(conn, message, "Nothing was changed.".into(), 0);
+/// else "Lost the connection to …". A `write` that found its server may have reached it before the answer was lost.
+fn lost_box(conn: &Conn, message: String, no_server: bool, write: bool) -> RunError {
+    let hint = if write && !no_server { "MongoDB stopped answering while the call ran. A write may still have landed." } else { "Nothing was changed." };
+    let gone = RunError::connection_lost(conn, message, hint.into(), 0);
     if no_server {
         return RunError { title: format!("No server answered for {}", conn.name), ..gone };
     }
@@ -211,7 +215,7 @@ pub(super) async fn mongo_find_in(req: FindRequest, state: State<'_, DbState>, s
         Err(stop) => RunOutcome::cancelled(ms, stop),
         Ok(Err(e)) if timed_out(&e) => RunOutcome::cancelled(ms, Stop::new(Why::Timeout)),
         // dropped by settle, for the heartbeat to open again
-        Ok(Err(e)) if lost(&e) => RunOutcome::Error(RunError { ms, ..lost_box(&conn, said(&e), no_server(&e)) }),
+        Ok(Err(e)) if lost(&e) => RunOutcome::Error(RunError { ms, ..lost_box(&conn, said(&e), no_server(&e), false) }),
         Ok(Err(e)) => RunOutcome::Error(RunError { ms, ..server_box(&e) }),
         Ok(Ok((docs, cut))) => RunOutcome::Done(RunDone {
             messages: vec![format!("{} returned", plural_docs(docs.len() as u64)).into()],

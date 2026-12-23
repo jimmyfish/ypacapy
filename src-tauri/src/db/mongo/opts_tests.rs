@@ -118,3 +118,28 @@ async fn aggregate_options_are_sent_or_refused() {
     let src = "db.opts.aggregate([{ $match: {} }], { hint: \"_id_\" })";
     applied_or_refused(src, sent(src).await, "aggregate", "hint", |v| v.as_str() == Some("_id_"));
 }
+
+// ---------- options Capy doesn't pass on ----------
+
+#[test]
+fn an_option_that_isnt_passed_is_refused() {
+    let planned = |sql: &str| plan(&super::shell::parse_command(sql).unwrap(), 0, 0, Duration::ZERO).map(|_| ());
+    for (sql, says) in [
+        ("db.t.deleteMany({ a: 1 }, { collation: { locale: 'en' } })", "Capy doesn't pass the option collation to deleteMany() yet"),
+        ("db.t.insertMany([{ a: 1 }], { ordered: false })", "Capy doesn't pass the option ordered to insertMany() yet"),
+        ("db.t.countDocuments({}, { limit: 5 })", "Capy doesn't pass the option limit to countDocuments() yet"),
+        ("db.t.updateOne({ a: 1 }, { $set: { a: 2 } }, {}, 1)", "updateOne() takes at most 3 arguments; Capy doesn't pass the rest"),
+    ] {
+        assert_eq!(planned(sql).unwrap_err(), says, "{sql}");
+    }
+    for sql in [
+        "db.t.deleteMany({ a: 1 })",
+        "db.t.insertMany([{ a: 1 }], {})",
+        "db.t.findOne({ a: 1 }, { a: 1 })",
+        "db.t.distinct('a', {})",
+        "db.t.getIndexes()",
+        "db.t.stats()",
+    ] {
+        planned(sql).unwrap_or_else(|e| panic!("{sql}: {e}"));
+    }
+}

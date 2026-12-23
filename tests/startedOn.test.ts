@@ -26,7 +26,7 @@ const { emptySession } = await import("../src/store/kit");
 
 const DONE: RunOutcome = { kind: "done", sets: [], messages: [], ms: 3, affected: null, ddl: false, lastIsQuery: true, server: "", limit: null };
 const ASK: PrefixOutcome = { kind: "ask", kinds: ["delete"], level: "low", touchId: false, unreadable: false, error: null, final: true };
-const GONE: PrefixOutcome = { kind: "done", gone: 1, total: 0, deleted: ["cart:1"], stopped: false, error: null };
+const GONE: PrefixOutcome = { kind: "done", gone: 1, total: 0, deleted: ["cart:1"], stopped: false, error: null, lost: false };
 
 const st = () => useStore.getState();
 const tab = () => st().sessions.c1.tabs[0];
@@ -166,5 +166,33 @@ describe("refreshTree and a table tab's DDL", () => {
     await st().compareToConsole("cmp", "CREATE TABLE `carts` (`id` int);");
     expect(st().sessions.c1.database).toBe("shop_prod");
     expect(st().sessions.c1.tabs.at(-1)).toMatchObject({ kind: "query", sql: "CREATE TABLE `carts` (`id` int);" });
+  });
+
+  test("reconnect: after one that failed, the next still opens the database the session was on", async () => {
+    seed("postgres", { database: "shop_staging", info: { database: "shop_staging", databases: [], schemas: ["public"], defaultSchema: "public" } });
+    answers.open_connection = () => Promise.reject(new Error("no answer"));
+    await st().reconnect("c1");
+    await st().reconnect("c1");
+    await st().reconnect("c1");
+    expect(callsOf("open_connection").map((c) => c.args.database)).toEqual(["shop_staging", "shop_staging", "shop_staging"]);
+  });
+
+  test("scanKeys more: a key deleted while it reads doesn't come back", async () => {
+    const key = (k: string) => ({ key: k, type: "string" });
+    seed("redis", { keys: { state: "loaded", keys: [key("a"), key("b")], cursor: "7", total: 3, pattern: "", readAt: 1 } });
+    answers.redis_scan = () => {
+      const s = st().sessions.c1;
+      useStore.setState({ sessions: { ...st().sessions, c1: { ...s, keys: { ...s.keys, keys: [key("b")] } } } as never });
+      return { keys: [key("c")], cursor: "0", total: 2 };
+    };
+    await st().scanKeys({ more: true });
+    expect(st().sessions.c1.keys?.keys.map((k) => k.key)).toEqual(["b", "c"]);
+  });
+
+  test("deletePrefix: a connection lost on the way marks the session disconnected", async () => {
+    seed("redis", { keys: { state: "loaded", keys: [], cursor: "0", total: 0, pattern: "", readAt: 1 } });
+    answers.redis_delete_prefix = () => ({ ...GONE, total: -1, error: "broken pipe", lost: true });
+    await st().deletePrefix("cart:");
+    expect(st().sessions.c1.link).toBe("disconnected");
   });
 });

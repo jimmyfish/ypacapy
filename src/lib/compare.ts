@@ -159,6 +159,8 @@ interface Ctx {
   schema: string;
   names: { from: string; to: string };
   changes: CmpChange[];
+  /** From's schema as its catalog names it (a key's target says it) */
+  fromSchema: string;
   /** tables only From has: a key or index pointing at one needs its create */
   newTables: Set<string>;
   fromTables: Set<string>;
@@ -263,8 +265,9 @@ function compareTable(cx: Ctx, f: SnapTable, t: SnapTable): CmpObject | null {
   const q = (n: string) => quoteIdent(engine, n);
   const dropFk = (n: string) => `ALTER TABLE ${qt} DROP ${my ? "FOREIGN KEY" : "CONSTRAINT"} ${q(n)};`;
   const makeFk = (k: TableKey) => {
-    // a key to a table in the compared schema points at To's copy of it (the schemas may be named differently)
-    const ts = cx.fromTables.has(k.target.table) ? schema : k.target.schema;
+    // a key to a table in the compared schema points at To's copy of it (the schemas may be named differently); one to
+    // another schema (auth.users) stays there, whatever tables share the name
+    const ts = cx.fromTables.has(k.target.table) && (!k.target.schema || k.target.schema === cx.fromSchema) ? schema : k.target.schema;
     return `ALTER TABLE ${qt} ADD CONSTRAINT ${q(k.name)}\n  FOREIGN KEY (${k.from.map(q).join(", ")}) REFERENCES ${qualified(engine, ts, k.target.table)} (${k.target.columns.map(q).join(", ")})${noAction(k.onDelete) ? "" : ` ON DELETE ${k.onDelete.toUpperCase()}`};`;
   };
   const fk = byName(fi.foreignKeys), tk = byName(ti.foreignKeys);
@@ -522,7 +525,7 @@ const hhmm = (d = new Date()) => `${String(d.getHours()).padStart(2, "0")}:${Str
 export function compareSnapshots(engine: Engine, schema: string, source: SchemaSnapshot, to: SchemaSnapshot, names: { from: string; to: string }, fromSchema = schema): CompareResult {
   const from = fromSchema === schema ? source : respell(engine, source, fromSchema, to, schema);
   const ft = byName(from.tables), tt = byName(to.tables);
-  const cx: Ctx = { engine, schema, names, changes: [], newTables: new Set(from.tables.filter((t) => !tt.has(t.name)).map((t) => t.name)), fromTables: new Set(ft.keys()) };
+  const cx: Ctx = { engine, schema, fromSchema, names, changes: [], newTables: new Set(from.tables.filter((t) => !tt.has(t.name)).map((t) => t.name)), fromTables: new Set(ft.keys()) };
   const objects: CmpObject[] = [];
   const same: CompareResult["same"] = [];
 

@@ -100,7 +100,7 @@ export type PrefixDelete = { connId: string; runId: string; prefix: string; know
 
 /** The guard's ask, or what went: gone counts every key deleted, deleted lists them; total is DBSIZE read after (-1
  *  when it couldn't be). stopped: Stop ended it; error: Redis's own words for what ended it */
-export type PrefixOutcome = Ask | { kind: "done"; gone: number; total: number; deleted: string[]; stopped: boolean; error: string | null };
+export type PrefixOutcome = Ask | { kind: "done"; gone: number; total: number; deleted: string[]; stopped: boolean; error: string | null; lost: boolean };
 
 /** redis:prefix-progress, after each batch: steps SCAN calls of count keys each, out of DBSIZE total */
 export type PrefixProgress = { runId: string; gone: number; steps: number; count: number; total: number };

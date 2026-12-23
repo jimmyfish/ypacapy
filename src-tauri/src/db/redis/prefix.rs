@@ -48,6 +48,8 @@ pub enum PrefixOutcome {
         stopped: bool,
         /// Redis's own words when an error ended it (NOPERM, READONLY, lost connection)
         error: Option<String>,
+        /// the error was a lost connection: the tab says Disconnected and offers Reconnect
+        lost: bool,
     },
 }
 
@@ -151,7 +153,7 @@ pub(super) async fn delete(mut req: PrefixDelete, app: &AppHandle, cx: Ctx<'_>) 
             if e.lost {
                 cx.db.lose(&conn);
             }
-            let out = PrefixOutcome::Done { gone: 0, total: -1, deleted: vec![], stopped: false, error: Some(e.message) };
+            let out = PrefixOutcome::Done { gone: 0, total: -1, deleted: vec![], stopped: false, error: Some(e.message), lost: e.lost };
             (out, conn.database.clone().unwrap_or_default())
         }
     };
@@ -233,7 +235,7 @@ async fn sweep(open: &ROpen, conn: &Conn, req: &PrefixDelete, app: &AppHandle, c
     } else {
         dbsize(&mut c, wait).await
     };
-    PrefixOutcome::Done { gone: p.gone, total, deleted, stopped, error }
+    PrefixOutcome::Done { gone: p.gone, total, deleted, stopped, error, lost: gone_conn }
 }
 
 /// One batch in one UNLINK, its reply how many went; DEL for it and every later one when the server has no UNLINK.

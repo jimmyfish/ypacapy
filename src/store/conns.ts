@@ -41,12 +41,15 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     return next;
   };
 
+  /** it was open before (it knows its database), also after a Reconnect that failed, whose session has no info */
+  const wasOpen = (s: Session | undefined): s is Session => !!(s?.info || s?.database);
+
   /** initial session stub while a connection is opening or reconnecting */
   const openingStub = (existing: Session | undefined): Session => {
     // a tab opening is Connecting; one that was open before (Reconnect, or a retry after a drop) is Reconnecting
-    const link: Link = existing?.info ? "reconnecting" : "connecting";
+    const link: Link = wasOpen(existing) ? "reconnecting" : "connecting";
     // reconnecting, the tree stays on screen meanwhile: back on the same database it's kept and merged below
-    const kept = existing?.info ? { database: existing.database, tree: existing.tree, expanded: existing.expanded } : {};
+    const kept = wasOpen(existing) ? { database: existing.database, tree: existing.tree, expanded: existing.expanded } : {};
     return { ...emptySession(), ...kept, tabs: existing?.tabs ?? [], activeTabId: existing?.activeTabId ?? null, diagrams: existing?.diagrams, link, downAt: existing?.downAt };
   };
 
@@ -62,7 +65,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
     const opensConsole = readsOf(id).console;
     try {
       // a session that was open comes back on the database it was switched to (a re-run after it goes there too)
-      const info = await api.openConnection(id, existing?.info && !fresh ? existing.database || undefined : undefined);
+      const info = await api.openConnection(id, wasOpen(existing) && !fresh ? existing.database || undefined : undefined);
       if (openEpochs.get(id) !== epoch) {
         if (!get().sessions[id]) void api.closeConnection(id).catch(() => {});
         return;
@@ -70,7 +73,7 @@ export const connActions = ({ get, set, patchSession, readsOf, loadTree, dropTab
       const schema = info.defaultSchema;
       // a reconnect back on the database it had keeps its tree and what's unfolded; a first open or another
       // database starts over
-      const same = !!existing?.info && info.database === existing.database;
+      const same = wasOpen(existing) && info.database === existing.database;
       patchSession(id, (s) => ({
         status: "open",
         error: undefined,

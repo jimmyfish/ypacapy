@@ -68,7 +68,7 @@ fn other_errors_dont_fall_back() {
 fn history_keeps_the_keys_gone_even_when_stopped_or_failed() {
     let conn = crate::db::tests::conn(Engine::Redis);
     let row = |stopped, error: Option<&str>| {
-        let out = PrefixOutcome::Done { gone: 40, total: 2, deleted: vec![], stopped, error: error.map(Into::into) };
+        let out = PrefixOutcome::Done { gone: 40, total: 2, deleted: vec![], stopped, error: error.map(Into::into), lost: false };
         let e = history_entry(&conn, "0".into(), line("cart:"), 1, 5, &out).unwrap();
         assert_eq!((e.sql.as_str(), e.database.as_str(), e.rows), ("UNLINK cart:*", "0", Some(40)));
         (e.status, e.error)

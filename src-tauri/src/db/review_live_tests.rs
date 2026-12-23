@@ -122,6 +122,21 @@ async fn review_live_left_open_postgres() {
     left_open_on(&open_on(Engine::Postgres, 2).await, "begin").await;
 }
 
+/// The schema a run was sent with goes with it: the one connection's next use has the server's own search_path
+#[tokio::test]
+#[ignore]
+async fn review_live_search_path_is_put_back_postgres() {
+    let o = open_on(Engine::Postgres, 1).await;
+    let path = async || catalog(&o.pool, "show search_path", &[]).await.unwrap()[0][0].clone();
+    let own = path().await;
+    let mut g = Gathered::new(vec![]);
+    let ran = execute_into(&o, Some("pg_catalog"), "show search_path", 10, true, CancellationToken::new(), 10, &mut g).await.unwrap();
+    assert!(ran.is_none());
+    assert!(!g.notes.iter().any(|n| n.text == LEFT_OPEN));
+    assert_eq!(g.col.sets[0].rows[0][0].as_deref(), Some("pg_catalog"), "the run has its tab's schema");
+    assert_eq!(path().await, own);
+}
+
 #[tokio::test]
 #[ignore]
 async fn review_live_left_open_cockroach() {

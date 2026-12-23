@@ -76,6 +76,11 @@ impl Args<'_> {
             _ => Err(format!("{}() needs a whole number", self.method)),
         }
     }
+    /// Argument `i` is options and Capy passes none of them: one given is an error, never dropped quietly
+    fn no_opts(&self, i: usize) -> Result<(), String> {
+        take_opts(&self.opt_doc(i, "its options")?, &[], self.method)?;
+        self.none_after(i + 1)
+    }
     fn none_after(&self, n: usize) -> Result<(), String> {
         if self.args.len() > n {
             return Err(format!("{}() takes at most {n} argument{}; Capy doesn't pass the rest", self.method, if n == 1 { "" } else { "s" }));
@@ -424,6 +429,11 @@ fn plan_aggregate(cmd: &Command, a: &Args<'_>, coll: String, row_limit: usize, o
 }
 
 fn plan_read(a: &Args<'_>, coll: String, r: Read, max_time: Duration) -> Result<Plan, String> {
+    a.no_opts(match r {
+        Read::FindOne | Read::Distinct => 2,
+        Read::CountDocuments => 1,
+        Read::EstimatedDocumentCount | Read::GetIndexes | Read::Stats => 0,
+    })?;
     Ok(match r {
         Read::FindOne => Plan::FindOne { coll, filter: a.doc(0, "the filter")?, projection: a.opt_doc(1, "the projection")?, max_time },
         Read::CountDocuments => Plan::Count { coll, filter: a.doc(0, "the filter")?, hint: None, max_time },
@@ -435,6 +445,10 @@ fn plan_read(a: &Args<'_>, coll: String, r: Read, max_time: Duration) -> Result<
 }
 
 fn plan_write(a: &Args<'_>, coll: String, w: Write) -> Result<Plan, String> {
+    match w {
+        Write::InsertOne | Write::InsertMany | Write::DeleteOne | Write::DeleteMany => a.no_opts(1)?,
+        Write::UpdateOne | Write::UpdateMany | Write::ReplaceOne => a.none_after(3)?,
+    }
     Ok(match w {
         Write::InsertOne => Plan::InsertOne { coll, doc: a.need_doc(0, "the document")? },
         Write::InsertMany => {
@@ -468,6 +482,7 @@ fn plan_write(a: &Args<'_>, coll: String, w: Write) -> Result<Plan, String> {
 fn plan_modify(a: &Args<'_>, coll: String, m: Modify, max_time: Duration) -> Result<Plan, String> {
     let filter = a.need_doc(0, "the filter")?;
     let at = if m == Modify::Delete { 1 } else { 2 };
+    a.none_after(at + 1)?;
     let opts = a.opt_doc(at, "its options").and_then(|o| take_opts(&o, &["upsert", "sort", "projection", "returnDocument", "returnNewDocument"], a.method))?;
     let after = opts.get_str("returnDocument").is_ok_and(|v| v == "after") || is_true(&opts, "returnNewDocument");
     let ret = if after { ReturnDocument::After } else { ReturnDocument::Before };

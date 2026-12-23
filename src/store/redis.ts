@@ -2,7 +2,7 @@ import { api, errText, listenPrefixProgress } from "../lib/api";
 import { family } from "../lib/engines";
 import { keysToScan, redisType } from "../lib/rediscli";
 import type { Ask, Engine, KeyTab, PrefixOutcome, RedisKeys } from "../types";
-import { askGuard, failed, isKind, readDone, uid } from "./kit";
+import { askGuard, failed, isKind, lostLink, readDone, uid } from "./kit";
 import type { TreeReads } from "./families";
 import type { AskAlt, Ctx, State } from "./types";
 
@@ -47,13 +47,15 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
       const page = await api.redisScan(id, more ? prev.cursor : "0", pattern || undefined);
       // a newer read (Refresh, another pattern) started meanwhile: that one wins
       if (scanTokens.get(id) !== token || !get().sessions[id]) return;
-      const seen = new Set(prev.keys.map((k) => k.key));
-      const keys = [...prev.keys, ...page.keys.filter((k) => !seen.has(k.key))];
+      // the keys as they are now, not as they were when it asked: some may have been deleted meanwhile
+      const had = get().sessions[id].keys?.keys ?? [];
+      const seen = new Set(had.map((k) => k.key));
+      const keys = [...had, ...page.keys.filter((k) => !seen.has(k.key))];
       patchSession(id, (x) => ({ keys: { state: "loaded", keys, cursor: page.cursor, total: page.total, pattern, readAt: Date.now(), ...carried(x.keys, more) } }));
     } catch (e) {
       markLost(id, e);
       if (scanTokens.get(id) !== token) return;
-      patchSession(id, (x) => ({ keys: { ...prev, ...carried(x.keys, more), pattern, state: "error", error: errText(e) } }));
+      patchSession(id, (x) => ({ keys: { ...prev, keys: x.keys?.keys ?? [], ...carried(x.keys, more), pattern, state: "error", error: errText(e) } }));
     }
   },
 
@@ -92,6 +94,7 @@ export const redisActions = ({ get, patchSession, sessionOfTab, tabOf, patchTab,
     }
     const done = out;
     const complete = !done.stopped && !done.error;
+    if (done.lost) patchSession(connId, (x) => lostLink(x));
     // a complete run took every key under the prefix, read or not; a cut-short one only those it lists
     const listed = new Set(done.deleted);
     const went = (key: string) => (complete ? key.startsWith(prefix) : listed.has(key));

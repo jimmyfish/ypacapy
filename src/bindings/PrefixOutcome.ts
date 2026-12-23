@@ -17,4 +17,8 @@ stopped: boolean,
 /**
  * Redis's own words when an error ended it (NOPERM, READONLY, lost connection)
  */
-error: string | null, };
+error: string | null, 
+/**
+ * the error was a lost connection: the tab says Disconnected and offers Reconnect
+ */
+lost: boolean, };

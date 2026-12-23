@@ -171,7 +171,8 @@ pub(in crate::db) trait RawExec: Send {
     fn run<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<(), sqlx::Error>>;
     /// rows the statement(s) changed
     fn changed<'c>(&'c mut self, sql: &'c str) -> BoxFuture<'c, Result<u64, sqlx::Error>>;
-    /// the session is still inside a transaction (a run's begin with no commit)
+    /// the session is still inside a transaction (a run's begin with no commit); PostgreSQL's search_path is reset on the
+    /// way
     fn left_open(&mut self) -> BoxFuture<'_, Result<bool, sqlx::Error>>;
 }
 macro_rules! impl_raw {
@@ -220,23 +221,34 @@ macro_rules! impl_raw {
         }
     };
 }
-impl_raw!(sqlx::PgConnection, PgRow, PgQueryResult, status_open);
-impl_raw!(sqlx::MySqlConnection, MySqlRow, MySqlQueryResult, status_open);
+impl_raw!(sqlx::PgConnection, PgRow, PgQueryResult, pg_open);
+impl_raw!(sqlx::MySqlConnection, MySqlRow, MySqlQueryResult, my_open);
 impl_raw!(sqlx::SqliteConnection, SqliteRow, SqliteQueryResult, lite_open);
 
 /// PostgreSQL (CockroachDB, Supabase) and MySQL (MariaDB): the server tells the driver after every statement whether
 /// its session is in a transaction (ReadyForQuery's status, the OK packet's SERVER_STATUS_IN_TRANS), and sqlx only
 /// lets that out through begin_with, which runs its statement and fails with BeginFailed when that leaves no
-/// transaction open. `select 1` changes nothing either way. Its own Transaction, when there is one, is dropped here:
-/// the caller closes the connection.
-fn status_open<C: sqlx::Connection>(c: &mut C) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+/// transaction open. `sql` is that statement. Its own Transaction, when there is one, is dropped here: the caller closes
+/// the connection.
+fn status_open<'c, C: sqlx::Connection>(c: &'c mut C, sql: &'static str) -> BoxFuture<'c, Result<bool, sqlx::Error>> {
     Box::pin(async move {
-        match c.begin_with("select 1").await {
+        match c.begin_with(sql).await {
             Ok(_) => Ok(true),
             Err(sqlx::Error::BeginFailed) => Ok(false),
             Err(e) => Err(e),
         }
     })
+}
+
+/// PostgreSQL's: the statement also puts back the search_path the run set for its tab, since the pool hands the
+/// connection to catalog reads next, and what format_type and pg_get_expr leave out of a name depends on it
+fn pg_open(c: &mut sqlx::PgConnection) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+    status_open(c, "reset search_path")
+}
+
+/// MySQL's: `select 1` changes nothing
+fn my_open(c: &mut sqlx::MySqlConnection) -> BoxFuture<'_, Result<bool, sqlx::Error>> {
+    status_open(c, "select 1")
 }
 
 /// SQLite: sqlx keeps its autocommit reading to itself, and its begin_with would count a transaction that isn't

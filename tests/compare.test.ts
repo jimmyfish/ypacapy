@@ -344,6 +344,14 @@ describe("From's schema respelled as To's", () => {
   const open = (schema: string) => ({ name: "open_items", ddl: `create view ${schema}.open_items as\n select i.id\n from ${schema}.items i;` });
   const count = (schema: string) => ({ name: "item_count", ddl: `create function ${schema}.item_count() returns bigint language sql as $$\n select count(*) from ${schema}.items\n$$;` });
 
+  test("a new key to another schema's table stays there, though this one has a table of that name", () => {
+    const users = (schema: string) => table("users", [col("id", "uuid", false, null, true)], `create table ${schema}.users (\n  id uuid not null,\n  primary key (id)\n);`);
+    const profiles = (schema: string, keys: TableKey[]) => table("profiles", [col("id", "uuid", false, null, true)], `create table ${schema}.profiles (\n  id uuid not null,\n  primary key (id)\n);`, { foreignKeys: keys });
+    const key = (schema: string) => cmp({ tables: [users("staging"), profiles("staging", [fk("p_fk", ["id"], schema, "users", ["id"])])] }, { tables: [users("public"), profiles("public", [])] });
+    expect(sqlOf(key("auth"), "profiles:fk:p_fk")).toContain(`REFERENCES "auth"."users" ("id")`);
+    expect(sqlOf(key("staging"), "profiles:fk:p_fk")).toContain(`REFERENCES "public"."users" ("id")`);
+  });
+
   test("a new table: its name, its key's target and its sequence", () => {
     const sql = sqlOf(cmp({ tables: [items("staging")] }), "items:table");
     expect(sql).toContain("create table public.items (");

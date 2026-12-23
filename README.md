@@ -28,7 +28,7 @@ Everything's on the [latest release](https://github.com/jimmyfish/ypacapy/releas
 xattr -cr /Applications/ypacapy.app
 ```
 
-Windows and Linux builds are paused for now: 0.1.7 and 0.1.8 are macOS only, so take those from [0.1.6](https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6).
+Windows and Linux builds are paused for now: 0.1.7 to 0.1.9 are macOS only, so take those from [0.1.6](https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6).
 
 **Windows** (x64 or Arm64). Run `ypacapy_<version>_x64-setup.exe` (or `_arm64-setup.exe`). It isn't code-signed, so SmartScreen will stop it the first time: click **More info**, then **Run anyway**. It installs for your user only, no admin needed, and fetches WebView2 if Windows doesn't have it already. Passwords go in Credential Manager.
 
@@ -71,7 +71,7 @@ DuckDB comes as a separate driver (about 20 MB), downloaded from the same releas
 | **Cassandra / ScyllaDB** | Pages by paging state, not offset. `ALLOW FILTERING` is offered on the error, never added for you. Reaches nodes behind Docker or a tunnel through the one host you gave. |
 | **DynamoDB** | PartiQL, with an AWS profile (SSO and assume-role included) or keys, on AWS or DynamoDB Local / LocalStack. A select that would scan says so and offers `Query <index> instead`, never switching on its own. Grid edits save as one transaction, conditioned on the item as it was read. Each run shows the RCU/WCU it consumed. |
 | **MongoDB** | mongosh text is parsed, never run as JavaScript. Each query box is checked before anything is sent. Pager uses the collection's estimate; count only on click. |
-| **Redis** | `SCAN`, never `KEYS`; typing `KEYS` asks first and offers `SCAN`. String edits use `SET … KEEPTTL`. `WRONGTYPE` offers the command for the key's real type. |
+| **Redis** | `SCAN`, never `KEYS`; typing `KEYS` asks first and offers `SCAN`. A folder's menu deletes every key under its prefix, in batches you can stop. String edits use `SET … KEEPTTL`. `WRONGTYPE` offers the command for the key's real type. |
 | **Elasticsearch / OpenSearch** | Console takes Kibana Dev Tools syntax. Daily indices fold into one row. Pages past 10,000 hits with `search_after`. |
 | **Qdrant** | A pasted vector's length is checked against the collection before sending. Delete and snapshot open a console with the request written, never sent on a click. |
 
@@ -100,7 +100,7 @@ Follow a foreign key to the row it points at (`⌥↓`), and import a CSV into a
 
 | Key | Action |
 | --- | --- |
-| `⌘↵` / `⇧⌘↵` | Run statement at cursor / whole editor |
+| `⌘↵` / `⇧⌘↵` | Run statement at cursor (or click the play beside its line number) / whole editor |
 | `⌘T` / `⌘W` | New / close tab |
 | `⇧⌘W` | Close the connection in front |
 | `⌘P` / `⇧⌘P` | Quick open a table, view or tab / run an action |

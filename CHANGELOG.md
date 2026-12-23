@@ -4,6 +4,8 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 
 ## [Unreleased]
 
+## [0.1.9] - 2026-12-23
+
 ### Added
 
 - **Export and import connections.** Home's Export… writes the connections you tick to a `.ypacapy` file, from the whole list, a group's menu or a card's menu, and the toast's Show in Finder opens its folder. Import is now a menu: From the clipboard (as before, `⌘V`) or From a .ypacapy file…; dropping a `.ypacapy` file on Home or File > Import Connections… does the same. By default only the settings go: no password leaves the keychain. Turn on Put passwords in the file and they're locked with a passphrase for that file only (Argon2id and AES-256-GCM), which ypacapy doesn't keep; change any setting in the file and they won't unlock. Import lists what the file holds before you unlock it, so you can also import without the passwords and type each one at its first connect. A connection already on Home stays unticked, and ticking it adds a copy; nothing on Home is ever replaced. Files a connection points at (a `.sqlite` file, an SSH key) aren't copied: a path that isn't on this Mac gets a warning, and the pencil fixes it before Import.
@@ -21,17 +23,14 @@ All notable changes to ypacapy are listed here. The format follows [Keep a Chang
 - **The write guard asks where it missed a write.** MySQL and MariaDB's `EXECUTE` (`EXECUTE IMMEDIATE` too) and `BEGIN NOT ATOMIC`, MariaDB's `ANALYZE` of a `REPLACE`, ClickHouse's `ALTER TABLE … DELETE IN PARTITION`, a Cassandra statement under a `//` comment, and `PUT` and `DELETE` on OpenSearch's `_plugins/_query`, or a `POST` that creates a data source there, ran without asking.
 - **SQL Server runs the whole script and never leaves a transaction open.** A result that reached the row limit skipped the statements after it, a `commit` included. A run that ends with a transaction open is now rolled back and says so, as on PostgreSQL and MySQL: before, the next grid save could join it and say saved without committing. Begin and commit have to be in the same run.
 - **Reconnect and Install driver run the same statement again,** not the whole editor.
-- **Redis: Delete all keys stays on its connection.** Approving the guard's ask after switching to another connection deleted that one's keys, and closing or reconnecting while it ran left it running with no Stop.
 - **Cassandra: a `use` under a comment stays in its own run** instead of moving every tab to that keyspace.
 - **Schema compare between schemas of different names.** The script made new tables, views and functions in From's schema and cleared To's comments. It's now written for To's schema throughout, so objects that differ only in the schema's name count as the same. Ticking a view no longer ticks the drop of a function with the same name. A foreign key to another schema's table (`auth.users`) stays there when the compared schema has a table of that name too. On PostgreSQL, Supabase and CockroachDB, a query run in another schema no longer changes how later reads write types and defaults, which showed as differences that weren't there. On MySQL and MariaDB, Open in a console now switches to To's database first: a new table used to go to the one the connection was on.
 - **CSV import says what's in the table.** Stopped or timed out while moving the sequence, after the rows were committed, it said "Rolled back", and importing again added the rows twice. On a MySQL or MariaDB table that can't roll back, it said "Rolled back" though the rows sent before stay.
 - **A cell can't be edited while its grid is saving.** The edit was dropped when the save finished.
-- **Importing a `.ypacapy` file keeps its passwords.** A connection reviewed before the file was unlocked and again after lost its password, and a DynamoDB session token typed in Review wasn't saved.
 - **A table's DDL can't get stuck loading** when you press Refresh while it's being read.
 - **MongoDB says so when it can't pass an option.** `deleteMany` with a `collation`, `insertMany` with `ordered: false` or `countDocuments` with a `limit` ran without it; now nothing is sent. A write that loses its connection no longer says "Nothing was changed.": it may have landed.
 - **Reconnect goes back to the database you were on,** also after a Reconnect that failed.
-- **Redis: Scan more doesn't bring back keys deleted while it reads,** and Delete all keys shows Disconnected when it loses the connection.
-- **Redis: Delete all keys has a row in History,** and a finished one says how many keys went.
+- **Redis: Scan more doesn't bring back keys deleted while it reads.**
 - **Import spots duplicates by each engine's own target.** It used to compare only host, port, database and user, so two DynamoDB connections with different endpoints, regions or profiles, two Elastic Cloud deployments, two Oracle TNS descriptors or two SQL Server named instances counted as the same connection and came in unticked.
 - **A closed connection stays closed.** Closing a tab or pressing Reconnect while a slow connect, a heartbeat reopen or an SSH handshake was still going could bring the old connection back and leave its pool or tunnel open. So could a run that lost its connection after you closed the tab. Now the late open is dropped and closed, and a cancelled SSH handshake says the connection was closed while opening the tunnel.
 - **Late answers don't overwrite newer ones.** Switching database quickly, refreshing a schema twice, or pressing Read again on a table's DDL or Sizes no longer lets an older answer land over the newer one.
@@ -356,7 +355,8 @@ First release.
 - **About dialog.** Shows the version, the update state and, in dev builds, the git commit, branch and tag.
 - **Release pipeline.** GitHub Actions builds Apple silicon and Intel bundles from a version tag into a draft release, with `latest.json` for the updater. The notes are taken from this file.
 
-[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.8...HEAD
+[Unreleased]: https://github.com/jimmyfish/ypacapy/compare/v0.1.9...HEAD
+[0.1.9]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.9
 [0.1.8]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.8
 [0.1.7]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.7
 [0.1.6]: https://github.com/jimmyfish/ypacapy/releases/tag/v0.1.6
